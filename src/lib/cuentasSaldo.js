@@ -345,3 +345,36 @@ export function evaluarCuentasParaPago(
     hayCuentaConFondos: !!sugerida,
   };
 }
+
+// Calcula el saldo pendiente de un préstamo respetando el balance oficial sincronizado si existe
+export function calcularSaldoPendientePrestamo(prestamo, pagado = 0) {
+  if (!prestamo) return 0;
+  const pagadoNum = Number(pagado) || 0;
+  if (prestamo.saldoActual != null && prestamo.pagadoAlSync != null) {
+    const pagadoPosterior = Math.max(pagadoNum - (Number(prestamo.pagadoAlSync) || 0), 0);
+    return Math.max((Number(prestamo.saldoActual) || 0) - pagadoPosterior, 0);
+  }
+  if (!prestamo.esRevolvente && prestamo.saldoActual != null) {
+    return Math.max(Number(prestamo.saldoActual) || 0, 0);
+  }
+  return Math.max((Number(prestamo.montoAprobado) || 0) - pagadoNum, 0);
+}
+
+// Calcula el porcentaje de aumento entre valor actual y anterior (solo si hubo incremento real)
+export function calcularAumentoPorcentual(actual, anterior) {
+  const a = Number(actual);
+  const b = Number(anterior);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= 0) return null;
+  const diff = a - b;
+  if (diff <= 0.005) return null;
+  const pct = (diff / b) * 100;
+  if (pct < 0.05) return null;
+  return {
+    pct,
+    diff,
+    anterior: b,
+    actual: a,
+    texto: `+${pct.toFixed(1)}%`,
+  };
+}
+

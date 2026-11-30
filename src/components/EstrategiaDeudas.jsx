@@ -33,7 +33,7 @@ import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
-import { evaluarCuentasParaPago, calcularSaldosCuentas } from "../lib/cuentasSaldo";
+import { evaluarCuentasParaPago, calcularSaldosCuentas, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 
 function formatMoney(n) {
   const v = Number.isFinite(n) ? n : 0;
@@ -122,7 +122,7 @@ export default function EstrategiaDeudas({
     for (const p of prestamos) {
       if (p.estado !== "Activo" && p.estado !== "En mora") continue;
       const pagado = pagadoPorPrestamo[p.id] || 0;
-      const saldo = Math.max((Number(p.montoAprobado) || 0) - pagado, 0);
+      const saldo = calcularSaldoPendientePrestamo(p, pagado);
       if (saldo <= 0) continue;
       list.push({
         id: `p-${p.id}`,

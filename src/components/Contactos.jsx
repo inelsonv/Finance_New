@@ -30,6 +30,7 @@ import {
   getCachedContactsAccessToken,
   clearCachedContactsAccessToken,
   getOrRequestContactsAccessToken,
+  triggerContactsRedirectAuth,
 } from "../firebase";
 import {
   fetchGoogleContacts,
@@ -179,8 +180,22 @@ export default function Contactos({ contactos = [] }) {
       const token = await ensureGoogleToken(!googleConnected);
       await openGoogleImportModal(token);
     } catch (err) {
+      const code = err?.code || "";
       const msg = err?.message || String(err);
-      if (!msg.includes("popup_closed") && !msg.includes("popup-closed")) {
+      if (
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request" ||
+        msg.includes("popup_closed") ||
+        msg.includes("popup-closed")
+      ) {
+        // Usuario cerró la ventana voluntariamente
+      } else if (code === "auth/popup-blocked") {
+        setSyncMessage({
+          tipo: "error",
+          popupBlocked: true,
+          texto: "El navegador bloqueó la ventana emergente de Google. Habilita los popups para este sitio e inténtalo de nuevo, o usa acceso por redirección.",
+        });
+      } else {
         setSyncMessage({ tipo: "error", texto: msg });
       }
       setGoogleConnected(Boolean(getCachedContactsAccessToken()));
@@ -753,6 +768,7 @@ export default function Contactos({ contactos = [] }) {
             alignItems: "center",
             justifyContent: "space-between",
             gap: 10,
+            flexWrap: "wrap",
             padding: "9px 12px",
             borderRadius: 8,
             marginBottom: 12,
@@ -762,17 +778,42 @@ export default function Contactos({ contactos = [] }) {
             border: `1px solid ${syncMessage.tipo === "ok" ? "var(--sage)" : "var(--stamp)"}`,
           }}
         >
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 6, flex: "1 1 220px" }}>
             {syncMessage.tipo === "ok" ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
-            {syncMessage.texto}
+            <span>{syncMessage.texto}</span>
           </span>
-          <button
-            type="button"
-            onClick={() => setSyncMessage(null)}
-            style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", padding: 2 }}
-          >
-            <X size={14} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {syncMessage.popupBlocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerContactsRedirectAuth().catch((e) =>
+                    setSyncMessage({ tipo: "error", texto: e?.message || "No se pudo abrir la redirección de Google." })
+                  );
+                }}
+                style={{
+                  padding: "4px 10px",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  borderRadius: 6,
+                  border: "1px solid currentColor",
+                  background: "var(--card)",
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Abrir por redirección
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSyncMessage(null)}
+              style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", padding: 2 }}
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
       )}
 

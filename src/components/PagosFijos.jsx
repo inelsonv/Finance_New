@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { Banknote, CreditCard, Ticket, Zap, ArrowRight, AlertTriangle, Target } from "lucide-react";
+import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 
 function formatMoney(n) {
   const v = Number.isFinite(n) ? n : 0;
@@ -38,7 +39,7 @@ export default function PagosFijos({ prestamos, tarjetas, membresias, contratos,
     .reduce((s, p) => s + (Number(p.cuota) || 0), 0);
   const pendientePrestamos = prestamosActivos.reduce((s, p) => {
     const pagado = pagadoPorPrestamo[p.id] || 0;
-    return s + Math.max((Number(p.montoAprobado) || 0) - pagado, 0);
+    return s + calcularSaldoPendientePrestamo(p, pagado);
   }, 0);
 
   const tarjetasActivas = (tarjetas || []).filter((t) => t.estado === "Activa");

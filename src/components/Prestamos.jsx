@@ -5,7 +5,7 @@ import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addM
 import { confirm } from "../lib/confirm";
 import { calcularProyeccionPago } from "../lib/proyeccionPrestamo";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
-import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { calcularSaldosCuentas, evaluarCuentasParaPago, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import {
   ESCENARIOS_DIVISION,
   MODOS_ANIO_DIVISION,
@@ -16,6 +16,7 @@ import {
   contarMesesDivision,
 } from "../lib/prestamoDivision";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
+import AumentoPctInline from "./AumentoPctInline.jsx";
 
 const PLAZO_UNIDADES = ["meses", "años"];
 const TIPOS_PRESTAMO = ["Vehículo", "Hipotecario / Vivienda", "Personal", "Estudiantil", "Consolidación de deuda", "Negocio", "Otro"];
@@ -1478,11 +1479,14 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
 
   const totalesGenerales = useMemo(() => {
     let pagado = 0;
+    let pendiente = 0;
     for (const p of prestamos) {
-      pagado += pagadoPorPrestamo[p.id] || 0;
+      const pg = pagadoPorPrestamo[p.id] || 0;
+      pagado += pg;
+      pendiente += calcularSaldoPendientePrestamo(p, pg);
     }
-    return { pagado, pendiente: totals.aprobado - pagado };
-  }, [prestamos, pagadoPorPrestamo, totals.aprobado]);
+    return { pagado, pendiente };
+  }, [prestamos, pagadoPorPrestamo]);
 
   const cuotasTotalesResumen = useMemo(() => {
     let pagadas = 0;
@@ -1501,7 +1505,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
 
   const abrirModalPago = (p) => {
     const pagado = pagadoPorPrestamo[p.id] || 0;
-    const pendiente = Math.max((Number(p.montoAprobado) || 0) - pagado, 0);
+    const pendiente = calcularSaldoPendientePrestamo(p, pagado);
     const cuotaDefault =
       Number(p.cuota) > 0
         ? pendiente > 0
@@ -2792,10 +2796,11 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               mono: true,
               render: (p) => {
                 const pagado = pagadoPorPrestamo[p.id] || 0;
-                const pendiente = Math.max((Number(p.montoAprobado) || 0) - pagado, 0);
+                const pendiente = calcularSaldoPendientePrestamo(p, pagado);
                 return (
                   <span style={{ fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>
                     {formatMoney(pendiente)}
+                    <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
                   </span>
                 );
               },
@@ -3028,7 +3033,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                   {(() => {
                     const cuotasInfo = obtenerInfoCuotasPrestamo(p, movimientos);
                     const pagado = pagadoPorPrestamo[p.id] || 0;
-                    const pendiente = Math.max((Number(p.montoAprobado) || 0) - pagado, 0);
+                    const pendiente = calcularSaldoPendientePrestamo(p, pagado);
                     const pct = p.montoAprobado ? Math.min(100, Math.round((pagado / p.montoAprobado) * 100)) : 0;
                     const expandido = !!detallesAbiertos[p.id];
 
@@ -3079,6 +3084,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                             <div style={{ fontSize: 9.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Falta por pagar</div>
                             <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)", marginTop: 1 }}>
                               {formatMoney(pendiente)}
+                              <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
                             </div>
                           </div>
                           <div>
@@ -3384,7 +3390,7 @@ function ModalPagarPrestamo({ modalPago, setModalPago, cuentas, movimientos, pre
   const p = modalPago.prestamo;
   const montoNum = parseFloat(modalPago.monto) || 0;
   const pagado = pagadoPorPrestamo[p.id] || 0;
-  const pendiente = Math.max((Number(p.montoAprobado) || 0) - pagado, 0);
+  const pendiente = calcularSaldoPendientePrestamo(p, pagado);
 
   const evaluacion = useMemo(
     () =>

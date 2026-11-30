@@ -49,7 +49,8 @@ const TIPO_ICONS = {
 };
 
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 function formatMoney(n) {
@@ -1073,7 +1074,22 @@ export default function Calendario({
         </button>
         <button
           onClick={irHoy}
-          style={{ padding: "6px 12px", fontSize: 11.5, fontWeight: 500, border: "1px solid var(--line)", borderRadius: 8, background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
+          style={{
+            padding: "6px 12px",
+            fontSize: 11.5,
+            fontWeight: 600,
+            border: selectedDate === hoy && viewDate.getMonth() === new Date().getMonth() && viewDate.getFullYear() === new Date().getFullYear()
+              ? "1px solid var(--sage)"
+              : "1px solid var(--line)",
+            borderRadius: 8,
+            background: selectedDate === hoy && viewDate.getMonth() === new Date().getMonth() && viewDate.getFullYear() === new Date().getFullYear()
+              ? "var(--sage-bg)"
+              : "var(--card)",
+            color: selectedDate === hoy && viewDate.getMonth() === new Date().getMonth() && viewDate.getFullYear() === new Date().getFullYear()
+              ? "var(--sage)"
+              : "var(--ink-soft)",
+            cursor: "pointer",
+          }}
         >
           Hoy
         </button>
@@ -1277,15 +1293,15 @@ export default function Calendario({
         </div>
       )}
 
-      <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: 10, marginBottom: 16 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginBottom: 6 }}>
+      <div className="calendario-card">
+        <div className="calendario-weekdays">
           {DIAS_SEMANA.map((d) => (
-            <div key={d} style={{ textAlign: "center", fontSize: 10, color: "var(--ink-soft)", fontWeight: 600, textTransform: "uppercase" }}>
+            <div key={d} className="calendario-weekday">
               {d}
             </div>
           ))}
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
+        <div className="calendario-grid">
           {grilla.map((cell) => {
             const eventosDia = eventosPorFecha[cell.dateStr] || [];
             const esHoy = cell.dateStr === hoy;
@@ -1303,48 +1319,55 @@ export default function Calendario({
             const todasCompletadasEseDia =
               tareasDia.length > 0 &&
               tareasDia.every((h) => (registrosPorHabito[h.id] || []).includes(periodoDeEseDia));
+            const cellClassNames = [
+              "calendario-cell",
+              !cell.currentMonth ? "calendario-cell--outside" : "",
+              esHoy ? "calendario-cell--today" : "",
+              esSeleccionado ? "calendario-cell--selected" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
             return (
               <button
                 key={cell.dateStr}
+                type="button"
                 onClick={() => seleccionarDia(cell.dateStr)}
-                style={{
-                  aspectRatio: "1 / 1",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 2,
-                  borderRadius: 8,
-                  border: esSeleccionado ? "2px solid var(--sage)" : esHoy ? "1px solid var(--stamp)" : "1px solid transparent",
-                  background: esSeleccionado ? "var(--sage-bg)" : "transparent",
-                  color: cell.currentMonth ? "var(--ink)" : "var(--ink-soft)",
-                  opacity: cell.currentMonth ? 1 : 0.4,
-                  cursor: "pointer",
-                  padding: 2,
-                  minWidth: 0,
-                }}
+                className={cellClassNames}
+                aria-current={esHoy ? "date" : undefined}
+                aria-pressed={esSeleccionado}
                 title={[...eventosDia.map((e) => e.titulo), ...tareasDia.map((h) => `Tarea: ${h.nombre}`)].join(", ") || undefined}
               >
                 <span
-                  className="despensa-mono"
-                  style={{ fontSize: 12, fontWeight: esHoy ? 700 : 500, color: esHoy && !esSeleccionado ? "var(--stamp)" : undefined }}
+                  className={`despensa-mono calendario-day-num${esHoy ? " calendario-day-num--today" : ""}`}
                 >
                   {cell.day}
                 </span>
-                <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                {esHoy && <span className="calendario-hoy-tag">Hoy</span>}
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 13 }}>
                   {IconDia && (
                     <IconDia
-                      size={11}
+                      size={12}
                       style={{ color: tieneEventoUrgente ? "var(--stamp)" : "var(--sage)", flexShrink: 0 }}
                     />
                   )}
+                  {eventosDia.length > 1 && (
+                    <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 700, color: tieneEventoUrgente ? "var(--stamp)" : "var(--sage)" }}>
+                      {eventosDia.length}
+                    </span>
+                  )}
                   {tareasDia.length > 0 &&
                     (todasCompletadasEseDia ? (
-                      <Check size={11} style={{ color: "var(--sage)", flexShrink: 0 }} />
+                      <Check size={12} style={{ color: "var(--sage)", flexShrink: 0 }} />
                     ) : (
-                      <ListTodo size={11} style={{ color: "var(--amber, #d9a441)", flexShrink: 0 }} />
+                      <ListTodo size={12} style={{ color: "var(--amber, #d9a441)", flexShrink: 0 }} />
                     ))}
                 </div>
+                {eventoDestacado && (
+                  <span className="calendario-desktop-preview">
+                    {eventoDestacado.titulo}
+                  </span>
+                )}
               </button>
             );
           })}

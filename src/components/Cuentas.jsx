@@ -5,7 +5,8 @@ import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove, s
 import { CSS } from "@dnd-kit/utilities";
 import { addCuenta, deleteCuenta, updateCuenta } from "../lib/db";
 import { confirm } from "../lib/confirm";
-import { calcularSaldosCuentas, prestamoApuntaACuenta, ordenarCuentas } from "../lib/cuentasSaldo";
+import { calcularSaldosCuentas, calcularDesgloseCuenta, prestamoApuntaACuenta, ordenarCuentas } from "../lib/cuentasSaldo";
+import AumentoPctInline from "./AumentoPctInline.jsx";
 
 export const CUENTA_TIPOS = ["Ahorro", "Corriente", "Inversión", "Corretaje", "Otro"];
 
@@ -218,6 +219,12 @@ function SortableCuentaRow({
               }}
             >
               {formatMoney(desglose.saldoDisponible)}
+              <AumentoPctInline
+                actual={desglose.saldoDisponible}
+                anterior={c.balanceAnterior}
+                prefijo="$"
+                color="var(--sage)"
+              />
             </div>
             {huboMovs && (
               <div className="despensa-mono" style={{ fontSize: 10, color: "var(--ink-soft)" }}>
@@ -450,13 +457,22 @@ export default function Cuentas({ cuentas, entidades, movimientos = [], prestamo
     try {
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
       const saldo = parseFloat(editForm.saldoInicial);
+      const nuevoSaldoInicial = Number.isFinite(saldo) ? saldo : null;
+      const cuentaOrig = cuentas.find((c) => c.id === editingId);
+      const prevDisp = cuentaOrig ? saldosPorCuenta[cuentaOrig.id]?.saldoDisponible ?? 0 : 0;
+      const nuevoDisp = cuentaOrig
+        ? calcularDesgloseCuenta({ ...cuentaOrig, saldoInicial: nuevoSaldoInicial }, movimientos, prestamos).saldoDisponible
+        : prevDisp;
+      const cambioDisp = Math.abs(nuevoDisp - prevDisp) >= 0.01;
+
       await updateCuenta(editingId, {
         nombre,
         tipo: editForm.tipo,
         entidadId: editForm.entidadId,
         entidadName: entidad ? entidad.name : "",
         numeroCuenta: editForm.numeroCuenta.trim(),
-        saldoInicial: Number.isFinite(saldo) ? saldo : null,
+        saldoInicial: nuevoSaldoInicial,
+        ...(cambioDisp ? { balanceAnterior: Number(prevDisp.toFixed(2)) } : {}),
         notas: editForm.notas.trim(),
       });
       cancelEdit();

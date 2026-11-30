@@ -16,6 +16,7 @@ import { calcularSaldosCuentas, calcularDesgloseCuenta, prestamoApuntaACuenta, o
 import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
+import AumentoPctInline from "./AumentoPctInline.jsx";
 
 function formatDateDisplay(dateStr) {
   if (!dateStr) return "";
@@ -3103,6 +3104,12 @@ function DisponibleCuentasCard({
                           }}
                         >
                           {formatMoney(desglose.saldoDisponible)}
+                          <AumentoPctInline
+                            actual={desglose.saldoDisponible}
+                            anterior={c.balanceAnterior}
+                            prefijo="$"
+                            color={tema.accent || "#fff"}
+                          />
                         </div>
                         {huboMovimientos && (
                           <div className="despensa-mono" style={{ fontSize: 11, color: tema.subtext, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>

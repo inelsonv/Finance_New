@@ -5,6 +5,7 @@ import { confirm } from "../lib/confirm";
 import Switch from "./Switch.jsx";
 import TarjetasApiladas from "./TarjetasApiladas.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
+import AumentoPctInline from "./AumentoPctInline.jsx";
 
 const ESTADOS = ["Activa", "Bloqueada", "Cancelada"];
 const TIPOS_TARJETA = ["Crédito", "Débito"];
@@ -57,11 +58,13 @@ export function CardVisual({ tarjeta }) {
           {tarjeta.saldoActual != null && (
             <div className="despensa-mono" style={{ fontWeight: 600 }}>
               RD$ {Number(tarjeta.saldoActual).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <AumentoPctInline actual={tarjeta.saldoActual} anterior={tarjeta.saldoAnterior} prefijo="RD$" color="currentColor" />
             </div>
           )}
           {tarjeta.tieneMonedaSecundaria && tarjeta.saldoActualUSD != null && (
             <div className="despensa-mono" style={{ fontWeight: 600 }}>
               US$ {Number(tarjeta.saldoActualUSD).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <AumentoPctInline actual={tarjeta.saldoActualUSD} anterior={tarjeta.saldoAnteriorUSD} prefijo="US$" color="currentColor" />
             </div>
           )}
         </div>
@@ -165,11 +168,11 @@ const emptyForm = () => ({
   notas: "",
   color: "azul",
   marca: "Visa",
-  saldoActual: "45426.63",
+  saldoActual: "48436.90",
   tieneMonedaSecundaria: true,
   limiteCreditoUSD: "500",
   pagoMinimoUSD: "0",
-  saldoActualUSD: "320.17",
+  saldoActualUSD: "336.49",
   tasaTAE: "",
   montoMora: "",
   diasGracia: "22",
@@ -328,6 +331,14 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
     setEditError(null);
     try {
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
+      const tarjetaOrig = tarjetas.find((t) => t.id === editingId);
+      const nuevoSaldoRD = parseFloat(editForm.saldoActual) || null;
+      const nuevoSaldoUSD = editForm.tieneMonedaSecundaria ? parseFloat(editForm.saldoActualUSD) || null : null;
+      const prevSaldoRD = tarjetaOrig?.saldoActual != null ? Number(tarjetaOrig.saldoActual) : null;
+      const prevSaldoUSD = tarjetaOrig?.saldoActualUSD != null ? Number(tarjetaOrig.saldoActualUSD) : null;
+      const cambioRD = nuevoSaldoRD != null && prevSaldoRD != null && Math.abs(nuevoSaldoRD - prevSaldoRD) >= 0.01;
+      const cambioUSD = nuevoSaldoUSD != null && prevSaldoUSD != null && Math.abs(nuevoSaldoUSD - prevSaldoUSD) >= 0.01;
+
       await updateTarjeta(editingId, {
         tipoTarjeta: editForm.tipoTarjeta,
         entidadId: editForm.entidadId,
@@ -342,11 +353,13 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
         notas: editForm.notas.trim(),
         color: editForm.color,
         marca: editForm.marca,
-        saldoActual: parseFloat(editForm.saldoActual) || null,
+        saldoActual: nuevoSaldoRD,
+        ...(cambioRD ? { saldoAnterior: prevSaldoRD } : {}),
         tieneMonedaSecundaria: !!editForm.tieneMonedaSecundaria,
         limiteCreditoUSD: editForm.tieneMonedaSecundaria ? parseFloat(editForm.limiteCreditoUSD) || null : null,
         pagoMinimoUSD: editForm.tieneMonedaSecundaria ? parseFloat(editForm.pagoMinimoUSD) || null : null,
-        saldoActualUSD: editForm.tieneMonedaSecundaria ? parseFloat(editForm.saldoActualUSD) || null : null,
+        saldoActualUSD: nuevoSaldoUSD,
+        ...(cambioUSD ? { saldoAnteriorUSD: prevSaldoUSD } : {}),
         tasaTAE: parseFloat(editForm.tasaTAE) || null,
         montoMora: parseFloat(editForm.montoMora) || null,
         diasGracia: parseInt(editForm.diasGracia, 10) || 22,
@@ -1008,10 +1021,14 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                   <div>
                     <div style={{ fontWeight: 700, color: (Number(t.saldoActual) || 0) > 0 ? "var(--stamp)" : "var(--ink)" }}>
                       {t.saldoActual != null ? formatMoney(t.saldoActual) : "—"}
+                      {t.saldoActual != null && (
+                        <AumentoPctInline actual={t.saldoActual} anterior={t.saldoAnterior} prefijo="RD$" color="var(--stamp)" />
+                      )}
                     </div>
                     {t.tieneMonedaSecundaria && t.saldoActualUSD != null && (
                       <div style={{ fontSize: 10.5, color: "var(--stamp)" }}>
                         US${Number(t.saldoActualUSD).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <AumentoPctInline actual={t.saldoActualUSD} anterior={t.saldoAnteriorUSD} prefijo="US$" color="var(--stamp)" />
                       </div>
                     )}
                   </div>
@@ -1103,7 +1120,17 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                     <>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 10 }}>
                         <Field label="Límite de crédito" value={t.limiteCredito != null ? formatMoney(t.limiteCredito) : "—"} />
-                        <Field label={t.tieneMonedaSecundaria ? "Saldo RD$" : "Saldo actual"} value={t.saldoActual != null ? <span style={{ color: "var(--stamp)" }}>{formatMoney(t.saldoActual)}</span> : "—"} />
+                        <Field
+                          label={t.tieneMonedaSecundaria ? "Saldo RD$" : "Saldo actual"}
+                          value={
+                            t.saldoActual != null ? (
+                              <span style={{ color: "var(--stamp)" }}>
+                                {formatMoney(t.saldoActual)}
+                                <AumentoPctInline actual={t.saldoActual} anterior={t.saldoAnterior} prefijo="RD$" color="var(--stamp)" />
+                              </span>
+                            ) : "—"
+                          }
+                        />
                         {t.tieneMonedaSecundaria && (
                           <Field
                             label="Saldo US$"
@@ -1111,6 +1138,7 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                               t.saldoActualUSD != null ? (
                                 <span style={{ color: "var(--stamp)" }}>
                                   US${Number(t.saldoActualUSD).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  <AumentoPctInline actual={t.saldoActualUSD} anterior={t.saldoAnteriorUSD} prefijo="US$" color="var(--stamp)" />
                                 </span>
                               ) : "—"
                             }

@@ -21,6 +21,7 @@ import {
 import { ref as fsRef, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { deleteUser, reauthenticateWithPopup, signOut } from "firebase/auth";
 import { db, storage, functions, auth, isOwnerUser, OWNER_EMAIL, googleProvider } from "../firebase";
+import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 
 let currentExplicitUser = null;
 let duoSharedMemberCache = false;
@@ -2494,37 +2495,176 @@ export async function deleteTarjeta(id) {
   await deleteDoc(doc(db, "tarjetas", id));
 }
 
-// Sincroniza o actualiza los saldos de la Tarjeta de Crédito Local (terminación 6011)
-// usando una etiqueta de versión de estado de cuenta para aplicarse una sola vez
-// y respetar pagos o ediciones futuras del usuario.
-export async function sincronizarTarjetaCreditoLocal() {
-  const STATEMENT_TAG = "2026-11-14-v2";
-  const tarjetasSnap = await getDocs(collection(db, "tarjetas"));
-  let encontrada = false;
+function soloDigitosBalance(v) {
+  return String(v || "").replace(/\D/g, "");
+}
 
-  const camposStatementActualizados = {
-    ultimos4: "6011",
-    estado: "Activa",
-    estadoBanco: "NORM",
-    fechaCorte: 26,
-    fechaPago: 20,
-    fechaVencimientoPlastico: "2029-01",
-    limiteCredito: 41000,
-    saldoActual: 45426.63,
-    pagoMinimo: 0,
-    balanceAlCorte: 45426.63,
-    disponibleConSobregiro: 3773.37,
-    tieneMonedaSecundaria: true,
-    limiteCreditoUSD: 500,
-    saldoActualUSD: 320.17,
-    pagoMinimoUSD: 0,
-    balanceAlCorteUSD: 318.53,
-    disponibleConSobregiroUSD: 279.83,
-    cuotasVencidasUSD: 0,
-    cuotasVencidas: 0,
-    syncStatementTag: STATEMENT_TAG,
-  };
+function normBancoTxt(v) {
+  return String(v || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
 
+// Sincroniza los 5 productos de Banco Popular del resumen más reciente ("2026-11-30-v3"):
+// - Corriente 789204237 -> RD$ 9,960.63
+// - Corriente 836770537 -> RD$ 0.00
+// - Préstamo 1008212674 -> RD$ 209,330.42
+// - Tarjeta Local *6011 -> RD$ 48,436.90 y US$ 336.49
+// Protegida con bandera única para ejecutarse una sola vez y respetar pagos/ediciones futuras.
+export async function sincronizarResumenProductosBancoPopular() {
+  if (!isOwnerUser(getCurrentDbUser())) return;
+
+  const RESUMEN_TAG = "2026-11-30-v3";
+  const flagRef = doc(db, "config", "resumenProductosBancoPopular_20261130v3");
+  const flagSnap = await getDoc(flagRef);
+  if (flagSnap.exists()) return;
+
+  const [tarjetasSnap, cuentasSnap, prestamosSnap, movimientosSnap, entidadesSnap] = await Promise.all([
+    getDocs(collection(db, "tarjetas")),
+    getDocs(collection(db, "cuentas")),
+    getDocs(collection(db, "prestamos")),
+    getDocs(collection(db, "movimientos")),
+    getDocs(collection(db, "entidades")),
+  ]);
+
+  const entidadesList = entidadesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const entPopular = entidadesList.find((e) => {
+    const n = normBancoTxt(e.name);
+    return n.includes("popular") && !n.includes("asociacion") && !n.includes("apap");
+  });
+  const cuentasList = cuentasSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const movimientosList = movimientosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  // 1. Cuentas Corrientes Banco Popular
+  const cuentasObjetivo = [
+    { numero: "789204237", last4: "4237", nombreDefault: "Corriente Banco Popular 789204237", balanceObjetivo: 9960.63 },
+    { numero: "836770537", last4: "0537", nombreDefault: "Corriente Banco Popular 836770537", balanceObjetivo: 0.0 },
+  ];
+
+  const cuentasUsadas = new Set();
+  for (const obj of cuentasObjetivo) {
+    let match = cuentasList.find((c) => {
+      if (cuentasUsadas.has(c.id)) return false;
+      const dig = soloDigitosBalance(c.numeroCuenta);
+      const nomDig = soloDigitosBalance(c.nombre);
+      return dig === obj.numero || nomDig === obj.numero;
+    });
+    if (!match) {
+      match = cuentasList.find((c) => {
+        if (cuentasUsadas.has(c.id)) return false;
+        const dig = soloDigitosBalance(c.numeroCuenta);
+        const nomDig = soloDigitosBalance(c.nombre);
+        return dig.endsWith(obj.last4) || nomDig.endsWith(obj.last4);
+      });
+    }
+
+    if (match) {
+      cuentasUsadas.add(match.id);
+      if (match.syncResumenProductosTag !== RESUMEN_TAG) {
+        const desglose = calcularDesgloseCuenta(match, movimientosList, prestamosList);
+        const prevSaldo = Number(desglose.saldoDisponible.toFixed(2));
+        const netoMovs = Number((desglose.creditos - desglose.debitos).toFixed(2));
+        const nuevoSaldoInicial = Number((obj.balanceObjetivo - netoMovs).toFixed(2));
+        const updates = {
+          saldoInicial: nuevoSaldoInicial,
+          syncResumenProductosTag: RESUMEN_TAG,
+        };
+        if (!match.numeroCuenta) updates.numeroCuenta = obj.numero;
+        if (Math.abs(obj.balanceObjetivo - prevSaldo) >= 0.01) {
+          updates.balanceAnterior = prevSaldo;
+        }
+        await updateDoc(doc(db, "cuentas", match.id), updates);
+      }
+    } else {
+      const maxOrden = cuentasList.reduce((m, c, idx) => {
+        const o = Number(c.orden);
+        return Math.max(m, Number.isFinite(o) && o > 0 ? o : idx + 1);
+      }, 0);
+      await addDoc(collection(db, "cuentas"), {
+        nombre: obj.nombreDefault,
+        tipo: "Corriente",
+        entidadId: entPopular?.id || null,
+        entidadName: entPopular?.name || "Banco Popular",
+        numeroCuenta: obj.numero,
+        saldoInicial: obj.balanceObjetivo,
+        balanceAnterior: null,
+        orden: maxOrden + 1,
+        notas: "Sincronizado desde resumen de productos Banco Popular",
+        syncResumenProductosTag: RESUMEN_TAG,
+        createdAt: serverTimestamp(),
+      });
+    }
+  }
+
+  // 2. Préstamo Banco Popular 1008212674 -> RD$ 209,330.42
+  let prestamoMatch = prestamosList.find((p) => {
+    const dNum = soloDigitosBalance(p.numero);
+    const dDest = soloDigitosBalance(p.cuentaDestinoNumero);
+    return dNum.includes("1008212674") || dNum.endsWith("2674") || dDest.includes("1008212674");
+  });
+  if (!prestamoMatch) {
+    const activosPopular = prestamosList.filter(
+      (p) => p.estado !== "Pagado" && normBancoTxt(p.entidadName).includes("popular")
+    );
+    if (activosPopular.length === 1) {
+      prestamoMatch = activosPopular[0];
+    }
+  }
+
+  if (prestamoMatch) {
+    if (prestamoMatch.syncResumenProductosTag !== RESUMEN_TAG) {
+      const pagado = movimientosList
+        .filter(
+          (m) =>
+            m.category === "Pago de préstamo" &&
+            (m.prestamoId === prestamoMatch.id ||
+              (m.prestamoNumero && prestamoMatch.numero && m.prestamoNumero === prestamoMatch.numero))
+        )
+        .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+      const prevPendiente = Number(calcularSaldoPendientePrestamo(prestamoMatch, pagado).toFixed(2));
+      const updates = {
+        saldoActual: 209330.42,
+        pagadoAlSync: Number(pagado.toFixed(2)),
+        syncResumenProductosTag: RESUMEN_TAG,
+      };
+      if (Math.abs(209330.42 - prevPendiente) >= 0.01) {
+        updates.saldoAnterior = prevPendiente;
+      }
+      await updateDoc(doc(db, "prestamos", prestamoMatch.id), updates);
+    }
+  } else {
+    await addDoc(collection(db, "prestamos"), {
+      numero: "1008212674",
+      tipo: "Personal",
+      entidadId: entPopular?.id || null,
+      entidadName: entPopular?.name || "Banco Popular",
+      activoId: null,
+      activoNombre: "",
+      esRevolvente: false,
+      saldoActual: 209330.42,
+      pagadoAlSync: 0,
+      saldoAnterior: null,
+      montoAprobado: 209330.42,
+      plazo: null,
+      plazoUnidad: "meses",
+      tasaInteres: null,
+      cuota: null,
+      fechaInicio: new Date().toISOString().slice(0, 10),
+      estado: "Activo",
+      notas: "Sincronizado desde resumen de productos Banco Popular",
+      notificarWhatsapp: false,
+      frecuenciaCuota: "Mensual",
+      cuotasPersonalizadas: [],
+      syncResumenProductosTag: RESUMEN_TAG,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  // 3. Tarjeta de Crédito Local *6011 -> RD$ 48,436.90 y US$ 336.49
+  let tarjetaEncontrada = false;
   for (const docSnap of tarjetasSnap.docs) {
     const data = docSnap.data();
     const u4 = (data.ultimos4 || "").trim();
@@ -2536,21 +2676,74 @@ export async function sincronizarTarjetaCreditoLocal() {
       (tarjetasSnap.docs.length === 1 && (data.tipoTarjeta || "Crédito") === "Crédito");
 
     if (coincide) {
-      encontrada = true;
-      if (data.syncStatementTag !== STATEMENT_TAG) {
-        await updateDoc(docSnap.ref, camposStatementActualizados);
+      tarjetaEncontrada = true;
+      if (data.syncStatementTag !== RESUMEN_TAG) {
+        const prevRD =
+          data.saldoActual != null && Math.abs(Number(data.saldoActual) - 48436.9) >= 0.01
+            ? Number(data.saldoActual)
+            : data.saldoAnterior != null
+            ? Number(data.saldoAnterior)
+            : 45426.63;
+        const prevUSD =
+          data.saldoActualUSD != null && Math.abs(Number(data.saldoActualUSD) - 336.49) >= 0.01
+            ? Number(data.saldoActualUSD)
+            : data.saldoAnteriorUSD != null
+            ? Number(data.saldoAnteriorUSD)
+            : 320.17;
+        const limiteRD = Number(data.limiteCredito) || 41000;
+        const limiteUSD = Number(data.limiteCreditoUSD) || 500;
+        await updateDoc(docSnap.ref, {
+          ultimos4: "6011",
+          estado: "Activa",
+          estadoBanco: "NORM",
+          fechaCorte: data.fechaCorte ?? 26,
+          fechaPago: data.fechaPago ?? 20,
+          fechaVencimientoPlastico: data.fechaVencimientoPlastico || "2029-01",
+          limiteCredito: limiteRD,
+          saldoActual: 48436.9,
+          saldoAnterior: Number(prevRD.toFixed(2)),
+          disponibleConSobregiro: Number(Math.max(limiteRD * 1.2 - 48436.9, 0).toFixed(2)),
+          tieneMonedaSecundaria: true,
+          limiteCreditoUSD: limiteUSD,
+          saldoActualUSD: 336.49,
+          saldoAnteriorUSD: Number(prevUSD.toFixed(2)),
+          disponibleConSobregiroUSD: Number(Math.max(limiteUSD * 1.2 - 336.49, 0).toFixed(2)),
+          cuotasVencidasUSD: 0,
+          cuotasVencidas: 0,
+          syncStatementTag: RESUMEN_TAG,
+        });
       }
     }
   }
 
-  // Si no había ninguna tarjeta registrada en la base de datos, crearla directamente
-  if (!encontrada && tarjetasSnap.empty) {
+  if (!tarjetaEncontrada && tarjetasSnap.empty) {
     await addDoc(collection(db, "tarjetas"), {
       nombre: "Tarjeta de Credito Local",
       tipoTarjeta: "Crédito",
-      ...camposStatementActualizados,
-      entidadId: null,
-      entidadName: "Banco",
+      ultimos4: "6011",
+      estado: "Activa",
+      estadoBanco: "NORM",
+      fechaCorte: 26,
+      fechaPago: 20,
+      fechaVencimientoPlastico: "2029-01",
+      limiteCredito: 41000,
+      saldoActual: 48436.9,
+      saldoAnterior: 45426.63,
+      pagoMinimo: 0,
+      balanceAlCorte: 45426.63,
+      disponibleConSobregiro: 763.1,
+      tieneMonedaSecundaria: true,
+      limiteCreditoUSD: 500,
+      saldoActualUSD: 336.49,
+      saldoAnteriorUSD: 320.17,
+      pagoMinimoUSD: 0,
+      balanceAlCorteUSD: 318.53,
+      disponibleConSobregiroUSD: 263.51,
+      cuotasVencidasUSD: 0,
+      cuotasVencidas: 0,
+      syncStatementTag: RESUMEN_TAG,
+      entidadId: entPopular?.id || null,
+      entidadName: entPopular?.name || "Banco Popular",
       tasaInteres: null,
       notas: "Detalle de tarjeta de crédito 6011",
       color: "azul",
@@ -2559,7 +2752,15 @@ export async function sincronizarTarjetaCreditoLocal() {
       createdAt: serverTimestamp(),
     });
   }
+
+  await setDoc(flagRef, { aplicado: true, tag: RESUMEN_TAG, aplicadoEn: serverTimestamp() });
 }
+
+// Mantiene compatibilidad de exportación ejecutando la sincronización integral de productos
+export async function sincronizarTarjetaCreditoLocal() {
+  return sincronizarResumenProductosBancoPopular();
+}
+
 
 // ---- Biblioteca: registro personal de libros (estilo Goodreads) ----
 export function watchLibros(onChange, onError) {

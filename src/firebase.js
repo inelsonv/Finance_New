@@ -1,6 +1,6 @@
 import { initializeApp, getApps } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
-import { getAuth, GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 import firebaseAppletConfig from "../firebase-applet-config.json";
@@ -114,44 +114,7 @@ export const getOrRequestGmailAccessToken = async (forcePrompt = false) => {
     return cachedGmailAccessToken;
   }
 
-  // 1. Intentar primero con Google Identity Services (GIS) oficial cargado en index.html
-  if (typeof window !== "undefined" && window.google?.accounts?.oauth2) {
-    try {
-      const token = await new Promise((resolve, reject) => {
-        try {
-          const client = window.google.accounts.oauth2.initTokenClient({
-            client_id: firebaseAppletConfig.oAuthClientId,
-            scope: "https://www.googleapis.com/auth/gmail.send",
-            hint: auth.currentUser?.email || ALLOWED_EMAIL,
-            callback: (resp) => {
-              if (resp && resp.access_token) {
-                resolve(resp.access_token);
-              } else if (resp?.error) {
-                reject(new Error(resp.error_description || resp.error));
-              } else {
-                reject(new Error("No se obtuvo token de acceso de Google"));
-              }
-            },
-            error_callback: (err) => {
-              reject(err);
-            },
-          });
-          client.requestAccessToken({ prompt: forcePrompt ? "consent" : "" });
-        } catch (initErr) {
-          reject(initErr);
-        }
-      });
-
-      if (token) {
-        cachedGmailAccessToken = token;
-        return token;
-      }
-    } catch (gisErr) {
-      console.warn("GIS falló o fue cancelado, intentando con popup de Firebase:", gisErr);
-    }
-  }
-
-  // 2. Intentar con Firebase Auth en el workspaceApp provisionado
+  // Llamar signInWithPopup directamente dentro del gesto del usuario (sin awaits previos)
   try {
     const result = await signInWithPopup(workspaceAuth, workspaceProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -160,17 +123,9 @@ export const getOrRequestGmailAccessToken = async (forcePrompt = false) => {
       return cachedGmailAccessToken;
     }
   } catch (workspaceErr) {
-    console.warn("workspaceAuth signInWithPopup falló:", workspaceErr);
-    // 3. Fallback adicional con auth principal si tiene scope de Gmail
-    try {
-      const fallbackResult = await signInWithPopup(auth, workspaceProvider);
-      const fallbackCred = GoogleAuthProvider.credentialFromResult(fallbackResult);
-      if (fallbackCred?.accessToken) {
-        cachedGmailAccessToken = fallbackCred.accessToken;
-        return cachedGmailAccessToken;
-      }
-    } catch (fbErr) {
-      console.error("Fallo general al solicitar autorización para Gmail:", fbErr);
+    const code = workspaceErr?.code || "";
+    if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+      console.warn("Autorización Gmail con popup no completada:", code || workspaceErr?.message);
     }
     throw workspaceErr;
   }
@@ -184,44 +139,7 @@ export const getOrRequestContactsAccessToken = async (forcePrompt = false) => {
     return cachedContactsAccessToken;
   }
 
-  // 1. Intentar primero con Google Identity Services (GIS)
-  if (typeof window !== "undefined" && window.google?.accounts?.oauth2) {
-    try {
-      const token = await new Promise((resolve, reject) => {
-        try {
-          const client = window.google.accounts.oauth2.initTokenClient({
-            client_id: firebaseAppletConfig.oAuthClientId,
-            scope: "https://www.googleapis.com/auth/contacts",
-            hint: auth.currentUser?.email || undefined,
-            callback: (resp) => {
-              if (resp && resp.access_token) {
-                resolve(resp.access_token);
-              } else if (resp?.error) {
-                reject(new Error(resp.error_description || resp.error));
-              } else {
-                reject(new Error("No se obtuvo token de acceso de Google Contacts"));
-              }
-            },
-            error_callback: (err) => {
-              reject(err);
-            },
-          });
-          client.requestAccessToken({ prompt: forcePrompt ? "consent" : "" });
-        } catch (initErr) {
-          reject(initErr);
-        }
-      });
-
-      if (token) {
-        cachedContactsAccessToken = token;
-        return token;
-      }
-    } catch (gisErr) {
-      console.warn("GIS Contacts falló, intentando con popup de Firebase:", gisErr);
-    }
-  }
-
-  // 2. Intentar con Firebase Auth en el workspaceApp provisionado
+  // Llamar signInWithPopup directamente dentro del clic del usuario para evitar auth/popup-blocked
   try {
     const result = await signInWithPopup(workspaceAuth, workspaceContactsProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -230,16 +148,9 @@ export const getOrRequestContactsAccessToken = async (forcePrompt = false) => {
       return cachedContactsAccessToken;
     }
   } catch (workspaceErr) {
-    console.warn("workspaceAuth signInWithPopup para Contacts falló:", workspaceErr);
-    try {
-      const fallbackResult = await signInWithPopup(auth, workspaceContactsProvider);
-      const fallbackCred = GoogleAuthProvider.credentialFromResult(fallbackResult);
-      if (fallbackCred?.accessToken) {
-        cachedContactsAccessToken = fallbackCred.accessToken;
-        return cachedContactsAccessToken;
-      }
-    } catch (fbErr) {
-      console.error("Fallo al solicitar autorización para Google Contacts:", fbErr);
+    const code = workspaceErr?.code || "";
+    if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+      console.warn("Autorización Google Contacts con popup no completada:", code || workspaceErr?.message);
     }
     throw workspaceErr;
   }
@@ -247,3 +158,10 @@ export const getOrRequestContactsAccessToken = async (forcePrompt = false) => {
   throw new Error("No se pudo obtener el token de acceso para Google Contacts.");
 };
 
+// Respaldo explícito por redirección cuando el navegador bloquea ventanas emergentes
+export const triggerContactsRedirectAuth = async () => {
+  try {
+    sessionStorage.setItem("smart-finance-redirect-tab", "contactos");
+  } catch {}
+  await signInWithRedirect(workspaceAuth, workspaceContactsProvider);
+};

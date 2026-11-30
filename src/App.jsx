@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
-import { auth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken } from "./firebase";
+import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken } from "./firebase";
 import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
 import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarTarjetaCreditoLocal } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular } from "./lib/db";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
@@ -485,6 +485,27 @@ export default function App() {
         }
       });
 
+    getRedirectResult(workspaceAuth)
+      .then((result) => {
+        if (result) {
+          const cred = GoogleAuthProvider.credentialFromResult(result);
+          if (cred?.accessToken) {
+            setCachedContactsAccessToken(cred.accessToken);
+            setCachedGmailAccessToken(cred.accessToken);
+          }
+          try {
+            const redirectTab = sessionStorage.getItem("smart-finance-redirect-tab");
+            if (redirectTab) {
+              sessionStorage.removeItem("smart-finance-redirect-tab");
+              setTab(redirectTab);
+            }
+          } catch {}
+        }
+      })
+      .catch((err) => {
+        console.warn("Redirección de Workspace Auth no completada:", err?.code || err?.message);
+      });
+
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (!user) {
         clearCachedAccessToken();
@@ -902,24 +923,15 @@ export default function App() {
     }
   }, [authorized, tarjetas]);
 
-  // Sincronización automática (una sola vez por versión de estado de cuenta) de la Tarjeta 6011
+  // Sincronización automática (una sola vez por versión de resumen) de productos Banco Popular
   const tarjeta6011Sincronizada = useRef(false);
   useEffect(() => {
-    if (!authorized || tarjeta6011Sincronizada.current) return;
-    if (!tarjetas || tarjetas.length === 0) return;
-    const pendiente = tarjetas.some((t) => {
-      const u4 = (t.ultimos4 || "").trim();
-      const nom = (t.nombre || "").toLowerCase();
-      const match = u4.includes("6011") || nom.includes("6011") || nom.includes("local");
-      return match && t.syncStatementTag !== "2026-11-14-v2";
-    });
+    if (!authorized || !esPropietario || tarjeta6011Sincronizada.current) return;
     tarjeta6011Sincronizada.current = true;
-    if (pendiente) {
-      sincronizarTarjetaCreditoLocal().catch((err) =>
-        console.error("No se pudo sincronizar saldo de la tarjeta 6011:", err)
-      );
-    }
-  }, [authorized, tarjetas]);
+    sincronizarResumenProductosBancoPopular().catch((err) =>
+      console.error("No se pudieron sincronizar balances de productos:", err)
+    );
+  }, [authorized, esPropietario]);
 
   useEffect(() => {
     if (!authorized) return;

@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { Vault, PiggyBank, LineChart, Briefcase, ArrowRight, Landmark } from "lucide-react";
 import { calcularSaldosCuentas } from "../lib/cuentasSaldo";
+import AumentoPctInline from "./AumentoPctInline.jsx";
 
 const FRECUENCIA_FACTOR = { Semanal: 52 / 12, Quincenal: 2, Mensual: 1, Anual: 1 / 12, Único: 0 };
 
@@ -97,7 +98,15 @@ export default function Finanzas({ cuentas, metasAhorro, fuentesIngreso, movimie
                 }}
               >
                 <span style={{ fontSize: 12.5, minWidth: 0 }}>{c.nombre} <span style={{ color: "var(--ink-soft)" }}>· {c.tipo} · {c.entidadName}</span></span>
-                <span className="despensa-mono" style={{ fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{formatMoney(saldoPorCuenta[c.id] || 0)}</span>
+                <span className="despensa-mono" style={{ fontSize: 13, fontWeight: 600, flexShrink: 0 }}>
+                  {formatMoney(saldoPorCuenta[c.id] || 0)}
+                  <AumentoPctInline
+                    actual={saldoPorCuenta[c.id] || 0}
+                    anterior={c.balanceAnterior}
+                    prefijo="$"
+                    color="var(--sage)"
+                  />
+                </span>
               </button>
             ))}
           </div>
