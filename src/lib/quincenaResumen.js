@@ -3,6 +3,8 @@
 // la tarjeta "Quincena actual" y por la evaluación de cumplimiento de puntos.
 import { rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
+import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
+import { pagadoDePrestamo } from "./endeudamiento";
 
 export function rangoFechasQuincena(year, month, quincena, diasCobro) {
   return rangoFechasQuincenaConfigurado(year, month, quincena, diasCobro);
@@ -33,9 +35,24 @@ export function calcularResumenQuincena({ year, month, quincena, presupuesto, ca
       }
     }
     if (p.frecuenciaCuota === "Personalizado") {
-      for (const c of p.cuotasPersonalizadas || []) {
-        if (!c.fecha || !c.monto) continue;
-        if (c.fecha >= fechaInicio && c.fecha <= fechaFin) presupuestado += Number(c.monto) || 0;
+      const pagadoPers = pagadoDePrestamo(p, movimientos);
+      const pendPers = calcularSaldoPendientePrestamo(p, pagadoPers);
+      const rowsValidas = (p.cuotasPersonalizadas || []).filter((c) => c && c.fecha);
+      const sinMontoCount = rowsValidas.filter((c) => !(Number(c.monto) > 0)).length;
+      const sumExplicit = rowsValidas.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
+      const montoFallback = sinMontoCount > 0 ? Math.max(pendPers - Math.max(sumExplicit - pagadoPers, 0), 0) / sinMontoCount : 0;
+
+      for (const c of rowsValidas) {
+        const montoRow = Number(c.monto) > 0 ? Number(c.monto) : Math.round(montoFallback * 100) / 100;
+        if (montoRow <= 0) continue;
+        if (c.fecha >= fechaInicio && c.fecha <= fechaFin) presupuestado += montoRow;
+      }
+      continue;
+    }
+    if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite) {
+      if (p.fechaLimite >= fechaInicio && p.fechaLimite <= fechaFin) {
+        const pagadoLim = pagadoDePrestamo(p, movimientos);
+        presupuestado += calcularSaldoPendientePrestamo(p, pagadoLim);
       }
       continue;
     }

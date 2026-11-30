@@ -12,6 +12,7 @@ import { obtenerConsejoDelDia } from "../lib/consejosFinancieros";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { fetchInflacionRD } from "../lib/inflacionRD";
 import { diasRestantesProducto, unidadesRestantesProducto, formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
+import { calcularCompromisoPrestamosEndeudamiento, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes } from "../lib/endeudamiento";
 
 const UMBRAL_DIAS = 7;
 
@@ -122,15 +123,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
     if (fuentesIngreso && (prestamos?.length || tarjetas?.length)) {
       const ingresoNeto = ingresoMensualNeto(fuentesIngreso);
       if (ingresoNeto > 0) {
-        let cuotasMensuales = 0;
-        for (const p of prestamos || []) {
-          if (p.estado !== "Activo") continue;
-          // Un préstamo con una sola cuota total no es un pago fijo
-          // recurrente — no debe contar para el índice de endeudamiento.
-          const cuotasTotales = p.frecuenciaCuota === "Personalizado" ? (p.cuotasPersonalizadas || []).length : p.plazoUnidad === "años" ? (p.plazo || 0) * 12 : p.plazo || 0;
-          if (cuotasTotales <= 1) continue;
-          cuotasMensuales += Number(p.cuota) || 0;
-        }
+        let cuotasMensuales = calcularCompromisoPrestamosEndeudamiento(prestamos, movimientos).total;
         for (const t of tarjetas || []) {
           if (t.estado !== "Activa" || (t.tipoTarjeta || "Crédito") !== "Crédito") continue;
           if (t.saldoActual > 0) cuotasMensuales += Number(t.pagoMinimo) || 0;
@@ -244,7 +237,43 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
     }
 
     for (const p of prestamos) {
-      if (p.estado !== "Activo" || !p.fechaInicio) continue;
+      if (p.estado !== "Activo" && p.estado !== "En mora") continue;
+      if (p.frecuenciaCuota === "Personalizado") {
+        const pagado = pagadoDePrestamo(p, movimientos);
+        const pendientes = resolverCuotasPersonalizadasPendientes(p, pagado);
+        for (const c of pendientes) {
+          const dias = diasHastaFecha(c.fecha);
+          if (dias != null && dias <= UMBRAL_DIAS) {
+            list.push({
+              id: `p-${p.id}-${c.fecha}`,
+              icon: Landmark,
+              titulo: `Cuota préstamo ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
+              subtitulo: `Vence ${c.fecha.split("-").reverse().join("/")} · RD$ ${Number(c.monto || 0).toLocaleString("es", { minimumFractionDigits: 2 })}`,
+              dias,
+              tab: "prestamos",
+            });
+          }
+        }
+        continue;
+      }
+      if (p.frecuenciaCuota === "Fecha límite" || p.fechaLimite) {
+        const fechaLim = p.fechaLimite;
+        if (fechaLim) {
+          const dias = diasHastaFecha(fechaLim);
+          if (dias != null && dias <= UMBRAL_DIAS) {
+            list.push({
+              id: `p-${p.id}-lim`,
+              icon: Landmark,
+              titulo: `Vence préstamo ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
+              subtitulo: `Fecha límite ${fechaLim.split("-").reverse().join("/")}`,
+              dias,
+              tab: "prestamos",
+            });
+          }
+          continue;
+        }
+      }
+      if (!p.fechaInicio) continue;
       const diaPago = parseInt(p.fechaInicio.split("-")[2], 10);
       if (!diaPago) continue;
       if (yaPagadoEsteMes(movimientos, "Pago de préstamo", "prestamoId", p.id, today)) continue;

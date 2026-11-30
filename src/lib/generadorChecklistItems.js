@@ -5,6 +5,8 @@ import { consumoPresupuesto } from "./presupuestoConsumo";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import { clasificarFecha } from "./quincenaConfig";
+import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
+import { pagadoDePrestamo } from "./endeudamiento";
 
 const MES_NOMBRES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -355,8 +357,16 @@ export function generarItemsPeriodo({
         ...(p.cuotasPersonalizadasOverrides || {}),
         ...(overridesLocales[p.id]?.personalizadas || {}),
       };
-      for (const c of p.cuotasPersonalizadas || []) {
-        if (!c.fecha || !c.monto) continue;
+      const pagadoPers = pagadoDePrestamo(p, movimientos);
+      const pendPers = calcularSaldoPendientePrestamo(p, pagadoPers);
+      const rowsValidas = (p.cuotasPersonalizadas || []).filter((c) => c && c.fecha);
+      const sinMontoCount = rowsValidas.filter((c) => !(Number(c.monto) > 0)).length;
+      const sumExplicit = rowsValidas.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
+      const montoFallback = sinMontoCount > 0 ? Math.max(pendPers - Math.max(sumExplicit - pagadoPers, 0), 0) / sinMontoCount : 0;
+
+      for (const c of rowsValidas) {
+        const montoRow = Number(c.monto) > 0 ? Number(c.monto) : Math.round(montoFallback * 100) / 100;
+        if (montoRow <= 0) continue;
         const overrideFecha = fechasOverride[c.fecha];
         const fechaEfectiva = typeof overrideFecha === "string" ? overrideFecha : overrideFecha?.fecha || c.fecha;
         const [cy, cm, cd] = fechaEfectiva.split("-").map(Number);
@@ -368,7 +378,7 @@ export function generarItemsPeriodo({
           nombre: overrideFecha
             ? `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (movida desde ${c.fecha.split("-").reverse().slice(0, 2).join("/")})`
             : `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (${c.fecha.split("-").reverse().slice(0, 2).join("/")})`,
-          monto: c.monto,
+          monto: montoRow,
           icon: Landmark,
           metodoDefault: p.metodoPago || "Transferencia",
           esPrestamo: true,
@@ -389,6 +399,43 @@ export function generarItemsPeriodo({
           tieneOverride: !!overrideFecha,
           cuotaPersonalizada: true,
         });
+      }
+      continue;
+    }
+
+    if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite) {
+      const [cy, cm, cd] = p.fechaLimite.split("-").map(Number);
+      if (cy === periodo.year && cm === periodo.month) {
+        const q = cd && cd >= 15 ? "Q2" : "Q1";
+        if (q === periodo.quincena) {
+          const pagadoLim = pagadoDePrestamo(p, movimientos);
+          const montoLim = calcularSaldoPendientePrestamo(p, pagadoLim);
+          if (montoLim > 0 || saldado) {
+            list.push({
+              key: `prestamo-${p.id}-limite`,
+              nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (vence ${p.fechaLimite.split("-").reverse().slice(0, 2).join("/")})`,
+              monto: montoLim > 0 ? montoLim : Number(p.montoAprobado) || 0,
+              icon: Landmark,
+              metodoDefault: p.metodoPago || "Transferencia",
+              esPrestamo: true,
+              prestamo: p,
+              esPrioridadDeuda: idPrioridadDeuda === `prestamo-${p.id}`,
+              prestamoId: p.id,
+              prestamoNumero: p.numero,
+              fechaCuota: p.fechaLimite,
+              diaCuota: Number(p.fechaLimite.slice(-2)),
+              entidadId: p.entidadId || "",
+              entidadName: p.entidadName || "",
+              cuentaDestinoNumero: p.cuentaDestinoNumero || "",
+              cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
+              cuentaDestinoBanco: p.cuentaDestinoBanco || (p.entidadName || ""),
+              cuentaDestinoTipo: p.cuentaDestinoTipo || "",
+              bloqueadoPagado: saldado,
+              origenKey: null,
+              tieneOverride: false,
+            });
+          }
+        }
       }
       continue;
     }

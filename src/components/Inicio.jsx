@@ -17,6 +17,7 @@ import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
+import { calcularCompromisoPrestamosEndeudamiento } from "../lib/endeudamiento";
 
 function formatDateDisplay(dateStr) {
   if (!dateStr) return "";
@@ -4728,23 +4729,6 @@ export default function Inicio({
     saveInicioOrden(modulosDisponibles);
   };
 
-  const cuotaPrestamos = useMemo(
-    () =>
-      prestamos
-        .filter((p) => {
-          if (p.estado !== "Activo") return false;
-          const cuotasTotales = p.frecuenciaCuota === "Personalizado" ? (p.cuotasPersonalizadas || []).length : p.plazoUnidad === "años" ? (p.plazo || 0) * 12 : p.plazo || 0;
-          return cuotasTotales > 1;
-        })
-        .reduce((s, p) => s + (Number(p.cuota) || 0), 0),
-    [prestamos]
-  );
-
-  const pagoTarjetas = useMemo(
-    () => tarjetas.filter((t) => t.estado === "Activa").reduce((s, t) => s + (Number(t.pagoMinimo) || 0), 0),
-    [tarjetas]
-  );
-
   // Tasa de cambio (de la misma caché que usa la tarjeta de Dólar), solo para
   // convertir saldos en USD a pesos en el KPI de deuda total. No dispara una
   // consulta nueva a la API — usa lo que ya haya en caché.
@@ -4755,6 +4739,25 @@ export default function Inicio({
     }, () => {});
     return () => unsub();
   }, []);
+
+  const cuotaPrestamos = useMemo(
+    () => calcularCompromisoPrestamosEndeudamiento(prestamos, movimientos).total,
+    [prestamos, movimientos]
+  );
+
+  const pagoTarjetas = useMemo(
+    () =>
+      tarjetas
+        .filter((t) => t.estado === "Activa")
+        .reduce((s, t) => {
+          let min = Number(t.pagoMinimo) || 0;
+          if (t.tieneMonedaSecundaria && t.pagoMinimoUSD && tipoCambioUSD) {
+            min += Number(t.pagoMinimoUSD) * tipoCambioUSD;
+          }
+          return s + min;
+        }, 0),
+    [tarjetas, tipoCambioUSD]
+  );
 
   const deudaTotalTarjetas = useMemo(() => {
     return tarjetas
@@ -4825,8 +4828,8 @@ export default function Inicio({
     <div className="despensa-dashboard-card" style={{ padding: "1.35rem", textAlign: "center", position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
       <div>
         <InfoTooltip>
-          (Cuotas de préstamos activos + pago mínimo de tarjetas activas) ÷ ingreso mensual estimado.
-          Saludable por debajo del 35-40%. No incluye membresías ni gastos variables.
+          (Cuotas de préstamos activos, fechas específicas / fecha límite + pago mínimo de tarjetas activas) ÷ ingreso mensual neto.
+          Saludable por debajo del 35%. No incluye membresías ni gastos variables.
         </InfoTooltip>
         <div className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Nivel de endeudamiento</div>
 

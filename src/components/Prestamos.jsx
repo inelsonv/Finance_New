@@ -17,6 +17,7 @@ import {
 } from "../lib/prestamoDivision";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
+import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 
 const PLAZO_UNIDADES = ["meses", "años"];
 const TIPOS_PRESTAMO = ["Vehículo", "Hipotecario / Vivienda", "Personal", "Estudiantil", "Consolidación de deuda", "Negocio", "Otro"];
@@ -50,9 +51,8 @@ function nextNumero(prestamos) {
 
 function normalizarCuotas(lista) {
   return (lista || [])
-    .filter((c) => c.fecha && c.monto)
-    .map((c) => ({ fecha: c.fecha, monto: parseFloat(c.monto) || 0 }))
-    .filter((c) => c.monto > 0);
+    .filter((c) => c && c.fecha)
+    .map((c) => ({ fecha: c.fecha, monto: Math.max(parseFloat(c.monto) || 0, 0) }));
 }
 
 export function obtenerInfoCuotasPrestamo(p, movimientos) {
@@ -73,6 +73,8 @@ export function obtenerInfoCuotasPrestamo(p, movimientos) {
   let totalCuotas = null;
   if (p.frecuenciaCuota === "Personalizado") {
     totalCuotas = (p.cuotasPersonalizadas || []).length;
+  } else if (p.frecuenciaCuota === "Fecha límite") {
+    totalCuotas = 1;
   } else if (p.plazo) {
     totalCuotas = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
   }
@@ -1110,6 +1112,7 @@ const emptyForm = (numero, cuentas = []) => {
     saldoActual: "",
     montoMinimoRetiro: "",
     frecuenciaCuota: "Mensual",
+    fechaLimite: "",
     cuotasPersonalizadas: [],
     metodoPago: "Transferencia",
     cuentaDestinoModo: esPT01 ? "tercero" : (cuentas.length > 0 ? "propia" : "tercero"),
@@ -1257,20 +1260,18 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   const prestamosVisibles = useMemo(() => {
     if (!soloCuotasEndeudamiento) return prestamosActivos;
     return prestamosActivos.filter((p) => {
-      if (p.estado !== "Activo") return false;
-      const cuotasTotales =
-        p.frecuenciaCuota === "Personalizado"
-          ? (p.cuotasPersonalizadas || []).length
-          : p.plazoUnidad === "años"
-          ? (p.plazo || 0) * 12
-          : p.plazo || 0;
-      return cuotasTotales > 1 && (Number(p.cuota) || 0) > 0;
+      const comp = evaluarCompromisoMensualPrestamo(p, pagadoDePrestamo(p, movimientos));
+      return comp.incluido && comp.montoMensual > 0;
     });
-  }, [prestamosActivos, soloCuotasEndeudamiento]);
+  }, [prestamosActivos, soloCuotasEndeudamiento, movimientos]);
 
   const totalCuotasEndeudamiento = useMemo(
-    () => prestamosVisibles.reduce((s, p) => s + (Number(p.cuota) || 0), 0),
-    [prestamosVisibles]
+    () =>
+      prestamosVisibles.reduce((s, p) => {
+        const comp = evaluarCompromisoMensualPrestamo(p, pagadoDePrestamo(p, movimientos));
+        return s + (comp.montoMensual || 0);
+      }, 0),
+    [prestamosVisibles, movimientos]
   );
 
   const enfocarPrestamoEnLista = (id) => {
@@ -1331,6 +1332,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       notas: p.notas || "",
       notificarWhatsapp: !!p.notificarWhatsapp,
       frecuenciaCuota: p.frecuenciaCuota || "Mensual",
+      fechaLimite: p.fechaLimite || "",
       metodoPago: p.metodoPago || "Transferencia",
       cuentaDestinoModo: p.cuentaDestinoModo || (p.cuentaDestinoId ? "propia" : "tercero"),
       cuentaDestinoId: p.cuentaDestinoId || "",
@@ -1411,7 +1413,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         plazo: Number.isFinite(plazo) ? plazo : null,
         plazoUnidad: editForm.plazoUnidad,
         tasaInteres: Number.isFinite(tasa) ? tasa : null,
-        cuota: Number.isFinite(cuota) ? cuota : null,
+        cuota: editForm.frecuenciaCuota === "Mensual" && Number.isFinite(cuota) ? cuota : null,
         dividirEnQuincenas: dividir,
         cuotaQ1: dividir ? cuotaQ1 : null,
         cuotaQ2: dividir ? cuotaQ2 : null,
@@ -1426,6 +1428,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         notas: editForm.notas.trim(),
         notificarWhatsapp: editForm.notificarWhatsapp,
         frecuenciaCuota: editForm.frecuenciaCuota,
+        fechaLimite: editForm.frecuenciaCuota === "Fecha límite" ? (editForm.fechaLimite || null) : null,
         metodoPago: editForm.metodoPago || "Transferencia",
         cuentaDestinoModo: modoEdit,
         cuentaDestinoId: editForm.cuentaDestinoId || null,
@@ -1673,7 +1676,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         plazo: Number.isFinite(plazo) ? plazo : null,
         plazoUnidad: form.plazoUnidad,
         tasaInteres: Number.isFinite(tasa) ? tasa : null,
-        cuota: Number.isFinite(cuota) ? cuota : null,
+        cuota: form.frecuenciaCuota === "Mensual" && Number.isFinite(cuota) ? cuota : null,
         dividirEnQuincenas: dividir,
         cuotaQ1: dividir ? cuotaQ1 : null,
         cuotaQ2: dividir ? cuotaQ2 : null,
@@ -1688,6 +1691,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         notas: form.notas.trim(),
         notificarWhatsapp: form.notificarWhatsapp,
         frecuenciaCuota: form.frecuenciaCuota,
+        fechaLimite: form.frecuenciaCuota === "Fecha límite" ? (form.fechaLimite || null) : null,
         metodoPago: form.metodoPago || "Transferencia",
         cuentaDestinoModo: modo,
         cuentaDestinoId: modo === "propia" ? form.cuentaDestinoId : (form.cuentaDestinoId || null),
@@ -1886,6 +1890,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         >
           <option value="Mensual">Cuota mensual fija (se calcula sola cada mes)</option>
           <option value="Personalizado">Fechas específicas (cuotas irregulares)</option>
+          <option value="Fecha límite">Sin cuota fija (pago al vencimiento / fecha límite)</option>
         </select>
       </div>
 
@@ -1923,10 +1928,22 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             onChangeAnio={(val) => setEditForm((prev) => ({ ...prev, anioDivision: val }))}
           />
         </div>
+      ) : editForm.frecuenciaCuota === "Fecha límite" ? (
+        <div style={{ marginBottom: 8 }}>
+          <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
+            Fecha límite de pago (sin cuota mensual fija):
+          </div>
+          <input
+            type="date"
+            value={editForm.fechaLimite}
+            onChange={(e) => setEditForm({ ...editForm, fechaLimite: e.target.value })}
+            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+          />
+        </div>
       ) : (
         <div style={{ marginBottom: 8 }}>
           <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 6 }}>
-            Agrega cada cuota con su fecha y monto exactos:
+            Agrega cada fecha límite (si aún no tienes monto por cuota, déjalo vacío y se repartirá del pendiente):
           </div>
           {editForm.cuotasPersonalizadas.map((c, idx) => (
             <div key={idx} style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
@@ -2503,6 +2520,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             >
               <option value="Mensual">Cuota mensual fija (se calcula sola cada mes)</option>
               <option value="Personalizado">Fechas específicas (cuotas irregulares)</option>
+              <option value="Fecha límite">Sin cuota fija (pago al vencimiento / fecha límite)</option>
             </select>
           </div>
 
@@ -2540,10 +2558,22 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                 onChangeAnio={(val) => setForm((prev) => ({ ...prev, anioDivision: val }))}
               />
             </div>
+          ) : form.frecuenciaCuota === "Fecha límite" ? (
+            <div style={{ marginBottom: 8 }}>
+              <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
+                Fecha límite de pago (sin cuota mensual fija):
+              </div>
+              <input
+                type="date"
+                value={form.fechaLimite}
+                onChange={(e) => setForm({ ...form, fechaLimite: e.target.value })}
+                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+              />
+            </div>
           ) : (
             <div style={{ marginBottom: 8 }}>
               <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 6 }}>
-                Agrega cada cuota con su fecha y monto exactos:
+                Agrega cada fecha límite (si aún no tienes monto por cuota, déjalo vacío y se repartirá del pendiente):
               </div>
               {form.cuotasPersonalizadas.map((c, idx) => (
                 <div key={idx} style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "center" }}>
@@ -2681,34 +2711,40 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
           </div>
           {prestamosVisibles.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {prestamosVisibles.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => enfocarPrestamoEnLista(p.id)}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 6,
-                    padding: "6px 10px",
-                    minHeight: 34,
-                    maxWidth: "100%",
-                    borderRadius: 8,
-                    border: "1px solid var(--line)",
-                    background: "var(--paper)",
-                    color: "var(--ink)",
-                    fontSize: 11.5,
-                    cursor: "pointer",
-                    touchAction: "manipulation",
-                    textAlign: "left",
-                  }}
-                >
-                  <strong className="despensa-mono" style={{ color: "var(--stamp)" }}>{p.numero}</strong>
-                  <span style={{ overflowWrap: "anywhere" }}>{p.entidadName || p.tipo || "Préstamo"}</span>
-                  <span className="despensa-mono" style={{ fontWeight: 700 }}>{formatMoney(Number(p.cuota) || 0)}</span>
-                </button>
-              ))}
+              {prestamosVisibles.map((p) => {
+                const comp = evaluarCompromisoMensualPrestamo(p, pagadoDePrestamo(p, movimientos));
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => enfocarPrestamoEnLista(p.id)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 6,
+                      padding: "6px 10px",
+                      minHeight: 34,
+                      maxWidth: "100%",
+                      borderRadius: 8,
+                      border: "1px solid var(--line)",
+                      background: "var(--paper)",
+                      color: "var(--ink)",
+                      fontSize: 11.5,
+                      cursor: "pointer",
+                      touchAction: "manipulation",
+                      textAlign: "left",
+                    }}
+                  >
+                    <strong className="despensa-mono" style={{ color: "var(--stamp)" }}>{p.numero}</strong>
+                    <span style={{ overflowWrap: "anywhere" }}>{p.entidadName || p.tipo || "Préstamo"}</span>
+                    {comp.etiqueta && comp.tipoCompromiso !== "mensual" && (
+                      <span style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>({comp.etiqueta})</span>
+                    )}
+                    <span className="despensa-mono" style={{ fontWeight: 700 }}>{formatMoney(comp.montoMensual)}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -2717,7 +2753,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       {prestamosVisibles.length === 0 ? (
         <div style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
           {soloCuotasEndeudamiento
-            ? "No tienes préstamos activos de múltiples cuotas que conformen el cálculo de endeudamiento."
+            ? "No tienes préstamos activos con compromiso mensual en Nivel de endeudamiento."
             : prestamos.length === 0
             ? "Todavía no registraste ningún préstamo."
             : "No tienes préstamos activos — revisa el histórico abajo."}
@@ -2767,16 +2803,25 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               label: "Cuota",
               align: "right",
               mono: true,
-              render: (p) => (
-                <div>
-                  <div style={{ fontWeight: 600 }}>{p.cuota != null ? formatMoney(p.cuota) : "—"}</div>
-                  {p.dividirEnQuincenas && p.cuota != null && (
-                    <div style={{ fontSize: 10, color: "var(--sage)", fontWeight: 600 }}>
-                      Q1/Q2
-                    </div>
-                  )}
-                </div>
-              ),
+              render: (p) => {
+                const comp = evaluarCompromisoMensualPrestamo(p, pagadoPorPrestamo[p.id] || 0);
+                const mostrarMonto = p.cuota != null ? p.cuota : (comp.incluido ? comp.montoMensual : null);
+                return (
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{mostrarMonto != null ? formatMoney(mostrarMonto) : "—"}</div>
+                    {p.dividirEnQuincenas && p.cuota != null && (
+                      <div style={{ fontSize: 10, color: "var(--sage)", fontWeight: 600 }}>
+                        Q1/Q2
+                      </div>
+                    )}
+                    {p.cuota == null && comp.incluido && comp.etiqueta && (
+                      <div style={{ fontSize: 10, color: "var(--ink-soft)", fontFamily: "inherit", fontWeight: 500 }}>
+                        {comp.etiqueta}
+                      </div>
+                    )}
+                  </div>
+                );
+              },
             },
             {
               key: "pagado",
@@ -3041,10 +3086,23 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                       <>
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(95px, 1fr))", gap: 8, alignItems: "center" }}>
                           <div>
-                            <div style={{ fontSize: 9.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Cuota mensual</div>
-                            <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", marginTop: 1 }}>
-                              {p.cuota != null ? formatMoney(p.cuota) : "—"}
-                            </div>
+                            <div style={{ fontSize: 9.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Cuota / Compromiso</div>
+                            {(() => {
+                              const compMov = evaluarCompromisoMensualPrestamo(p, pagado);
+                              const mostrarMonto = p.cuota != null ? p.cuota : (compMov.incluido ? compMov.montoMensual : null);
+                              return (
+                                <>
+                                  <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", marginTop: 1 }}>
+                                    {mostrarMonto != null ? formatMoney(mostrarMonto) : "—"}
+                                  </div>
+                                  {p.cuota == null && compMov.incluido && compMov.etiqueta && (
+                                    <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1 }}>
+                                      {compMov.etiqueta}
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                             {p.dividirEnQuincenas && p.cuota != null && (
                               <>
                                 <div style={{ fontSize: 10, color: "var(--sage)", fontWeight: 600, marginTop: 2 }}>

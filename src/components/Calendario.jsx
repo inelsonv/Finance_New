@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, User, MapPin, Clock, ChevronLeft, ChevronRight, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles } from "lucide-react";
+import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, User, MapPin, Clock, ChevronLeft, ChevronRight, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
 import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { pagadoDePrestamo, resolverCuotasPersonalizadasPendientes } from "../lib/endeudamiento";
 
 const TIPOS = [
   "Cita médica",
@@ -39,6 +40,7 @@ const TIPO_ICONS = {
   "Mantenimiento de vehículo": Wrench,
   Vacaciones: Plane,
   Tarjeta: CreditCard,
+  "Préstamo": Landmark,
   Cumpleaños: Cake,
   Trabajo: Briefcase,
   Personal: User,
@@ -441,15 +443,49 @@ export default function Calendario({
     return sinteticos;
   }, [membresias]);
 
+  // Convierte las fechas límite y cuotas personalizadas de préstamos activos en eventos del calendario
+  const eventosPrestamos = useMemo(() => {
+    const sinteticos = [];
+    for (const p of prestamos || []) {
+      if (p.estado !== "Activo" && p.estado !== "En mora") continue;
+      if (p.frecuenciaCuota === "Personalizado") {
+        const pagado = pagadoDePrestamo(p, movimientos);
+        const pendientes = resolverCuotasPersonalizadasPendientes(p, pagado);
+        for (const c of pendientes) {
+          sinteticos.push({
+            id: `prestamo-cuota-${p.id}-${c.fecha}`,
+            titulo: `Cuota ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
+            tipo: "Préstamo",
+            fecha: c.fecha,
+            estado: "Pendiente",
+            notas: `Cuota programada (${formatMoney(c.monto)}) — gestiónalo en Préstamos`,
+            esPrestamoSintetico: true,
+          });
+        }
+      } else if (p.fechaLimite) {
+        sinteticos.push({
+          id: `prestamo-lim-${p.id}`,
+          titulo: `Vence ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
+          tipo: "Préstamo",
+          fecha: p.fechaLimite,
+          estado: "Pendiente",
+          notas: "Fecha límite de pago — gestiónalo en Préstamos",
+          esPrestamoSintetico: true,
+        });
+      }
+    }
+    return sinteticos;
+  }, [prestamos, movimientos]);
+
   const eventosPorFecha = useMemo(() => {
     const map = {};
-    for (const e of [...eventos, ...eventosVacaciones, ...eventosTarjetas, ...eventosMembresias]) {
+    for (const e of [...eventos, ...eventosVacaciones, ...eventosTarjetas, ...eventosMembresias, ...eventosPrestamos]) {
       if (!e.fecha) continue;
       if (!map[e.fecha]) map[e.fecha] = [];
       map[e.fecha].push(e);
     }
     return map;
-  }, [eventos, eventosVacaciones, eventosTarjetas, eventosMembresias]);
+  }, [eventos, eventosVacaciones, eventosTarjetas, eventosMembresias, eventosPrestamos]);
 
   const grilla = useMemo(() => construirGrilla(viewDate), [viewDate]);
 

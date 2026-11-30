@@ -657,7 +657,10 @@ export async function addMovimiento({
           let totalAPagar = 0;
           let meses = 0;
           if (p.frecuenciaCuota === "Personalizado") {
-            totalAPagar = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
+            const sumPers = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
+            totalAPagar = sumPers > 0 ? sumPers : (Number(p.saldoActual ?? p.montoAprobado) || 0);
+          } else if (p.frecuenciaCuota === "Fecha límite") {
+            totalAPagar = Number(p.saldoActual ?? p.montoAprobado) || 0;
           } else {
             meses = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
             totalAPagar = (Number(p.cuota) || 0) * meses;
@@ -2034,7 +2037,10 @@ export async function recalcularEstadoPrestamo(prestamoId) {
 
   let totalAPagar = 0;
   if (p.frecuenciaCuota === "Personalizado") {
-    totalAPagar = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
+    const sumPers = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
+    totalAPagar = sumPers > 0 ? sumPers : (Number(p.saldoActual ?? p.montoAprobado) || 0);
+  } else if (p.frecuenciaCuota === "Fecha límite") {
+    totalAPagar = Number(p.saldoActual ?? p.montoAprobado) || 0;
   } else {
     const meses = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
     totalAPagar = (Number(p.cuota) || 0) * meses;
@@ -2119,6 +2125,7 @@ export async function addPrestamo({
   saldoActual,
   montoMinimoRetiro,
   frecuenciaCuota,
+  fechaLimite,
   cuotasPersonalizadas,
   metodoPago,
   cuentaDestinoModo,
@@ -2160,6 +2167,7 @@ export async function addPrestamo({
     notas: notas || "",
     notificarWhatsapp: !!notificarWhatsapp,
     frecuenciaCuota: frecuenciaCuota || "Mensual",
+    fechaLimite: fechaLimite || null,
     cuotasPersonalizadas: cuotasPersonalizadas || [],
     dividirEnQuincenas: !!dividirEnQuincenas,
     cuotaQ1: cuotaQ1 != null ? Number(cuotaQ1) : null,

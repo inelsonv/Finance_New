@@ -29,6 +29,8 @@ import { esCuotaDivididaEnMes, describirEscenarioDivision } from "../lib/prestam
 import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { IconoSuperior } from "./CategoriaGasto.jsx";
+import { calcularCompromisoPrestamosEndeudamiento, pagadoDePrestamo } from "../lib/endeudamiento";
+import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const QUINCENAS = ["Q1", "Q2"];
@@ -903,8 +905,9 @@ export default function PresupuestoAnual({
   const prestamosActivos = useMemo(
     () =>
       (prestamos || []).filter((p) => {
-        if (p.estado !== "Activo") return false;
+        if (p.estado !== "Activo" && p.estado !== "En mora") return false;
         if (p.frecuenciaCuota === "Personalizado") return (p.cuotasPersonalizadas || []).length > 0;
+        if (p.frecuenciaCuota === "Fecha límite") return !!p.fechaLimite;
         return p.fechaInicio && p.cuota && p.plazo;
       }),
     [prestamos]
@@ -1146,17 +1149,40 @@ export default function PresupuestoAnual({
 
   const getCeldaPrestamoBase = (prestamo, mes, quincena) => {
     if (prestamo.frecuenciaCuota === "Personalizado") {
+      const pagadoPers = pagadoDePrestamo(prestamo, movimientos);
+      const pendPers = calcularSaldoPendientePrestamo(prestamo, pagadoPers);
+      const rowsValidas = (prestamo.cuotasPersonalizadas || []).filter((c) => c && typeof c.fecha === "string" && c.fecha);
+      const sinMontoCount = rowsValidas.filter((c) => !(Number(c.monto) > 0)).length;
+      const sumExplicit = rowsValidas.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
+      const montoFallback = sinMontoCount > 0 ? Math.max(pendPers - Math.max(sumExplicit - pagadoPers, 0), 0) / sinMontoCount : 0;
+
       let total = 0;
-      for (const c of prestamo.cuotasPersonalizadas || []) {
-        if (!c || !c.fecha || typeof c.fecha !== "string") continue;
+      for (const c of rowsValidas) {
         const parts = c.fecha.split("-").map(Number);
         if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) continue;
         const [cy, cm, cd] = parts;
         if (cy !== year || cm !== mes) continue;
         const q = cd && cd >= 15 ? "Q2" : "Q1";
-        if (q === quincena) total += Number(c.monto) || 0;
+        if (q === quincena) {
+          total += Number(c.monto) > 0 ? Number(c.monto) : Math.round(montoFallback * 100) / 100;
+        }
       }
       return total;
+    }
+
+    if (prestamo.frecuenciaCuota === "Fecha límite" && prestamo.fechaLimite && typeof prestamo.fechaLimite === "string") {
+      const parts = prestamo.fechaLimite.split("-").map(Number);
+      if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+        const [cy, cm, cd] = parts;
+        if (cy === year && cm === mes) {
+          const q = cd && cd >= 15 ? "Q2" : "Q1";
+          if (q === quincena) {
+            const pagadoLim = pagadoDePrestamo(prestamo, movimientos);
+            return calcularSaldoPendientePrestamo(prestamo, pagadoLim);
+          }
+        }
+      }
+      return 0;
     }
 
     // Igual que en el Checklist de pagos: una cuota puede haberse movido
@@ -1257,15 +1283,8 @@ export default function PresupuestoAnual({
   // Nivel de endeudamiento: % del ingreso mensual comprometido en cuotas de
   // préstamos + pagos mínimos de tarjetas (misma fórmula que el indicador de Inicio).
   const cuotaPrestamosMensual = useMemo(
-    () =>
-      (prestamos || [])
-        .filter((p) => {
-          if (p.estado !== "Activo") return false;
-          const cuotasTotales = p.frecuenciaCuota === "Personalizado" ? (p.cuotasPersonalizadas || []).length : p.plazoUnidad === "años" ? (p.plazo || 0) * 12 : p.plazo || 0;
-          return cuotasTotales > 1;
-        })
-        .reduce((s, p) => s + (Number(p.cuota) || 0), 0),
-    [prestamos]
+    () => calcularCompromisoPrestamosEndeudamiento(prestamos, movimientos).total,
+    [prestamos, movimientos]
   );
   const pagoTarjetasMensual = useMemo(
     () => (tarjetas || []).filter((t) => t.estado === "Activa").reduce((s, t) => s + (Number(t.pagoMinimo) || 0), 0),

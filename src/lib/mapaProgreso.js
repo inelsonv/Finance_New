@@ -1,4 +1,6 @@
 import { calcularRacha } from "./racha";
+import { calcularCompromisoPrestamosEndeudamiento } from "./endeudamiento";
+import { ingresoMensualNeto } from "./deduccionesLey";
 
 // Define los 6 "mundos" del mapa de progreso y sus niveles — cada nivel es
 // una función que, dados los datos reales de la app, devuelve true/false
@@ -24,14 +26,11 @@ export function calcularMapaProgreso(datos) {
 
   const pagosPrestamo = movimientos.filter((m) => m.category === "Pago de préstamo");
 
-  let cuotasMensuales = 0;
-  for (const p of prestamos) {
-    if (p.estado === "Activo") cuotasMensuales += Number(p.cuota) || 0;
-  }
+  let cuotasMensuales = calcularCompromisoPrestamosEndeudamiento(prestamos, movimientos).total;
   for (const t of tarjetas) {
     if (t.estado === "Activa" && t.saldoActual > 0) cuotasMensuales += Number(t.pagoMinimo) || 0;
   }
-  const ingresoAprox = fuentesIngreso.reduce((s, f) => s + (Number(f.montoEsperado) || 0), 0);
+  const ingresoAprox = ingresoMensualNeto(fuentesIngreso);
   const nivelEndeudamiento = ingresoAprox > 0 ? cuotasMensuales / ingresoAprox : 0;
 
   const deudaTotalPendiente =

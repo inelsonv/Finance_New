@@ -52,6 +52,7 @@ import { SkeletonChat } from "./Skeleton";
 import AgenteAvatar from "./AgenteAvatar.jsx";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 
 const SUGERENCIAS = [
   "🚨 ¿Cuál es mi plan de choque para salir de deudas y sobregiro?",
@@ -1796,41 +1797,23 @@ function TarjetaPlanDeudasChat({ tarjetas = [], prestamos = [], onNavigate, onCl
 function construirDetalleEndeudamiento({ prestamos = [], tarjetas = [], fuentesIngreso = [], movimientos = [], tipoCambio = null, enfoque = "nivel" }) {
   const ingresoMensual = ingresoMensualNeto(fuentesIngreso);
 
-  const pagadoMap = {};
-  for (const p of prestamos) {
-    pagadoMap[p.id] = (movimientos || [])
-      .filter(
-        (m) =>
-          m.category === "Pago de préstamo" &&
-          (m.prestamoId === p.id || (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero))
-      )
-      .reduce((s, m) => s + (Number(m.amount) || 0), 0);
-  }
-
   const prestamosDetalle = (prestamos || [])
-    .filter((p) => {
-      if (p.estado !== "Activo") return false;
-      const cuotasTotales =
-        p.frecuenciaCuota === "Personalizado"
-          ? (p.cuotasPersonalizadas || []).length
-          : p.plazoUnidad === "años"
-          ? (p.plazo || 0) * 12
-          : p.plazo || 0;
-      return cuotasTotales > 1 && (Number(p.cuota) || 0) > 0;
-    })
     .map((p) => {
-      const pagado = pagadoMap[p.id] || 0;
-      const pendiente = Math.max((Number(p.montoAprobado) || 0) - pagado, 0);
+      const pagado = pagadoDePrestamo(p, movimientos);
+      const comp = evaluarCompromisoMensualPrestamo(p, pagado);
+      if (!comp.incluido || comp.montoMensual <= 0) return null;
       return {
         id: p.id,
         numero: p.numero || "Préstamo",
         entidadName: p.entidadName || p.tipo || "Entidad",
         tipo: p.tipo || "",
-        cuota: Number(p.cuota) || 0,
-        pendiente,
+        cuota: comp.montoMensual,
+        etiqueta: comp.etiqueta,
+        pendiente: comp.pendiente,
         tasaInteres: p.tasaInteres,
       };
-    });
+    })
+    .filter(Boolean);
 
   const cuotaPrestamos = prestamosDetalle.reduce((s, p) => s + p.cuota, 0);
 
@@ -1839,7 +1822,9 @@ function construirDetalleEndeudamiento({ prestamos = [], tarjetas = [], fuentesI
     const saldoRD = Number(t.saldoActual) || 0;
     const limiteRD = Number(t.limiteCredito ?? t.limite) || 0;
     const saldoUSD = t.tieneMonedaSecundaria && t.saldoActualUSD ? Number(t.saldoActualUSD) : 0;
-    const pagoMinRD = Number(t.pagoMinimo) || 0;
+    const pagoMinRD =
+      (Number(t.pagoMinimo) || 0) +
+      (t.tieneMonedaSecundaria && t.pagoMinimoUSD && tipoCambio ? Number(t.pagoMinimoUSD) * tipoCambio : 0);
     const deudaEqRD = saldoRD + (saldoUSD && tipoCambio ? saldoUSD * tipoCambio : 0);
     return {
       id: t.id,
@@ -1952,7 +1937,7 @@ function TarjetaDetalleEndeudamientoChat({ data, onNavigate, onClose }) {
       {/* Desglose de cuotas de préstamos */}
       <div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, fontWeight: 700, color: "var(--ink)", marginBottom: 5 }}>
-          <span>Préstamos en cuotas mensuales ({data.prestamosDetalle?.length || 0})</span>
+          <span>Compromiso en préstamos ({data.prestamosDetalle?.length || 0})</span>
           <span className="despensa-mono" style={{ color: "var(--stamp)" }}>{fmt(data.cuotaPrestamos)}/mes</span>
         </div>
         {data.prestamosDetalle?.length > 0 ? (
@@ -1977,18 +1962,19 @@ function TarjetaDetalleEndeudamientoChat({ data, onNavigate, onClose }) {
                     <span className="despensa-mono" style={{ color: "var(--stamp)" }}>{p.numero}</span> · {p.entidadName}
                   </div>
                   <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
-                    Falta por pagar: <span className="despensa-mono">{fmt(p.pendiente)}</span>
+                    {p.etiqueta ? `${p.etiqueta} · ` : ""}
+                    Falta: <span className="despensa-mono">{fmt(p.pendiente)}</span>
                     {p.tasaInteres ? ` · Tasa ${p.tasaInteres}%` : ""}
                   </div>
                 </div>
                 <div className="despensa-mono" style={{ fontWeight: 700, color: "var(--stamp)", whiteSpace: "nowrap" }}>
-                  {fmt(p.cuota)}/mes
+                  {fmt(p.cuota)}
                 </div>
               </div>
             ))}
           </div>
         ) : (
-          <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>No hay préstamos recurrentes activos sumando cuota.</div>
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>No hay préstamos activos con compromiso mensual.</div>
         )}
       </div>
 
