@@ -1581,11 +1581,13 @@ export default function App() {
             habitosRegistro={habitosRegistro}
             activos={activos}
             diasCobro={diasCobro}
+            fuentesIngreso={fuentesIngreso}
             presupuestoAnual={presupuestoAnual}
             presupuestoYear={presupuestoYear}
             cuentas={cuentas}
             movimientos={movimientos}
             prestamos={prestamos}
+            onOpenChecklist={(periodoObjetivo) => handleNavigate("checklist-pagos", periodoObjetivo)}
           />
         )}
         {tab === "activos" && <Activos activos={activos} mantenimientos={mantenimientos} seguros={seguros} />}

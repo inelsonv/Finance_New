@@ -1387,6 +1387,22 @@ th.presupuesto-col-sticky {
 }
 
 /* Calendario: vista optimizada en escritorio con números grandes y día actual activo */
+:root {
+  --cal-cobro-color: #34d399;
+  --cal-cobro-bg: rgba(16, 185, 129, 0.16);
+  --cal-cobro-bg-hover: rgba(16, 185, 129, 0.25);
+  --cal-cobro-border: rgba(16, 185, 129, 0.58);
+}
+
+:root[data-theme="light"],
+:root[data-theme="slate"],
+:root[data-theme="latte"] {
+  --cal-cobro-color: #047857;
+  --cal-cobro-bg: rgba(16, 185, 129, 0.15);
+  --cal-cobro-bg-hover: rgba(16, 185, 129, 0.24);
+  --cal-cobro-border: rgba(5, 150, 105, 0.58);
+}
+
 .calendario-card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -1441,9 +1457,32 @@ th.presupuesto-col-sticky {
   opacity: 0.38;
 }
 
+.calendario-cell--cobro {
+  border: 1.5px solid var(--cal-cobro-border);
+  background: var(--cal-cobro-bg);
+}
+
+.calendario-cell--cobro:hover {
+  background: var(--cal-cobro-bg-hover);
+}
+
+.calendario-cell--cobro.calendario-cell--outside {
+  opacity: 0.8;
+}
+
+.calendario-cell--cobro .calendario-day-num:not(.calendario-day-num--today) {
+  color: var(--cal-cobro-color);
+  font-weight: 700;
+}
+
 .calendario-cell--today {
   border-color: var(--stamp);
   background: color-mix(in srgb, var(--stamp-bg) 45%, transparent);
+}
+
+.calendario-cell--cobro.calendario-cell--today {
+  border: 1.5px solid var(--cal-cobro-border);
+  background: var(--cal-cobro-bg);
 }
 
 .calendario-cell--selected {
@@ -1453,6 +1492,22 @@ th.presupuesto-col-sticky {
 
 .calendario-cell--selected:hover {
   background: var(--sage-bg);
+}
+
+.calendario-cell--cobro.calendario-cell--selected {
+  border: 2px solid var(--cal-cobro-color);
+  background: var(--cal-cobro-bg);
+}
+
+.calendario-cell--cobro.calendario-cell--selected:hover {
+  background: var(--cal-cobro-bg-hover);
+}
+
+.calendario-cobro-icon {
+  width: 12px;
+  height: 12px;
+  color: var(--cal-cobro-color);
+  flex-shrink: 0;
 }
 
 .calendario-day-num {
@@ -1477,6 +1532,11 @@ th.presupuesto-col-sticky {
 
 .calendario-cell--selected .calendario-day-num--today {
   background: var(--sage);
+}
+
+.calendario-cell--cobro .calendario-day-num--today {
+  background: #059669;
+  color: #ffffff;
 }
 
 .calendario-hoy-tag {
@@ -1550,6 +1610,15 @@ th.presupuesto-col-sticky {
     color: var(--sage);
   }
 
+  .calendario-cell--cobro.calendario-cell--today .calendario-hoy-tag {
+    color: var(--cal-cobro-color);
+  }
+
+  .calendario-cobro-icon {
+    width: 15px;
+    height: 15px;
+  }
+
   .calendario-desktop-preview {
     display: block;
     width: 100%;
@@ -1561,6 +1630,11 @@ th.presupuesto-col-sticky {
     text-overflow: ellipsis;
     text-align: center;
     padding: 0 2px;
+  }
+
+  .calendario-desktop-preview--cobro {
+    color: var(--cal-cobro-color);
+    font-weight: 600;
   }
 }
 

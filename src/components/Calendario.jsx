@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, User, MapPin, Clock, ChevronLeft, ChevronRight, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark } from "lucide-react";
+import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, User, MapPin, Clock, ChevronLeft, ChevronRight, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
@@ -187,9 +187,11 @@ export default function Calendario({
   activos = [],
   membresias = [],
   diasCobro = [15, 30],
+  fuentesIngreso = [],
   cuentas = [],
   movimientos = [],
   prestamos = [],
+  onOpenChecklist,
 }) {
   const [cargandoFeriados, setCargandoFeriados] = useState(false);
   const [mensajeFeriados, setMensajeFeriados] = useState(null);
@@ -500,6 +502,74 @@ export default function Calendario({
     return { proximos: prox, pasados: past };
   }, [eventos]);
 
+  const MESES_CORTOS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
+  const configCobros = useMemo(() => {
+    const fuentesPorDia = {};
+    const diasDeFuentes = new Set();
+
+    for (const f of fuentesIngreso || []) {
+      if (!f || f.estado === "Inactivo" || f.estado === "inactivo" || f.frecuencia === "Único") continue;
+      const matches = String(f.diaPago || "").match(/\d+/g) || [];
+      for (const raw of matches) {
+        const d = Number(raw);
+        if (d >= 1 && d <= 31) {
+          diasDeFuentes.add(d);
+          if (!fuentesPorDia[d]) fuentesPorDia[d] = [];
+          if (f.nombre && !fuentesPorDia[d].includes(f.nombre)) {
+            fuentesPorDia[d].push(f.nombre);
+          }
+        }
+      }
+    }
+
+    const diasBase = diasDeFuentes.size > 0
+      ? [...diasDeFuentes].sort((a, b) => a - b)
+      : [...new Set((diasCobro && diasCobro.length ? diasCobro : [15, 30]).map(Number).filter((d) => d >= 1 && d <= 31))].sort((a, b) => a - b);
+
+    const diasParaPresupuesto =
+      diasCobro && diasCobro.length
+        ? diasCobro
+        : diasBase.length > 0
+        ? diasBase
+        : [15, 30];
+
+    return {
+      diasBase,
+      diasParaPresupuesto,
+      fuentesPorDia,
+    };
+  }, [fuentesIngreso, diasCobro]);
+
+  const infoCobroParaFecha = (dateStr) => {
+    if (!dateStr || configCobros.diasBase.length === 0) return null;
+    const parts = dateStr.split("-").map(Number);
+    if (parts.length < 3 || parts.some((n) => !Number.isFinite(n))) return null;
+    const [cy, cm, cd] = parts;
+    const maxDiasMes = new Date(cy, cm, 0).getDate();
+    const diasCoincidentes = configCobros.diasBase.filter((d) => Math.min(d, maxDiasMes) === cd);
+    if (diasCoincidentes.length === 0) return null;
+
+    const periodo = clasificarFecha(dateStr, configCobros.diasParaPresupuesto);
+    if (!periodo) return null;
+
+    const fuentesNombres = [];
+    for (const d of diasCoincidentes) {
+      for (const nombre of configCobros.fuentesPorDia[d] || []) {
+        if (!fuentesNombres.includes(nombre)) fuentesNombres.push(nombre);
+      }
+    }
+
+    const mesCorto = MESES_CORTOS[(periodo.month - 1 + 12) % 12] || "";
+    const mesLargo = MESES[(periodo.month - 1 + 12) % 12] || "";
+    return {
+      periodo,
+      fuentesNombres,
+      labelCorto: `${periodo.quincena} ${mesCorto}`,
+      labelCompleto: `Quincena ${periodo.quincena} · ${mesLargo} ${periodo.year}`,
+    };
+  };
+
   const irMesAnterior = () => setViewDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1));
   const irMesSiguiente = () => setViewDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1));
   const irHoy = () => {
@@ -510,6 +580,13 @@ export default function Calendario({
   const seleccionarDia = (dateStr) => {
     setSelectedDate(dateStr);
     setShowForm(false);
+  };
+
+  const handleClickCeldaDia = (dateStr, cobroInfo) => {
+    seleccionarDia(dateStr);
+    if (cobroInfo && onOpenChecklist) {
+      onOpenChecklist(cobroInfo.periodo);
+    }
   };
 
   const abrirFormularioParaSeleccion = () => {
@@ -1342,6 +1419,8 @@ export default function Calendario({
             const eventosDia = eventosPorFecha[cell.dateStr] || [];
             const esHoy = cell.dateStr === hoy;
             const esSeleccionado = cell.dateStr === selectedDate;
+            const cobroInfo = infoCobroParaFecha(cell.dateStr);
+            const esDiaCobro = !!cobroInfo;
             const tieneEventoUrgente = eventosDia.some((e) => e.estado === "Pendiente");
             const eventoDestacado = eventosDia.find((e) => e.estado === "Pendiente") || eventosDia[0];
             const IconDia = eventoDestacado ? TIPO_ICONS[eventoDestacado.tipo] || Calendar : null;
@@ -1358,21 +1437,30 @@ export default function Calendario({
             const cellClassNames = [
               "calendario-cell",
               !cell.currentMonth ? "calendario-cell--outside" : "",
+              esDiaCobro ? "calendario-cell--cobro" : "",
               esHoy ? "calendario-cell--today" : "",
               esSeleccionado ? "calendario-cell--selected" : "",
             ]
               .filter(Boolean)
               .join(" ");
 
+            const tooltipParts = [];
+            if (cobroInfo) {
+              const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
+              tooltipParts.push(`Día de cobro${fuenteTxt} · Ir al Checklist (${cobroInfo.labelCompleto})`);
+            }
+            tooltipParts.push(...eventosDia.map((e) => e.titulo));
+            tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
+
             return (
               <button
                 key={cell.dateStr}
                 type="button"
-                onClick={() => seleccionarDia(cell.dateStr)}
+                onClick={() => handleClickCeldaDia(cell.dateStr, cobroInfo)}
                 className={cellClassNames}
                 aria-current={esHoy ? "date" : undefined}
                 aria-pressed={esSeleccionado}
-                title={[...eventosDia.map((e) => e.titulo), ...tareasDia.map((h) => `Tarea: ${h.nombre}`)].join(", ") || undefined}
+                title={tooltipParts.join(" · ") || undefined}
               >
                 <span
                   className={`despensa-mono calendario-day-num${esHoy ? " calendario-day-num--today" : ""}`}
@@ -1381,6 +1469,12 @@ export default function Calendario({
                 </span>
                 {esHoy && <span className="calendario-hoy-tag">Hoy</span>}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 13 }}>
+                  {esDiaCobro && (
+                    <Receipt
+                      className="calendario-cobro-icon"
+                      strokeWidth={2.2}
+                    />
+                  )}
                   {IconDia && (
                     <IconDia
                       size={12}
@@ -1399,10 +1493,16 @@ export default function Calendario({
                       <ListTodo size={12} style={{ color: "var(--amber, #d9a441)", flexShrink: 0 }} />
                     ))}
                 </div>
-                {eventoDestacado && (
-                  <span className="calendario-desktop-preview">
-                    {eventoDestacado.titulo}
+                {cobroInfo ? (
+                  <span className="calendario-desktop-preview calendario-desktop-preview--cobro">
+                    {cobroInfo.labelCorto}
                   </span>
+                ) : (
+                  eventoDestacado && (
+                    <span className="calendario-desktop-preview">
+                      {eventoDestacado.titulo}
+                    </span>
+                  )
                 )}
               </button>
             );
@@ -1426,15 +1526,73 @@ export default function Calendario({
 
         {showForm && renderForm(form, setForm, handleAdd, saving, formError, () => setShowForm(false), false)}
 
-        {eventosDelDiaSeleccionado.length === 0 && !showForm ? (
-          <div style={{ textAlign: "center", padding: "1.5rem 1rem", color: "var(--ink-soft)", fontSize: 12.5, background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10 }}>
-            No tienes eventos este día.
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {eventosDelDiaSeleccionado.map(renderEvento)}
-          </div>
-        )}
+        {(() => {
+          const cobroSeleccionado = infoCobroParaFecha(selectedDate);
+          return (
+            <>
+              {cobroSeleccionado && (
+                <button
+                  type="button"
+                  onClick={() => onOpenChecklist && onOpenChecklist(cobroSeleccionado.periodo)}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    padding: "11px 13px",
+                    marginBottom: 10,
+                    background: "var(--cal-cobro-bg)",
+                    border: "1.5px solid var(--cal-cobro-border)",
+                    borderRadius: 10,
+                    cursor: onOpenChecklist ? "pointer" : "default",
+                    textAlign: "left",
+                    color: "var(--ink)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: "50%",
+                        background: "rgba(16, 185, 129, 0.22)",
+                        color: "var(--cal-cobro-color)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Receipt size={16} />
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--cal-cobro-color)" }}>
+                        Día de cobro{cobroSeleccionado.fuentesNombres.length > 0 ? ` · ${cobroSeleccionado.fuentesNombres.join(", ")}` : ""}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+                        Ver Checklist de pagos · <strong>{cobroSeleccionado.labelCompleto}</strong>
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight size={16} style={{ color: "var(--cal-cobro-color)", flexShrink: 0 }} />
+                </button>
+              )}
+
+              {eventosDelDiaSeleccionado.length === 0 && !showForm && !cobroSeleccionado ? (
+                <div style={{ textAlign: "center", padding: "1.5rem 1rem", color: "var(--ink-soft)", fontSize: 12.5, background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10 }}>
+                  No tienes eventos este día.
+                </div>
+              ) : (
+                eventosDelDiaSeleccionado.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {eventosDelDiaSeleccionado.map(renderEvento)}
+                  </div>
+                )
+              )}
+            </>
+          );
+        })()}
       </div>
 
       <div>
