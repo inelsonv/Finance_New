@@ -1673,31 +1673,31 @@ function TarjetaPlanDeudasChat({ tarjetas = [], prestamos = [], onNavigate, onCl
       <div style={{ background: "var(--card)", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--line-soft)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 700, fontSize: 12 }}>
           <span style={{ color: "var(--ink)" }}>Tarjeta Local ************6011</span>
-          <span style={{ color: "#dc2626", fontFamily: "monospace" }}>Corte: 26/10 | Pago: 20/11</span>
+          <span style={{ color: "#dc2626", fontFamily: "monospace" }}>Corte: {tarjeta6011?.fechaCorte ?? 25}/12 | Pago: {tarjeta6011?.fechaPago ?? 20}/12</span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 11.5 }}>
           <div style={{ background: "rgba(239, 68, 68, 0.05)", padding: "6px 8px", borderRadius: 7 }}>
             <span style={{ color: "var(--ink-soft)", display: "block" }}>Pesos Dominicanos</span>
             <strong style={{ color: "#dc2626", fontSize: 12.5 }}>
-              RD$ {(Number(tarjeta6011?.saldoActual ?? 45426.63)).toLocaleString("es", { minimumFractionDigits: 2 })}
+              RD$ {(Number(tarjeta6011?.saldoActual ?? 48436.90)).toLocaleString("es", { minimumFractionDigits: 2 })}
             </strong>
             <div style={{ fontSize: 10.5, color: "#dc2626" }}>
-              Límite RD$ {(Number(tarjeta6011?.limiteCredito ?? 41000)).toLocaleString("es")} · Disp. c/sobregiro RD$ {(Number(tarjeta6011?.disponibleConSobregiro ?? 3773.37)).toLocaleString("es", { minimumFractionDigits: 2 })}
+              Límite RD$ {(Number(tarjeta6011?.limiteCredito ?? 41000)).toLocaleString("es")} · Disp. c/sobregiro RD$ {(Number(tarjeta6011?.disponibleConSobregiro ?? 763.10)).toLocaleString("es", { minimumFractionDigits: 2 })}
             </div>
             <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
-              Pago Mínimo: RD$ {(Number(tarjeta6011?.pagoMinimo ?? 0)).toLocaleString("es", { minimumFractionDigits: 2 })}
+              Pago Mínimo: RD$ {(Number(tarjeta6011?.pagoMinimo ?? 4272.13)).toLocaleString("es", { minimumFractionDigits: 2 })}
             </div>
           </div>
           <div style={{ background: "rgba(16, 185, 129, 0.06)", padding: "6px 8px", borderRadius: 7 }}>
             <span style={{ color: "var(--ink-soft)", display: "block" }}>Dólares Americanos</span>
             <strong style={{ color: "var(--ink)", fontSize: 12.5 }}>
-              US$ {(Number(tarjeta6011?.saldoActualUSD ?? 320.17)).toLocaleString("es", { minimumFractionDigits: 2 })}
+              US$ {(Number(tarjeta6011?.saldoActualUSD ?? 336.49)).toLocaleString("es", { minimumFractionDigits: 2 })}
             </strong>
             <div style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 700 }}>
               NORM · Al día ({Number(tarjeta6011?.cuotasVencidasUSD ?? 0)} cuotas vencidas)
             </div>
             <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
-              Pago Mínimo: US$ {(Number(tarjeta6011?.pagoMinimoUSD ?? 0)).toFixed(2)} (Límite: US$ {(Number(tarjeta6011?.limiteCreditoUSD ?? 500)).toLocaleString("es")})
+              Pago Mínimo: US$ {(Number(tarjeta6011?.pagoMinimoUSD ?? 25.22)).toFixed(2)} (Límite: US$ {(Number(tarjeta6011?.limiteCreditoUSD ?? 500)).toLocaleString("es")})
             </div>
           </div>
         </div>
@@ -1708,7 +1708,7 @@ function TarjetaPlanDeudasChat({ tarjetas = [], prestamos = [], onNavigate, onCl
         <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
           <div style={{ minWidth: 20, height: 20, borderRadius: "50%", background: "#dc2626", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 800 }}>1</div>
           <div style={{ color: "var(--ink)" }}>
-            <strong>Urgencia Inmediata:</strong> Bajar el balance en pesos (<strong>RD$ {(Number(tarjeta6011?.saldoActual ?? 45426.63)).toLocaleString("es", { minimumFractionDigits: 2 })}</strong>, sobre límite de RD$ {(Number(tarjeta6011?.limiteCredito ?? 41000)).toLocaleString("es")}) y amortizar el balance en USD (<strong>US$ {(Number(tarjeta6011?.saldoActualUSD ?? 320.17)).toFixed(2)}</strong>) para frenar intereses.
+            <strong>Urgencia Inmediata:</strong> Bajar el balance en pesos (<strong>RD$ {(Number(tarjeta6011?.saldoActual ?? 48436.90)).toLocaleString("es", { minimumFractionDigits: 2 })}</strong>, sobre límite de RD$ {(Number(tarjeta6011?.limiteCredito ?? 41000)).toLocaleString("es")}) y amortizar el balance en USD (<strong>US$ {(Number(tarjeta6011?.saldoActualUSD ?? 336.49)).toFixed(2)}</strong>) para frenar intereses.
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
@@ -2383,7 +2383,7 @@ function TarjetaEvaluadorGastoChat({ data, onEnviarMensaje }) {
         </div>
 
         <div style={{ fontSize: 12, color: "#dc2626", lineHeight: 1.4, fontWeight: 600 }}>
-          ⚠️ <strong>Alerta:</strong> Con saldo activo en tu Tarjeta 6011 (balance en USD de <strong>US$ 320.17</strong>, pago mínimo <strong>US$ 0.00</strong>, al día con 0 cuotas vencidas), gastar RD$ {Number(montoTest).toLocaleString("es")} en compras o salidas no esenciales atrasará tu recuperación y te sumará intereses anuales.
+          ⚠️ <strong>Alerta:</strong> Con saldo activo en tu Tarjeta 6011 (balance en USD de <strong>US$ 336.49</strong>, pago mínimo <strong>US$ 25.22</strong> y <strong>RD$ 4,272.13</strong>), gastar RD$ {Number(montoTest).toLocaleString("es")} en compras o salidas no esenciales atrasará tu recuperación y te sumará intereses anuales.
         </div>
       </div>
 

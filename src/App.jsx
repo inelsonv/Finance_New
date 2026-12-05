@@ -7,7 +7,7 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026 } from "./lib/db";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
@@ -928,9 +928,11 @@ export default function App() {
   useEffect(() => {
     if (!authorized || !esPropietario || tarjeta6011Sincronizada.current) return;
     tarjeta6011Sincronizada.current = true;
-    sincronizarResumenProductosBancoPopular().catch((err) =>
-      console.error("No se pudieron sincronizar balances de productos:", err)
-    );
+    sincronizarResumenProductosBancoPopular()
+      .then(() => sincronizarTarjeta6011Dic2026())
+      .catch((err) =>
+        console.error("No se pudieron sincronizar balances de productos:", err)
+      );
   }, [authorized, esPropietario]);
 
   useEffect(() => {

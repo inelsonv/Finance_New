@@ -5,12 +5,13 @@ import { rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { pagadoDePrestamo } from "./endeudamiento";
+import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 
 export function rangoFechasQuincena(year, month, quincena, diasCobro) {
   return rangoFechasQuincenaConfigurado(year, month, quincena, diasCobro);
 }
 
-export function calcularResumenQuincena({ year, month, quincena, presupuesto, categoriasGasto, prestamos, movimientos, diasCobro, eventos, tarjetas, tipoCambio }) {
+export function calcularResumenQuincena({ year, month, quincena, presupuesto, categoriasGasto, prestamos, contratos, movimientos, diasCobro, eventos, tarjetas, tipoCambio }) {
   const { fechaInicio, fechaFin } = rangoFechasQuincena(year, month, quincena, diasCobro);
 
   let presupuestado = 0;
@@ -94,6 +95,33 @@ export function calcularResumenQuincena({ year, month, quincena, presupuesto, ca
       if (!destino || typeof destino !== "object") continue;
       if (destino.year === year && destino.month === month && destino.quincena === quincena) {
         presupuestado += Number(p.cuota) || 0;
+      }
+    }
+  }
+
+  for (const c of contratos || []) {
+    if (!c || c.estado !== "Activo") continue;
+    const ovKey = `${year}-${month}-${quincena}`;
+    if (c.presupuestoOverrides && Object.prototype.hasOwnProperty.call(c.presupuestoOverrides, ovKey)) {
+      const ovMonto = Number(c.presupuestoOverrides[ovKey]);
+      if (Number.isFinite(ovMonto)) {
+        presupuestado += Math.max(ovMonto, 0);
+        continue;
+      }
+    }
+    if (!c.diaPago || !c.montoEstimado) continue;
+    for (const offset of [0, -1]) {
+      let mesFacturacion = month + offset;
+      let yearFacturacion = year;
+      if (mesFacturacion < 1) {
+        mesFacturacion = 12;
+        yearFacturacion -= 1;
+      }
+      if (!contratoActivoEnMes(c, yearFacturacion, mesFacturacion)) continue;
+      const efectivo = calcularQuincenaEfectivaContrato(c.diaPago, c.diasGracia, yearFacturacion, mesFacturacion);
+      if (efectivo && efectivo.year === year && efectivo.month === month && efectivo.quincena === quincena) {
+        presupuestado += Number(c.montoEstimado) || 0;
+        break;
       }
     }
   }

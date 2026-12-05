@@ -10,6 +10,8 @@ import {
   watchEstadoPresupuestoCompartido,
   setPrestamoPresupuestoCelda,
   quitarPrestamoPresupuestoCelda,
+  setContratoPresupuestoCelda,
+  quitarContratoPresupuestoCelda,
 } from "../lib/db";
 import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "./Contratos.jsx";
@@ -118,8 +120,8 @@ function CeldaPresupuestoInput({
 
   const handleChange = (e) => {
     const raw = e.target.value;
-    // Permitir dígitos y punto decimal opcional
-    if (/^[0-9]*\.?[0-9]*$/.test(raw) || raw === "") {
+    // Permitir dígitos, comas de miles y punto decimal opcional
+    if (/^[0-9,]*\.?[0-9]*$/.test(raw) || raw === "") {
       setTextValue(raw);
     }
   };
@@ -146,6 +148,7 @@ function CeldaPresupuestoInput({
       type="text"
       inputMode="decimal"
       value={textValue}
+      onClick={(e) => e.stopPropagation()}
       onFocus={handleFocus}
       onChange={handleChange}
       onBlur={handleBlur}
@@ -155,6 +158,8 @@ function CeldaPresupuestoInput({
       title={tooltipTexto}
       style={{
         ...cellStyle,
+        position: "relative",
+        zIndex: 1,
         opacity: savingKey === cellKey ? 0.5 : 1,
         background: bloqueada ? "var(--line-soft)" : nota ? "var(--sage-bg)" : cellStyle.background,
         cursor: bloqueada ? "not-allowed" : "text",
@@ -671,7 +676,14 @@ export default function PresupuestoAnual({
     };
   }, [infoCompartido?.titularEmail, infoCompartido?.titularUid, year]);
 
-  const esVistaCompartida = vistaPresupuesto === "compartido" && Boolean(infoCompartido?.tieneAcceso);
+  const esTitularPropio =
+    isOwner ||
+    Boolean(
+      infoCompartido?.titularEmail &&
+        user?.email &&
+        infoCompartido.titularEmail.toLowerCase().trim() === user.email.toLowerCase().trim()
+    );
+  const esVistaCompartida = vistaPresupuesto === "compartido" && Boolean(infoCompartido?.tieneAcceso) && !esTitularPropio;
   const presupuestoEfectivo = (esVistaCompartida && presupuestoCompartido) ? presupuestoCompartido : (presupuesto || {});
   const categoriasPersonalizadasEfectivas = (esVistaCompartida && categoriasCompartidas && categoriasCompartidas.length > 0)
     ? categoriasCompartidas
@@ -759,8 +771,10 @@ export default function PresupuestoAnual({
       const contenedor = tablaPresupuestoRef.current;
       const encabezadoMes = contenedor?.querySelector(`[data-mes-presupuesto="${mesActivo}"]`);
       if (!contenedor || !encabezadoMes) return;
+      const stickyEl = contenedor.querySelector(".presupuesto-col-sticky");
+      const stickyWidth = stickyEl ? stickyEl.getBoundingClientRect().width : COL_CATEGORIA_WIDTH;
       const desplazamiento = encabezadoMes.getBoundingClientRect().left - contenedor.getBoundingClientRect().left;
-      contenedor.scrollLeft = Math.max(0, contenedor.scrollLeft + desplazamiento - 150);
+      contenedor.scrollLeft = Math.max(0, contenedor.scrollLeft + desplazamiento - stickyWidth - 16);
     });
     return () => cancelAnimationFrame(frame);
   }, [year, mesActivo]);
@@ -795,6 +809,7 @@ export default function PresupuestoAnual({
       presupuesto: presupuestoEfectivo,
       categoriasGasto: categoriasPersonalizadasEfectivas,
       prestamos,
+      contratos,
       movimientos,
       diasCobro,
     });
@@ -914,7 +929,7 @@ export default function PresupuestoAnual({
   );
 
   const contratosActivos = useMemo(
-    () => (contratos || []).filter((c) => c.estado === "Activo" && c.diaPago && c.montoEstimado),
+    () => (contratos || []).filter((c) => c.estado === "Activo"),
     [contratos]
   );
 
@@ -1400,7 +1415,7 @@ export default function PresupuestoAnual({
   // día de pago + días de gracia para saber en qué quincena vence
   // realmente, y solo aparece en los meses en que el contrato está vigente
   // (entre su fecha de inicio y de fin, si tiene una).
-  const getCeldaContrato = (contrato, mes, quincena) => {
+  const getCeldaContratoBase = (contrato, mes, quincena) => {
     // La facturación de ESTE mes puede vencer en este mismo mes o
     // recorrerse al siguiente por los días de gracia — así que para saber
     // si esta celda le corresponde, hay que revisar tanto la facturación
@@ -1420,6 +1435,19 @@ export default function PresupuestoAnual({
       }
     }
     return 0;
+  };
+
+  const getCeldaContrato = (contrato, mes, quincena) => {
+    const overrideKey = `${year}-${mes}-${quincena}`;
+    const tieneOverride = Boolean(
+      contrato.presupuestoOverrides &&
+      Object.prototype.hasOwnProperty.call(contrato.presupuestoOverrides, overrideKey)
+    );
+    if (tieneOverride) {
+      const ovVal = Number(contrato.presupuestoOverrides[overrideKey]);
+      if (Number.isFinite(ovVal)) return ovVal;
+    }
+    return getCeldaContratoBase(contrato, mes, quincena);
   };
 
   const totalMesContrato = (contrato, mes) => getCeldaContrato(contrato, mes, "Q1") + getCeldaContrato(contrato, mes, "Q2");
@@ -1866,7 +1894,40 @@ export default function PresupuestoAnual({
     }
   };
 
-  const cellStyle = { border: "none", background: "transparent", textAlign: "right", padding: "6px 4px", fontSize: 11, fontFamily: "IBM Plex Mono, monospace", color: "var(--ink)", width: 52 };
+  const handleBlurContrato = async (contrato, mes, quincena, value) => {
+    if (!contrato?.id || esVistaCompartida) return;
+    const cleanStr = String(value ?? "").replace(/,/g, "").trim();
+    const num = parseFloat(cleanStr);
+    const validNum = Number.isFinite(num) && num > 0 ? num : 0;
+    const baseVal = getCeldaContratoBase(contrato, mes, quincena);
+    const key = `contrato-${contrato.id}-${mes}-${quincena}`;
+    setSavingKey(key);
+    try {
+      if (Math.abs(validNum - baseVal) < 0.005) {
+        await quitarContratoPresupuestoCelda(contrato.id, year, mes, quincena);
+      } else {
+        await setContratoPresupuestoCelda(contrato.id, year, mes, quincena, validNum);
+      }
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const cellStyle = {
+    border: "none",
+    background: "transparent",
+    textAlign: "right",
+    padding: "6px 4px",
+    fontSize: 11,
+    fontFamily: "IBM Plex Mono, monospace",
+    color: "var(--ink)",
+    width: "100%",
+    minWidth: 52,
+    height: "100%",
+    minHeight: 28,
+    display: "block",
+    boxSizing: "border-box",
+  };
   const columnaQuincena = (mes, quincena) => 2 + (mes - 1) * 2 + (quincena === "Q2" ? 1 : 0);
 
   return (
@@ -3149,6 +3210,8 @@ export default function PresupuestoAnual({
                         return (
                           <td
                             key={`grupo-${grupo.nombre}-${mes}-${q}`}
+                            onClick={() => toggleExpandirGrupo(grupo.nombre)}
+                            title={expandido ? `Clic para recoger ${grupo.nombre}` : `Clic para desplegar las categorías de ${grupo.nombre} y editar sus celdas`}
                             style={{
                               borderBottom: "1.5px solid var(--line)",
                               borderLeft: esInicioTrimestre
@@ -3163,6 +3226,7 @@ export default function PresupuestoAnual({
                               fontSize: 11,
                               background: "var(--card)",
                               opacity: val > 0 ? (algunActivo ? 1 : 0.45) : 0.35,
+                              cursor: "pointer",
                             }}
                           >
                             {val > 0 ? formatMoney(val) : "—"}
@@ -3623,6 +3687,8 @@ export default function PresupuestoAnual({
                     return (
                       <td
                         key={`prestamos-resumen-${mes}-${q}`}
+                        onClick={() => setMostrarPrestamos((s) => !s)}
+                        title={mostrarPrestamos ? "Clic para recoger Compromisos financieros" : "Clic para desplegar préstamos, contratos y tarjetas y editar sus montos"}
                         style={{
                           borderBottom: "1px solid var(--line-soft)",
                           borderLeft: esInicioTrimestre
@@ -3636,6 +3702,7 @@ export default function PresupuestoAnual({
                           color: "var(--stamp)",
                           opacity: !algunCompromisoActivo ? 0.25 : (val ? 1 : 0.35),
                           textDecoration: !algunCompromisoActivo ? "line-through" : "none",
+                          cursor: "pointer",
                         }}
                       >
                         {formatMoney(val) || "—"}
@@ -3841,6 +3908,7 @@ export default function PresupuestoAnual({
                                 position: "absolute",
                                 top: 1,
                                 left: 2,
+                                zIndex: 2,
                                 width: 11,
                                 height: 11,
                                 padding: 0,
@@ -3916,7 +3984,7 @@ export default function PresupuestoAnual({
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                     }}
-                    title={`Calculado automáticamente desde Contratos (día ${c.diaPago}${c.diasGracia ? ` + ${c.diasGracia} días de gracia` : ""})${c.entidadName ? ` — Entidad: ${c.entidadName}` : ""}${desactivada ? " — Desactivado en la simulación" : ""}`}
+                    title={`Calculado automáticamente desde Contratos (día ${c.diaPago || "—"}${c.diasGracia ? ` + ${c.diasGracia} días de gracia` : ""})${c.entidadName ? ` — Entidad: ${c.entidadName}` : ""} · Haz clic en cualquier quincena para editar el monto${desactivada ? " — Desactivado en la simulación" : ""}`}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       <MiniSwitch
@@ -3990,7 +4058,17 @@ export default function PresupuestoAnual({
                     const trimestre = obtenerTrimestreMes(i);
                     return QUINCENAS.map((q) => {
                       const val = getCeldaContrato(c, mes, q);
+                      const baseAuto = getCeldaContratoBase(c, mes, q);
+                      const overrideKey = `${year}-${mes}-${q}`;
+                      const tieneOverride = Boolean(
+                        c.presupuestoOverrides &&
+                        Object.prototype.hasOwnProperty.call(c.presupuestoOverrides, overrideKey)
+                      );
+                      const cellKey = `contrato-${c.id}-${mes}-${q}`;
                       const esInicioTrimestre = i % 3 === 0 && q === "Q1";
+                      const tooltipContrato = tieneOverride
+                        ? `Editado manualmente: ${formatMoney(val)} (cálculo automático: ${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`
+                        : `Contrato ${c.nombre}: clic para editar o presupuestar en esta quincena`;
                       return (
                         <td
                           key={`${c.id}-${mes}-${q}`}
@@ -4001,14 +4079,61 @@ export default function PresupuestoAnual({
                               : q === "Q1"
                               ? "1px solid var(--line-soft)"
                               : "none",
-                            padding: "6px 4px",
-                            textAlign: "right",
-                            color: "var(--stamp)",
-                            opacity: desactivada ? 0.25 : (val ? 1 : 0.35),
-                            textDecoration: desactivada ? "line-through" : "none",
+                            padding: 0,
+                            position: "relative",
+                            background: tieneOverride ? "rgba(217, 119, 6, 0.08)" : "transparent",
                           }}
+                          title={tooltipContrato}
                         >
-                          {formatMoney(val) || "—"}
+                          <CeldaPresupuestoInput
+                            val={val}
+                            montoEvento={0}
+                            bloqueada={esVistaCompartida}
+                            tooltipTexto={tooltipContrato}
+                            savingKey={savingKey}
+                            cellKey={cellKey}
+                            cellStyle={{
+                              ...cellStyle,
+                              color: "var(--stamp)",
+                              fontWeight: tieneOverride ? 700 : 500,
+                              opacity: desactivada ? 0.35 : (val ? 1 : 0.65),
+                              textDecoration: desactivada ? "line-through" : "none",
+                            }}
+                            nota={null}
+                            onSave={(num) => handleBlurContrato(c, mes, q, num)}
+                          />
+                          {tieneOverride && !esVistaCompartida && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                quitarContratoPresupuestoCelda(c.id, year, mes, q);
+                              }}
+                              title={`Restaurar valor automático (${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`}
+                              style={{
+                                position: "absolute",
+                                top: 1,
+                                left: 2,
+                                zIndex: 2,
+                                width: 11,
+                                height: 11,
+                                padding: 0,
+                                border: "none",
+                                borderRadius: 3,
+                                background: "rgba(217, 119, 6, 0.22)",
+                                color: "var(--amber)",
+                                fontSize: 8.5,
+                                fontWeight: 800,
+                                lineHeight: 1,
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              ↺
+                            </button>
+                          )}
                         </td>
                       );
                     });

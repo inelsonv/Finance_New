@@ -216,9 +216,43 @@ export function generarItemsPeriodo({
     }
   }
 
-  // Contratos activos que caen en este periodo según su día de pago y días de gracia
+  // Contratos activos que caen en este periodo según su día de pago, días de gracia o edición manual en el presupuesto
   for (const c of contratos || []) {
-    if (c.estado !== "Activo" || !c.diaPago || !c.montoEstimado) continue;
+    if (c.estado !== "Activo") continue;
+    const contractKey = `contrato-${c.id}`;
+    const estaEliminadoChecklist =
+      checklist?.items?.[contractKey]?.eliminado === true ||
+      checklist?.items?.[`Contrato ${c.nombre}`]?.eliminado === true;
+
+    const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    const tienePresupuestoOverride = Boolean(
+      c.presupuestoOverrides &&
+      Object.prototype.hasOwnProperty.call(c.presupuestoOverrides, ovKey)
+    );
+    const montoPresupuestoOverride = tienePresupuestoOverride ? Number(c.presupuestoOverrides[ovKey]) : null;
+    if (tienePresupuestoOverride && Number.isFinite(montoPresupuestoOverride)) {
+      if (montoPresupuestoOverride <= 0 || estaEliminadoChecklist) {
+        continue;
+      }
+      list.push({
+        key: contractKey,
+        nombre: `Contrato ${c.nombre}${c.entidadName ? " · " + c.entidadName : ""}`,
+        monto: montoPresupuestoOverride,
+        icon: FileText,
+        metodoDefault: c.metodoPago || null,
+        esContrato: true,
+        contratoId: c.id,
+        contratoNombre: c.nombre,
+        entidadId: c.entidadId || null,
+        entidadName: c.entidadName || "",
+        clasificacion: "Fijo",
+        diaPago: c.diaPago || null,
+        esPresupuestoOverride: true,
+      });
+      continue;
+    }
+
+    if (!c.diaPago || !c.montoEstimado) continue;
     for (const offset of [0, -1]) {
       let mesFacturacion = periodo.month + offset;
       let yearFacturacion = periodo.year;
@@ -229,11 +263,7 @@ export function generarItemsPeriodo({
       if (!contratoActivoEnMes(c, yearFacturacion, mesFacturacion)) continue;
       const efectivo = calcularQuincenaEfectivaContrato(c.diaPago, c.diasGracia, yearFacturacion, mesFacturacion);
       if (efectivo && efectivo.year === periodo.year && efectivo.month === periodo.month && efectivo.quincena === periodo.quincena) {
-        const contractKey = `contrato-${c.id}`;
-        if (
-          checklist?.items?.[contractKey]?.eliminado === true ||
-          checklist?.items?.[`Contrato ${c.nombre}`]?.eliminado === true
-        ) {
+        if (estaEliminadoChecklist) {
           break;
         }
         list.push({
@@ -608,6 +638,7 @@ export function generarItemsPeriodo({
       presupuesto,
       categoriasGasto,
       prestamos,
+      contratos,
       movimientos,
       diasCobro,
       eventos,

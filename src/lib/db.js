@@ -2731,20 +2731,20 @@ export async function sincronizarResumenProductosBancoPopular() {
       ultimos4: "6011",
       estado: "Activa",
       estadoBanco: "NORM",
-      fechaCorte: 26,
+      fechaCorte: 25,
       fechaPago: 20,
       fechaVencimientoPlastico: "2029-01",
       limiteCredito: 41000,
       saldoActual: 48436.9,
       saldoAnterior: 45426.63,
-      pagoMinimo: 0,
+      pagoMinimo: 4272.13,
       balanceAlCorte: 45426.63,
       disponibleConSobregiro: 763.1,
       tieneMonedaSecundaria: true,
       limiteCreditoUSD: 500,
       saldoActualUSD: 336.49,
       saldoAnteriorUSD: 320.17,
-      pagoMinimoUSD: 0,
+      pagoMinimoUSD: 25.22,
       balanceAlCorteUSD: 318.53,
       disponibleConSobregiroUSD: 263.51,
       cuotasVencidasUSD: 0,
@@ -2762,6 +2762,123 @@ export async function sincronizarResumenProductosBancoPopular() {
   }
 
   await setDoc(flagRef, { aplicado: true, tag: RESUMEN_TAG, aplicadoEn: serverTimestamp() });
+}
+
+// Actualiza los montos vigentes de la Tarjeta de Crédito Local *6011 (2026-12-05):
+// - Balance RD$: 48,436.90 | Pago mínimo RD$: 4,272.13
+// - Balance USD: 336.49    | Pago mínimo USD: 25.22
+// - Fecha de corte: día 25
+// Protegida con bandera única para ejecutarse una sola vez y respetar pagos/ediciones futuras.
+export async function sincronizarTarjeta6011Dic2026() {
+  if (!isOwnerUser(getCurrentDbUser())) return;
+
+  const SYNC_TAG = "2026-12-05-v1";
+  const flagRef = doc(db, "config", "resumenTarjeta6011_20261205v1");
+  const flagSnap = await getDoc(flagRef);
+  if (flagSnap.exists()) return;
+
+  const [tarjetasSnap, entidadesSnap] = await Promise.all([
+    getDocs(collection(db, "tarjetas")),
+    getDocs(collection(db, "entidades")),
+  ]);
+
+  const entidadesList = entidadesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const entPopular = entidadesList.find((e) => {
+    const n = normBancoTxt(e.name);
+    return n.includes("popular") && !n.includes("asociacion") && !n.includes("apap");
+  });
+
+  let tarjetaEncontrada = false;
+  for (const docSnap of tarjetasSnap.docs) {
+    const data = docSnap.data();
+    const u4 = (data.ultimos4 || "").trim();
+    const nom = (data.nombre || "").toLowerCase();
+    const coincide =
+      u4.includes("6011") ||
+      nom.includes("6011") ||
+      nom.includes("local") ||
+      (tarjetasSnap.docs.length === 1 && (data.tipoTarjeta || "Crédito") === "Crédito");
+
+    if (coincide) {
+      tarjetaEncontrada = true;
+      const limiteRD = Number(data.limiteCredito) || 41000;
+      const limiteUSD = Number(data.limiteCreditoUSD) || 500;
+      const prevRD =
+        data.saldoActual != null && Math.abs(Number(data.saldoActual) - 48436.9) >= 0.01
+          ? Number(data.saldoActual)
+          : data.saldoAnterior != null
+          ? Number(data.saldoAnterior)
+          : 45426.63;
+      const prevUSD =
+        data.saldoActualUSD != null && Math.abs(Number(data.saldoActualUSD) - 336.49) >= 0.01
+          ? Number(data.saldoActualUSD)
+          : data.saldoAnteriorUSD != null
+          ? Number(data.saldoAnteriorUSD)
+          : 320.17;
+
+      await updateDoc(docSnap.ref, {
+        ultimos4: u4 || "6011",
+        estado: "Activa",
+        estadoBanco: "NORM",
+        fechaCorte: 25,
+        fechaPago: data.fechaPago ?? 20,
+        fechaVencimientoPlastico: data.fechaVencimientoPlastico || "2029-01",
+        limiteCredito: limiteRD,
+        saldoActual: 48436.9,
+        saldoAnterior: Number(prevRD.toFixed(2)),
+        pagoMinimo: 4272.13,
+        disponibleConSobregiro: Number(Math.max(limiteRD * 1.2 - 48436.9, 0).toFixed(2)),
+        tieneMonedaSecundaria: true,
+        limiteCreditoUSD: limiteUSD,
+        saldoActualUSD: 336.49,
+        saldoAnteriorUSD: Number(prevUSD.toFixed(2)),
+        pagoMinimoUSD: 25.22,
+        disponibleConSobregiroUSD: Number(Math.max(limiteUSD * 1.2 - 336.49, 0).toFixed(2)),
+        cuotasVencidasUSD: 0,
+        cuotasVencidas: 0,
+        syncStatementTag: SYNC_TAG,
+      });
+    }
+  }
+
+  if (!tarjetaEncontrada && tarjetasSnap.empty) {
+    await addDoc(collection(db, "tarjetas"), {
+      nombre: "Tarjeta de Credito Local",
+      tipoTarjeta: "Crédito",
+      ultimos4: "6011",
+      estado: "Activa",
+      estadoBanco: "NORM",
+      fechaCorte: 25,
+      fechaPago: 20,
+      fechaVencimientoPlastico: "2029-01",
+      limiteCredito: 41000,
+      saldoActual: 48436.9,
+      saldoAnterior: 45426.63,
+      pagoMinimo: 4272.13,
+      balanceAlCorte: 45426.63,
+      disponibleConSobregiro: 763.1,
+      tieneMonedaSecundaria: true,
+      limiteCreditoUSD: 500,
+      saldoActualUSD: 336.49,
+      saldoAnteriorUSD: 320.17,
+      pagoMinimoUSD: 25.22,
+      balanceAlCorteUSD: 318.53,
+      disponibleConSobregiroUSD: 263.51,
+      cuotasVencidasUSD: 0,
+      cuotasVencidas: 0,
+      syncStatementTag: SYNC_TAG,
+      entidadId: entPopular?.id || null,
+      entidadName: entPopular?.name || "Banco Popular",
+      tasaInteres: null,
+      notas: "Detalle de tarjeta de crédito 6011",
+      color: "azul",
+      marca: "Visa",
+      diasGracia: 22,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  await setDoc(flagRef, { aplicado: true, tag: SYNC_TAG, aplicadoEn: serverTimestamp() });
 }
 
 // Mantiene compatibilidad de exportación ejecutando la sincronización integral de productos
@@ -3328,6 +3445,18 @@ export async function updateContratoEstado(id, estado) {
 
 export async function deleteContrato(id) {
   await deleteDoc(doc(db, "contratos", id));
+}
+
+export async function setContratoPresupuestoCelda(id, year, month, quincena, amount) {
+  await updateDoc(doc(db, "contratos", id), {
+    [`presupuestoOverrides.${year}-${month}-${quincena}`]: Number(amount) || 0,
+  });
+}
+
+export async function quitarContratoPresupuestoCelda(id, year, month, quincena) {
+  await updateDoc(doc(db, "contratos", id), {
+    [`presupuestoOverrides.${year}-${month}-${quincena}`]: deleteField(),
+  });
 }
 
 export function watchFlujo(onChange, onError) {
@@ -5077,7 +5206,7 @@ export async function setPresupuestoCeldaCompartida(year, category, month, quinc
 }
 
 export function watchEstadoPresupuestoCompartido(user, onChange, onError) {
-  if (!user || !user.email) {
+  if (!user || !user.email || isOwnerUser(user)) {
     onChange && onChange({ tieneAcceso: false });
     return () => {};
   }
@@ -5089,6 +5218,11 @@ export function watchEstadoPresupuestoCompartido(user, onChange, onError) {
     async (snap) => {
       if (snap.exists()) {
         const data = snap.data();
+        const titularEmailLower = (data.titularEmail || OWNER_EMAIL || "").toLowerCase().trim();
+        if (titularEmailLower === emailLower) {
+          onChange && onChange({ tieneAcceso: false });
+          return;
+        }
         onChange && onChange({
           tieneAcceso: true,
           titularEmail: data.titularEmail || OWNER_EMAIL,
@@ -5103,9 +5237,10 @@ export function watchEstadoPresupuestoCompartido(user, onChange, onError) {
           const pSnap = await getDoc(fsDoc(db, "planesConfig", "suscripcion"));
           if (pSnap.exists()) {
             const pData = pSnap.data();
+            const titularEmailLower = (pData.titularEmail || OWNER_EMAIL || "").toLowerCase().trim();
             const esMiembro = Array.isArray(pData.miembros) &&
               pData.miembros.some((m) => m.email?.toLowerCase().trim() === emailLower);
-            if (esMiembro && pData.planId === "duo") {
+            if (esMiembro && pData.planId === "duo" && titularEmailLower !== emailLower) {
               onChange && onChange({
                 tieneAcceso: true,
                 titularEmail: pData.titularEmail || OWNER_EMAIL,

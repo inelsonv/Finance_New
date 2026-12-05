@@ -985,7 +985,7 @@ export default function ChecklistPagos({
       // para esta misma categoría (ej. cita odontológica: si faltó pagar
       // parte, se espera saldarlo en la próxima cita).
       const resto = (it.montoPresupuestado || 0) - (it.monto || 0);
-      if (resto > 0 && !it.esPrestamo && !it.esTarjeta && !it.esEvento) {
+      if (resto > 0 && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esContrato) {
         const siguiente = periodoAdyacente(periodo, 1);
         const yaPresupuestadoSiguiente = Number(presupuesto?.[it.nombre]?.[String(siguiente.month)]?.[siguiente.quincena]) || 0;
         await setPresupuestoCelda(siguiente.year, it.nombre, siguiente.month, siguiente.quincena, yaPresupuestadoSiguiente + resto);
