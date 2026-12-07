@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
-import { Landmark, PiggyBank, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar as CalendarIcon, ClipboardList as ClipboardListIcon, Palmtree as PalmtreeIcon, HandCoins as HandCoinsIcon, ScrollText as ScrollTextIcon, ListOrdered, CreditCard, Lock, FileText, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, Sliders, PieChart, Sparkles, Heart, Users, Share2, Eye, X, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap } from "lucide-react";
+import { Landmark, PiggyBank, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar as CalendarIcon, ClipboardList as ClipboardListIcon, Palmtree as PalmtreeIcon, HandCoins as HandCoinsIcon, ScrollText as ScrollTextIcon, ListOrdered, CreditCard, Lock, FileText, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, Sliders, PieChart, Sparkles, Heart, Users, Share2, Eye, X, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Wallet } from "lucide-react";
 import {
   setPresupuestoCelda,
   watchPagoRapido,
@@ -27,6 +27,7 @@ import ModalCompartirPresupuesto from "./ModalCompartirPresupuesto.jsx";
 import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuestados.jsx";
 import { obtenerGastosNoPresupuestados } from "../lib/gastosNoPresupuestados";
 import ModalDesgloseIngresosAnual from "./ModalDesgloseIngresosAnual.jsx";
+import SegmentadorExtraordinario from "./SegmentadorExtraordinario.jsx";
 import { esCuotaDivididaEnMes, describirEscenarioDivision } from "../lib/prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
@@ -577,6 +578,7 @@ export default function PresupuestoAnual({
   metasAhorro = [],
   fuentesIngreso = [],
   ingresosPuntuales = [],
+  asignacionesExtraordinarias = [],
   cuentas = [],
   movimientos = [],
   eventos = [],
@@ -601,10 +603,14 @@ export default function PresupuestoAnual({
   abrirModalMetodologia = false,
   onCloseModalMetodologia,
   onAbrirPlanes,
+  onOpenChecklist,
 }) {
   const [configMetodologia, setConfigMetodologia] = useState({ metodologia: "50-30-20", pilares: {}, customPct: { necesidad: 50, deseo: 30, ahorro: 20 } });
   const [modalMetodologiaAbierto, setModalMetodologiaAbierto] = useState(false);
   const [modalCompartirAbierto, setModalCompartirAbierto] = useState(false);
+  const [panelSegmentadorAbierto, setPanelSegmentadorAbierto] = useState(false);
+  const [quincenaSegmentoFocus, setQuincenaSegmentoFocus] = useState(null);
+  const segmentadorPresupuestoRef = useRef(null);
   const [panelSuperiorAbierto, setPanelSuperiorAbierto] = useState(() => {
     try {
       return localStorage.getItem("smart-finance-presupuesto-panel-superior") === "abierto";
@@ -612,6 +618,16 @@ export default function PresupuestoAnual({
       return false;
     }
   });
+
+  const abrirDistribucionQuincena = (mes = null, q = null) => {
+    if (mes && q) {
+      setQuincenaSegmentoFocus(`${mes}-${q}`);
+    }
+    setPanelSegmentadorAbierto(true);
+    setTimeout(() => {
+      segmentadorPresupuestoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
 
   const togglePanelSuperior = () => {
     setPanelSuperiorAbierto((prev) => {
@@ -1794,23 +1810,57 @@ export default function PresupuestoAnual({
 
   const ingresoQuincenal = ingresoMensual / 2;
 
-  const excedeQuincena = (mes, q) => ingresoQuincenal > 0 && (totalPorQuincenaGlobal[`${mes}-${q}`] || 0) > ingresoQuincenal;
+  const getIngresoEsperadoQuincena = (mes, q) => {
+    const totalQ = presupuestoIngresosAnual?.ingresosPorQuincena?.[`${mes}-${q}`]?.total;
+    return Number.isFinite(totalQ) && totalQ > 0 ? totalQ : ingresoQuincenal;
+  };
+
+  const asignacionesGastoPorCelda = useMemo(() => {
+    const map = {};
+    for (const a of asignacionesExtraordinarias || []) {
+      if (!a || Number(a.year) !== Number(year)) continue;
+      if (a.destinoTipo !== "gasto" || !a.categoriaGasto || !a.quincena) continue;
+      const key = `${a.categoriaGasto}-${a.quincena}`;
+      if (!map[key]) map[key] = { total: 0, sinMerge: 0, items: [] };
+      const monto = Number(a.montoDOP ?? a.montoOriginal) || 0;
+      map[key].total += monto;
+      if (!a.aplicadoAPresupuesto) map[key].sinMerge += monto;
+      map[key].items.push(a);
+    }
+    return map;
+  }, [asignacionesExtraordinarias, year]);
+
+  const totalAsignacionesYear = useMemo(() => {
+    let count = 0;
+    let total = 0;
+    for (const a of asignacionesExtraordinarias || []) {
+      if (!a || Number(a.year) !== Number(year)) continue;
+      count += 1;
+      total += Number(a.montoDOP ?? a.montoOriginal) || 0;
+    }
+    return { count, total };
+  }, [asignacionesExtraordinarias, year]);
+
+  const excedeQuincena = (mes, q) => {
+    const ingQ = getIngresoEsperadoQuincena(mes, q);
+    return ingQ > 0 && (totalPorQuincenaGlobal[`${mes}-${q}`] || 0) > ingQ;
+  };
 
   const hoy = new Date();
   const { year: yearActualConfig, month: mesActual, quincena: quincenaActual } = useMemo(() => periodoActualConfigurado(diasCobro, hoy), [diasCobro]);
+  const ingresoQuincenaActualEsperado = getIngresoEsperadoQuincena(mesActual, quincenaActual);
   const excesoActual =
-    yearActualConfig === year && ingresoQuincenal > 0
-      ? (totalPorQuincenaGlobal[`${mesActual}-${quincenaActual}`] || 0) - ingresoQuincenal
+    yearActualConfig === year && ingresoQuincenaActualEsperado > 0
+      ? (totalPorQuincenaGlobal[`${mesActual}-${quincenaActual}`] || 0) - ingresoQuincenaActualEsperado
       : 0;
   const quincenasExcedidas = useMemo(() => {
-    if (ingresoQuincenal <= 0) return 0;
     let count = 0;
     for (let m = 1; m <= 12; m++) {
       if (excedeQuincena(m, "Q1")) count++;
       if (excedeQuincena(m, "Q2")) count++;
     }
     return count;
-  }, [totalPorQuincenaGlobal, ingresoQuincenal]);
+  }, [totalPorQuincenaGlobal, ingresoQuincenal, presupuestoIngresosAnual]);
 
   const comparacionActual = useMemo(() => {
     if (year !== yearActualConfig) return [];
@@ -2036,7 +2086,7 @@ export default function PresupuestoAnual({
                 </span>
               )}
 
-              {ingresoQuincenal > 0 && excesoActual > 0 && (
+              {ingresoQuincenaActualEsperado > 0 && excesoActual > 0 && (
                 <span
                   style={{
                     fontSize: 10.5,
@@ -2063,7 +2113,7 @@ export default function PresupuestoAnual({
         {/* Contenido desplegable (retraído por defecto) */}
         {panelSuperiorAbierto && (
           <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }} className="fade-in-quick">
-            {ingresoQuincenal > 0 && excesoActual > 0 && (
+            {ingresoQuincenaActualEsperado > 0 && excesoActual > 0 && (
         <div
           style={{
             display: "flex",
@@ -2079,7 +2129,7 @@ export default function PresupuestoAnual({
           <AlertTriangle size={16} style={{ color: "var(--stamp)", flexShrink: 0, marginTop: 1 }} />
           <div style={{ fontSize: 12.5, color: "var(--stamp)", lineHeight: 1.5 }}>
             Tu presupuesto de esta quincena ({formatMoney(totalPorQuincenaGlobal[`${mesActual}-${quincenaActual}`])}) supera tu
-            ingreso quincenal esperado ({formatMoney(ingresoQuincenal)}) por{" "}
+            ingreso quincenal esperado ({formatMoney(ingresoQuincenaActualEsperado)}) por{" "}
             <strong>{formatMoney(excesoActual)}</strong>. Deberías reducir la distribución de esta quincena.
           </div>
         </div>
@@ -2698,6 +2748,43 @@ export default function PresupuestoAnual({
               </div>
             </div>
           )}
+
+          {/* Distribución / Refuerzo por Ingresos de Quincena */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!panelSegmentadorAbierto) abrirDistribucionQuincena();
+              else setPanelSegmentadorAbierto(false);
+            }}
+            style={{
+              background: panelSegmentadorAbierto ? "var(--sage-bg)" : "var(--card)",
+              border: `1.5px solid ${panelSegmentadorAbierto ? "var(--sage)" : "rgba(16, 185, 129, 0.45)"}`,
+              borderRadius: 10,
+              padding: "8px 12px",
+              display: "inline-flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              gap: 2,
+              cursor: "pointer",
+              textAlign: "left",
+            }}
+            title="Asigna más presupuesto a categorías, deudas o ahorro según los ingresos regulares y extraordinarios de cada quincena"
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Wallet size={13} style={{ color: "var(--sage)" }} />
+              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--sage)" }}>
+                Distribución por Quincena
+              </span>
+            </div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
+              {totalAsignacionesYear.count > 0
+                ? `${totalAsignacionesYear.count} apartado(s) · ${formatMoney(totalAsignacionesYear.total)}`
+                : "Reforzar categorías / deudas"}
+            </div>
+            <span style={{ fontSize: 10, color: "var(--ink-soft)" }}>
+              {panelSegmentadorAbierto ? "Ocultar panel ▲" : "Planificar con ingresos futuros ▼"}
+            </span>
+          </button>
         </div>
         <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
           Cada mes tiene 2 columnas: Q1 (primera quincena) y Q2 (segunda quincena)
@@ -2913,6 +3000,34 @@ export default function PresupuestoAnual({
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Panel de Distribución y Refuerzo por Ingresos de Quincena */}
+      {panelSegmentadorAbierto && (
+        <div ref={segmentadorPresupuestoRef} style={{ marginBottom: 16 }}>
+          <SegmentadorExtraordinario
+            year={year}
+            fuentesIngreso={fuentesIngreso}
+            ingresosPuntuales={ingresosPuntuales}
+            vacaciones={vacaciones}
+            diasCobro={diasCobro}
+            tarjetas={tarjetas}
+            prestamos={prestamos}
+            metasAhorro={metasAhorro}
+            cuentas={cuentas}
+            categoriasGasto={categoriasPersonalizadasEfectivas}
+            movimientos={movimientos}
+            tipoCambio={tipoCambio}
+            asignacionesExtraordinarias={asignacionesExtraordinarias}
+            presupuesto={presupuestoEfectivo}
+            esVistaCompartida={esVistaCompartida}
+            infoCompartido={infoCompartido}
+            permitirTodasLasQuincenas={true}
+            quincenaInicial={quincenaSegmentoFocus}
+            onOpenChecklist={onOpenChecklist}
+            onClose={() => setPanelSegmentadorAbierto(false)}
+          />
         </div>
       )}
 
@@ -3379,13 +3494,22 @@ export default function PresupuestoAnual({
                               const key = `${cat.nombre}-${mes}-${q}`;
                               const val = getCelda(cat.nombre, mes, q);
                               const montoEvento = getCeldaEventoCategoria(cat.nombre, mes, q);
+                              const asigCat = asignacionesGastoPorCelda[key];
                               const nota = notasPorCelda[key];
                               const bloqueada = cat.soloAsignablePorPuntos;
                               const tooltipTexto = bloqueada
                                 ? "Esta categoría solo se puede asignar canjeando puntos, en el módulo de Puntos"
-                                : montoEvento > 0
-                                ? `Presupuesto base: ${val != null ? formatMoney(val) : "—"} · Agendado en Calendario: ${formatMoney(montoEvento)} (Total quincena: ${formatMoney((val || 0) + montoEvento)})`
-                                : nota || undefined;
+                                : [
+                                    montoEvento > 0
+                                      ? `Presupuesto base: ${val != null ? formatMoney(val) : "—"} · Agendado en Calendario: ${formatMoney(montoEvento)} (Total quincena: ${formatMoney((val || 0) + montoEvento)})`
+                                      : null,
+                                    asigCat?.total > 0
+                                      ? `Refuerzo por quincena/extraordinario: ${formatMoney(asigCat.total)} (${asigCat.items.map((it) => it.eventoTipo || "Quincena").join(", ")})`
+                                      : null,
+                                    nota || null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ") || undefined;
                               const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                               return (
                                 <td
@@ -3399,6 +3523,7 @@ export default function PresupuestoAnual({
                                       : "none",
                                     padding: 0,
                                     position: "relative",
+                                    background: asigCat?.total > 0 ? "rgba(16, 185, 129, 0.06)" : undefined,
                                   }}
                                   title={tooltipTexto}
                                 >
@@ -3434,6 +3559,22 @@ export default function PresupuestoAnual({
                                       title={`Agendado en Calendario: +${formatMoney(montoEvento)}`}
                                     >
                                       <CalendarIcon size={8} />+{Math.round(montoEvento).toLocaleString()}
+                                    </div>
+                                  )}
+                                  {asigCat?.total > 0 && (
+                                    <div
+                                      style={{
+                                        position: "absolute",
+                                        top: 1,
+                                        left: 2,
+                                        fontSize: 8,
+                                        fontWeight: 700,
+                                        color: "var(--sage)",
+                                        pointerEvents: "none",
+                                        lineHeight: 1,
+                                      }}
+                                    >
+                                      ★Extra
                                     </div>
                                   )}
                                 </td>
@@ -5316,11 +5457,12 @@ export default function PresupuestoAnual({
                 const trimestre = obtenerTrimestreMes(i);
                 return QUINCENAS.map((q) => {
                   const excedido = excedeQuincena(mes, q);
+                  const ingEsperadoQ = getIngresoEsperadoQuincena(mes, q);
                   const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                   return (
                     <td
                       key={`gasto-${mes}-${q}`}
-                      title={excedido ? `Supera tu ingreso quincenal regular (${formatMoney(ingresoQuincenal)})` : undefined}
+                      title={excedido ? `Supera tu ingreso esperado de esta quincena (${formatMoney(ingEsperadoQ)})` : undefined}
                       style={{
                         padding: "7px 4px",
                         borderTop: "2px solid var(--line)",
@@ -5389,12 +5531,13 @@ export default function PresupuestoAnual({
                   const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                   const tieneExtra = (infoQ.detallesPuntuales && infoQ.detallesPuntuales.length > 0);
                   const tooltipText = tieneExtra
-                    ? `Ingreso quincenal: ${formatMoney(infoQ.total)} (incluye: ${infoQ.detallesPuntuales.map((d) => `${d.tipo} ${formatMoney(d.monto)}`).join(", ")})`
-                    : `Sueldo neto regular: ${formatMoney(infoQ.total)}`;
+                    ? `Ingreso quincenal: ${formatMoney(infoQ.total)} (incluye: ${infoQ.detallesPuntuales.map((d) => `${d.tipo} ${formatMoney(d.monto)}`).join(", ")}) — Clic para distribuir recursos de esta quincena`
+                    : `Sueldo neto regular: ${formatMoney(infoQ.total)} — Clic para distribuir recursos de esta quincena`;
 
                   return (
                     <td
                       key={`ingreso-${mes}-${q}`}
+                      onClick={() => abrirDistribucionQuincena(mes, q)}
                       title={tooltipText}
                       style={{
                         padding: "7px 4px",
@@ -5409,6 +5552,9 @@ export default function PresupuestoAnual({
                         fontSize: 10.5,
                         background: tieneExtra ? "rgba(16, 185, 129, 0.16)" : "transparent",
                         color: "var(--sage)",
+                        cursor: "pointer",
+                        textDecoration: tieneExtra ? "underline" : "none",
+                        textDecorationStyle: tieneExtra ? "dotted" : undefined,
                       }}
                     >
                       {formatMoney(infoQ.total) || "0"}
@@ -5511,6 +5657,7 @@ export default function PresupuestoAnual({
         presupuesto={presupuesto}
         year={year}
         ingresoMensual={ingresoMensual}
+        presupuestoIngresosAnual={presupuestoIngresosAnual}
         prestamosActivos={prestamosActivos}
         contratosActivos={contratosActivos}
         tarjetasActivas={tarjetasConPagoMinimo}
@@ -5541,6 +5688,17 @@ export default function PresupuestoAnual({
         totalGastosAnual={totalAnual}
         fuentesIngreso={fuentesIngreso}
         ingresosPuntuales={ingresosPuntuales}
+        vacaciones={vacaciones}
+        diasCobro={diasCobro}
+        tarjetas={tarjetas}
+        prestamos={prestamos}
+        metasAhorro={metasAhorro}
+        cuentas={cuentas}
+        categoriasGasto={categoriasPersonalizadasEfectivas}
+        movimientos={movimientos}
+        tipoCambio={tipoCambio}
+        asignacionesExtraordinarias={asignacionesExtraordinarias}
+        onOpenChecklist={onOpenChecklist}
       />
 
       {modalEmulacionAnio && (

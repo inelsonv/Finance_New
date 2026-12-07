@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, Gift, PiggyBank, CheckCircle2, Plus } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
+import { ModalSegmentadorExtraordinario } from "./SegmentadorExtraordinario.jsx";
 import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
-import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
+import { watchChecklistPeriodo, setChecklistItem, addMovimiento, ejecutarAsignacionExtraordinaria, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
@@ -14,6 +15,7 @@ import { consumoPresupuesto } from "../lib/presupuestoConsumo";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { construirEventosExtraordinariosAnual, resumirAsignacionesEvento } from "../lib/presupuestoIngreso";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const METODOS = ["Efectivo", "Transferencia", "Tarjeta", "Descuento Nómina", "Otro"];
@@ -93,6 +95,10 @@ export default function ChecklistPagos({
   periodoInicial,
   onConsumePeriodoInicial,
   fuentesIngreso,
+  ingresosPuntuales = [],
+  vacaciones = [],
+  metasAhorro = [],
+  asignacionesExtraordinarias = [],
   diasCobro,
   movimientos,
   estrategiaDeudas,
@@ -285,6 +291,104 @@ export default function ChecklistPagos({
   const [resumenAbierto, setResumenAbierto] = useState(false);
   const [modalTransferencia, setModalTransferencia] = useState(null);
   const [copiadoCampo, setCopiadoCampo] = useState(null);
+  const [segmentadorAbiertoKey, setSegmentadorAbiertoKey] = useState(null);
+  const [modalEjecutarAsig, setModalEjecutarAsig] = useState(null);
+  const [ejecutandoAsigSaving, setEjecutandoAsigSaving] = useState(false);
+
+  const planExtraordinarioQuincena = useMemo(() => {
+    const { eventos } = construirEventosExtraordinariosAnual({
+      fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      year: periodo.year,
+      diasCobro,
+    });
+    const eventosPeriodo = eventos.filter((ev) => ev.periodoKey === periodoKey);
+    const asigsSueltas = (asignacionesExtraordinarias || []).filter(
+      (a) => a.periodoKey === periodoKey && !eventosPeriodo.some((ev) => ev.eventoKey === a.eventoKey)
+    );
+    const lista = eventosPeriodo.map((ev) => ({
+      evento: ev,
+      resumen: resumirAsignacionesEvento(asignacionesExtraordinarias, ev),
+    }));
+    if (asigsSueltas.length > 0) {
+      const evFallback = {
+        eventoKey: `quincena-${periodoKey}`,
+        tipo: "Ingreso extraordinario",
+        titulo: asigsSueltas[0].eventoTitulo || "Apartados planificados",
+        subtitulo: `${MESES[periodo.month - 1]} ${periodo.quincena}`,
+        year: periodo.year,
+        fecha: asigsSueltas[0].fechaEvento || "",
+        fechaEtiqueta: asigsSueltas[0].fechaEtiqueta || `${MESES[periodo.month - 1]} ${periodo.quincena}`,
+        quincena: `${periodo.month}-${periodo.quincena}`,
+        periodoKey,
+        montoExtraordinario: asigsSueltas.reduce((s, a) => s + (Number(a.montoDOP) || 0), 0),
+        salarioNormalEnQuincena: 0,
+        totalEnQuincena: asigsSueltas.reduce((s, a) => s + (Number(a.montoDOP) || 0), 0),
+      };
+      lista.push({
+        evento: evFallback,
+        resumen: {
+          baseTotal: evFallback.montoExtraordinario,
+          totalAsignado: evFallback.montoExtraordinario,
+          totalEjecutado: asigsSueltas.filter((a) => a.ejecutada).reduce((s, a) => s + (Number(a.montoDOP) || 0), 0),
+          totalPendiente: asigsSueltas.filter((a) => !a.ejecutada).reduce((s, a) => s + (Number(a.montoDOP) || 0), 0),
+          disponibleLibre: 0,
+          excedido: 0,
+          porcentajeTotal: 100,
+          items: asigsSueltas,
+        },
+      });
+    }
+    return lista;
+  }, [fuentesIngreso, ingresosPuntuales, vacaciones, periodo, diasCobro, periodoKey, asignacionesExtraordinarias]);
+
+  const ejecutarAsigFinal = async (asig, cuentaOrigen) => {
+    setEjecutandoAsigSaving(true);
+    try {
+      const cuentaDestino = asig.subdestinoCuentaId
+        ? (cuentas || []).find((c) => c.id === asig.subdestinoCuentaId) || null
+        : null;
+      await ejecutarAsignacionExtraordinaria(asig, {
+        cuentaOrigen,
+        cuentaDestino,
+        fecha: todayStr(),
+      });
+      if (asig.destinoTipo === "tarjeta" || asig.destinoTipo === "prestamo") {
+        lanzarCoheteHaciaPuntos(undefined, undefined, {
+          puntos: Math.round((Number(asig.montoDOP) || 0) * 0.05),
+        });
+      }
+      setModalEjecutarAsig(null);
+    } finally {
+      setEjecutandoAsigSaving(false);
+    }
+  };
+
+  const iniciarEjecutarAsignacion = async (asig) => {
+    if ((cuentas || []).length > 0) {
+      const evalC = evaluarCuentasParaPago(
+        cuentas,
+        movimientos,
+        Number(asig.montoDOP) || 0,
+        { entidadPreferidaId: asig.entidadId || null },
+        prestamos
+      );
+      setModalEjecutarAsig({
+        asig,
+        cuentaOrigenId: evalC.cuentaSugeridaId || "__SIN_CUENTA__",
+      });
+      return;
+    }
+    const ok = await confirm(
+      `¿Confirmar "${asig.destinoNombre}" por ${
+        asig.moneda === "USD" ? `US$${Number(asig.montoOriginal).toFixed(2)}` : formatMoney(asig.montoDOP)
+      }? Se registrará en Movimientos.`,
+      { confirmLabel: "Confirmar", danger: false }
+    );
+    if (!ok) return;
+    await ejecutarAsigFinal(asig, null);
+  };
 
   // Bloquear el scroll del fondo y de la pantalla mientras el messagebox de pago/transferencia esté abierto
   useEffect(() => {
@@ -1489,6 +1593,156 @@ export default function ChecklistPagos({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {planExtraordinarioQuincena.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+          {planExtraordinarioQuincena.map(({ evento, resumen: resEv }) => (
+            <div
+              key={evento.eventoKey}
+              style={{
+                background: "var(--card)",
+                border: "1.5px solid rgba(16, 185, 129, 0.4)",
+                borderRadius: 12,
+                padding: "12px 14px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <div
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 9,
+                      background: "var(--sage-bg)",
+                      color: "var(--sage)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Gift size={16} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
+                      Plan de Ingreso Extraordinario · {evento.titulo}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+                      {evento.fechaEtiqueta} · Recurso extra: <strong className="despensa-mono" style={{ color: "var(--sage)" }}>{formatMoney(evento.montoExtraordinario)}</strong>
+                      {evento.salarioNormalEnQuincena > 0 && ` (+ salario normal ${formatMoney(evento.salarioNormalEnQuincena)} = ${formatMoney(evento.totalEnQuincena)})`}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSegmentadorAbiertoKey(evento.eventoKey)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "5px 10px",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    borderRadius: 7,
+                    border: "1px solid var(--sage)",
+                    background: "var(--sage-bg)",
+                    color: "var(--sage)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <Plus size={12} /> {resEv.items.length > 0 ? "Editar segmentos" : "Segmentar este cobro"}
+                </button>
+              </div>
+
+              {resEv.items.length === 0 ? (
+                <div style={{ fontSize: 12, color: "var(--ink-soft)", padding: "6px 2px" }}>
+                  Recibes este ingreso extraordinario en esta quincena y aún no has asignado pagos a tarjetas, préstamos o ahorro. Usa <strong>Segmentar este cobro</strong> para que no te tome por sorpresa.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>
+                    <span>Segmentado: <strong className="despensa-mono" style={{ color: "var(--ink)" }}>{formatMoney(resEv.totalAsignado)}</strong> ({resEv.porcentajeTotal}%)</span>
+                    <span>Pendiente de ejecutar: <strong className="despensa-mono" style={{ color: resEv.totalPendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>{formatMoney(resEv.totalPendiente)}</strong></span>
+                    {resEv.disponibleLibre > 0 && (
+                      <span>Libre del bono: <strong className="despensa-mono" style={{ color: "var(--sage)" }}>{formatMoney(resEv.disponibleLibre)}</strong></span>
+                    )}
+                  </div>
+                  {resEv.items.map((asig) => {
+                    const IconDest =
+                      asig.destinoTipo === "tarjeta"
+                        ? CreditCard
+                        : asig.destinoTipo === "prestamo"
+                        ? Landmark
+                        : asig.destinoTipo === "ahorro"
+                        ? PiggyBank
+                        : Wallet;
+                    return (
+                      <div
+                        key={asig.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          padding: "8px 10px",
+                          borderRadius: 8,
+                          background: asig.ejecutada ? "var(--sage-bg)" : "var(--paper)",
+                          border: `1px solid ${asig.ejecutada ? "rgba(16, 185, 129, 0.35)" : "var(--line)"}`,
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+                          <IconDest size={15} style={{ color: asig.ejecutada ? "var(--sage)" : "var(--ink-soft)", flexShrink: 0 }} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink)" }}>
+                              {asig.destinoNombre}
+                            </div>
+                            <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                              {asig.moneda === "USD" ? `US$${Number(asig.montoOriginal).toFixed(2)} · ` : ""}
+                              {asig.notas || (asig.ejecutada ? `Ejecutado el ${formatoFechaCuota(asig.fechaEjecucion)}` : "Compromiso programado para este cobro")}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                          <span className="despensa-mono" style={{ fontSize: 13, fontWeight: 700, color: asig.ejecutada ? "var(--sage)" : "var(--ink)" }}>
+                            {formatMoney(asig.montoDOP)}
+                          </span>
+                          {asig.ejecutada ? (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, fontWeight: 700, color: "var(--sage)" }}>
+                              <CheckCircle2 size={13} /> Listo
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => iniciarEjecutarAsignacion(asig)}
+                              disabled={ejecutandoAsigSaving}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "5px 10px",
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                borderRadius: 7,
+                                border: "none",
+                                background: "var(--sage)",
+                                color: "#fff",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Check size={12} /> Ejecutar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
@@ -2924,6 +3178,118 @@ export default function ChecklistPagos({
         overridesLocales={overridesLocales}
         eventos={eventos}
       />
+
+      <ModalSegmentadorExtraordinario
+        isOpen={Boolean(segmentadorAbiertoKey)}
+        onClose={() => setSegmentadorAbiertoKey(null)}
+        year={periodo.year}
+        fuentesIngreso={fuentesIngreso}
+        ingresosPuntuales={ingresosPuntuales}
+        vacaciones={vacaciones}
+        diasCobro={diasCobro}
+        tarjetas={tarjetas}
+        prestamos={prestamos}
+        metasAhorro={metasAhorro}
+        cuentas={cuentas}
+        categoriasGasto={categoriasGasto}
+        movimientos={movimientos}
+        tipoCambio={tipoCambio}
+        asignacionesExtraordinarias={asignacionesExtraordinarias}
+        eventoKeyInicial={segmentadorAbiertoKey}
+      />
+
+      {modalEjecutarAsig &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !ejecutandoAsigSaving) setModalEjecutarAsig(null);
+            }}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 10050,
+              background: "rgba(0,0,0,0.65)",
+              backdropFilter: "blur(4px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 16,
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                maxWidth: 430,
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                borderRadius: 14,
+                padding: 18,
+                boxShadow: "0 16px 40px rgba(0,0,0,0.4)",
+              }}
+            >
+              <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>
+                Confirmar abono del ingreso extraordinario
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 12 }}>
+                {modalEjecutarAsig.asig.destinoNombre} ·{" "}
+                <strong className="despensa-mono" style={{ color: "var(--ink)" }}>
+                  {modalEjecutarAsig.asig.moneda === "USD"
+                    ? `US$${Number(modalEjecutarAsig.asig.montoOriginal).toFixed(2)} (${formatMoney(modalEjecutarAsig.asig.montoDOP)})`
+                    : formatMoney(modalEjecutarAsig.asig.montoDOP)}
+                </strong>
+              </div>
+              <label style={{ fontSize: 11, color: "var(--ink-soft)", display: "block", marginBottom: 4 }}>
+                Cuenta de origen de los fondos
+              </label>
+              <select
+                value={modalEjecutarAsig.cuentaOrigenId}
+                onChange={(e) => setModalEjecutarAsig((prev) => ({ ...prev, cuentaOrigenId: e.target.value }))}
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 12.5, marginBottom: 14 }}
+              >
+                {evaluarCuentasParaPago(
+                  cuentas,
+                  movimientos,
+                  Number(modalEjecutarAsig.asig.montoDOP) || 0,
+                  {},
+                  prestamos
+                ).cuentas.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre} · Disp: {formatMoney(c.saldoDisponible)}
+                  </option>
+                ))}
+                <option value="__SIN_CUENTA__">Efectivo / Fuente externa (sin descontar de cuentas)</option>
+              </select>
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  disabled={ejecutandoAsigSaving}
+                  onClick={() => setModalEjecutarAsig(null)}
+                  style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink-soft)", fontSize: 12.5, cursor: "pointer" }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={ejecutandoAsigSaving}
+                  onClick={() => {
+                    const cta =
+                      modalEjecutarAsig.cuentaOrigenId && modalEjecutarAsig.cuentaOrigenId !== "__SIN_CUENTA__"
+                        ? cuentas.find((c) => c.id === modalEjecutarAsig.cuentaOrigenId) || null
+                        : null;
+                    ejecutarAsigFinal(modalEjecutarAsig.asig, cta);
+                  }}
+                  style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "var(--sage)", color: "#fff", fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}
+                >
+                  {ejecutandoAsigSaving ? "Registrando…" : "Registrar pago"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
       </div>
     </div>
   );

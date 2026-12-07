@@ -17,6 +17,8 @@ import {
   TrendingDown,
   DollarSign,
   ExternalLink,
+  Gift,
+  ArrowRight,
 } from "lucide-react";
 import {
   activarEstrategiaDeudas,
@@ -34,10 +36,30 @@ import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { evaluarCuentasParaPago, calcularSaldosCuentas, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
+import { construirEventosExtraordinariosAnual } from "../lib/presupuestoIngreso";
+import { ModalSegmentadorExtraordinario } from "./SegmentadorExtraordinario";
 
 function formatMoney(n) {
   const v = Number.isFinite(n) ? n : 0;
   return "$" + v.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatMoneyDeuda(n, esUSD) {
+  const v = Number.isFinite(Number(n)) ? Number(n) : 0;
+  if (esUSD) {
+    return "US$" + v.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  return formatMoney(v);
+}
+
+function formatearFechaCortaStr(dateStr) {
+  if (!dateStr || typeof dateStr !== "string") return "";
+  const [, mStr, dStr] = dateStr.split("-");
+  const meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!m || !d) return dateStr;
+  return `${d} ${meses[m - 1] || ""}`.trim();
 }
 
 export default function EstrategiaDeudas({
@@ -47,6 +69,9 @@ export default function EstrategiaDeudas({
   estrategiaDeudas,
   tipoCambio,
   fuentesIngreso,
+  ingresosPuntuales = [],
+  vacaciones = [],
+  asignacionesExtraordinarias = [],
   categoriasGasto,
   presupuesto,
   presupuestoYear,
@@ -86,6 +111,11 @@ export default function EstrategiaDeudas({
   const [procesandoPago, setProcesandoPago] = useState(false);
   const [errorPago, setErrorPago] = useState(null);
   const [alertaExito, setAlertaExito] = useState(null);
+
+  // Modal para programar liquidación o abono de una deuda con un ingreso futuro
+  const [modalFuturoAbierto, setModalFuturoAbierto] = useState(false);
+  const [presetFuturo, setPresetFuturo] = useState(null);
+  const [eventoFuturoFocus, setEventoFuturoFocus] = useState(null);
 
   const estaActivaEsteMetodo = estrategiaDeudas?.activo && estrategiaDeudas.metodo === metodo;
 
@@ -493,6 +523,177 @@ export default function EstrategiaDeudas({
 
   const tarjetasSinSaldo = tarjetas.filter((t) => t.estado === "Activa" && t.saldoActual == null);
 
+  const targetYear = Number(presupuestoYear) || new Date().getFullYear();
+
+  const { eventos: eventosExtraordinarios } = useMemo(
+    () =>
+      construirEventosExtraordinariosAnual({
+        fuentesIngreso: fuentesIngreso || [],
+        ingresosPuntuales: ingresosPuntuales || [],
+        vacaciones: vacaciones || [],
+        year: targetYear,
+        diasCobro: diasCobro || [15, 30],
+      }),
+    [fuentesIngreso, ingresosPuntuales, vacaciones, targetYear, diasCobro]
+  );
+
+  const eventosPorKey = useMemo(() => {
+    const map = {};
+    for (const ev of eventosExtraordinarios) {
+      map[ev.eventoKey] = ev;
+    }
+    return map;
+  }, [eventosExtraordinarios]);
+
+  const { planPorDeuda, resumenPlanFuturo } = useMemo(() => {
+    const map = {};
+    const deudasSaldadas = [];
+    const deudasAbonoParcial = [];
+    const porEventoMap = {};
+    let totalAbonadoFuturoDOP = 0;
+
+    for (const d of deudas) {
+      const saldoNative = d.esUSD ? Number(d.saldoOriginalUSD) || 0 : Number(d.saldo) || 0;
+      const pendientes = (asignacionesExtraordinarias || [])
+        .filter((a) => {
+          if (a.ejecutada) return false;
+          if (d.tipo === "prestamo") {
+            return a.destinoTipo === "prestamo" && a.destinoId === d.prestamoId;
+          }
+          if (d.tipo === "tarjeta") {
+            if (a.destinoTipo !== "tarjeta" || a.destinoId !== d.tarjetaId) return false;
+            return d.esUSD ? a.moneda === "USD" : a.moneda !== "USD";
+          }
+          return false;
+        })
+        .sort((a, b) => String(a.fechaEvento || "").localeCompare(String(b.fechaEvento || "")));
+
+      let abonoTotalNative = 0;
+      let abonoTotalDOP = 0;
+      let asigLiquidadora = null;
+
+      for (const a of pendientes) {
+        const montoNative = d.esUSD
+          ? Number(a.montoOriginal) || 0
+          : Number(a.montoDOP ?? a.montoOriginal) || 0;
+        const montoDOP = d.esUSD
+          ? Number(a.montoDOP) || montoNative * (Number(tipoCambio) || 1)
+          : montoNative;
+        abonoTotalNative += montoNative;
+        abonoTotalDOP += montoDOP;
+        if (!asigLiquidadora && saldoNative > 0 && abonoTotalNative >= saldoNative - 0.01) {
+          asigLiquidadora = a;
+        }
+      }
+
+      const saldoProyectadoNative = Math.max(saldoNative - abonoTotalNative, 0);
+      const abonoEfectivoDOP = Math.min(abonoTotalDOP, d.saldo);
+      const saldoProyectadoDOP = Math.max(d.saldo - abonoEfectivoDOP, 0);
+      const tieneAbono = abonoTotalNative > 0;
+      const seraSaldada = tieneAbono && saldoProyectadoNative <= 0.01;
+      const porcentajeCubierto =
+        saldoNative > 0 ? Math.min(Math.round((abonoTotalNative / saldoNative) * 100), 100) : 0;
+
+      const asigRef = asigLiquidadora || pendientes[0] || null;
+      const evRef = asigRef ? eventosPorKey[asigRef.eventoKey] || null : null;
+      const eventoTitulo =
+        evRef?.titulo || asigRef?.eventoTitulo || asigRef?.eventoTipo || "Ingreso futuro";
+      const eventoTituloCorto =
+        evRef?.tipo === "Doble Sueldo"
+          ? "Doble Sueldo"
+          : evRef?.tipo === "Bonificación"
+          ? "Bonificación"
+          : evRef?.tipo || asigRef?.eventoTipo || eventoTitulo;
+      const fechaEtiqueta =
+        evRef?.fechaEtiqueta || formatearFechaCortaStr(asigRef?.fechaEvento) || "Fecha programada";
+
+      const plan = {
+        asignaciones: pendientes,
+        saldoNative,
+        abonoTotalNative,
+        abonoTotalDOP,
+        abonoEfectivoDOP,
+        saldoProyectadoNative,
+        saldoProyectadoDOP,
+        tieneAbono,
+        seraSaldada,
+        porcentajeCubierto,
+        eventoKey: asigRef?.eventoKey || null,
+        eventoTitulo,
+        eventoTituloCorto,
+        fechaEtiqueta,
+        fechaEvento: evRef?.fecha || asigRef?.fechaEvento || "",
+      };
+
+      map[d.id] = plan;
+
+      if (tieneAbono) {
+        totalAbonadoFuturoDOP += abonoEfectivoDOP;
+        if (seraSaldada) deudasSaldadas.push({ deuda: d, plan });
+        else deudasAbonoParcial.push({ deuda: d, plan });
+
+        const evKey = plan.eventoKey || plan.eventoTitulo;
+        if (!porEventoMap[evKey]) {
+          porEventoMap[evKey] = {
+            eventoKey: plan.eventoKey,
+            titulo: plan.eventoTituloCorto,
+            tituloCompleto: plan.eventoTitulo,
+            fechaEtiqueta: plan.fechaEtiqueta,
+            fecha: plan.fechaEvento,
+            saldadas: [],
+            parciales: [],
+            totalDOP: 0,
+          };
+        }
+        porEventoMap[evKey].totalDOP += abonoEfectivoDOP;
+        if (seraSaldada) porEventoMap[evKey].saldadas.push(d);
+        else porEventoMap[evKey].parciales.push(d);
+      }
+    }
+
+    const siguientePrioridadTrasFuturo = deudas.find((d) => !map[d.id]?.seraSaldada) || null;
+    const totalDeudaRestanteTrasFuturos = Math.max(totales.saldoTotal - totalAbonadoFuturoDOP, 0);
+    const porEvento = Object.values(porEventoMap).sort((a, b) =>
+      String(a.fecha || "").localeCompare(String(b.fecha || ""))
+    );
+
+    return {
+      planPorDeuda: map,
+      resumenPlanFuturo: {
+        deudasSaldadas,
+        deudasAbonoParcial,
+        totalAbonadoFuturoDOP,
+        totalDeudaRestanteTrasFuturos,
+        siguientePrioridadTrasFuturo,
+        porEvento,
+      },
+    };
+  }, [deudas, asignacionesExtraordinarias, eventosPorKey, tipoCambio, totales.saldoTotal]);
+
+  const abrirPlanFuturoDeuda = (d, eventoKeyPreferido = null) => {
+    const deuda = d || resumenPlanFuturo.siguientePrioridadTrasFuturo || deudas[0];
+    if (!deuda) return;
+    const plan = planPorDeuda[deuda.id];
+    const restante = plan ? plan.saldoProyectadoNative : deuda.esUSD ? deuda.saldoOriginalUSD : deuda.saldo;
+    const montoSugerido = restante > 0.01 ? restante : deuda.esUSD ? deuda.saldoOriginalUSD : deuda.saldo;
+    const evFallback =
+      eventoKeyPreferido ||
+      plan?.eventoKey ||
+      eventosExtraordinarios.find((e) => e.tipo === "Doble Sueldo")?.eventoKey ||
+      eventosExtraordinarios[0]?.eventoKey ||
+      null;
+
+    setEventoFuturoFocus(evFallback);
+    setPresetFuturo({
+      destinoTipo: deuda.tipo,
+      destinoId: deuda.tipo === "prestamo" ? deuda.prestamoId : deuda.tarjetaId,
+      moneda: deuda.esUSD ? "USD" : "DOP",
+      monto: Math.round(montoSugerido * 100) / 100,
+      notas: `Liquidación según ${metodo === "bola" ? "Bola de nieve" : "Avalancha"}`,
+    });
+    setModalFuturoAbierto(true);
+  };
+
   return (
     <div>
       {/* Alerta de confirmación de pago exitoso */}
@@ -850,6 +1051,251 @@ export default function EstrategiaDeudas({
             </div>
           )}
 
+          {/* Proyección de liquidación con ingresos futuros según la estrategia activa */}
+          {(eventosExtraordinarios.length > 0 ||
+            resumenPlanFuturo.deudasSaldadas.length > 0 ||
+            resumenPlanFuturo.deudasAbonoParcial.length > 0) && (
+            <div
+              style={{
+                background:
+                  resumenPlanFuturo.deudasSaldadas.length > 0
+                    ? "linear-gradient(135deg, rgba(45, 140, 110, 0.08) 0%, rgba(45, 140, 110, 0.02) 100%)"
+                    : "var(--card)",
+                border:
+                  resumenPlanFuturo.deudasSaldadas.length > 0
+                    ? "1px solid var(--sage)"
+                    : "1px solid var(--line)",
+                borderRadius: 12,
+                padding: "14px 16px",
+                marginBottom: 18,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  flexWrap: "wrap",
+                  marginBottom: 10,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 8,
+                      background:
+                        resumenPlanFuturo.deudasSaldadas.length > 0 ? "var(--sage-bg)" : "var(--amber-bg)",
+                      color:
+                        resumenPlanFuturo.deudasSaldadas.length > 0 ? "var(--sage)" : "var(--amber)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Gift size={15} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
+                      Liquidación con ingresos futuros ({metodo === "bola" ? "Bola de nieve" : "Avalancha"})
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                      Visualiza qué deudas quedan saldadas con tu Doble Sueldo, Bonificación u otros ingresos programados
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => abrirPlanFuturoDeuda(resumenPlanFuturo.siguientePrioridadTrasFuturo || deudas[0])}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "7px 12px",
+                    borderRadius: 8,
+                    border: "1px solid var(--sage)",
+                    background: "var(--sage-bg)",
+                    color: "var(--sage)",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Gift size={13} />
+                  {resumenPlanFuturo.deudasSaldadas.length > 0 || resumenPlanFuturo.deudasAbonoParcial.length > 0
+                    ? "Ajustar plan futuro"
+                    : "Programar liquidación"}
+                </button>
+              </div>
+
+              {resumenPlanFuturo.deudasSaldadas.length > 0 || resumenPlanFuturo.deudasAbonoParcial.length > 0 ? (
+                <>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                      gap: 8,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: "var(--paper)",
+                        border: "1px solid var(--line)",
+                        borderRadius: 8,
+                        padding: "8px 10px",
+                      }}
+                    >
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Deudas que se saldan</div>
+                      <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--sage)" }}>
+                        {resumenPlanFuturo.deudasSaldadas.length} de {deudas.length}
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        background: "var(--paper)",
+                        border: "1px solid var(--line)",
+                        borderRadius: 8,
+                        padding: "8px 10px",
+                      }}
+                    >
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Deuda eliminada con extras</div>
+                      <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--sage)" }}>
+                        {formatMoney(resumenPlanFuturo.totalAbonadoFuturoDOP)}
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        background: "var(--paper)",
+                        border: "1px solid var(--line)",
+                        borderRadius: 8,
+                        padding: "8px 10px",
+                      }}
+                    >
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Deuda total tras ingresos futuros</div>
+                      <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>
+                        {formatMoney(resumenPlanFuturo.totalDeudaRestanteTrasFuturos)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Detalle por evento de ingreso futuro */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
+                    {resumenPlanFuturo.porEvento.map((ev) => (
+                      <div
+                        key={ev.eventoKey || ev.titulo}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          padding: "7px 10px",
+                          borderRadius: 8,
+                          background: "var(--paper)",
+                          border: "1px solid var(--line-soft)",
+                          fontSize: 12,
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 700, color: "var(--ink)" }}>
+                            {ev.titulo} ({ev.fechaEtiqueta}):
+                          </span>
+                          {ev.saldadas.length > 0 && (
+                            <span style={{ color: "var(--sage)", fontWeight: 600 }}>
+                              salda {ev.saldadas.map((item) => item.nombre).join(", ")}
+                            </span>
+                          )}
+                          {ev.parciales.length > 0 && (
+                            <span style={{ color: "var(--blue)" }}>
+                              {ev.saldadas.length > 0 ? "· abona a " : "abona a "}
+                              {ev.parciales.map((item) => item.nombre).join(", ")}
+                            </span>
+                          )}
+                        </div>
+                        <span className="despensa-mono" style={{ fontWeight: 700, color: "var(--sage)" }}>
+                          -{formatMoney(ev.totalDOP)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ fontSize: 12, color: "var(--ink)", lineHeight: 1.55 }}>
+                    {resumenPlanFuturo.siguientePrioridadTrasFuturo ? (
+                      resumenPlanFuturo.deudasSaldadas.length > 0 ? (
+                        <>
+                          Siguiendo el método{" "}
+                          <strong>{metodo === "bola" ? "Bola de nieve" : "Avalancha"}</strong>, al
+                          liquidar{" "}
+                          <strong>
+                            {resumenPlanFuturo.deudasSaldadas.map((x) => x.deuda.nombre).join(", ")}
+                          </strong>{" "}
+                          con tus ingresos futuros, tu siguiente prioridad{" "}
+                          <ArrowRight size={12} style={{ display: "inline", verticalAlign: "middle" }} />{" "}
+                          pasará a ser{" "}
+                          <strong>{resumenPlanFuturo.siguientePrioridadTrasFuturo.nombre}</strong> (
+                          {formatMoneyDeuda(
+                            planPorDeuda[resumenPlanFuturo.siguientePrioridadTrasFuturo.id]
+                              ?.saldoProyectadoNative ??
+                              (resumenPlanFuturo.siguientePrioridadTrasFuturo.esUSD
+                                ? resumenPlanFuturo.siguientePrioridadTrasFuturo.saldoOriginalUSD
+                                : resumenPlanFuturo.siguientePrioridadTrasFuturo.saldo),
+                            resumenPlanFuturo.siguientePrioridadTrasFuturo.esUSD
+                          )}
+                          ).
+                        </>
+                      ) : (
+                        <>
+                          Tus abonos futuros reducen la deuda en{" "}
+                          <strong>{formatMoney(resumenPlanFuturo.totalAbonadoFuturoDOP)}</strong>. Si
+                          quieres saldar por completo{" "}
+                          <strong>{resumenPlanFuturo.siguientePrioridadTrasFuturo.nombre}</strong>,
+                          completa su saldo en el planificador futuro.
+                        </>
+                      )
+                    ) : (
+                      <span style={{ color: "var(--sage)", fontWeight: 700 }}>
+                        🎉 ¡Excelente! Con tus ingresos futuros programados saldarás el 100% de tus
+                        deudas activas.
+                      </span>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    flexWrap: "wrap",
+                    fontSize: 12,
+                    color: "var(--ink-soft)",
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div>
+                    Tienes{" "}
+                    <strong style={{ color: "var(--ink)" }}>
+                      {eventosExtraordinarios[0]?.titulo} ({eventosExtraordinarios[0]?.fechaEtiqueta})
+                    </strong>{" "}
+                    por{" "}
+                    <strong className="despensa-mono" style={{ color: "var(--sage)" }}>
+                      {formatMoney(eventosExtraordinarios[0]?.montoExtraordinario)}
+                    </strong>{" "}
+                    disponible. Asigna este ingreso a{" "}
+                    <strong style={{ color: "var(--ink)" }}>{deudas[0]?.nombre}</strong> para
+                    proyectar aquí su liquidación según tu método.
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Lista de deudas con orden y botón para pagar cada una */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>
@@ -881,6 +1327,11 @@ export default function EstrategiaDeudas({
               const esPrioridad = i === 0;
               const esMayorInteres = mayorTasaInteres != null && d.tasaInteres === mayorTasaInteres && d.tasaInteres > 0;
               const destinoModuloLabel = d.tipo === "prestamo" ? "Préstamos" : "Tarjetas";
+              const plan = planPorDeuda[d.id];
+              const esSiguienteFoco =
+                !plan?.seraSaldada &&
+                resumenPlanFuturo.deudasSaldadas.length > 0 &&
+                resumenPlanFuturo.siguientePrioridadTrasFuturo?.id === d.id;
               return (
                 <div
                   key={d.id}
@@ -898,8 +1349,16 @@ export default function EstrategiaDeudas({
                     display: "flex",
                     alignItems: "center",
                     gap: 12,
-                    background: "var(--card)",
-                    border: esPrioridad ? "2px solid var(--amber)" : "1px solid var(--line)",
+                    background: plan?.seraSaldada
+                      ? "linear-gradient(135deg, rgba(45, 140, 110, 0.06) 0%, var(--card) 100%)"
+                      : "var(--card)",
+                    border: plan?.seraSaldada
+                      ? "1.5px solid var(--sage)"
+                      : esPrioridad
+                      ? "2px solid var(--amber)"
+                      : esSiguienteFoco
+                      ? "1.5px solid var(--amber)"
+                      : "1px solid var(--line)",
                     borderRadius: 10,
                     padding: "12px 14px",
                     flexWrap: "wrap",
@@ -909,12 +1368,14 @@ export default function EstrategiaDeudas({
                   onMouseEnter={(e) => {
                     if (!onOpenDeuda) return;
                     e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.08)";
-                    if (!esPrioridad) e.currentTarget.style.borderColor = "var(--sage)";
+                    if (!esPrioridad && !plan?.seraSaldada) e.currentTarget.style.borderColor = "var(--sage)";
                   }}
                   onMouseLeave={(e) => {
                     if (!onOpenDeuda) return;
                     e.currentTarget.style.boxShadow = "none";
-                    if (!esPrioridad) e.currentTarget.style.borderColor = "var(--line)";
+                    if (!esPrioridad && !plan?.seraSaldada) {
+                      e.currentTarget.style.borderColor = esSiguienteFoco ? "var(--amber)" : "var(--line)";
+                    }
                   }}
                 >
                   <div
@@ -923,8 +1384,12 @@ export default function EstrategiaDeudas({
                       width: 26,
                       height: 26,
                       borderRadius: "50%",
-                      background: esPrioridad ? "var(--amber)" : "var(--line-soft)",
-                      color: esPrioridad ? "#18181b" : "var(--ink-soft)",
+                      background: plan?.seraSaldada
+                        ? "var(--sage)"
+                        : esPrioridad
+                        ? "var(--amber)"
+                        : "var(--line-soft)",
+                      color: plan?.seraSaldada ? "#fff" : esPrioridad ? "#18181b" : "var(--ink-soft)",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -933,7 +1398,7 @@ export default function EstrategiaDeudas({
                       flexShrink: 0,
                     }}
                   >
-                    {i + 1}
+                    {plan?.seraSaldada ? <Check size={13} /> : i + 1}
                   </div>
                   <Icon size={16} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
                   <div style={{ flex: 1, minWidth: 180 }}>
@@ -950,6 +1415,53 @@ export default function EstrategiaDeudas({
                           style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--amber-bg)", color: "var(--amber)" }}
                         >
                           Prioridad
+                        </span>
+                      )}
+                      {esSiguienteFoco && !esPrioridad && (
+                        <span
+                          className="despensa-tab-font"
+                          style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--amber-bg)", color: "var(--amber)" }}
+                        >
+                          Siguiente foco tras liquidaciones
+                        </span>
+                      )}
+                      {plan?.seraSaldada && (
+                        <span
+                          className="despensa-tab-font"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: 20,
+                            background: "var(--sage-bg)",
+                            color: "var(--sage)",
+                            border: "1px solid var(--sage)",
+                          }}
+                          title={`Programada para saldarse con ${plan.eventoTitulo} (${plan.fechaEtiqueta})`}
+                        >
+                          <Gift size={10} /> Se salda con {plan.eventoTituloCorto} · {plan.fechaEtiqueta}
+                        </span>
+                      )}
+                      {plan?.tieneAbono && !plan?.seraSaldada && (
+                        <span
+                          className="despensa-tab-font"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 10,
+                            fontWeight: 600,
+                            padding: "2px 8px",
+                            borderRadius: 20,
+                            background: "var(--blue-bg)",
+                            color: "var(--blue)",
+                          }}
+                          title={`Abono futuro programado de ${formatMoneyDeuda(plan.abonoTotalNative, d.esUSD)} (${plan.porcentajeCubierto}%)`}
+                        >
+                          <Gift size={10} /> Abono {plan.porcentajeCubierto}% · {plan.eventoTituloCorto} ({plan.fechaEtiqueta})
                         </span>
                       )}
                       {d.esUSD && (
@@ -979,17 +1491,70 @@ export default function EstrategiaDeudas({
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: 14, marginLeft: "auto", flexShrink: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginLeft: "auto", flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <div style={{ textAlign: "right" }}>
-                      <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: esPrioridad ? "var(--amber)" : "var(--ink)" }}>
+                      <div
+                        className="despensa-mono"
+                        style={{
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: plan?.seraSaldada
+                            ? "var(--ink-soft)"
+                            : esPrioridad
+                            ? "var(--amber)"
+                            : "var(--ink)",
+                          textDecoration: plan?.seraSaldada ? "line-through" : "none",
+                        }}
+                      >
                         {d.esUSD ? "US$" + d.saldoOriginalUSD.toLocaleString("es", { minimumFractionDigits: 2 }) : formatMoney(d.saldo)}
                       </div>
-                      {d.esUSD && (
+                      {d.esUSD && !plan?.tieneAbono && (
                         <div className="despensa-mono" style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
                           ≈ {formatMoney(d.saldo)}
                         </div>
                       )}
+                      {plan?.tieneAbono && (
+                        <div
+                          className="despensa-mono"
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            color: plan.seraSaldada ? "var(--sage)" : "var(--blue)",
+                          }}
+                        >
+                          {plan.seraSaldada
+                            ? `Tras ${plan.eventoTituloCorto}: $0.00 SALDADA`
+                            : `Tras abono: ${formatMoneyDeuda(plan.saldoProyectadoNative, d.esUSD)}`}
+                        </div>
+                      )}
                     </div>
+
+                    {eventosExtraordinarios.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          abrirPlanFuturoDeuda(d, plan?.eventoKey || null);
+                        }}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "7px 10px",
+                          borderRadius: 7,
+                          border: "1px solid var(--sage)",
+                          background: plan?.tieneAbono ? "var(--sage-bg)" : "var(--paper)",
+                          color: "var(--sage)",
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                        }}
+                        title={`Asignar ingreso futuro (ej. Doble Sueldo) a ${d.nombre}`}
+                      >
+                        <Gift size={12} /> {plan?.tieneAbono ? "Editar plan" : "Plan futuro"}
+                      </button>
+                    )}
 
                     {/* Botón directo para pagar esta deuda */}
                     <button
@@ -1554,6 +2119,27 @@ export default function EstrategiaDeudas({
           </div>
         </div>
       )}
+
+      {/* MODAL PARA PLANIFICAR LIQUIDACIÓN O ABONO DE DEUDA CON INGRESO FUTURO */}
+      <ModalSegmentadorExtraordinario
+        isOpen={modalFuturoAbierto}
+        onClose={() => setModalFuturoAbierto(false)}
+        year={targetYear}
+        fuentesIngreso={fuentesIngreso}
+        ingresosPuntuales={ingresosPuntuales}
+        vacaciones={vacaciones}
+        diasCobro={diasCobro}
+        tarjetas={tarjetas}
+        prestamos={prestamos}
+        cuentas={cuentas}
+        categoriasGasto={categoriasGasto}
+        movimientos={movimientos}
+        tipoCambio={tipoCambio}
+        asignacionesExtraordinarias={asignacionesExtraordinarias}
+        presupuesto={presupuesto}
+        destinoPreset={presetFuturo}
+        eventoKeyInicial={eventoFuturoFocus}
+      />
     </div>
   );
 }

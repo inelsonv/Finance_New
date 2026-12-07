@@ -3132,6 +3132,181 @@ export async function marcarIngresoPuntualRecibido(id, ingreso) {
   await updateDoc(doc(db, "ingresosPuntuales", id), { recibido: true });
 }
 
+export function watchAsignacionesExtraordinarias(onChange, onError) {
+  return onSnapshot(
+    collection(db, "asignacionesExtraordinarias"),
+    (snap) => {
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => String(a.fechaEvento || "").localeCompare(String(b.fechaEvento || "")));
+      onChange(docs);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function addAsignacionExtraordinaria({
+  eventoKey,
+  eventoTitulo,
+  eventoTipo,
+  year,
+  fechaEvento,
+  fechaEtiqueta,
+  quincena,
+  periodoKey,
+  categoriaSegmento,
+  destinoTipo,
+  destinoId = null,
+  destinoNombre,
+  subdestinoCuentaId = null,
+  subdestinoCuentaNombre = "",
+  entidadId = null,
+  entidadName = "",
+  categoriaGasto = "",
+  moneda = "DOP",
+  montoOriginal,
+  tasaCambioUsada = null,
+  montoDOP,
+  notas = "",
+  aplicadoAPresupuesto = false,
+  montoAplicadoCelda = 0,
+}) {
+  const docRef = await addDoc(collection(db, "asignacionesExtraordinarias"), {
+    eventoKey: eventoKey || "",
+    eventoTitulo: eventoTitulo || "",
+    eventoTipo: eventoTipo || "",
+    year: Number(year) || new Date().getFullYear(),
+    fechaEvento: fechaEvento || "",
+    fechaEtiqueta: fechaEtiqueta || "",
+    quincena: quincena || "",
+    periodoKey: periodoKey || "",
+    categoriaSegmento: categoriaSegmento || "otro",
+    destinoTipo: destinoTipo || "otro",
+    destinoId: destinoId || null,
+    destinoNombre: destinoNombre || "",
+    subdestinoCuentaId: subdestinoCuentaId || null,
+    subdestinoCuentaNombre: subdestinoCuentaNombre || "",
+    entidadId: entidadId || null,
+    entidadName: entidadName || "",
+    categoriaGasto: categoriaGasto || "",
+    moneda: moneda === "USD" ? "USD" : "DOP",
+    montoOriginal: Number(montoOriginal) || Number(montoDOP) || 0,
+    tasaCambioUsada: tasaCambioUsada ? Number(tasaCambioUsada) : null,
+    montoDOP: Number(montoDOP) || 0,
+    notas: (notas || "").trim(),
+    aplicadoAPresupuesto: Boolean(aplicadoAPresupuesto),
+    montoAplicadoCelda: Number(montoAplicadoCelda) || 0,
+    ejecutada: false,
+    fechaEjecucion: null,
+    movimientoId: null,
+    createdAt: serverTimestamp(),
+  });
+  return docRef;
+}
+
+export async function updateAsignacionExtraordinaria(id, fields) {
+  await updateDoc(doc(db, "asignacionesExtraordinarias", id), {
+    ...fields,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteAsignacionExtraordinaria(id) {
+  await deleteDoc(doc(db, "asignacionesExtraordinarias", id));
+}
+
+export async function ejecutarAsignacionExtraordinaria(
+  asignacion,
+  { cuentaOrigen = null, cuentaDestino = null, fecha = new Date().toISOString().slice(0, 10) } = {}
+) {
+  if (!asignacion || !asignacion.id) return null;
+  const metodoPago = cuentaOrigen ? "Transferencia" : "Efectivo";
+  const montoOriginal = Number(asignacion.montoOriginal ?? asignacion.montoDOP) || 0;
+  const montoDOP = Number(asignacion.montoDOP ?? asignacion.montoOriginal) || 0;
+  const esUSD = asignacion.moneda === "USD";
+  const descBase = asignacion.eventoTitulo
+    ? `${asignacion.destinoNombre || "Compromiso"} (${asignacion.eventoTitulo})`
+    : asignacion.destinoNombre || "Asignación extraordinaria";
+  const description = asignacion.notas ? `${descBase} · ${asignacion.notas}` : descBase;
+
+  let movPayload;
+  if (asignacion.destinoTipo === "tarjeta") {
+    movPayload = {
+      type: "Gasto",
+      category: "Pago de tarjeta",
+      amount: esUSD ? montoOriginal : montoDOP,
+      description,
+      date: fecha,
+      metodoPago,
+      entidadId: asignacion.entidadId || null,
+      entidadName: asignacion.entidadName || "",
+      tarjetaId: asignacion.destinoId || null,
+      tarjetaNombre: asignacion.destinoNombre || "",
+      monedaTarjeta: esUSD ? "USD" : "RDS",
+      cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+      cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+    };
+  } else if (asignacion.destinoTipo === "prestamo") {
+    movPayload = {
+      type: "Gasto",
+      category: "Pago de préstamo",
+      amount: montoDOP,
+      description,
+      date: fecha,
+      metodoPago,
+      entidadId: asignacion.entidadId || null,
+      entidadName: asignacion.entidadName || "",
+      prestamoId: asignacion.destinoId || null,
+      prestamoNumero: asignacion.destinoNombre || "",
+      cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+      cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+    };
+  } else if (asignacion.destinoTipo === "ahorro") {
+    const destId = cuentaDestino?.id || asignacion.subdestinoCuentaId || null;
+    const destNombre = cuentaDestino?.nombre || asignacion.subdestinoCuentaNombre || "";
+    const destTipo = cuentaDestino?.tipo || "Ahorro";
+    movPayload = {
+      type: "Gasto",
+      category: destId ? destTipo : "Ahorro",
+      amount: montoDOP,
+      description,
+      date: fecha,
+      clasificacion: "Fijo",
+      metodoPago,
+      entidadId: cuentaDestino?.entidadId || asignacion.entidadId || null,
+      entidadName: cuentaDestino?.entidadName || asignacion.entidadName || "",
+      cuentaId: destId,
+      cuentaNombre: destNombre,
+      cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+      cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+    };
+  } else {
+    movPayload = {
+      type: "Gasto",
+      category: asignacion.categoriaGasto || asignacion.destinoNombre || "Otros gastos",
+      amount: montoDOP,
+      description,
+      date: fecha,
+      clasificacion: "Variable",
+      metodoPago,
+      entidadId: asignacion.entidadId || null,
+      entidadName: asignacion.entidadName || "",
+      cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+      cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+    };
+  }
+
+  const movRef = await addMovimiento(movPayload);
+  await updateDoc(doc(db, "asignacionesExtraordinarias", asignacion.id), {
+    ejecutada: true,
+    fechaEjecucion: fecha,
+    movimientoId: movRef?.id || null,
+    cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+    cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+    updatedAt: serverTimestamp(),
+  });
+  return movRef;
+}
+
 export function watchCategoriasGasto(onChange, onError) {
   return onSnapshot(
     collection(db, "categoriasGasto"),
@@ -5376,6 +5551,7 @@ export async function eliminarCuentaUsuario(user) {
     "notificaciones",
     "comprasProrateadas",
     "ingresosPuntuales",
+    "asignacionesExtraordinarias",
     "ajustesPresupuesto",
     "sugerenciasInversion",
     "acciones",

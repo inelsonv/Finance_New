@@ -18,6 +18,7 @@ import {
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
+import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 
 const PLAZO_UNIDADES = ["meses", "años"];
 const TIPOS_PRESTAMO = ["Vehículo", "Hipotecario / Vivienda", "Personal", "Estudiantil", "Consolidación de deuda", "Negocio", "Otro"];
@@ -1126,8 +1127,12 @@ const emptyForm = (numero, cuentas = []) => {
   };
 };
 
-export default function Prestamos({ prestamos, entidades, movimientos, activos, cuentas = [], focusPrestamoId, soloCuotasEndeudamiento = false, onClearFiltroEndeudamiento }) {
+export default function Prestamos({ prestamos, entidades, movimientos, activos, cuentas = [], asignacionesExtraordinarias = [], focusPrestamoId, soloCuotasEndeudamiento = false, onClearFiltroEndeudamiento }) {
   const isMobile = useIsMobile();
+  const asignacionesPorPrestamo = useMemo(
+    () => resumirAsignacionesPorDestino(asignacionesExtraordinarias).porPrestamo,
+    [asignacionesExtraordinarias]
+  );
   const [showForm, setShowForm] = useState(false);
   const [vistaModo, setVistaModo] = useState(() => {
     try {
@@ -2842,11 +2847,19 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               render: (p) => {
                 const pagado = pagadoPorPrestamo[p.id] || 0;
                 const pendiente = calcularSaldoPendientePrestamo(p, pagado);
+                const planAsigs = asignacionesPorPrestamo[p.id] || [];
                 return (
-                  <span style={{ fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>
-                    {formatMoney(pendiente)}
-                    <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
-                  </span>
+                  <div>
+                    <span style={{ fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>
+                      {formatMoney(pendiente)}
+                      <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
+                    </span>
+                    {planAsigs.length > 0 && (
+                      <div style={{ fontSize: 10, color: "var(--sage)", fontFamily: "inherit", fontWeight: 600, marginTop: 2 }}>
+                        Planificado: {formatMoney(planAsigs.reduce((s, a) => s + (Number(a.montoDOP) || 0), 0))}
+                      </div>
+                    )}
+                  </div>
                 );
               },
             },
@@ -3165,6 +3178,25 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                         <div style={{ height: 4, borderRadius: 2, background: "var(--line-soft)", overflow: "hidden", marginTop: 7 }}>
                           <div style={{ height: "100%", width: `${pct}%`, background: "var(--sage)", borderRadius: 2 }} />
                         </div>
+
+                        {(asignacionesPorPrestamo[p.id] || []).length > 0 && (
+                          <div
+                            style={{
+                              marginTop: 8,
+                              padding: "6px 9px",
+                              borderRadius: 7,
+                              background: "var(--sage-bg)",
+                              border: "1px solid rgba(16, 185, 129, 0.3)",
+                              fontSize: 11,
+                              color: "var(--ink)",
+                            }}
+                          >
+                            <strong style={{ color: "var(--sage)" }}>Abono planificado:</strong>{" "}
+                            {asignacionesPorPrestamo[p.id]
+                              .map((a) => `${a.eventoTipo || "Extra"} (${a.fechaEtiqueta || a.fechaEvento}): ${formatMoney(a.montoDOP)}`)
+                              .join(" · ")}
+                          </div>
+                        )}
 
                         {/* Detalles secundarios plegables */}
                         {expandido && (

@@ -15,8 +15,11 @@ import {
   ShieldCheck,
   HelpCircle,
   Sparkles,
+  Wallet,
 } from "lucide-react";
 import { addIngresoPuntual, deleteIngresoPuntual } from "../lib/db";
+import { resumirAsignacionesEvento } from "../lib/presupuestoIngreso";
+import { ModalSegmentadorExtraordinario } from "./SegmentadorExtraordinario.jsx";
 
 const MES_NOMBRES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -42,6 +45,17 @@ export default function ModalDesgloseIngresosAnual({
   totalGastosAnual = 0,
   fuentesIngreso = [],
   ingresosPuntuales = [],
+  vacaciones = [],
+  diasCobro = [15, 30],
+  tarjetas = [],
+  prestamos = [],
+  metasAhorro = [],
+  cuentas = [],
+  categoriasGasto = [],
+  movimientos = [],
+  tipoCambio = null,
+  asignacionesExtraordinarias = [],
+  onOpenChecklist = null,
   onNavigate,
 }) {
   const [mostrarFormPuntual, setMostrarFormPuntual] = useState(false);
@@ -53,8 +67,24 @@ export default function ModalDesgloseIngresosAnual({
   const [guardando, setGuardando] = useState(false);
   const [errorPuntual, setErrorPuntual] = useState(null);
   const [eliminandoId, setEliminandoId] = useState(null);
+  const [segmentadorEventoKey, setSegmentadorEventoKey] = useState(null);
 
   if (!isOpen || !resumenIngresos) return null;
+
+  const segRegalia = resumirAsignacionesEvento(asignacionesExtraordinarias, {
+    eventoKey: `doble-sueldo-${year}`,
+    year,
+    quincena: resumenIngresos.regaliaPascual?.quincena || "12-Q2",
+    montoExtraordinario: resumenIngresos.regaliaPascual?.monto || 0,
+    totalEnQuincena: resumenIngresos.regaliaPascual?.totalCobroEnQuincena || 0,
+  });
+  const segBonif = resumirAsignacionesEvento(asignacionesExtraordinarias, {
+    eventoKey: `bonificacion-${year}`,
+    year,
+    quincena: resumenIngresos.bonificacion?.quincena || "7-Q2",
+    montoExtraordinario: resumenIngresos.bonificacion?.monto || 0,
+    totalEnQuincena: resumenIngresos.bonificacion?.totalCobroEnQuincena || 0,
+  });
 
   const balanceNeto = resumenIngresos.totalIngresoAnual - totalGastosAnual;
   const esSuperavit = balanceNeto >= 0;
@@ -534,7 +564,7 @@ export default function ModalDesgloseIngresosAnual({
                         Ley 16-92
                       </span>
                     </div>
-                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                      <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
                       Programado el {resumenIngresos.regaliaPascual.fechaEtiqueta || "15 de Diciembre"} ({resumenIngresos.regaliaPascual.quincenaLabel || "Diciembre 2da quincena (Q2)"}) · 100% exento de ITBIS, TSS e ISR
                       {resumenIngresos.regaliaPascual.totalCobroEnQuincena > resumenIngresos.regaliaPascual.monto && (
                         <>
@@ -542,10 +572,15 @@ export default function ModalDesgloseIngresosAnual({
                           + Salario normal ({formatMoney(resumenIngresos.regaliaPascual.salarioNormalEnQuincena)}) = <strong style={{ color: "var(--ink)" }}>{formatMoney(resumenIngresos.regaliaPascual.totalCobroEnQuincena)}</strong> en esa quincena
                         </>
                       )}
+                      {segRegalia.totalAsignado > 0 && (
+                        <div style={{ color: "var(--sage)", marginTop: 2, fontWeight: 600 }}>
+                          Segmentado: {formatMoney(segRegalia.totalAsignado)} ({segRegalia.porcentajeTotal}%) · Libre: {formatMoney(segRegalia.disponibleLibre)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
-                <div style={{ textAlign: "right", display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ textAlign: "right", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <div>
                     <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--sage)" }}>
                       ${resumenIngresos.regaliaPascual.monto.toLocaleString("es")}
@@ -554,6 +589,25 @@ export default function ModalDesgloseIngresosAnual({
                       {resumenIngresos.regaliaPascual.esEstimada ? "Proyección legal (1 mes bruto)" : "Personalizado"}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setSegmentadorEventoKey(`doble-sueldo-${year}`)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: "3px 8px",
+                      background: "var(--sage-bg)",
+                      border: "1px solid var(--sage)",
+                      borderRadius: 6,
+                      color: "var(--sage)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Wallet size={11} /> Segmentar
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -609,10 +663,15 @@ export default function ModalDesgloseIngresosAnual({
                           + Salario normal ({formatMoney(resumenIngresos.bonificacion.salarioNormalEnQuincena)}) = <strong style={{ color: "var(--ink)" }}>{formatMoney(resumenIngresos.bonificacion.totalCobroEnQuincena)}</strong> en esa quincena
                         </>
                       )}
+                      {segBonif.totalAsignado > 0 && (
+                        <div style={{ color: "var(--amber)", marginTop: 2, fontWeight: 600 }}>
+                          Segmentado: {formatMoney(segBonif.totalAsignado)} ({segBonif.porcentajeTotal}%) · Libre: {formatMoney(segBonif.disponibleLibre)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
-                <div style={{ textAlign: "right", display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ textAlign: "right", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <div>
                     <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--amber)" }}>
                       ${resumenIngresos.bonificacion.monto.toLocaleString("es")}
@@ -621,6 +680,25 @@ export default function ModalDesgloseIngresosAnual({
                       {resumenIngresos.bonificacion.esEstimada ? `Proyección (~${resumenIngresos.bonificacion.diasBonificacion || 45} días)` : "Personalizado"}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setSegmentadorEventoKey(`bonificacion-${year}`)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: "3px 8px",
+                      background: "rgba(245, 158, 11, 0.14)",
+                      border: "1px solid var(--amber)",
+                      borderRadius: 6,
+                      color: "var(--amber)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Wallet size={11} /> Segmentar
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -833,6 +911,30 @@ export default function ModalDesgloseIngresosAnual({
           </button>
         </div>
       </div>
+
+      <ModalSegmentadorExtraordinario
+        isOpen={Boolean(segmentadorEventoKey)}
+        onClose={() => setSegmentadorEventoKey(null)}
+        year={year}
+        fuentesIngreso={fuentesIngreso}
+        ingresosPuntuales={ingresosPuntuales}
+        vacaciones={vacaciones}
+        diasCobro={diasCobro}
+        tarjetas={tarjetas}
+        prestamos={prestamos}
+        metasAhorro={metasAhorro}
+        cuentas={cuentas}
+        categoriasGasto={categoriasGasto}
+        movimientos={movimientos}
+        tipoCambio={tipoCambio}
+        asignacionesExtraordinarias={asignacionesExtraordinarias}
+        eventoKeyInicial={segmentadorEventoKey}
+        onOpenChecklist={(p) => {
+          setSegmentadorEventoKey(null);
+          onClose();
+          if (onOpenChecklist) onOpenChecklist(p);
+        }}
+      />
     </div>
   );
 }

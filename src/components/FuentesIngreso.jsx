@@ -100,7 +100,14 @@ function previewFuenteDesdeForm(fObj, year, diasCobro) {
   );
 }
 
-export default function FuentesIngreso({ fuentes = [], entidades = [], movimientos = [], ingresosPuntuales = [], diasCobro = [15, 30] }) {
+export default function FuentesIngreso({
+  fuentes = [],
+  entidades = [],
+  movimientos = [],
+  ingresosPuntuales = [],
+  diasCobro = [15, 30],
+  vacaciones = [],
+}) {
   const isMobile = useIsMobile();
   const currentYear = new Date().getFullYear();
   const [showForm, setShowForm] = useState(false);
@@ -150,10 +157,11 @@ export default function FuentesIngreso({ fuentes = [], entidades = [], movimient
     return calcularPresupuestoIngresosAnual({
       fuentesIngreso: fuentes,
       ingresosPuntuales,
+      vacaciones,
       year: currentYear,
       diasCobro,
     });
-  }, [fuentes, ingresosPuntuales, currentYear, diasCobro]);
+  }, [fuentes, ingresosPuntuales, vacaciones, currentYear, diasCobro]);
 
   const resumenPorFuente = useMemo(() => {
     const map = {};
@@ -1257,6 +1265,7 @@ export default function FuentesIngreso({ fuentes = [], entidades = [], movimient
           })}
         </div>
       )}
+
     </div>
   );
 }

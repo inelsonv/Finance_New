@@ -190,6 +190,7 @@ export default function Calendario({
   diasCobro = [15, 30],
   fuentesIngreso = [],
   ingresosPuntuales = [],
+  asignacionesExtraordinarias = [],
   cuentas = [],
   movimientos = [],
   prestamos = [],
@@ -619,11 +620,19 @@ export default function Calendario({
     const mesCorto = MESES_CORTOS[(periodo.month - 1 + 12) % 12] || "";
     const mesLargo = MESES[(periodo.month - 1 + 12) % 12] || "";
     const extraLabels = [...new Set(extrasDia.map((e) => e.label))];
+    const periodoKeyCobro = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    const asignacionesDia = (asignacionesExtraordinarias || []).filter(
+      (a) =>
+        a &&
+        !a.ejecutada &&
+        (a.fechaEvento === dateStr || (extrasDia.length > 0 && a.periodoKey === periodoKeyCobro))
+    );
     return {
       periodo,
       fuentesNombres,
       extrasDia,
       extraLabels,
+      asignacionesDia,
       labelCorto: extraLabels.length > 0 ? extraLabels[0] : `${periodo.quincena} ${mesCorto}`,
       labelCompleto: `Quincena ${periodo.quincena} · ${mesLargo} ${periodo.year}`,
     };
@@ -1507,7 +1516,11 @@ export default function Calendario({
             if (cobroInfo) {
               const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
               const extraTxt = cobroInfo.extraLabels?.length > 0 ? ` + ${cobroInfo.extraLabels.join(" y ")}` : "";
-              tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt} · Ir al Checklist (${cobroInfo.labelCompleto})`);
+              const planTxt =
+                cobroInfo.asignacionesDia?.length > 0
+                  ? ` · ${cobroInfo.asignacionesDia.length} apartado(s) planificados`
+                  : "";
+              tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt}${planTxt} · Ir al Checklist (${cobroInfo.labelCompleto})`);
             }
             tooltipParts.push(...eventosDia.map((e) => e.titulo));
             tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
@@ -1645,6 +1658,14 @@ export default function Calendario({
                               {ex.totalConNormal > ex.monto && ` (Total con salario normal: $${ex.totalConNormal.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
                             </div>
                           ))}
+                        </div>
+                      )}
+                      {cobroSeleccionado.asignacionesDia?.length > 0 && (
+                        <div style={{ fontSize: 11.5, color: "var(--ink)", marginTop: 4 }}>
+                          <strong>Plan asignado:</strong>{" "}
+                          {cobroSeleccionado.asignacionesDia
+                            .map((a) => `${a.destinoNombre} ($${(Number(a.montoDOP) || 0).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`)
+                            .join(" · ")}
                         </div>
                       )}
                       <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>

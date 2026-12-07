@@ -585,3 +585,294 @@ export function calcularPresupuestoIngresosAnual({
     ingresosPorQuincena,
   };
 }
+
+/**
+ * Normaliza los eventos de ingreso extraordinario del año (Doble Sueldo, Bonificación,
+ * Bono Vacacional e ingresos puntuales adicionales) con su eventoKey estable, fecha,
+ * quincena y total combinado con salario normal.
+ */
+export function construirEventosExtraordinariosAnual({
+  fuentesIngreso = [],
+  ingresosPuntuales = [],
+  vacaciones = [],
+  year = new Date().getFullYear(),
+  diasCobro = [15, 30],
+}) {
+  const targetYear = Number(year) || new Date().getFullYear();
+  const resumen = calcularPresupuestoIngresosAnual({
+    fuentesIngreso,
+    ingresosPuntuales,
+    vacaciones,
+    year: targetYear,
+    diasCobro,
+  });
+
+  const eventos = [];
+
+  if (resumen.regaliaPascual?.monto > 0) {
+    const qKey = resumen.regaliaPascual.quincena || "12-Q2";
+    eventos.push({
+      eventoKey: `doble-sueldo-${targetYear}`,
+      tipo: "Doble Sueldo",
+      titulo: "Doble Sueldo (Regalía Pascual)",
+      subtitulo: `${resumen.regaliaPascual.fechaEtiqueta} · ${resumen.regaliaPascual.quincenaLabel} · Exento de ITBIS/TSS/ISR`,
+      year: targetYear,
+      fecha: resumen.regaliaPascual.fecha || construirFechaEnMes(targetYear, 12, 15),
+      fechaEtiqueta: resumen.regaliaPascual.fechaEtiqueta || "15 de Diciembre",
+      mes: resumen.regaliaPascual.mes || 12,
+      dia: resumen.regaliaPascual.dia || 15,
+      quincena: qKey,
+      periodoKey: `${targetYear}-${qKey}`,
+      quincenaLabel: resumen.regaliaPascual.quincenaLabel || formatearQuincenaLegible(qKey),
+      montoExtraordinario: resumen.regaliaPascual.monto,
+      salarioNormalEnQuincena: resumen.regaliaPascual.salarioNormalEnQuincena || 0,
+      totalEnQuincena: resumen.regaliaPascual.totalCobroEnQuincena || resumen.regaliaPascual.monto,
+      esEstimado: !!resumen.regaliaPascual.esEstimada,
+      color: "sage",
+      sinImpuestosNiItbis: true,
+    });
+  }
+
+  if (resumen.bonificacion?.monto > 0) {
+    const qKey = resumen.bonificacion.quincena || "7-Q2";
+    eventos.push({
+      eventoKey: `bonificacion-${targetYear}`,
+      tipo: "Bonificación",
+      titulo: `Bonificación Anual (${resumen.bonificacion.diasBonificacion || 45} días)`,
+      subtitulo: `${resumen.bonificacion.fechaEtiqueta} · ${resumen.bonificacion.quincenaLabel}`,
+      year: targetYear,
+      fecha: resumen.bonificacion.fecha || construirFechaEnMes(targetYear, 7, 30),
+      fechaEtiqueta: resumen.bonificacion.fechaEtiqueta || "30 de Julio",
+      mes: resumen.bonificacion.mes || 7,
+      dia: resumen.bonificacion.dia || 30,
+      quincena: qKey,
+      periodoKey: `${targetYear}-${qKey}`,
+      quincenaLabel: resumen.bonificacion.quincenaLabel || formatearQuincenaLegible(qKey),
+      montoExtraordinario: resumen.bonificacion.monto,
+      salarioNormalEnQuincena: resumen.bonificacion.salarioNormalEnQuincena || 0,
+      totalEnQuincena: resumen.bonificacion.totalCobroEnQuincena || resumen.bonificacion.monto,
+      esEstimado: !!resumen.bonificacion.esEstimada,
+      color: "amber",
+      sinImpuestosNiItbis: false,
+    });
+  }
+
+  if (resumen.bonoVacacional?.monto > 0) {
+    const qKey = resumen.bonoVacacional.quincena || "7-Q1";
+    const [mStr] = qKey.split("-");
+    const mesBV = Number(mStr) || 7;
+    eventos.push({
+      eventoKey: `bono-vacacional-${targetYear}`,
+      tipo: "Bono Vacacional",
+      titulo: "Bono Vacacional",
+      subtitulo: `${resumen.bonoVacacional.quincenaLabel}`,
+      year: targetYear,
+      fecha: construirFechaEnMes(targetYear, mesBV, 15),
+      fechaEtiqueta: formatearFechaCortaMes(mesBV, 15),
+      mes: mesBV,
+      dia: 15,
+      quincena: qKey,
+      periodoKey: `${targetYear}-${qKey}`,
+      quincenaLabel: resumen.bonoVacacional.quincenaLabel || formatearQuincenaLegible(qKey),
+      montoExtraordinario: resumen.bonoVacacional.monto,
+      salarioNormalEnQuincena: resumen.regularNetoQuincenal || 0,
+      totalEnQuincena: (resumen.bonoVacacional.monto || 0) + (resumen.regularNetoQuincenal || 0),
+      esEstimado: !!resumen.bonoVacacional.esEstimada,
+      color: "blue",
+      sinImpuestosNiItbis: false,
+    });
+  }
+
+  for (const op of resumen.otrosPuntuales?.items || []) {
+    const monto = Number(op.monto) || 0;
+    if (monto <= 0 || !op.fecha) continue;
+    const [, mStr, dStr] = op.fecha.split("-");
+    const mesOp = Number(mStr) || 1;
+    const diaOp = Number(dStr) || 1;
+    const qInfo = quincenaDeFecha(op.fecha, diasCobro);
+    const qKey = qInfo ? `${qInfo.month}-${qInfo.quincena}` : `${mesOp}-Q2`;
+    eventos.push({
+      eventoKey: `puntual-${op.id}`,
+      tipo: op.tipo || "Otro extraordinario",
+      titulo: `${op.tipo || "Ingreso puntual"}${op.fuenteIngresoNombre ? ` (${op.fuenteIngresoNombre})` : ""}`,
+      subtitulo: `${formatearFechaCortaMes(mesOp, diaOp)} · ${formatearQuincenaLegible(qKey)}${op.notas ? ` · ${op.notas}` : ""}`,
+      year: targetYear,
+      fecha: op.fecha,
+      fechaEtiqueta: formatearFechaCortaMes(mesOp, diaOp),
+      mes: mesOp,
+      dia: diaOp,
+      quincena: qKey,
+      periodoKey: `${targetYear}-${qKey}`,
+      quincenaLabel: formatearQuincenaLegible(qKey),
+      montoExtraordinario: monto,
+      salarioNormalEnQuincena: resumen.regularNetoQuincenal || 0,
+      totalEnQuincena: monto + (resumen.regularNetoQuincenal || 0),
+      esEstimado: false,
+      color: "sage",
+      sinImpuestosNiItbis: false,
+    });
+  }
+
+  eventos.sort((a, b) => String(a.fecha || "").localeCompare(String(b.fecha || "")));
+  return { eventos, resumen };
+}
+
+export function categoriaSegmentoDeDestino(destinoTipo) {
+  if (destinoTipo === "tarjeta" || destinoTipo === "prestamo") return "deuda";
+  if (destinoTipo === "ahorro") return "ahorro";
+  if (destinoTipo === "gasto") return "gasto";
+  return "otro";
+}
+
+export function construirEventoDeQuincena({
+  presupuestoIngresosAnual,
+  eventosExtraordinarios = [],
+  year = new Date().getFullYear(),
+  mes = 1,
+  quincena = "Q1",
+}) {
+  const m = Math.min(Math.max(Number(mes) || 1, 1), 12);
+  const q = quincena === "Q2" ? "Q2" : "Q1";
+  const qKey = `${m}-${q}`;
+  const infoQ = presupuestoIngresosAnual?.ingresosPorQuincena?.[qKey] || {
+    regularNeto: presupuestoIngresosAnual?.regularNetoQuincenal || 0,
+    regalia: 0,
+    bonificacion: 0,
+    bonoVacacional: 0,
+    otrosPuntuales: 0,
+    total: presupuestoIngresosAnual?.regularNetoQuincenal || 0,
+    detallesPuntuales: [],
+  };
+
+  const evCoincidente = (eventosExtraordinarios || []).find(
+    (e) => Number(e.year) === Number(year) && e.quincena === qKey
+  );
+  const montoExtra =
+    (Number(infoQ.regalia) || 0) +
+    (Number(infoQ.bonificacion) || 0) +
+    (Number(infoQ.bonoVacacional) || 0) +
+    (Number(infoQ.otrosPuntuales) || 0);
+
+  const diaDefault = q === "Q1" ? 15 : Math.min(30, new Date(Number(year), m, 0).getDate());
+  const detallesTexto = (infoQ.detallesPuntuales || []).map((d) => d.tipo).join(" + ");
+
+  return {
+    eventoKey: evCoincidente?.eventoKey || `quincena-${year}-${qKey}`,
+    tipo: evCoincidente?.tipo || (montoExtra > 0 ? "Quincena con ingreso extra" : "Quincena regular"),
+    titulo: evCoincidente
+      ? `${evCoincidente.titulo} + Quincena`
+      : `Quincena ${formatearQuincenaLegible(qKey)}`,
+    subtitulo: detallesTexto
+      ? `${formatearQuincenaLegible(qKey)} · Incluye ${detallesTexto}`
+      : `${formatearQuincenaLegible(qKey)} · Ingreso quincenal regular`,
+    year: Number(year),
+    fecha: evCoincidente?.fecha || construirFechaEnMes(year, m, diaDefault),
+    fechaEtiqueta: evCoincidente?.fechaEtiqueta || formatearFechaCortaMes(m, diaDefault),
+    mes: m,
+    dia: evCoincidente?.dia || diaDefault,
+    quincena: qKey,
+    periodoKey: `${year}-${qKey}`,
+    quincenaLabel: formatearQuincenaLegible(qKey),
+    montoExtraordinario: montoExtra > 0 ? montoExtra : infoQ.total,
+    salarioNormalEnQuincena: Number(infoQ.regularNeto) || 0,
+    totalEnQuincena: Number(infoQ.total) || 0,
+    tieneExtraordinario: montoExtra > 0,
+    incluirTodaLaQuincena: true,
+    esEstimado: evCoincidente ? evCoincidente.esEstimado : false,
+    color: montoExtra > 0 ? "sage" : "blue",
+  };
+}
+
+export function resumirAsignacionesEvento(asignaciones = [], evento, { baseModo = "extraordinario" } = {}) {
+  const baseTotal = evento
+    ? baseModo === "totalQuincena"
+      ? Number(evento.totalEnQuincena) || 0
+      : Number(evento.montoExtraordinario) || 0
+    : 0;
+
+  const vistos = new Set();
+  const items = (asignaciones || [])
+    .filter((a) => {
+      if (!a || !evento) return false;
+      const coincideEvento = a.eventoKey && a.eventoKey === evento.eventoKey;
+      const coincideQuincena =
+        (evento.incluirTodaLaQuincena || !a.eventoKey) &&
+        Number(a.year) === Number(evento.year) &&
+        a.quincena === evento.quincena;
+      if (!coincideEvento && !coincideQuincena) return false;
+      if (a.id) {
+        if (vistos.has(a.id)) return false;
+        vistos.add(a.id);
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (Boolean(a.ejecutada) !== Boolean(b.ejecutada)) return a.ejecutada ? 1 : -1;
+      return (Number(b.montoDOP) || 0) - (Number(a.montoDOP) || 0);
+    });
+
+  let totalAsignado = 0;
+  let totalEjecutado = 0;
+  let totalPendiente = 0;
+  const porCategoria = { deuda: 0, ahorro: 0, gasto: 0, otro: 0 };
+
+  for (const it of items) {
+    const monto = Number(it.montoDOP ?? it.montoOriginal) || 0;
+    if (monto <= 0) continue;
+    totalAsignado += monto;
+    if (it.ejecutada) totalEjecutado += monto;
+    else totalPendiente += monto;
+    const cat = it.categoriaSegmento || categoriaSegmentoDeDestino(it.destinoTipo);
+    porCategoria[cat] = (porCategoria[cat] || 0) + monto;
+  }
+
+  const disponibleLibre = Math.max(baseTotal - totalAsignado, 0);
+  const excedido = Math.max(totalAsignado - baseTotal, 0);
+  const porcentajeTotal = baseTotal > 0 ? Math.round((totalAsignado / baseTotal) * 1000) / 10 : 0;
+
+  return {
+    baseTotal,
+    totalAsignado,
+    totalEjecutado,
+    totalPendiente,
+    disponibleLibre,
+    excedido,
+    porcentajeTotal,
+    porCategoria,
+    items,
+  };
+}
+
+export function resumirAsignacionesPorDestino(asignaciones = []) {
+  const porTarjeta = {};
+  const porPrestamo = {};
+  const porMeta = {};
+
+  for (const a of asignaciones || []) {
+    if (!a || a.ejecutada) continue;
+    if (a.destinoTipo === "tarjeta" && a.destinoId) {
+      if (!porTarjeta[a.destinoId]) porTarjeta[a.destinoId] = [];
+      porTarjeta[a.destinoId].push(a);
+    } else if (a.destinoTipo === "prestamo" && a.destinoId) {
+      if (!porPrestamo[a.destinoId]) porPrestamo[a.destinoId] = [];
+      porPrestamo[a.destinoId].push(a);
+    } else if (a.destinoTipo === "ahorro" && a.destinoId) {
+      if (!porMeta[a.destinoId]) porMeta[a.destinoId] = [];
+      porMeta[a.destinoId].push(a);
+    }
+  }
+
+  const ordenar = (map) => {
+    for (const k of Object.keys(map)) {
+      map[k].sort((a, b) => String(a.fechaEvento || "").localeCompare(String(b.fechaEvento || "")));
+    }
+    return map;
+  };
+
+  return {
+    porTarjeta: ordenar(porTarjeta),
+    porPrestamo: ordenar(porPrestamo),
+    porMeta: ordenar(porMeta),
+  };
+}
+

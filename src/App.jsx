@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
 import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
@@ -229,6 +229,7 @@ export default function App() {
   const [seguros, setSeguros] = useState([]);
   const [renovaciones, setRenovaciones] = useState([]);
   const [ingresosPuntuales, setIngresosPuntuales] = useState([]);
+  const [asignacionesExtraordinarias, setAsignacionesExtraordinarias] = useState([]);
   const [historialCompras, setHistorialCompras] = useState([]);
   const [ordenesCompra, setOrdenesCompra] = useState([]);
   const [vacaciones, setVacaciones] = useState([]);
@@ -460,6 +461,7 @@ export default function App() {
     setSeguros([]);
     setRenovaciones([]);
     setIngresosPuntuales([]);
+    setAsignacionesExtraordinarias([]);
     setHistorialCompras([]);
     setOrdenesCompra([]);
     setVacaciones([]);
@@ -617,6 +619,7 @@ export default function App() {
     const unsubSeguros = watchSeguros(setSeguros, handleError);
     const unsubRenovaciones = watchRenovaciones(setRenovaciones, handleError);
     const unsubIngresosPuntuales = watchIngresosPuntuales(setIngresosPuntuales, handleError);
+    const unsubAsignacionesExtraordinarias = watchAsignacionesExtraordinarias(setAsignacionesExtraordinarias, handleError);
     const unsubHistorialCompras = watchHistorialCompras(setHistorialCompras, handleError);
     const unsubOrdenesCompra = watchOrdenesCompra(setOrdenesCompra, handleError);
     const unsubVacaciones = watchVacaciones(setVacaciones, handleError);
@@ -698,6 +701,7 @@ export default function App() {
       unsubSeguros();
       unsubRenovaciones();
       unsubIngresosPuntuales();
+      unsubAsignacionesExtraordinarias();
       unsubHistorialCompras();
       unsubOrdenesCompra();
       unsubVacaciones();
@@ -1443,17 +1447,34 @@ export default function App() {
             movimientos={movimientos}
             activos={activos}
             cuentas={cuentas}
+            asignacionesExtraordinarias={asignacionesExtraordinarias}
             focusPrestamoId={highlightId}
             soloCuotasEndeudamiento={prestamosFiltroEndeudamiento}
             onClearFiltroEndeudamiento={() => setPrestamosFiltroEndeudamiento(false)}
           />
         )}
         {tab === "cuentas" && <Cuentas cuentas={cuentas} entidades={entidades} movimientos={movimientos} prestamos={prestamos} />}
-        {tab === "tarjetas" && <Tarjetas tarjetas={tarjetas} entidades={entidades} movimientos={movimientos} categoriasGasto={categoriasGasto} focusTarjetaId={highlightId} />}
+        {tab === "tarjetas" && (
+          <Tarjetas
+            tarjetas={tarjetas}
+            entidades={entidades}
+            movimientos={movimientos}
+            categoriasGasto={categoriasGasto}
+            asignacionesExtraordinarias={asignacionesExtraordinarias}
+            focusTarjetaId={highlightId}
+          />
+        )}
         {tab === "membresias" && <Membresias membresias={membresias} entidades={entidades} movimientos={movimientos} />}
         {tab === "contratos" && <Contratos contratos={contratos} entidades={entidades} movimientos={movimientos} />}
         {tab === "ingresos" && (
-          <FuentesIngreso fuentes={fuentesIngreso} entidades={entidades} movimientos={movimientos} ingresosPuntuales={ingresosPuntuales} diasCobro={diasCobro} />
+          <FuentesIngreso
+            fuentes={fuentesIngreso}
+            entidades={entidades}
+            movimientos={movimientos}
+            ingresosPuntuales={ingresosPuntuales}
+            diasCobro={diasCobro}
+            vacaciones={vacaciones}
+          />
         )}
         {tab === "presupuesto-categoria-gasto" && (
           <CategoriaGasto
@@ -1475,6 +1496,7 @@ export default function App() {
             metasAhorro={metasAhorro}
             fuentesIngreso={fuentesIngreso}
             ingresosPuntuales={ingresosPuntuales}
+            asignacionesExtraordinarias={asignacionesExtraordinarias}
             cuentas={cuentas}
             movimientos={movimientos}
             eventos={eventos}
@@ -1496,6 +1518,7 @@ export default function App() {
             onCloseModalMetodologia={() => {
               if (tab === "presupuesto-metodologia") setTab("presupuesto-mensual");
             }}
+            onOpenChecklist={(periodoObjetivo) => handleNavigate("checklist-pagos", periodoObjetivo)}
           />
         )}
         {tab === "presupuesto-flujo" && (
@@ -1531,6 +1554,9 @@ export default function App() {
             estrategiaDeudas={estrategiaDeudas}
             tipoCambio={tipoCambio}
             fuentesIngreso={fuentesIngreso}
+            ingresosPuntuales={ingresosPuntuales}
+            vacaciones={vacaciones}
+            asignacionesExtraordinarias={asignacionesExtraordinarias}
             categoriasGasto={categoriasGasto}
             presupuesto={presupuestoAnual}
             presupuestoYear={presupuestoYear}
@@ -1550,6 +1576,10 @@ export default function App() {
             periodoInicial={checklistPeriodoInicial}
             onConsumePeriodoInicial={() => setChecklistPeriodoInicial(null)}
             fuentesIngreso={fuentesIngreso}
+            ingresosPuntuales={ingresosPuntuales}
+            vacaciones={vacaciones}
+            metasAhorro={metasAhorro}
+            asignacionesExtraordinarias={asignacionesExtraordinarias}
             diasCobro={diasCobro}
             movimientos={movimientos}
             estrategiaDeudas={estrategiaDeudas}
@@ -1585,6 +1615,7 @@ export default function App() {
             diasCobro={diasCobro}
             fuentesIngreso={fuentesIngreso}
             ingresosPuntuales={ingresosPuntuales}
+            asignacionesExtraordinarias={asignacionesExtraordinarias}
             presupuestoAnual={presupuestoAnual}
             presupuestoYear={presupuestoYear}
             cuentas={cuentas}

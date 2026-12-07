@@ -6,6 +6,7 @@ import Switch from "./Switch.jsx";
 import TarjetasApiladas from "./TarjetasApiladas.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
+import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 
 const ESTADOS = ["Activa", "Bloqueada", "Cancelada"];
 const TIPOS_TARJETA = ["Crédito", "Débito"];
@@ -210,7 +211,7 @@ function toEditForm(t) {
   };
 }
 
-export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasGasto, focusTarjetaId }) {
+export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasGasto, asignacionesExtraordinarias = [], focusTarjetaId }) {
   const isMobile = useIsMobile();
   const [showForm, setShowForm] = useState(false);
   const [vistaApilada, setVistaApilada] = useState(false);
@@ -251,6 +252,11 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
     }
     return map;
   }, [movimientos]);
+
+  const asignacionesPorTarjeta = useMemo(
+    () => resumirAsignacionesPorDestino(asignacionesExtraordinarias).porTarjeta,
+    [asignacionesExtraordinarias]
+  );
 
   const compradoPorTarjeta = useMemo(() => {
     const map = {};
@@ -1031,6 +1037,12 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                         <AumentoPctInline actual={t.saldoActualUSD} anterior={t.saldoAnteriorUSD} prefijo="US$" color="var(--stamp)" />
                       </div>
                     )}
+                    {(asignacionesPorTarjeta[t.id] || []).length > 0 && (
+                      <div style={{ fontSize: 10, color: "var(--sage)", fontFamily: "inherit", fontWeight: 600, marginTop: 2 }}>
+                        Planificado:{" "}
+                        {formatMoney(asignacionesPorTarjeta[t.id].reduce((s, a) => s + (Number(a.montoDOP) || 0), 0))}
+                      </div>
+                    )}
                   </div>
                 );
               },
@@ -1225,6 +1237,30 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                   <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
                     <Field label="Total pagado (histórico)" value={<span style={{ color: "var(--sage)" }}>{formatMoney(pagadoPorTarjeta[t.id] || 0)}</span>} />
                   </div>
+
+                  {(asignacionesPorTarjeta[t.id] || []).length > 0 && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: "7px 10px",
+                        borderRadius: 8,
+                        background: "var(--sage-bg)",
+                        border: "1px solid rgba(16, 185, 129, 0.3)",
+                        fontSize: 11.5,
+                        color: "var(--ink)",
+                      }}
+                    >
+                      <strong style={{ color: "var(--sage)" }}>Abono planificado con ingresos extraordinarios:</strong>{" "}
+                      {asignacionesPorTarjeta[t.id]
+                        .map(
+                          (a) =>
+                            `${a.eventoTipo || "Extra"} (${a.fechaEtiqueta || a.fechaEvento}): ${formatMoney(a.montoDOP)}${
+                              a.moneda === "USD" ? ` (US$${Number(a.montoOriginal).toFixed(2)})` : ""
+                            }`
+                        )
+                        .join(" · ")}
+                    </div>
+                  )}
 
                   {t.notas && (
                     <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 8, borderTop: "1px solid var(--line-soft)", paddingTop: 8 }}>

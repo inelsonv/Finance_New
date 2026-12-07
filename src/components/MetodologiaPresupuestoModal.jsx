@@ -58,6 +58,7 @@ export default function MetodologiaPresupuestoModal({
   presupuesto = {},
   year = new Date().getFullYear(),
   ingresoMensual = 0,
+  presupuestoIngresosAnual = null,
   prestamosActivos = [],
   contratosActivos = [],
   tarjetasActivas = [],
@@ -74,6 +75,7 @@ export default function MetodologiaPresupuestoModal({
   const [pilares, setPilares] = useState(() => configActual.pilares || {});
   const [customPct, setCustomPct] = useState(() => configActual.customPct || { necesidad: 50, deseo: 30, ahorro: 20, donacion: 0 });
   const [mesParaAnalisis, setMesParaAnalisis] = useState(mesSeleccionado);
+  const [incluirExtrasMes, setIncluirExtrasMes] = useState(true);
   const [modoReparto, setModoReparto] = useState("proporcional"); // "proporcional" | "equitativo"
   const [alcanceAplicacion, setAlcanceAplicacion] = useState("mes"); // "mes" | "adelante" | "ano"
   const [soloVacios, setSoloVacios] = useState(false);
@@ -82,6 +84,35 @@ export default function MetodologiaPresupuestoModal({
   const [guardando, setGuardando] = useState(false);
   const [aplicando, setAplicando] = useState(false);
   const [mensajeExito, setMensajeExito] = useState(null);
+
+  const infoExtrasMes = useMemo(() => {
+    const q1 = presupuestoIngresosAnual?.ingresosPorQuincena?.[`${mesParaAnalisis}-Q1`] || {
+      total: ingresoMensual / 2,
+      detallesPuntuales: [],
+    };
+    const q2 = presupuestoIngresosAnual?.ingresosPorQuincena?.[`${mesParaAnalisis}-Q2`] || {
+      total: ingresoMensual / 2,
+      detallesPuntuales: [],
+    };
+    const q1Total = Number(q1.total) || 0;
+    const q2Total = Number(q2.total) || 0;
+    const totalConExtras = q1Total + q2Total;
+    const montoExtra = Math.max(totalConExtras - ingresoMensual, 0);
+    const detalles = [...(q1.detallesPuntuales || []), ...(q2.detallesPuntuales || [])];
+    const q1Weight = totalConExtras > 0 ? Math.min(Math.max(q1Total / totalConExtras, 0.1), 0.9) : 0.5;
+    return {
+      q1Total,
+      q2Total,
+      totalConExtras,
+      montoExtra,
+      detalles,
+      q1Weight,
+    };
+  }, [presupuestoIngresosAnual, mesParaAnalisis, ingresoMensual]);
+
+  const usarExtrasEnCalculo = infoExtrasMes.montoExtra > 0 && incluirExtrasMes;
+  const ingresoEfectivoMes = usarExtrasEnCalculo ? infoExtrasMes.totalConExtras : ingresoMensual;
+  const q1WeightEfectivo = usarExtrasEnCalculo ? infoExtrasMes.q1Weight : 0.5;
 
   useEffect(() => {
     if (configActual?.metodologia) setMetodologiaId(configActual.metodologia);
@@ -119,7 +150,7 @@ export default function MetodologiaPresupuestoModal({
     let metasTotal = 0;
     for (const m of metasActivas) {
       if (m.montoObjetivo) metasTotal += (Number(m.montoObjetivo) || 0) / 12;
-      else if (m.porcentaje && ingresoMensual > 0) metasTotal += (ingresoMensual * (m.porcentaje / 100));
+      else if (m.porcentaje && ingresoEfectivoMes > 0) metasTotal += (ingresoEfectivoMes * (m.porcentaje / 100));
     }
     return {
       prestamosTotal,
@@ -129,7 +160,7 @@ export default function MetodologiaPresupuestoModal({
       diezmoTotal: Number(diezmoMensual) || 0,
       ahorroAutoTotal: Number(ahorroMensual) || 0,
     };
-  }, [prestamosActivos, contratosActivos, tarjetasActivas, tipoCambio, metasActivas, ingresoMensual, diezmoMensual, ahorroMensual, year, mesParaAnalisis]);
+  }, [prestamosActivos, contratosActivos, tarjetasActivas, tipoCambio, metasActivas, ingresoEfectivoMes, diezmoMensual, ahorroMensual, year, mesParaAnalisis]);
 
   // Totales por pilar en el mes seleccionado
   const { totales, totalPresupuestado } = useMemo(() => {
@@ -150,14 +181,14 @@ export default function MetodologiaPresupuestoModal({
   const metodoActual = METODOLOGIAS[metodologiaId] || METODOLOGIAS["50-30-20"];
 
   // Balance Base Cero
-  const balanceBaseCero = ingresoMensual - totalPresupuestado;
+  const balanceBaseCero = ingresoEfectivoMes - totalPresupuestado;
 
   // Distribución simulada para previsualización
   const distribucionSimulada = useMemo(() => {
     return generarDistribucionMetodologia({
       metodologiaId,
       customPct,
-      ingresoMensual,
+      ingresoMensual: ingresoEfectivoMes,
       categorias,
       pilaresGuardados: pilares,
       prestamosTotalMes: fijosMes.prestamosTotal,
@@ -169,11 +200,13 @@ export default function MetodologiaPresupuestoModal({
       movimientos,
       presupuestoActual: presupuesto,
       mes: mesParaAnalisis,
+      q1Weight: q1WeightEfectivo,
     });
   }, [
     metodologiaId,
     customPct,
-    ingresoMensual,
+    ingresoEfectivoMes,
+    q1WeightEfectivo,
     categorias,
     pilares,
     fijosMes,
@@ -663,7 +696,8 @@ export default function MetodologiaPresupuestoModal({
                         Diagnóstico Actual: {MESES[mesParaAnalisis - 1]} {year}
                       </div>
                       <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-                        Ingreso neto estimado: <b style={{ color: "var(--sage)" }}>{formatMoney(ingresoMensual)}</b> · Presupuestado: <b>{formatMoney(totalPresupuestado)}</b>
+                        Ingreso neto considerado: <b style={{ color: "var(--sage)" }}>{formatMoney(ingresoEfectivoMes)}</b>
+                        {usarExtrasEnCalculo && ` (+${formatMoney(infoExtrasMes.montoExtra)} extra)`} · Presupuestado: <b>{formatMoney(totalPresupuestado)}</b>
                       </div>
                     </div>
 
@@ -689,6 +723,35 @@ export default function MetodologiaPresupuestoModal({
                       </select>
                     </div>
                   </div>
+
+                  {infoExtrasMes.montoExtra > 0 && (
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        marginBottom: 12,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        background: "rgba(16, 185, 129, 0.1)",
+                        border: "1px solid rgba(16, 185, 129, 0.35)",
+                        fontSize: 11.5,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={incluirExtrasMes}
+                        onChange={(e) => setIncluirExtrasMes(e.target.checked)}
+                      />
+                      <span>
+                        Incluir ingresos extraordinarios de <b>{MESES[mesParaAnalisis - 1]}</b> (
+                        +{formatMoney(infoExtrasMes.montoExtra)}:{" "}
+                        {infoExtrasMes.detalles.map((d) => d.tipo).join(", ") || "Extra"} · Q1{" "}
+                        {formatMoney(infoExtrasMes.q1Total)} / Q2 {formatMoney(infoExtrasMes.q2Total)})
+                      </span>
+                    </label>
+                  )}
 
                   {/* CASO: BASE CERO */}
                   {metodoActual.esBaseCero ? (
@@ -737,7 +800,7 @@ export default function MetodologiaPresupuestoModal({
                           : metodoActual.pilares || {}
                       ).map(([pilarKey, config]) => {
                         const montoReal = totales[pilarKey] || 0;
-                        const pctReal = ingresoMensual > 0 ? Math.round((montoReal / ingresoMensual) * 100) : 0;
+                        const pctReal = ingresoEfectivoMes > 0 ? Math.round((montoReal / ingresoEfectivoMes) * 100) : 0;
                         const pctMeta = config.pct || 0;
                         const excedido = pctReal > pctMeta + 3;
 
@@ -909,8 +972,8 @@ export default function MetodologiaPresupuestoModal({
                 </div>
               </div>
 
-              {/* CHECKBOX PROTEGER LO EXISTENTE */}
-              <div style={{ marginBottom: 18, background: "var(--card)", padding: 12, borderRadius: 10, border: "1px solid var(--line)" }}>
+              {/* CHECKBOX PROTEGER LO EXISTENTE Y EXTRAORDINARIOS DEL MES */}
+              <div style={{ marginBottom: 18, background: "var(--card)", padding: 12, borderRadius: 10, border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8 }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer" }}>
                   <input
                     type="checkbox"
@@ -921,6 +984,19 @@ export default function MetodologiaPresupuestoModal({
                     <b>Solo rellenar categorías vacías o en $0</b> (proteger montos que ya ingresaste manualmente)
                   </span>
                 </label>
+                {infoExtrasMes.montoExtra > 0 && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--sage)" }}>
+                    <input
+                      type="checkbox"
+                      checked={incluirExtrasMes}
+                      onChange={(e) => setIncluirExtrasMes(e.target.checked)}
+                    />
+                    <span>
+                      <b>Considerar ingresos extraordinarios de {MESES[mesParaAnalisis - 1]} (+{formatMoney(infoExtrasMes.montoExtra)})</b>{" "}
+                      y ponderar Q1 ({Math.round(infoExtrasMes.q1Weight * 100)}%) vs Q2 ({Math.round((1 - infoExtrasMes.q1Weight) * 100)}%)
+                    </span>
+                  </label>
+                )}
               </div>
 
               {/* VISTA PREVIA INTERACTIVA */}

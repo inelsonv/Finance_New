@@ -198,11 +198,13 @@ export function generarDistribucionMetodologia({
   movimientos = [],
   presupuestoActual = {},
   mes = 1,
+  q1Weight = 0.5,
 }) {
   if (!ingresoMensual || ingresoMensual <= 0) return {};
 
   const dist = {};
   const metodo = METODOLOGIAS[metodologiaId] || METODOLOGIAS["50-30-20"];
+  const pesoQ1 = Number.isFinite(q1Weight) && q1Weight >= 0.05 && q1Weight <= 0.95 ? q1Weight : 0.5;
 
   // Separar categorías por pilar
   const catsPorPilar = {
@@ -245,11 +247,11 @@ export function generarDistribucionMetodologia({
     const cupoDeseos = remanente * 0.25;
     const cupoAhorro = remanente * 0.15;
 
-    repartirEnCategorias(catsPorPilar.necesidad, cupoNecesidades, dist, modoReparto, movimientos, presupuestoActual, mes, "necesidad");
-    repartirEnCategorias(catsPorPilar.deseo, cupoDeseos, dist, modoReparto, movimientos, presupuestoActual, mes, "deseo");
-    repartirEnCategorias(catsPorPilar.ahorro, cupoAhorro, dist, modoReparto, movimientos, presupuestoActual, mes, "ahorro");
+    repartirEnCategorias(catsPorPilar.necesidad, cupoNecesidades, dist, modoReparto, movimientos, presupuestoActual, mes, "necesidad", pesoQ1);
+    repartirEnCategorias(catsPorPilar.deseo, cupoDeseos, dist, modoReparto, movimientos, presupuestoActual, mes, "deseo", pesoQ1);
+    repartirEnCategorias(catsPorPilar.ahorro, cupoAhorro, dist, modoReparto, movimientos, presupuestoActual, mes, "ahorro", pesoQ1);
     if (catsPorPilar.donacion.length > 0 && diezmoTotalMes === 0) {
-      repartirEnCategorias(catsPorPilar.donacion, remanente * 0.05, dist, modoReparto, movimientos, presupuestoActual, mes, "donacion");
+      repartirEnCategorias(catsPorPilar.donacion, remanente * 0.05, dist, modoReparto, movimientos, presupuestoActual, mes, "donacion", pesoQ1);
     }
   } else {
     // Métodos basados en porcentajes (50/30/20, 70/20/10, 80/20, 60/20/20, Sobres, Personalizado)
@@ -267,7 +269,7 @@ export function generarDistribucionMetodologia({
       }
 
       const lista = catsPorPilar[pilarKey] || [];
-      repartirEnCategorias(lista, montoAjustado, dist, modoReparto, movimientos, presupuestoActual, mes, pilarKey);
+      repartirEnCategorias(lista, montoAjustado, dist, modoReparto, movimientos, presupuestoActual, mes, pilarKey, pesoQ1);
     }
   }
 
@@ -282,7 +284,8 @@ function repartirEnCategorias(
   movimientos = [],
   presupuestoActual = {},
   mes = 1,
-  pilarKey = "necesidad"
+  pilarKey = "necesidad",
+  pesoQ1 = 0.5
 ) {
   if (!listaCategorias || listaCategorias.length === 0 || !montoTotal || montoTotal <= 0) return;
 
@@ -317,7 +320,7 @@ function repartirEnCategorias(
           : Math.round(montoTotal * proporcion);
         sumaAsignada += totalMes;
 
-        const q1 = Math.round(totalMes / 2);
+        const q1 = Math.round(totalMes * pesoQ1);
         const q2 = totalMes - q1;
         outDist[c.nombre] = { Q1: q1, Q2: q2, totalMes, pilar: pilarKey };
       });
@@ -327,7 +330,7 @@ function repartirEnCategorias(
 
   // Reparto equitativo por defecto
   const porCategoria = Math.round(montoTotal / listaCategorias.length);
-  const q1 = Math.round(porCategoria / 2);
+  const q1 = Math.round(porCategoria * pesoQ1);
   const q2 = porCategoria - q1;
 
   for (const c of listaCategorias) {
