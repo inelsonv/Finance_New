@@ -1453,7 +1453,7 @@ export default function App() {
         {tab === "membresias" && <Membresias membresias={membresias} entidades={entidades} movimientos={movimientos} />}
         {tab === "contratos" && <Contratos contratos={contratos} entidades={entidades} movimientos={movimientos} />}
         {tab === "ingresos" && (
-          <FuentesIngreso fuentes={fuentesIngreso} entidades={entidades} movimientos={movimientos} ingresosPuntuales={ingresosPuntuales} />
+          <FuentesIngreso fuentes={fuentesIngreso} entidades={entidades} movimientos={movimientos} ingresosPuntuales={ingresosPuntuales} diasCobro={diasCobro} />
         )}
         {tab === "presupuesto-categoria-gasto" && (
           <CategoriaGasto
@@ -1584,6 +1584,7 @@ export default function App() {
             activos={activos}
             diasCobro={diasCobro}
             fuentesIngreso={fuentesIngreso}
+            ingresosPuntuales={ingresosPuntuales}
             presupuestoAnual={presupuestoAnual}
             presupuestoYear={presupuestoYear}
             cuentas={cuentas}

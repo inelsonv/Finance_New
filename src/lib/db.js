@@ -3039,6 +3039,16 @@ export async function addFuenteIngreso({
   notas,
   codigoEmpleado,
   diasVacacionesAnuales,
+  aplicaDeduccionesLey,
+  aplicaDobleSueldo,
+  mesDobleSueldo,
+  diaDobleSueldo,
+  montoDobleSueldo,
+  aplicaBonificacion,
+  mesBonificacion,
+  diaBonificacion,
+  diasBonificacion,
+  montoBonificacion,
 }) {
   await addDoc(collection(db, "fuentesIngreso"), {
     nombre,
@@ -3052,6 +3062,16 @@ export async function addFuenteIngreso({
     notas: notas || "",
     codigoEmpleado: codigoEmpleado || "",
     diasVacacionesAnuales: diasVacacionesAnuales ?? null,
+    aplicaDeduccionesLey: Boolean(aplicaDeduccionesLey),
+    aplicaDobleSueldo: aplicaDobleSueldo !== undefined ? Boolean(aplicaDobleSueldo) : tipo === "Salario",
+    mesDobleSueldo: mesDobleSueldo ?? null,
+    diaDobleSueldo: diaDobleSueldo ?? null,
+    montoDobleSueldo: montoDobleSueldo ?? null,
+    aplicaBonificacion: aplicaBonificacion !== undefined ? Boolean(aplicaBonificacion) : tipo === "Salario",
+    mesBonificacion: mesBonificacion ?? null,
+    diaBonificacion: diaBonificacion ?? null,
+    diasBonificacion: diasBonificacion ?? null,
+    montoBonificacion: montoBonificacion ?? null,
     createdAt: serverTimestamp(),
   });
 }

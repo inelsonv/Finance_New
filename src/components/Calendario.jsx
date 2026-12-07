@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, User, MapPin, Clock, ChevronLeft, ChevronRight, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight } from "lucide-react";
+import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, User, MapPin, Clock, ChevronLeft, ChevronRight, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
 import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { pagadoDePrestamo, resolverCuotasPersonalizadasPendientes } from "../lib/endeudamiento";
+import { calcularResumenFuenteIngreso } from "../lib/presupuestoIngreso";
 
 const TIPOS = [
   "Cita médica",
@@ -188,6 +189,7 @@ export default function Calendario({
   membresias = [],
   diasCobro = [15, 30],
   fuentesIngreso = [],
+  ingresosPuntuales = [],
   cuentas = [],
   movimientos = [],
   prestamos = [],
@@ -541,14 +543,65 @@ export default function Calendario({
     };
   }, [fuentesIngreso, diasCobro]);
 
+  const extrasPorMesDia = useMemo(() => {
+    const map = {};
+    const addExtra = (mes, dia, item) => {
+      if (!mes || !dia) return;
+      const key = `${Number(mes)}-${Number(dia)}`;
+      if (!map[key]) map[key] = [];
+      map[key].push(item);
+    };
+    const anioVista = viewDate.getFullYear();
+
+    for (const f of fuentesIngreso || []) {
+      if (!f || f.estado === "Inactivo" || f.estado === "inactivo") continue;
+      const res = calcularResumenFuenteIngreso(f, anioVista, configCobros.diasParaPresupuesto);
+      if (res.dobleSueldo) {
+        addExtra(res.dobleSueldo.mes, res.dobleSueldo.dia, {
+          label: "Doble Sueldo",
+          detalle: `${f.nombre || "Salario"} · Sin ITBIS ni retenciones`,
+          monto: res.dobleSueldo.monto,
+          totalConNormal: res.dobleSueldo.totalConSalarioNormal,
+          fuente: f.nombre,
+        });
+      }
+      if (res.bonificacion) {
+        addExtra(res.bonificacion.mes, res.bonificacion.dia, {
+          label: "Bonificación",
+          detalle: `${f.nombre || "Salario"} · ${res.bonificacion.diasBonificacion} días`,
+          monto: res.bonificacion.monto,
+          totalConNormal: res.bonificacion.totalConSalarioNormal,
+          fuente: f.nombre,
+        });
+      }
+    }
+
+    for (const ip of ingresosPuntuales || []) {
+      if (!ip?.fecha) continue;
+      const [iy, im, id] = ip.fecha.split("-").map(Number);
+      if (iy !== anioVista) continue;
+      addExtra(im, id, {
+        label: ip.tipo || "Ingreso puntual",
+        detalle: ip.fuenteIngresoNombre || ip.notas || "",
+        monto: Number(ip.monto) || 0,
+        fuente: ip.fuenteIngresoNombre,
+        exactoFecha: ip.fecha,
+      });
+    }
+    return map;
+  }, [fuentesIngreso, ingresosPuntuales, viewDate, configCobros.diasParaPresupuesto]);
+
   const infoCobroParaFecha = (dateStr) => {
-    if (!dateStr || configCobros.diasBase.length === 0) return null;
+    if (!dateStr) return null;
     const parts = dateStr.split("-").map(Number);
     if (parts.length < 3 || parts.some((n) => !Number.isFinite(n))) return null;
     const [cy, cm, cd] = parts;
     const maxDiasMes = new Date(cy, cm, 0).getDate();
     const diasCoincidentes = configCobros.diasBase.filter((d) => Math.min(d, maxDiasMes) === cd);
-    if (diasCoincidentes.length === 0) return null;
+    const extrasDia = (extrasPorMesDia[`${cm}-${cd}`] || []).filter(
+      (ex) => !ex.exactoFecha || ex.exactoFecha === dateStr
+    );
+    if (diasCoincidentes.length === 0 && extrasDia.length === 0) return null;
 
     const periodo = clasificarFecha(dateStr, configCobros.diasParaPresupuesto);
     if (!periodo) return null;
@@ -559,13 +612,19 @@ export default function Calendario({
         if (!fuentesNombres.includes(nombre)) fuentesNombres.push(nombre);
       }
     }
+    for (const ex of extrasDia) {
+      if (ex.fuente && !fuentesNombres.includes(ex.fuente)) fuentesNombres.push(ex.fuente);
+    }
 
     const mesCorto = MESES_CORTOS[(periodo.month - 1 + 12) % 12] || "";
     const mesLargo = MESES[(periodo.month - 1 + 12) % 12] || "";
+    const extraLabels = [...new Set(extrasDia.map((e) => e.label))];
     return {
       periodo,
       fuentesNombres,
-      labelCorto: `${periodo.quincena} ${mesCorto}`,
+      extrasDia,
+      extraLabels,
+      labelCorto: extraLabels.length > 0 ? extraLabels[0] : `${periodo.quincena} ${mesCorto}`,
       labelCompleto: `Quincena ${periodo.quincena} · ${mesLargo} ${periodo.year}`,
     };
   };
@@ -1447,7 +1506,8 @@ export default function Calendario({
             const tooltipParts = [];
             if (cobroInfo) {
               const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
-              tooltipParts.push(`Día de cobro${fuenteTxt} · Ir al Checklist (${cobroInfo.labelCompleto})`);
+              const extraTxt = cobroInfo.extraLabels?.length > 0 ? ` + ${cobroInfo.extraLabels.join(" y ")}` : "";
+              tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt} · Ir al Checklist (${cobroInfo.labelCompleto})`);
             }
             tooltipParts.push(...eventosDia.map((e) => e.titulo));
             tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
@@ -1473,6 +1533,12 @@ export default function Calendario({
                     <Receipt
                       className="calendario-cobro-icon"
                       strokeWidth={2.2}
+                    />
+                  )}
+                  {cobroInfo?.extrasDia?.length > 0 && (
+                    <Gift
+                      size={12}
+                      style={{ color: "var(--cal-cobro-color)", flexShrink: 0 }}
                     />
                   )}
                   {IconDia && (
@@ -1568,8 +1634,19 @@ export default function Calendario({
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--cal-cobro-color)" }}>
-                        Día de cobro{cobroSeleccionado.fuentesNombres.length > 0 ? ` · ${cobroSeleccionado.fuentesNombres.join(", ")}` : ""}
+                        Día de cobro{cobroSeleccionado.extraLabels?.length > 0 ? ` + ${cobroSeleccionado.extraLabels.join(" + ")}` : ""}
+                        {cobroSeleccionado.fuentesNombres.length > 0 ? ` · ${cobroSeleccionado.fuentesNombres.join(", ")}` : ""}
                       </div>
+                      {cobroSeleccionado.extrasDia?.length > 0 && (
+                        <div style={{ fontSize: 11.5, color: "var(--ink)", marginTop: 2 }}>
+                          {cobroSeleccionado.extrasDia.map((ex, i) => (
+                            <div key={`${ex.label}-${i}`}>
+                              <strong>{ex.label}:</strong> ${ex.monto.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              {ex.totalConNormal > ex.monto && ` (Total con salario normal: $${ex.totalConNormal.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
                         Ver Checklist de pagos · <strong>{cobroSeleccionado.labelCompleto}</strong>
                       </div>

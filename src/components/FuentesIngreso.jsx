@@ -1,7 +1,14 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Trash2, X, Briefcase, Pencil, Check, Landmark, Gift } from "lucide-react";
+import { Plus, Trash2, X, Briefcase, Pencil, Check, Landmark, Gift, Award, Calendar } from "lucide-react";
 import { addFuenteIngreso, deleteFuenteIngreso, updateFuenteIngresoEstado, updateFuenteIngreso, addIngresoPuntual, deleteIngresoPuntual, marcarIngresoPuntualRecibido } from "../lib/db";
 import { calcularDeduccionesLey } from "../lib/deduccionesLey";
+import {
+  MESES_NOMBRES_INGRESO,
+  obtenerConfigBeneficiosFuente,
+  calcularResumenFuenteIngreso,
+  calcularPresupuestoIngresosAnual,
+  formatearQuincenaLegible,
+} from "../lib/presupuestoIngreso";
 import { confirm } from "../lib/confirm";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 
@@ -27,15 +34,25 @@ const emptyForm = () => ({
   entidadId: "",
   montoEsperado: "",
   frecuencia: FRECUENCIAS_INGRESO[1],
-  diaPago: "",
+  diaPago: "15 y 30",
   estado: "Activo",
   notas: "",
   codigoEmpleado: "",
   diasVacacionesAnuales: "",
   aplicaDeduccionesLey: false,
+  aplicaDobleSueldo: true,
+  mesDobleSueldo: "12",
+  diaDobleSueldo: "15",
+  montoDobleSueldo: "",
+  aplicaBonificacion: true,
+  mesBonificacion: "4",
+  diaBonificacion: "20",
+  diasBonificacion: "45",
+  montoBonificacion: "",
 });
 
 function toEditForm(f) {
+  const cfg = obtenerConfigBeneficiosFuente(f);
   return {
     nombre: f.nombre || "",
     tipo: f.tipo || FUENTE_TIPOS[0],
@@ -48,12 +65,46 @@ function toEditForm(f) {
     codigoEmpleado: f.codigoEmpleado || "",
     diasVacacionesAnuales: f.diasVacacionesAnuales != null ? String(f.diasVacacionesAnuales) : "",
     aplicaDeduccionesLey: !!f.aplicaDeduccionesLey,
+    aplicaDobleSueldo: cfg.aplicaDobleSueldo,
+    mesDobleSueldo: String(cfg.mesDobleSueldo),
+    diaDobleSueldo: String(cfg.diaDobleSueldo),
+    montoDobleSueldo: f.montoDobleSueldo != null ? String(f.montoDobleSueldo) : "",
+    aplicaBonificacion: cfg.aplicaBonificacion,
+    mesBonificacion: String(cfg.mesBonificacion),
+    diaBonificacion: String(cfg.diaBonificacion),
+    diasBonificacion: String(cfg.diasBonificacion),
+    montoBonificacion: f.montoBonificacion != null ? String(f.montoBonificacion) : "",
   };
 }
 
-export default function FuentesIngreso({ fuentes, entidades, movimientos, ingresosPuntuales }) {
+function previewFuenteDesdeForm(fObj, year, diasCobro) {
+  return calcularResumenFuenteIngreso(
+    {
+      nombre: fObj.nombre,
+      tipo: fObj.tipo,
+      montoEsperado: parseFloat(fObj.montoEsperado) || 0,
+      frecuencia: fObj.frecuencia,
+      aplicaDeduccionesLey: fObj.aplicaDeduccionesLey,
+      aplicaDobleSueldo: fObj.aplicaDobleSueldo,
+      mesDobleSueldo: parseInt(fObj.mesDobleSueldo, 10) || 12,
+      diaDobleSueldo: parseInt(fObj.diaDobleSueldo, 10) || 15,
+      montoDobleSueldo: parseFloat(fObj.montoDobleSueldo) || null,
+      aplicaBonificacion: fObj.aplicaBonificacion,
+      mesBonificacion: parseInt(fObj.mesBonificacion, 10) || undefined,
+      diaBonificacion: parseInt(fObj.diaBonificacion, 10) || undefined,
+      diasBonificacion: parseFloat(fObj.diasBonificacion) || 45,
+      montoBonificacion: parseFloat(fObj.montoBonificacion) || null,
+    },
+    year,
+    diasCobro
+  );
+}
+
+export default function FuentesIngreso({ fuentes = [], entidades = [], movimientos = [], ingresosPuntuales = [], diasCobro = [15, 30] }) {
   const isMobile = useIsMobile();
+  const currentYear = new Date().getFullYear();
   const [showForm, setShowForm] = useState(false);
+  const [bonifFechaManual, setBonifFechaManual] = useState(false);
   const [vistaModo, setVistaModo] = useState(() => {
     try {
       const saved = localStorage.getItem("smart-finance-ingresos-vista");
@@ -95,12 +146,29 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
     return map;
   }, [ingresosPuntuales]);
 
-  const abrirAgregarPuntual = (fuenteId) => {
+  const resumenAnual = useMemo(() => {
+    return calcularPresupuestoIngresosAnual({
+      fuentesIngreso: fuentes,
+      ingresosPuntuales,
+      year: currentYear,
+      diasCobro,
+    });
+  }, [fuentes, ingresosPuntuales, currentYear, diasCobro]);
+
+  const resumenPorFuente = useMemo(() => {
+    const map = {};
+    for (const f of fuentes || []) {
+      map[f.id] = calcularResumenFuenteIngreso(f, currentYear, diasCobro);
+    }
+    return map;
+  }, [fuentes, currentYear, diasCobro]);
+
+  const abrirAgregarPuntual = (fuenteId, preset = null) => {
     setAgregandoPuntualId(fuenteId);
-    setPuntualTipo(TIPOS_INGRESO_PUNTUAL[0]);
-    setPuntualMonto("");
-    setPuntualFecha(new Date().toISOString().slice(0, 10));
-    setPuntualNotas("");
+    setPuntualTipo(preset?.tipo || TIPOS_INGRESO_PUNTUAL[0]);
+    setPuntualMonto(preset?.monto != null ? String(preset.monto) : "");
+    setPuntualFecha(preset?.fecha || new Date().toISOString().slice(0, 10));
+    setPuntualNotas(preset?.notas || "");
     setPuntualError(null);
   };
 
@@ -148,16 +216,6 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
     return map;
   }, [movimientos]);
 
-  const totalMensual = useMemo(() => {
-    let total = 0;
-    for (const f of fuentes) {
-      if (f.estado !== "Activo" || f.montoEsperado == null) continue;
-      const factor = { Semanal: 52 / 12, Quincenal: 2, Mensual: 1, Anual: 1 / 12, Único: 0 }[f.frecuencia] ?? 1;
-      total += f.montoEsperado * factor;
-    }
-    return total;
-  }, [fuentes]);
-
   const startEdit = (f) => {
     setEditingId(f.id);
     setEditForm(toEditForm(f));
@@ -170,6 +228,15 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
     setEditError(null);
   };
 
+  const handleAddNombreChange = (val) => {
+    const esBellon = /bell[oó]n/i.test(val);
+    setForm((prev) => ({
+      ...prev,
+      nombre: val,
+      ...(esBellon && !bonifFechaManual ? { mesBonificacion: "7", diaBonificacion: "30" } : {}),
+    }));
+  };
+
   const handleAdd = async () => {
     const nombre = form.nombre.trim();
     if (!nombre) {
@@ -180,6 +247,7 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
     setFormError(null);
     try {
       const entidad = entidades.find((e) => e.docId === form.entidadId);
+      const esSalario = form.tipo === "Salario" || form.aplicaDeduccionesLey;
       await addFuenteIngreso({
         nombre,
         tipo: form.tipo,
@@ -193,8 +261,18 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
         codigoEmpleado: form.codigoEmpleado.trim(),
         diasVacacionesAnuales: parseInt(form.diasVacacionesAnuales, 10) || null,
         aplicaDeduccionesLey: form.aplicaDeduccionesLey,
+        aplicaDobleSueldo: esSalario ? Boolean(form.aplicaDobleSueldo) : false,
+        mesDobleSueldo: esSalario ? (parseInt(form.mesDobleSueldo, 10) || 12) : null,
+        diaDobleSueldo: esSalario ? (parseInt(form.diaDobleSueldo, 10) || 15) : null,
+        montoDobleSueldo: esSalario && parseFloat(form.montoDobleSueldo) > 0 ? parseFloat(form.montoDobleSueldo) : null,
+        aplicaBonificacion: esSalario ? Boolean(form.aplicaBonificacion) : false,
+        mesBonificacion: esSalario ? (parseInt(form.mesBonificacion, 10) || (/bell[oó]n/i.test(nombre) ? 7 : 4)) : null,
+        diaBonificacion: esSalario ? (parseInt(form.diaBonificacion, 10) || (/bell[oó]n/i.test(nombre) ? 30 : 20)) : null,
+        diasBonificacion: esSalario ? (parseFloat(form.diasBonificacion) || 45) : null,
+        montoBonificacion: esSalario && parseFloat(form.montoBonificacion) > 0 ? parseFloat(form.montoBonificacion) : null,
       });
       setForm(emptyForm());
+      setBonifFechaManual(false);
       setShowForm(false);
     } catch (err) {
       setFormError(err.message || String(err));
@@ -208,7 +286,10 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
     setEditError(null);
     try {
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
+      const esSalario = editForm.tipo === "Salario" || editForm.aplicaDeduccionesLey;
+      const nombreTrim = (editForm.nombre || "").trim();
       await updateFuenteIngreso(editingId, {
+        ...(nombreTrim ? { nombre: nombreTrim } : {}),
         tipo: editForm.tipo,
         entidadId: editForm.entidadId || null,
         entidadName: entidad ? entidad.name : "",
@@ -220,6 +301,15 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
         codigoEmpleado: editForm.codigoEmpleado.trim(),
         diasVacacionesAnuales: parseInt(editForm.diasVacacionesAnuales, 10) || null,
         aplicaDeduccionesLey: editForm.aplicaDeduccionesLey,
+        aplicaDobleSueldo: esSalario ? Boolean(editForm.aplicaDobleSueldo) : false,
+        mesDobleSueldo: esSalario ? (parseInt(editForm.mesDobleSueldo, 10) || 12) : null,
+        diaDobleSueldo: esSalario ? (parseInt(editForm.diaDobleSueldo, 10) || 15) : null,
+        montoDobleSueldo: esSalario && parseFloat(editForm.montoDobleSueldo) > 0 ? parseFloat(editForm.montoDobleSueldo) : null,
+        aplicaBonificacion: esSalario ? Boolean(editForm.aplicaBonificacion) : false,
+        mesBonificacion: esSalario ? (parseInt(editForm.mesBonificacion, 10) || (/bell[oó]n/i.test(nombreTrim) ? 7 : 4)) : null,
+        diaBonificacion: esSalario ? (parseInt(editForm.diaBonificacion, 10) || (/bell[oó]n/i.test(nombreTrim) ? 30 : 20)) : null,
+        diasBonificacion: esSalario ? (parseFloat(editForm.diasBonificacion) || 45) : null,
+        montoBonificacion: esSalario && parseFloat(editForm.montoBonificacion) > 0 ? parseFloat(editForm.montoBonificacion) : null,
       });
       cancelEdit();
     } catch (err) {
@@ -229,9 +319,172 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
     }
   };
 
+  const renderBeneficiosConfigSection = (fObj, updateField, onBonifTouch = null) => {
+    const esSalario = fObj.tipo === "Salario" || fObj.aplicaDeduccionesLey;
+    if (!esSalario) return null;
+    const preview = previewFuenteDesdeForm(fObj, currentYear, diasCobro);
+
+    return (
+      <div
+        style={{
+          background: "var(--paper)",
+          border: "1px solid var(--line)",
+          borderRadius: 9,
+          padding: "10px 12px",
+          marginBottom: 10,
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6 }}>
+          <Calendar size={13} style={{ color: "var(--sage)" }} />
+          <span>Beneficios Anuales y Fechas de Pago</span>
+        </div>
+
+        {/* Doble Sueldo / Regalía Pascual */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--ink)", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={Boolean(fObj.aplicaDobleSueldo)}
+              onChange={(e) => updateField({ aplicaDobleSueldo: e.target.checked })}
+            />
+            Calcular Doble Sueldo (Regalía Pascual · 0% ITBIS ni retenciones TSS/ISR)
+          </label>
+          {fObj.aplicaDobleSueldo && (
+            <>
+              <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.1fr 0.7fr 1.2fr", gap: 6 }}>
+                <select
+                  value={fObj.mesDobleSueldo}
+                  onChange={(e) => updateField({ mesDobleSueldo: e.target.value })}
+                  style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, background: "var(--card)" }}
+                >
+                  {MESES_NOMBRES_INGRESO.map((mName, idx) => (
+                    <option key={mName} value={String(idx + 1)}>{mName}</option>
+                  ))}
+                </select>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="1"
+                  max="31"
+                  placeholder="Día (15)"
+                  value={fObj.diaDobleSueldo}
+                  onChange={(e) => updateField({ diaDobleSueldo: e.target.value })}
+                  style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Monto opcional (auto 1 mes)"
+                  value={fObj.montoDobleSueldo}
+                  onChange={(e) => updateField({ montoDobleSueldo: e.target.value })}
+                  style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }}
+                />
+              </div>
+              {preview.dobleSueldo && (
+                <div style={{ fontSize: 11, color: "var(--sage)", background: "rgba(16, 185, 129, 0.08)", borderRadius: 6, padding: "6px 8px", lineHeight: 1.45 }}>
+                  <div>
+                    <strong>Doble sueldo ({preview.dobleSueldo.fechaEtiqueta}):</strong> {formatMoney(preview.dobleSueldo.monto)} · Sin ITBIS, TSS ni ISR
+                  </div>
+                  <div>
+                    + Salario normal ({formatMoney(preview.dobleSueldo.salarioNormal)}) = <strong>{formatMoney(preview.dobleSueldo.totalConSalarioNormal)}</strong> en ese cobro
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Bonificación Anual */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px dashed var(--line)", paddingTop: 8 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--ink)", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={Boolean(fObj.aplicaBonificacion)}
+              onChange={(e) => updateField({ aplicaBonificacion: e.target.checked })}
+            />
+            Calcular Bonificación Anual
+          </label>
+          {fObj.aplicaBonificacion && (
+            <>
+              <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.1fr 0.7fr 0.8fr 1.2fr", gap: 6 }}>
+                <select
+                  value={fObj.mesBonificacion}
+                  onChange={(e) => {
+                    if (onBonifTouch) onBonifTouch();
+                    updateField({ mesBonificacion: e.target.value });
+                  }}
+                  style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, background: "var(--card)" }}
+                >
+                  {MESES_NOMBRES_INGRESO.map((mName, idx) => (
+                    <option key={mName} value={String(idx + 1)}>{mName}</option>
+                  ))}
+                </select>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="1"
+                  max="31"
+                  placeholder="Día (30)"
+                  value={fObj.diaBonificacion}
+                  onChange={(e) => {
+                    if (onBonifTouch) onBonifTouch();
+                    updateField({ diaBonificacion: e.target.value });
+                  }}
+                  style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="1"
+                  max="120"
+                  placeholder="Días (45)"
+                  title="Días de salario para el cálculo de bonificación (Art. 223: 45 a 60 días)"
+                  value={fObj.diasBonificacion}
+                  onChange={(e) => updateField({ diasBonificacion: e.target.value })}
+                  style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Monto fijo opcional"
+                  value={fObj.montoBonificacion}
+                  onChange={(e) => updateField({ montoBonificacion: e.target.value })}
+                  style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }}
+                />
+              </div>
+              {preview.bonificacion && (
+                <div style={{ fontSize: 11, color: "var(--amber)", background: "rgba(245, 158, 11, 0.08)", borderRadius: 6, padding: "6px 8px", lineHeight: 1.45 }}>
+                  <div>
+                    <strong>Bonificación ({preview.bonificacion.fechaEtiqueta}):</strong> {formatMoney(preview.bonificacion.monto)} ({preview.bonificacion.diasBonificacion} días)
+                  </div>
+                  <div>
+                    + Salario normal ({formatMoney(preview.bonificacion.salarioNormal)}) = <strong>{formatMoney(preview.bonificacion.totalConSalarioNormal)}</strong> en ese cobro
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   const renderEditForm = () => (
     <div>
-      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
+        <input
+          placeholder="Nombre de la fuente"
+          value={editForm.nombre}
+          onChange={(e) => setEditForm({ ...editForm, nombre: e.target.value })}
+          style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+        />
         <select
           value={editForm.tipo}
           onChange={(e) => setEditForm({ ...editForm, tipo: e.target.value })}
@@ -315,6 +568,9 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
             );
           })()}
       </div>
+
+      {renderBeneficiosConfigSection(editForm, (patch) => setEditForm((prev) => ({ ...prev, ...patch })))}
+
       <input
         placeholder="Código de empleado (opcional)"
         value={editForm.codigoEmpleado}
@@ -355,136 +611,253 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
     </div>
   );
 
-  const renderPuntualesPanel = (f) => (
-    <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-        <span className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", display: "flex", alignItems: "center", gap: 4 }}>
-          <Gift size={11} /> Ingresos puntuales
-        </span>
-        <button
-          onClick={() => (agregandoPuntualId === f.id ? setAgregandoPuntualId(null) : abrirAgregarPuntual(f.id))}
-          style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: "var(--sage)", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}
-        >
-          {agregandoPuntualId === f.id ? <X size={11} /> : <Plus size={11} />}
-          {agregandoPuntualId === f.id ? "Cancelar" : "Agregar"}
-        </button>
-      </div>
-
-      {agregandoPuntualId === f.id && (
-        <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, marginBottom: 8 }}>
-          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 6, marginBottom: 6 }}>
-            <select
-              value={puntualTipo}
-              onChange={(e) => setPuntualTipo(e.target.value)}
-              style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, background: "var(--card)" }}
-            >
-              {TIPOS_INGRESO_PUNTUAL.map((t) => (
-                <option key={t} value={t}>{t}</option>
-              ))}
-            </select>
-            <input
-              className="despensa-mono"
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="Monto"
-              value={puntualMonto}
-              onChange={(e) => setPuntualMonto(e.target.value)}
-              style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }}
-            />
-          </div>
-          <input
-            type="date"
-            value={puntualFecha}
-            onChange={(e) => setPuntualFecha(e.target.value)}
-            style={{ width: "100%", padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, marginBottom: 6 }}
-          />
-          <input
-            placeholder="Notas (opcional)"
-            value={puntualNotas}
-            onChange={(e) => setPuntualNotas(e.target.value)}
-            style={{ width: "100%", padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, marginBottom: 8 }}
-          />
-          <button
-            onClick={() => guardarPuntual(f)}
-            disabled={puntualSaving}
-            style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 12, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 7, cursor: puntualSaving ? "not-allowed" : "pointer" }}
-          >
-            <Check size={12} /> {puntualSaving ? "Guardando…" : "Guardar"}
-          </button>
-          {puntualError && <div style={{ marginTop: 6, fontSize: 11, color: "var(--stamp)" }}>{puntualError}</div>}
-        </div>
-      )}
-
-      {(puntualesPorFuente[f.id] || []).length === 0 ? (
-        <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Sin ingresos puntuales registrados.</div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {puntualesPorFuente[f.id].map((ip) => (
-            <div
-              key={ip.id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                padding: "6px 8px",
-                background: "var(--card)",
-                border: "1px solid var(--line-soft)",
-                borderRadius: 7,
-                opacity: ip.recibido ? 0.7 : 1,
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12, fontWeight: 500 }}>
-                  {ip.tipo}
-                  {ip.recibido && (
-                    <span className="despensa-mono" style={{ marginLeft: 5, fontSize: 9, fontWeight: 600, padding: "1px 5px", borderRadius: 8, background: "var(--sage-bg)", color: "var(--sage)" }}>
-                      Recibido
+  const renderPuntualesPanel = (f) => {
+    const resFuente = resumenPorFuente[f.id];
+    const tieneProyeccion = resFuente && (resFuente.dobleSueldo || resFuente.bonificacion);
+    return (
+      <div>
+        {tieneProyeccion && (
+          <div style={{ marginBottom: 10, padding: "8px 10px", background: "var(--card)", border: "1px solid var(--line-soft)", borderRadius: 8 }}>
+            <div className="despensa-tab-font" style={{ fontSize: 10.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 6 }}>
+              Cálculo automático programado ({currentYear})
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {resFuente.dobleSueldo && (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
+                  <div>
+                    <strong style={{ color: "var(--sage)" }}>Doble Sueldo (Regalía Pascual)</strong>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                      {resFuente.dobleSueldo.fechaEtiqueta} ({formatearQuincenaLegible(resFuente.dobleSueldo.quincena)}) · Sin ITBIS ni retenciones · + Salario normal ({formatMoney(resFuente.dobleSueldo.salarioNormal)}) = <strong style={{ color: "var(--ink)" }}>{formatMoney(resFuente.dobleSueldo.totalConSalarioNormal)}</strong>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="despensa-mono" style={{ fontWeight: 700, color: "var(--sage)" }}>
+                      {formatMoney(resFuente.dobleSueldo.monto)}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        abrirAgregarPuntual(f.id, {
+                          tipo: "Regalía Pascual",
+                          monto: resFuente.dobleSueldo.monto,
+                          fecha: resFuente.dobleSueldo.fecha,
+                          notas: "Doble sueldo sin ITBIS ni retenciones",
+                        })
+                      }
+                      style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", cursor: "pointer" }}
+                    >
+                      Fijar monto
+                    </button>
+                  </div>
+                </div>
+              )}
+              {resFuente.bonificacion && (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, fontSize: 12, borderTop: resFuente.dobleSueldo ? "1px dashed var(--line-soft)" : "none", paddingTop: resFuente.dobleSueldo ? 6 : 0 }}>
+                  <div>
+                    <strong style={{ color: "var(--amber)" }}>Bonificación Anual ({resFuente.bonificacion.diasBonificacion} días)</strong>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                      {resFuente.bonificacion.fechaEtiqueta} ({formatearQuincenaLegible(resFuente.bonificacion.quincena)}) · + Salario normal ({formatMoney(resFuente.bonificacion.salarioNormal)}) = <strong style={{ color: "var(--ink)" }}>{formatMoney(resFuente.bonificacion.totalConSalarioNormal)}</strong>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="despensa-mono" style={{ fontWeight: 700, color: "var(--amber)" }}>
+                      {formatMoney(resFuente.bonificacion.monto)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        abrirAgregarPuntual(f.id, {
+                          tipo: "Bonificación",
+                          monto: resFuente.bonificacion.monto,
+                          fecha: resFuente.bonificacion.fecha,
+                          notas: `Bonificación anual (${resFuente.bonificacion.diasBonificacion} días)`,
+                        })
+                      }
+                      style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", cursor: "pointer" }}
+                    >
+                      Fijar monto
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+          <span className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", display: "flex", alignItems: "center", gap: 4 }}>
+            <Gift size={11} /> Ingresos puntuales registrados
+          </span>
+          <button
+            onClick={() => (agregandoPuntualId === f.id ? setAgregandoPuntualId(null) : abrirAgregarPuntual(f.id))}
+            style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 11, color: "var(--sage)", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}
+          >
+            {agregandoPuntualId === f.id ? <X size={11} /> : <Plus size={11} />}
+            {agregandoPuntualId === f.id ? "Cancelar" : "Agregar"}
+          </button>
+        </div>
+
+        {agregandoPuntualId === f.id && (
+          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, marginBottom: 8 }}>
+            <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 6, marginBottom: 6 }}>
+              <select
+                value={puntualTipo}
+                onChange={(e) => setPuntualTipo(e.target.value)}
+                style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, background: "var(--card)" }}
+              >
+                {TIPOS_INGRESO_PUNTUAL.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+              <input
+                className="despensa-mono"
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="Monto"
+                value={puntualMonto}
+                onChange={(e) => setPuntualMonto(e.target.value)}
+                style={{ padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12 }}
+              />
+            </div>
+            <input
+              type="date"
+              value={puntualFecha}
+              onChange={(e) => setPuntualFecha(e.target.value)}
+              style={{ width: "100%", padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, marginBottom: 6 }}
+            />
+            <input
+              placeholder="Notas (opcional)"
+              value={puntualNotas}
+              onChange={(e) => setPuntualNotas(e.target.value)}
+              style={{ width: "100%", padding: "6px 8px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12, marginBottom: 8 }}
+            />
+            <button
+              onClick={() => guardarPuntual(f)}
+              disabled={puntualSaving}
+              style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 12, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 7, cursor: puntualSaving ? "not-allowed" : "pointer" }}
+            >
+              <Check size={12} /> {puntualSaving ? "Guardando…" : "Guardar"}
+            </button>
+            {puntualError && <div style={{ marginTop: 6, fontSize: 11, color: "var(--stamp)" }}>{puntualError}</div>}
+          </div>
+        )}
+
+        {(puntualesPorFuente[f.id] || []).length === 0 ? (
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Sin ingresos puntuales registrados manualmente.</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {puntualesPorFuente[f.id].map((ip) => (
+              <div
+                key={ip.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "6px 8px",
+                  background: "var(--card)",
+                  border: "1px solid var(--line-soft)",
+                  borderRadius: 7,
+                  opacity: ip.recibido ? 0.7 : 1,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12, fontWeight: 500 }}>
+                    {ip.tipo}
+                    {ip.recibido && (
+                      <span className="despensa-mono" style={{ marginLeft: 5, fontSize: 9, fontWeight: 600, padding: "1px 5px", borderRadius: 8, background: "var(--sage-bg)", color: "var(--sage)" }}>
+                        Recibido
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>{formatDateDisplay(ip.fecha)}{ip.notas && ` · ${ip.notas}`}</div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  <span className="despensa-mono" style={{ fontSize: 12.5, fontWeight: 600, color: ip.recibido ? "var(--sage)" : "var(--ink)" }}>
+                    {formatMoney(ip.monto)}
+                  </span>
+                  {!ip.recibido && (
+                    <>
+                      <button
+                        onClick={() => recibirPuntual(ip)}
+                        disabled={recibiendoId === ip.id}
+                        title="Marcar como recibido y registrar el ingreso"
+                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--sage)", border: "none", borderRadius: 5, cursor: "pointer" }}
+                      >
+                        <Check size={13} />
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (await confirm(`¿Eliminar este ingreso puntual (${ip.tipo})?`)) deleteIngresoPuntual(ip.id);
+                        }}
+                        title="Eliminar"
+                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--stamp)", border: "none", borderRadius: 5, cursor: "pointer" }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </>
                   )}
                 </div>
-                <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>{formatDateDisplay(ip.fecha)}{ip.notas && ` · ${ip.notas}`}</div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                <span className="despensa-mono" style={{ fontSize: 12.5, fontWeight: 600, color: ip.recibido ? "var(--sage)" : "var(--ink)" }}>
-                  {formatMoney(ip.monto)}
-                </span>
-                {!ip.recibido && (
-                  <>
-                    <button
-                      onClick={() => recibirPuntual(ip)}
-                      disabled={recibiendoId === ip.id}
-                      title="Marcar como recibido y registrar el ingreso"
-                      style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--sage)", border: "none", borderRadius: 5, cursor: "pointer" }}
-                    >
-                      <Check size={13} />
-                    </button>
-                    <button
-                      onClick={async () => {
-                        if (await confirm(`¿Eliminar este ingreso puntual (${ip.tipo})?`)) deleteIngresoPuntual(ip.id);
-                      }}
-                      title="Eliminar"
-                      style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--stamp)", border: "none", borderRadius: 5, cursor: "pointer" }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div>
       {fuentes.length > 0 && (
-        <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", marginBottom: 16, display: "inline-flex", gap: 6, alignItems: "baseline" }}>
-          <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>Ingreso mensual estimado (activas):</span>
-          <span className="despensa-mono" style={{ fontSize: 15, fontWeight: 600, color: "var(--sage)" }}>{formatMoney(totalMensual)}</span>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))", gap: 10, marginBottom: 16 }}>
+          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+            <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Ingreso mensual neto (activas)</div>
+            <div className="despensa-mono" style={{ fontSize: 16, fontWeight: 700, color: "var(--sage)", marginTop: 2 }}>
+              {formatMoney(resumenAnual.regularNetoMensual)}
+            </div>
+            <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2 }}>
+              {formatMoney(resumenAnual.regularNetoQuincenal)} / quincena regular
+            </div>
+          </div>
+
+          {resumenAnual.regaliaPascual.monto > 0 && (
+            <div style={{ background: "var(--card)", border: "1px solid rgba(16, 185, 129, 0.35)", borderRadius: 10, padding: "10px 12px" }}>
+              <div style={{ fontSize: 11, color: "var(--sage)", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+                <Gift size={12} /> Doble Sueldo · {resumenAnual.regaliaPascual.fechaEtiqueta}
+              </div>
+              <div className="despensa-mono" style={{ fontSize: 16, fontWeight: 700, color: "var(--sage)", marginTop: 2 }}>
+                {formatMoney(resumenAnual.regaliaPascual.monto)}
+              </div>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                Sin ITBIS/impuestos · + salario normal: <strong style={{ color: "var(--ink)" }}>{formatMoney(resumenAnual.regaliaPascual.totalCobroEnQuincena)}</strong>
+              </div>
+            </div>
+          )}
+
+          {resumenAnual.bonificacion.monto > 0 && (
+            <div style={{ background: "var(--card)", border: "1px solid rgba(245, 158, 11, 0.35)", borderRadius: 10, padding: "10px 12px" }}>
+              <div style={{ fontSize: 11, color: "var(--amber)", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+                <Award size={12} /> Bonificación · {resumenAnual.bonificacion.fechaEtiqueta}
+              </div>
+              <div className="despensa-mono" style={{ fontSize: 16, fontWeight: 700, color: "var(--amber)", marginTop: 2 }}>
+                {formatMoney(resumenAnual.bonificacion.monto)}
+              </div>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                + salario normal: <strong style={{ color: "var(--ink)" }}>{formatMoney(resumenAnual.bonificacion.totalCobroEnQuincena)}</strong>
+              </div>
+            </div>
+          )}
+
+          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+            <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Total anual proyectado ({currentYear})</div>
+            <div className="despensa-mono" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", marginTop: 2 }}>
+              {formatMoney(resumenAnual.totalIngresoAnual)}
+            </div>
+            <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2 }}>
+              12 meses + Doble sueldo + Bonificación
+            </div>
+          </div>
         </div>
       )}
 
@@ -518,7 +891,7 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
               autoFocus
               placeholder="Nombre, ej. Bellon S.A.S"
               value={form.nombre}
-              onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+              onChange={(e) => handleAddNombreChange(e.target.value)}
               style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
             />
             <select
@@ -609,6 +982,12 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
               })()}
           </div>
 
+          {renderBeneficiosConfigSection(
+            form,
+            (patch) => setForm((prev) => ({ ...prev, ...patch })),
+            () => setBonifFechaManual(true)
+          )}
+
           <input
             placeholder="Código de empleado (opcional)"
             value={form.codigoEmpleado}
@@ -690,11 +1069,21 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
               label: "Monto por pago",
               align: "right",
               mono: true,
-              render: (f) => (
-                <span style={{ fontWeight: 600, color: "var(--sage)" }}>
-                  {f.montoEsperado != null ? formatMoney(f.montoEsperado) : "—"}
-                </span>
-              ),
+              render: (f) => {
+                const res = resumenPorFuente[f.id];
+                return (
+                  <div>
+                    <span style={{ fontWeight: 600, color: "var(--sage)" }}>
+                      {f.montoEsperado != null ? formatMoney(f.montoEsperado) : "—"}
+                    </span>
+                    {f.aplicaDeduccionesLey && res && res.netoPorPago > 0 && (
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
+                        Neto: {formatMoney(res.netoPorPago)}
+                      </div>
+                    )}
+                  </div>
+                );
+              },
             },
             {
               key: "frecuencia",
@@ -705,6 +1094,32 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
                   {f.diaPago && <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Día(s) {f.diaPago}</div>}
                 </div>
               ),
+            },
+            {
+              key: "beneficios",
+              label: "Doble sueldo / Bonific.",
+              wrap: true,
+              render: (f) => {
+                const res = resumenPorFuente[f.id];
+                if (!res || (!res.dobleSueldo && !res.bonificacion)) return <span style={{ color: "var(--ink-soft)" }}>—</span>;
+                return (
+                  <div style={{ fontSize: 11, lineHeight: 1.4 }}>
+                    {res.dobleSueldo && (
+                      <div style={{ color: "var(--sage)" }}>
+                        <strong>Doble ({res.dobleSueldo.fechaEtiqueta}):</strong> {formatMoney(res.dobleSueldo.monto)}
+                        <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
+                          Sin ITBIS · + sueldo: {formatMoney(res.dobleSueldo.totalConSalarioNormal)}
+                        </div>
+                      </div>
+                    )}
+                    {res.bonificacion && (
+                      <div style={{ color: "var(--amber)", marginTop: res.dobleSueldo ? 3 : 0 }}>
+                        <strong>Bonif. ({res.bonificacion.fechaEtiqueta}):</strong> {formatMoney(res.bonificacion.monto)}
+                      </div>
+                    )}
+                  </div>
+                );
+              },
             },
             {
               key: "recibido",
@@ -754,74 +1169,92 @@ export default function FuentesIngreso({ fuentes, entidades, movimientos, ingres
         />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {fuentes.map((f) => (
-            <div key={f.id} data-record-id={f.id} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>
-              {editingId === f.id ? (
-                renderEditForm()
-              ) : (
-                <>
-                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <Briefcase size={14} style={{ color: "var(--ink-soft)" }} />
-                        <span style={{ fontSize: 14, fontWeight: 500 }}>{f.nombre}</span>
-                        <EstadoBadge estado={f.estado} onChange={(estado) => updateFuenteIngresoEstado(f.id, estado)} />
+          {fuentes.map((f) => {
+            const res = resumenPorFuente[f.id];
+            return (
+              <div key={f.id} data-record-id={f.id} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>
+                {editingId === f.id ? (
+                  renderEditForm()
+                ) : (
+                  <>
+                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <Briefcase size={14} style={{ color: "var(--ink-soft)" }} />
+                          <span style={{ fontSize: 14, fontWeight: 500 }}>{f.nombre}</span>
+                          <EstadoBadge estado={f.estado} onChange={(estado) => updateFuenteIngresoEstado(f.id, estado)} />
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 3, display: "flex", alignItems: "center", gap: 5 }}>
+                          {f.tipo}
+                          {f.entidadName && (
+                            <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
+                              · <Landmark size={11} /> {f.entidadName}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 3, display: "flex", alignItems: "center", gap: 5 }}>
-                        {f.tipo}
-                        {f.entidadName && (
-                          <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-                            · <Landmark size={11} /> {f.entidadName}
-                          </span>
+                      <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+                        <button
+                          onClick={() => startEdit(f)}
+                          title="Editar fuente de ingreso"
+                          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, background: "transparent", color: "var(--ink-soft)", border: "none", borderRadius: 6, cursor: "pointer" }}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          onClick={async () => {
+                            if (await confirm("¿Eliminar esta fuente de ingreso?")) deleteFuenteIngreso(f.id);
+                          }}
+                          title="Eliminar fuente de ingreso"
+                          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, background: "transparent", color: "var(--stamp)", border: "none", borderRadius: 6, cursor: "pointer" }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 10 }}>
+                      <Field label="Monto por pago" value={f.montoEsperado != null ? formatMoney(f.montoEsperado) : "—"} />
+                      <Field label="Frecuencia" value={f.frecuencia || "—"} />
+                      <Field label="Día(s) de pago" value={f.diaPago || "—"} />
+                      {f.codigoEmpleado && <Field label="Código de empleado" value={f.codigoEmpleado} />}
+                    </div>
+
+                    {res && (res.dobleSueldo || res.bonificacion) && (
+                      <div style={{ marginTop: 10, padding: "8px 10px", background: "var(--paper)", borderRadius: 8, border: "1px solid var(--line-soft)", display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                        {res.dobleSueldo && (
+                          <div style={{ color: "var(--sage)" }}>
+                            <strong>Doble Sueldo ({res.dobleSueldo.fechaEtiqueta}):</strong> {formatMoney(res.dobleSueldo.monto)} · Sin ITBIS/impuestos · Total con salario normal: <strong>{formatMoney(res.dobleSueldo.totalConSalarioNormal)}</strong>
+                          </div>
+                        )}
+                        {res.bonificacion && (
+                          <div style={{ color: "var(--amber)" }}>
+                            <strong>Bonificación ({res.bonificacion.fechaEtiqueta}):</strong> {formatMoney(res.bonificacion.monto)} · Total con salario normal: <strong>{formatMoney(res.bonificacion.totalConSalarioNormal)}</strong>
+                          </div>
                         )}
                       </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
-                      <button
-                        onClick={() => startEdit(f)}
-                        title="Editar fuente de ingreso"
-                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, background: "transparent", color: "var(--ink-soft)", border: "none", borderRadius: 6, cursor: "pointer" }}
-                      >
-                        <Pencil size={14} />
-                      </button>
-                      <button
-                        onClick={async () => {
-                          if (await confirm("¿Eliminar esta fuente de ingreso?")) deleteFuenteIngreso(f.id);
-                        }}
-                        title="Eliminar fuente de ingreso"
-                        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, background: "transparent", color: "var(--stamp)", border: "none", borderRadius: 6, cursor: "pointer" }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
+                    )}
 
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 10 }}>
-                    <Field label="Monto por pago" value={f.montoEsperado != null ? formatMoney(f.montoEsperado) : "—"} />
-                    <Field label="Frecuencia" value={f.frecuencia || "—"} />
-                    <Field label="Día(s) de pago" value={f.diaPago || "—"} />
-                    {f.codigoEmpleado && <Field label="Código de empleado" value={f.codigoEmpleado} />}
-                  </div>
+                    {recibidoPorFuente[f.id] > 0 && (
+                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
+                        <Field label="Total recibido (histórico)" value={<span style={{ color: "var(--sage)" }}>{formatMoney(recibidoPorFuente[f.id])}</span>} />
+                      </div>
+                    )}
 
-                  {recibidoPorFuente[f.id] > 0 && (
+                    {f.notas && (
+                      <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 8, borderTop: "1px solid var(--line-soft)", paddingTop: 8 }}>
+                        {f.notas}
+                      </div>
+                    )}
+
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
-                      <Field label="Total recibido (histórico)" value={<span style={{ color: "var(--sage)" }}>{formatMoney(recibidoPorFuente[f.id])}</span>} />
+                      {renderPuntualesPanel(f)}
                     </div>
-                  )}
-
-                  {f.notas && (
-                    <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 8, borderTop: "1px solid var(--line-soft)", paddingTop: 8 }}>
-                      {f.notas}
-                    </div>
-                  )}
-
-                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
-                    {renderPuntualesPanel(f)}
-                  </div>
-                </>
-              )}
-            </div>
-          ))}
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

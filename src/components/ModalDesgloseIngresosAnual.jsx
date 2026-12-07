@@ -59,11 +59,12 @@ export default function ModalDesgloseIngresosAnual({
   const balanceNeto = resumenIngresos.totalIngresoAnual - totalGastosAnual;
   const esSuperavit = balanceNeto >= 0;
 
-  const abrirFormParaTipo = (tipo, mesSugerido, montoSugerido) => {
+  const abrirFormParaTipo = (tipo, mesSugerido, montoSugerido, diaSugerido = 20) => {
     setTipoPuntual(tipo);
     setMontoPuntual(montoSugerido ? String(montoSugerido) : "");
     const mesStr = String(mesSugerido).padStart(2, "0");
-    setFechaPuntual(`${year}-${mesStr}-20`);
+    const diaStr = String(diaSugerido || 20).padStart(2, "0");
+    setFechaPuntual(`${year}-${mesStr}-${diaStr}`);
     setNotasPuntual(`Presupuesto de ${tipo} ${year}`);
     setErrorPuntual(null);
     setMostrarFormPuntual(true);
@@ -401,7 +402,9 @@ export default function ModalDesgloseIngresosAnual({
                 onClick={() => {
                   setTipoPuntual("Bonificación");
                   setMontoPuntual("");
-                  setFechaPuntual(`${year}-04-20`);
+                  const mesBonif = String(resumenIngresos.bonificacion?.mes || 7).padStart(2, "0");
+                  const diaBonif = String(resumenIngresos.bonificacion?.dia || 30).padStart(2, "0");
+                  setFechaPuntual(`${year}-${mesBonif}-${diaBonif}`);
                   setNotasPuntual("");
                   setMostrarFormPuntual(true);
                 }}
@@ -532,7 +535,13 @@ export default function ModalDesgloseIngresosAnual({
                       </span>
                     </div>
                     <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                      Programado en Diciembre 2da quincena · 100% libre de retenciones TSS e ISR
+                      Programado el {resumenIngresos.regaliaPascual.fechaEtiqueta || "15 de Diciembre"} ({resumenIngresos.regaliaPascual.quincenaLabel || "Diciembre 2da quincena (Q2)"}) · 100% exento de ITBIS, TSS e ISR
+                      {resumenIngresos.regaliaPascual.totalCobroEnQuincena > resumenIngresos.regaliaPascual.monto && (
+                        <>
+                          <br />
+                          + Salario normal ({formatMoney(resumenIngresos.regaliaPascual.salarioNormalEnQuincena)}) = <strong style={{ color: "var(--ink)" }}>{formatMoney(resumenIngresos.regaliaPascual.totalCobroEnQuincena)}</strong> en esa quincena
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -547,7 +556,14 @@ export default function ModalDesgloseIngresosAnual({
                   </div>
                   <button
                     type="button"
-                    onClick={() => abrirFormParaTipo("Regalía Pascual", 12, resumenIngresos.regaliaPascual.monto)}
+                    onClick={() =>
+                      abrirFormParaTipo(
+                        "Regalía Pascual",
+                        resumenIngresos.regaliaPascual.mes || 12,
+                        resumenIngresos.regaliaPascual.monto,
+                        resumenIngresos.regaliaPascual.dia || 15
+                      )
+                    }
                     style={{
                       fontSize: 11,
                       padding: "3px 8px",
@@ -586,7 +602,13 @@ export default function ModalDesgloseIngresosAnual({
                       </span>
                     </div>
                     <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                      Programado en Abril 2da quincena · Utilidades anuales de la empresa (45 a 60 días)
+                      Programado el {resumenIngresos.bonificacion.fechaEtiqueta || "30 de Julio"} ({resumenIngresos.bonificacion.quincenaLabel || "Agosto 1ra quincena (Q1)"}) · {resumenIngresos.bonificacion.diasBonificacion || 45} días de salario
+                      {resumenIngresos.bonificacion.totalCobroEnQuincena > resumenIngresos.bonificacion.monto && (
+                        <>
+                          <br />
+                          + Salario normal ({formatMoney(resumenIngresos.bonificacion.salarioNormalEnQuincena)}) = <strong style={{ color: "var(--ink)" }}>{formatMoney(resumenIngresos.bonificacion.totalCobroEnQuincena)}</strong> en esa quincena
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -596,12 +618,19 @@ export default function ModalDesgloseIngresosAnual({
                       ${resumenIngresos.bonificacion.monto.toLocaleString("es")}
                     </div>
                     <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
-                      {resumenIngresos.bonificacion.esEstimada ? "Proyección legal (~45 días)" : "Personalizado"}
+                      {resumenIngresos.bonificacion.esEstimada ? `Proyección (~${resumenIngresos.bonificacion.diasBonificacion || 45} días)` : "Personalizado"}
                     </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => abrirFormParaTipo("Bonificación", 4, resumenIngresos.bonificacion.monto)}
+                    onClick={() =>
+                      abrirFormParaTipo(
+                        "Bonificación",
+                        resumenIngresos.bonificacion.mes || 7,
+                        resumenIngresos.bonificacion.monto,
+                        resumenIngresos.bonificacion.dia || 30
+                      )
+                    }
                     style={{
                       fontSize: 11,
                       padding: "3px 8px",
