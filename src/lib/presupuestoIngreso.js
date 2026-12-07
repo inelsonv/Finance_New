@@ -562,7 +562,7 @@ export function calcularPresupuestoIngresosAnual({
       mes: bonificacionMes,
       dia: bonificacionDia,
       fechaEtiqueta: formatearFechaCortaMes(bonificacionMes, bonificacionDia),
-      diasBonificacion,
+      diasBonificacion: bonificacionDias,
       salarioNormalEnQuincena: regularNetoQuincenal,
       totalCobroEnQuincena: bonificacionTotalQuincena,
       esEstimada: bonificacionEsEstimada,
