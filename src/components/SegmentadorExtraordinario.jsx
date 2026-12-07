@@ -25,6 +25,8 @@ import {
   ejecutarAsignacionExtraordinaria,
   setPresupuestoCelda,
   setPresupuestoCeldaCompartida,
+  setTarjetaPresupuestoCelda,
+  setPrestamoPresupuestoCelda,
 } from "../lib/db";
 import {
   MESES_NOMBRES_INGRESO,
@@ -35,6 +37,7 @@ import {
 } from "../lib/presupuestoIngreso";
 import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { esCuotaDivididaEnMes } from "../lib/prestamoDivision";
 import { confirm } from "../lib/confirm";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 
@@ -224,7 +227,7 @@ export default function SegmentadorExtraordinario({
   const [destinoId, setDestinoId] = useState(() => destinoPreset?.destinoId || "");
   const [destinoCustomNombre, setDestinoCustomNombre] = useState("");
   const [categoriaGastoSel, setCategoriaGastoSel] = useState("");
-  const [aplicarACeldaPresupuesto, setAplicarACeldaPresupuesto] = useState(() => Boolean(presupuesto));
+  const [aplicarACeldaPresupuesto, setAplicarACeldaPresupuesto] = useState(true);
   const [subdestinoCuentaId, setSubdestinoCuentaId] = useState("");
   const [moneda, setMoneda] = useState(() => (destinoPreset?.moneda === "USD" ? "USD" : "DOP"));
   const [tasaCambioInput, setTasaCambioInput] = useState(String(tasaCambioDefault));
@@ -319,6 +322,99 @@ export default function SegmentadorExtraordinario({
     return Number(presupuesto?.[categoriaGastoSel]?.[String(qPartsActual.mes)]?.[qPartsActual.q]) || 0;
   }, [presupuesto, categoriaGastoSel, qPartsActual]);
 
+  const obtenerValorActualTarjetaCelda = (tarjeta, targetYear, mes, q, monKey = "RD") => {
+    if (!tarjeta) return 0;
+    const keyMon = `${targetYear}-${mes}-${q}-${monKey}`;
+    if (tarjeta.presupuestoOverrides && Object.prototype.hasOwnProperty.call(tarjeta.presupuestoOverrides, keyMon)) {
+      const ovVal = Number(tarjeta.presupuestoOverrides[keyMon]);
+      if (Number.isFinite(ovVal)) return Math.max(ovVal, 0);
+    }
+    if (monKey === "RD") {
+      const keyLegacy = `${targetYear}-${mes}-${q}`;
+      if (tarjeta.presupuestoOverrides && Object.prototype.hasOwnProperty.call(tarjeta.presupuestoOverrides, keyLegacy)) {
+        const ovVal = Number(tarjeta.presupuestoOverrides[keyLegacy]);
+        if (Number.isFinite(ovVal)) return Math.max(ovVal, 0);
+      }
+    }
+    const diaPago = Number(tarjeta.fechaPago) || 20;
+    const quincenaEfectiva = diaPago >= 15 ? "Q2" : "Q1";
+    if (q !== quincenaEfectiva) return 0;
+    if (targetYear < 2026 || (targetYear === 2026 && mes < 11)) return 0;
+    if (monKey === "USD") {
+      if (!tarjeta.tieneMonedaSecundaria) return 0;
+      const minUSD = Number(tarjeta.pagoMinimoUSD) || 0;
+      return minUSD > 0 ? minUSD * tasaCambioDefault : 0;
+    }
+    return Number(tarjeta.pagoMinimo) || 0;
+  };
+
+  const obtenerValorActualPrestamoCelda = (prestamo, targetYear, mes, q) => {
+    if (!prestamo) return 0;
+    const ovKey = `${targetYear}-${mes}-${q}`;
+    if (prestamo.presupuestoOverrides && Object.prototype.hasOwnProperty.call(prestamo.presupuestoOverrides, ovKey)) {
+      const ovVal = Number(prestamo.presupuestoOverrides[ovKey]);
+      if (Number.isFinite(ovVal)) return Math.max(ovVal, 0);
+    }
+    if (prestamo.frecuenciaCuota === "Fecha límite" && prestamo.fechaLimite) {
+      const [fy, fm, fd] = prestamo.fechaLimite.split("-").map(Number);
+      if (fy === targetYear && fm === mes && ((fd >= 15 ? "Q2" : "Q1") === q)) {
+        const pagado = pagadoDePrestamo(prestamo, movimientos);
+        return calcularSaldoPendientePrestamo(prestamo, pagado);
+      }
+      return 0;
+    }
+    if (prestamo.frecuenciaCuota === "Personalizado") {
+      const pagado = pagadoDePrestamo(prestamo, movimientos);
+      const pend = calcularSaldoPendientePrestamo(prestamo, pagado);
+      const rows = (prestamo.cuotasPersonalizadas || []).filter((c) => c && c.fecha);
+      const sinMonto = rows.filter((c) => !(Number(c.monto) > 0)).length;
+      const sumExp = rows.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
+      const fallback = sinMonto > 0 ? Math.max(pend - Math.max(sumExp - pagado, 0), 0) / sinMonto : 0;
+      let sum = 0;
+      for (const c of rows) {
+        const [cy, cm, cd] = c.fecha.split("-").map(Number);
+        if (cy === targetYear && cm === mes && ((cd >= 15 ? "Q2" : "Q1") === q)) {
+          sum += Number(c.monto) > 0 ? Number(c.monto) : Math.round(fallback * 100) / 100;
+        }
+      }
+      return sum;
+    }
+    if (!prestamo.fechaInicio || !prestamo.cuota) return 0;
+    const [sy, sm, sd] = prestamo.fechaInicio.split("-").map(Number);
+    if (!sy || !sm) return 0;
+    const mesesTotales = prestamo.plazoUnidad === "años" ? (prestamo.plazo || 0) * 12 : prestamo.plazo || 0;
+    const offset = (targetYear - sy) * 12 + (mes - sm);
+    if (offset < 0 || offset >= mesesTotales) return 0;
+    if (esCuotaDivididaEnMes(prestamo, mes, targetYear)) {
+      const q1 = prestamo.cuotaQ1 != null ? Number(prestamo.cuotaQ1) : Math.round((Number(prestamo.cuota) || 0) / 2);
+      const q2 = prestamo.cuotaQ2 != null ? Number(prestamo.cuotaQ2) : (Number(prestamo.cuota) || 0) - q1;
+      return q === "Q1" ? q1 : q2;
+    }
+    const qBase = sd && sd >= 15 ? "Q2" : "Q1";
+    return q === qBase ? Number(prestamo.cuota) || 0 : 0;
+  };
+
+  const celdaActualDeuda = useMemo(() => {
+    if (destinoTipo === "tarjeta" && tarjetaSeleccionada) {
+      return obtenerValorActualTarjetaCelda(
+        tarjetaSeleccionada,
+        qPartsActual.year,
+        qPartsActual.mes,
+        qPartsActual.q,
+        moneda === "USD" ? "USD" : "RD"
+      );
+    }
+    if (destinoTipo === "prestamo" && prestamoSeleccionado) {
+      return obtenerValorActualPrestamoCelda(
+        prestamoSeleccionado,
+        qPartsActual.year,
+        qPartsActual.mes,
+        qPartsActual.q
+      );
+    }
+    return 0;
+  }, [destinoTipo, tarjetaSeleccionada, prestamoSeleccionado, qPartsActual, moneda, movimientos, tasaCambioDefault]);
+
   const totalCategoriasEnQuincena = useMemo(() => {
     if (!presupuesto) return 0;
     let sum = 0;
@@ -352,13 +448,38 @@ export default function SegmentadorExtraordinario({
     }
   };
 
+  const ajustarCeldaDeAsignacion = async (ref, delta) => {
+    if (!ref || !Number.isFinite(delta) || Math.abs(delta) < 0.005) return;
+    const [mStr, qStr] = String(ref.quincena || "").split("-");
+    const mesNum = Number(mStr);
+    const targetY = Number(ref.year || qPartsActual.year);
+    if (!mesNum || (qStr !== "Q1" && qStr !== "Q2")) return;
+
+    if (ref.destinoTipo === "gasto" && ref.categoriaGasto && presupuesto) {
+      await ajustarCeldaPresupuesto(targetY, ref.categoriaGasto, mesNum, qStr, delta);
+    } else if (!esVistaCompartida && ref.destinoTipo === "tarjeta" && ref.destinoId) {
+      const card = (tarjetas || []).find((t) => t.id === ref.destinoId);
+      if (!card) return;
+      const monKey = ref.moneda === "USD" ? "USD" : "RD";
+      const valActual = obtenerValorActualTarjetaCelda(card, targetY, mesNum, qStr, monKey);
+      const valNuevo = Math.max(Math.round((valActual + delta) * 100) / 100, 0);
+      await setTarjetaPresupuestoCelda(card.id, targetY, mesNum, qStr, monKey, valNuevo);
+    } else if (!esVistaCompartida && ref.destinoTipo === "prestamo" && ref.destinoId) {
+      const pres = (prestamos || []).find((p) => p.id === ref.destinoId);
+      if (!pres) return;
+      const valActual = obtenerValorActualPrestamoCelda(pres, targetY, mesNum, qStr);
+      const valNuevo = Math.max(Math.round((valActual + delta) * 100) / 100, 0);
+      await setPrestamoPresupuestoCelda(pres.id, targetY, mesNum, qStr, valNuevo);
+    }
+  };
+
   const resetForm = () => {
     setEditingId(null);
     setEditingOriginal(null);
     setMontoInput("");
     setNotasInput("");
     setDestinoCustomNombre("");
-    setAplicarACeldaPresupuesto(Boolean(presupuesto));
+    setAplicarACeldaPresupuesto(true);
     setFormError(null);
     setMoneda("DOP");
   };
@@ -479,7 +600,11 @@ export default function SegmentadorExtraordinario({
     setSaving(true);
     setFormError(null);
     try {
-      const debeAplicarCelda = Boolean(presupuesto && destinoTipo === "gasto" && aplicarACeldaPresupuesto && finalCategoriaGasto);
+      const puedeSincronizarCelda =
+        (destinoTipo === "gasto" && Boolean(presupuesto) && Boolean(finalCategoriaGasto)) ||
+        (!esVistaCompartida && destinoTipo === "tarjeta" && Boolean(finalDestinoId)) ||
+        (!esVistaCompartida && destinoTipo === "prestamo" && Boolean(finalDestinoId));
+      const debeAplicarCelda = Boolean(puedeSincronizarCelda && aplicarACeldaPresupuesto);
       const payload = {
         eventoKey: eventoActual.eventoKey,
         eventoTitulo: eventoActual.titulo,
@@ -507,34 +632,34 @@ export default function SegmentadorExtraordinario({
         montoAplicadoCelda: debeAplicarCelda ? montoDOPEquiv : 0,
       };
 
+      const mismaCeldaDestino = (a, b) => {
+        if (!a || !b) return false;
+        if (a.destinoTipo !== b.destinoTipo) return false;
+        if (Number(a.year) !== Number(b.year) || a.quincena !== b.quincena) return false;
+        if (a.destinoTipo === "gasto") return a.categoriaGasto === b.categoriaGasto;
+        if (a.destinoTipo === "tarjeta") return a.destinoId === b.destinoId && (a.moneda === "USD") === (b.moneda === "USD");
+        if (a.destinoTipo === "prestamo") return a.destinoId === b.destinoId;
+        return false;
+      };
+
       if (editingId) {
-        // Revertir celda previa si aplicaba y ajustar si aplica ahora
-        if (editingOriginal?.aplicadoAPresupuesto && editingOriginal?.categoriaGasto) {
-          const [oldM, oldQ] = String(editingOriginal.quincena || "").split("-");
+        if (editingOriginal?.aplicadoAPresupuesto) {
           const oldMonto = Number(editingOriginal.montoAplicadoCelda ?? editingOriginal.montoDOP) || 0;
-          const mismaCelda =
-            debeAplicarCelda &&
-            editingOriginal.categoriaGasto === finalCategoriaGasto &&
-            Number(oldM) === qPartsActual.mes &&
-            oldQ === qPartsActual.q &&
-            Number(editingOriginal.year) === qPartsActual.year;
-          if (mismaCelda) {
-            await ajustarCeldaPresupuesto(qPartsActual.year, finalCategoriaGasto, qPartsActual.mes, qPartsActual.q, montoDOPEquiv - oldMonto);
+          if (debeAplicarCelda && mismaCeldaDestino(editingOriginal, payload)) {
+            await ajustarCeldaDeAsignacion(payload, montoDOPEquiv - oldMonto);
           } else {
-            if (oldM && oldQ) {
-              await ajustarCeldaPresupuesto(editingOriginal.year || qPartsActual.year, editingOriginal.categoriaGasto, Number(oldM), oldQ, -oldMonto);
-            }
+            await ajustarCeldaDeAsignacion(editingOriginal, -oldMonto);
             if (debeAplicarCelda) {
-              await ajustarCeldaPresupuesto(qPartsActual.year, finalCategoriaGasto, qPartsActual.mes, qPartsActual.q, montoDOPEquiv);
+              await ajustarCeldaDeAsignacion(payload, montoDOPEquiv);
             }
           }
         } else if (debeAplicarCelda) {
-          await ajustarCeldaPresupuesto(qPartsActual.year, finalCategoriaGasto, qPartsActual.mes, qPartsActual.q, montoDOPEquiv);
+          await ajustarCeldaDeAsignacion(payload, montoDOPEquiv);
         }
         await updateAsignacionExtraordinaria(editingId, payload);
       } else {
         if (debeAplicarCelda) {
-          await ajustarCeldaPresupuesto(qPartsActual.year, finalCategoriaGasto, qPartsActual.mes, qPartsActual.q, montoDOPEquiv);
+          await ajustarCeldaDeAsignacion(payload, montoDOPEquiv);
         }
         await addAsignacionExtraordinaria(payload);
       }
@@ -1296,6 +1421,74 @@ export default function SegmentadorExtraordinario({
               </div>
             )}
 
+            {(destinoTipo === "tarjeta" || destinoTipo === "prestamo") &&
+              !esVistaCompartida &&
+              (tarjetaSeleccionada || prestamoSeleccionado) && (
+                <div
+                  style={{
+                    background: "var(--card)",
+                    border: "1px solid var(--line-soft)",
+                    borderRadius: 8,
+                    padding: "8px 10px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    fontSize: 11.5,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+                    <span style={{ color: "var(--ink-soft)" }}>
+                      Celda actual en{" "}
+                      <strong style={{ color: "var(--ink)" }}>
+                        {destinoTipo === "tarjeta"
+                          ? `${tarjetaSeleccionada?.nombre || "Tarjeta"}${moneda === "USD" ? " (USD)" : ""}`
+                          : `Préstamo ${prestamoSeleccionado?.numero || ""}`}
+                      </strong>{" "}
+                      ({eventoActual.quincena}):{" "}
+                      <strong className="despensa-mono" style={{ color: "var(--ink)" }}>
+                        {formatMoney(celdaActualDeuda)}
+                      </strong>
+                    </span>
+                    {aplicarACeldaPresupuesto && montoDOPEquiv > 0 && (
+                      <span style={{ color: "var(--sage)", fontWeight: 700 }} className="despensa-mono">
+                        Nuevo total en tabla:{" "}
+                        {formatMoney(
+                          editingId &&
+                            editingOriginal?.aplicadoAPresupuesto &&
+                            editingOriginal?.destinoTipo === destinoTipo &&
+                            editingOriginal?.destinoId ===
+                              (destinoTipo === "tarjeta" ? tarjetaSeleccionada?.id : prestamoSeleccionado?.id) &&
+                            (destinoTipo !== "tarjeta" || (editingOriginal?.moneda === "USD") === (moneda === "USD"))
+                            ? Math.max(
+                                celdaActualDeuda -
+                                  (Number(editingOriginal.montoAplicadoCelda ?? editingOriginal.montoDOP) || 0) +
+                                  montoDOPEquiv,
+                                0
+                              )
+                            : celdaActualDeuda + montoDOPEquiv
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: 7, cursor: "pointer", color: "var(--ink)" }}>
+                    <input
+                      type="checkbox"
+                      checked={aplicarACeldaPresupuesto}
+                      onChange={(e) => setAplicarACeldaPresupuesto(e.target.checked)}
+                    />
+                    <span>
+                      Sumar esta porción en pesos (RD$) directamente a la celda de{" "}
+                      <strong>
+                        {destinoTipo === "tarjeta"
+                          ? `${tarjetaSeleccionada?.nombre || "Tarjeta"}${moneda === "USD" ? " (USD)" : ""}`
+                          : `Préstamo ${prestamoSeleccionado?.numero || ""}`}
+                      </strong>{" "}
+                      en el Presupuesto Anual
+                    </span>
+                  </label>
+                </div>
+              )}
+
             {(destinoTipo === "ahorro" || destinoTipo === "gasto" || destinoTipo === "otro") && (
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 11 }}>
                 {destinoTipo === "ahorro" && resumen.baseTotal > 0 && (
@@ -1602,21 +1795,15 @@ export default function SegmentadorExtraordinario({
                         <button
                           type="button"
                           onClick={async () => {
-                            const msg = asig.aplicadoAPresupuesto && asig.categoriaGasto
-                              ? `¿Eliminar el apartado "${asig.destinoNombre}"? También se restarán ${formatMoney(asig.montoAplicadoCelda ?? asig.montoDOP)} de la celda de ${asig.categoriaGasto}.`
+                            const msg = asig.aplicadoAPresupuesto
+                              ? `¿Eliminar el apartado "${asig.destinoNombre}"? También se restarán ${formatMoney(asig.montoAplicadoCelda ?? asig.montoDOP)} de la celda correspondiente en el Presupuesto Anual.`
                               : `¿Eliminar el apartado "${asig.destinoNombre}"?`;
                             if (await confirm(msg)) {
-                              if (asig.aplicadoAPresupuesto && asig.categoriaGasto && presupuesto) {
-                                const [mStr, qStr] = String(asig.quincena || "").split("-");
-                                if (mStr && qStr) {
-                                  await ajustarCeldaPresupuesto(
-                                    asig.year || year,
-                                    asig.categoriaGasto,
-                                    Number(mStr),
-                                    qStr,
-                                    -(Number(asig.montoAplicadoCelda ?? asig.montoDOP) || 0)
-                                  );
-                                }
+                              if (asig.aplicadoAPresupuesto) {
+                                await ajustarCeldaDeAsignacion(
+                                  asig,
+                                  -(Number(asig.montoAplicadoCelda ?? asig.montoDOP) || 0)
+                                );
                               }
                               await deleteAsignacionExtraordinaria(asig.id);
                             }

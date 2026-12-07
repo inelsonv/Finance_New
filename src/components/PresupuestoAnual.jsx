@@ -12,6 +12,8 @@ import {
   quitarPrestamoPresupuestoCelda,
   setContratoPresupuestoCelda,
   quitarContratoPresupuestoCelda,
+  setTarjetaPresupuestoCelda,
+  quitarTarjetaPresupuestoCelda,
 } from "../lib/db";
 import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "./Contratos.jsx";
@@ -835,11 +837,24 @@ export default function PresupuestoAnual({
       const diasEnMesT = new Date(year, mes, 0).getDate();
       const diaPagoT = Math.min(Number(t.fechaPago), diasEnMesT);
       const qT = diaPagoT >= 15 ? "Q2" : "Q1";
-      if (qT !== quincena) continue;
       // No cuenta el mínimo de la propia tarjeta que recibe el pago rápido,
       // para no restarle a sí misma antes de sumarle el excedente.
       if (pagoRapido.deudaId === `t-${t.id}` || pagoRapido.deudaId === `t-${t.id}-usd`) continue;
-      if (t.saldoActual > 0 && t.pagoMinimo) minimoTarjetasQuincena += Number(t.pagoMinimo) || 0;
+      const ovKeyRD = `${year}-${mes}-${quincena}-RD`;
+      const ovKeyLegacy = `${year}-${mes}-${quincena}`;
+      if (t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD)) {
+        minimoTarjetasQuincena += Math.max(Number(t.presupuestoOverrides[ovKeyRD]) || 0, 0);
+      } else if (t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyLegacy)) {
+        minimoTarjetasQuincena += Math.max(Number(t.presupuestoOverrides[ovKeyLegacy]) || 0, 0);
+      } else if (qT === quincena && t.saldoActual > 0 && t.pagoMinimo) {
+        minimoTarjetasQuincena += Number(t.pagoMinimo) || 0;
+      }
+      const ovKeyUSD = `${year}-${mes}-${quincena}-USD`;
+      if (t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyUSD)) {
+        minimoTarjetasQuincena += Math.max(Number(t.presupuestoOverrides[ovKeyUSD]) || 0, 0);
+      } else if (qT === quincena && t.saldoActualUSD > 0 && t.pagoMinimoUSD) {
+        minimoTarjetasQuincena += (Number(t.pagoMinimoUSD) || 0) * (tipoCambio || 1);
+      }
     }
     return Math.max(ingresoQuincenal - resumenQuincena.presupuestado - minimoTarjetasQuincena, 0);
   };
@@ -949,17 +964,35 @@ export default function PresupuestoAnual({
     [contratos]
   );
 
-  // Tarjetas de crédito con pago mínimo activo que deben integrarse en Compromisos financieros
+  // Tarjetas de crédito activas que deben integrarse en Compromisos financieros (para pago mínimo o abonos editados en pesos)
   const tarjetasConPagoMinimo = useMemo(
     () =>
       (tarjetas || []).filter(
         (t) =>
           (t.estado === "Activa" || !t.estado) &&
           (t.tipoTarjeta || "Crédito") === "Crédito" &&
-          ((Number(t.pagoMinimo) || 0) > 0 || (Number(t.pagoMinimoUSD) || 0) > 0)
+          ((Number(t.pagoMinimo) || 0) > 0 ||
+            (Number(t.pagoMinimoUSD) || 0) > 0 ||
+            (Number(t.saldoActual) || 0) > 0 ||
+            (Number(t.saldoActualUSD) || 0) > 0 ||
+            (t.presupuestoOverrides && Object.keys(t.presupuestoOverrides).length > 0))
       ),
     [tarjetas]
   );
+
+  const tarjetaTieneFilaUSD = (t) =>
+    Boolean(
+      t?.tieneMonedaSecundaria &&
+        ((Number(t.pagoMinimoUSD) || 0) > 0 ||
+          (Number(t.saldoActualUSD) || 0) > 0 ||
+          Object.keys(t.presupuestoOverrides || {}).some((k) => k.endsWith("-USD")))
+    );
+
+  const tarjetaTieneFilaRD = (t) =>
+    (Number(t?.pagoMinimo) || 0) > 0 ||
+    (Number(t?.saldoActual) || 0) > 0 ||
+    Object.keys(t?.presupuestoOverrides || {}).some((k) => k.endsWith("-RD") || !k.endsWith("-USD")) ||
+    !tarjetaTieneFilaUSD(t);
 
   // Estado de emulación de presupuesto (desactivar / activar categorías y compromisos para simulación de escenarios, ej. saldar deudas en 2027)
   const [desactivadasEmulacion, setDesactivadasEmulacion] = useState(() => {
@@ -1071,8 +1104,8 @@ export default function PresupuestoAnual({
     for (const c of contratosActivos) keys.push(`contrato:${c.id}`);
     for (let idx = 0; idx < tarjetasConPagoMinimo.length; idx++) {
       const t = tarjetasConPagoMinimo[idx];
-      keys.push(`tarjeta:${t.id || idx}-rd`);
-      if (t.tieneMonedaSecundaria && Number(t.pagoMinimoUSD) > 0) {
+      if (tarjetaTieneFilaRD(t)) keys.push(`tarjeta:${t.id || idx}-rd`);
+      if (tarjetaTieneFilaUSD(t)) {
         keys.push(`tarjeta:${t.id || idx}-usd`);
       }
     }
@@ -1484,12 +1517,10 @@ export default function PresupuestoAnual({
       .filter((c) => !desactivadasEmulacion.has(`contrato:${c.id}`))
       .reduce((s, c) => s + totalPorContrato(c), 0);
 
-  // Pago mínimo de tarjetas de crédito dentro de Compromisos Financieros:
-  // Usa la fecha de pago (por ejemplo, día 20 de cada mes corresponde a la 2da quincena Q2;
-  // si el día de pago es < 15, corresponde a la 1ra quincena Q1).
-  // Solo se considera a partir de la quincena de noviembre de 2026 en adelante,
-  // correspondiente al balance y corte actual (vencimiento noviembre 2026).
-  const getCeldaTarjetaMinimo = (tarjeta, mes, quincena, moneda = "RD") => {
+  // Pago mínimo o abono presupuestado de tarjetas de crédito dentro de Compromisos Financieros:
+  // Usa la fecha de pago (por ejemplo, día 20/25 => Q2; día < 15 => Q1) desde noviembre 2026,
+  // y permite editar manualmente cualquier celda en RD$ pesos (ej. abonos con el Doble Sueldo).
+  const getCeldaTarjetaMinimoBase = (tarjeta, mes, quincena, moneda = "RD") => {
     if (!tarjeta) return 0;
     const diaPago = Number(tarjeta.fechaPago) || 20;
     const quincenaEfectiva = diaPago >= 15 ? "Q2" : "Q1";
@@ -1510,6 +1541,36 @@ export default function PresupuestoAnual({
     return Number(tarjeta.pagoMinimo) || 0;
   };
 
+  const tieneOverrideTarjeta = (tarjeta, mes, quincena, moneda = "RD") => {
+    if (!tarjeta?.presupuestoOverrides) return false;
+    const keyMoneda = `${year}-${mes}-${quincena}-${moneda}`;
+    if (Object.prototype.hasOwnProperty.call(tarjeta.presupuestoOverrides, keyMoneda)) return true;
+    if (moneda === "RD") {
+      const keyLegacy = `${year}-${mes}-${quincena}`;
+      if (Object.prototype.hasOwnProperty.call(tarjeta.presupuestoOverrides, keyLegacy)) return true;
+    }
+    return false;
+  };
+
+  const getCeldaTarjetaMinimo = (tarjeta, mes, quincena, moneda = "RD") => {
+    if (!tarjeta) return 0;
+    if (tarjeta.presupuestoOverrides) {
+      const keyMoneda = `${year}-${mes}-${quincena}-${moneda}`;
+      if (Object.prototype.hasOwnProperty.call(tarjeta.presupuestoOverrides, keyMoneda)) {
+        const ovVal = Number(tarjeta.presupuestoOverrides[keyMoneda]);
+        if (Number.isFinite(ovVal)) return Math.max(ovVal, 0);
+      }
+      if (moneda === "RD") {
+        const keyLegacy = `${year}-${mes}-${quincena}`;
+        if (Object.prototype.hasOwnProperty.call(tarjeta.presupuestoOverrides, keyLegacy)) {
+          const ovVal = Number(tarjeta.presupuestoOverrides[keyLegacy]);
+          if (Number.isFinite(ovVal)) return Math.max(ovVal, 0);
+        }
+      }
+    }
+    return getCeldaTarjetaMinimoBase(tarjeta, mes, quincena, moneda);
+  };
+
   const totalMesTarjetaMinimo = (tarjeta, mes, moneda = "RD") =>
     getCeldaTarjetaMinimo(tarjeta, mes, "Q1", moneda) + getCeldaTarjetaMinimo(tarjeta, mes, "Q2", moneda);
 
@@ -1522,10 +1583,10 @@ export default function PresupuestoAnual({
   const getCeldaTarjetasTodas = (mes, quincena) =>
     tarjetasConPagoMinimo.reduce((s, t, idx) => {
       let sum = s;
-      if (!desactivadasEmulacion.has(`tarjeta:${t.id || idx}-rd`)) {
+      if (tarjetaTieneFilaRD(t) && !desactivadasEmulacion.has(`tarjeta:${t.id || idx}-rd`)) {
         sum += getCeldaTarjetaMinimo(t, mes, quincena, "RD");
       }
-      if (t.tieneMonedaSecundaria && Number(t.pagoMinimoUSD) > 0 && !desactivadasEmulacion.has(`tarjeta:${t.id || idx}-usd`)) {
+      if (tarjetaTieneFilaUSD(t) && !desactivadasEmulacion.has(`tarjeta:${t.id || idx}-usd`)) {
         sum += getCeldaTarjetaMinimo(t, mes, quincena, "USD");
       }
       return sum;
@@ -1534,10 +1595,10 @@ export default function PresupuestoAnual({
   const totalTarjetasTodas = () =>
     tarjetasConPagoMinimo.reduce((s, t, idx) => {
       let sum = s;
-      if (!desactivadasEmulacion.has(`tarjeta:${t.id || idx}-rd`)) {
+      if (tarjetaTieneFilaRD(t) && !desactivadasEmulacion.has(`tarjeta:${t.id || idx}-rd`)) {
         sum += totalPorTarjetaMinimo(t, "RD");
       }
-      if (t.tieneMonedaSecundaria && Number(t.pagoMinimoUSD) > 0 && !desactivadasEmulacion.has(`tarjeta:${t.id || idx}-usd`)) {
+      if (tarjetaTieneFilaUSD(t) && !desactivadasEmulacion.has(`tarjeta:${t.id || idx}-usd`)) {
         sum += totalPorTarjetaMinimo(t, "USD");
       }
       return sum;
@@ -1565,10 +1626,10 @@ export default function PresupuestoAnual({
       const keyRD = `tarjeta:${t.id || idx}-rd`;
       const keyUSD = `tarjeta:${t.id || idx}-usd`;
       for (let m = 1; m <= 12; m++) {
-        if (!desactivadasEmulacion.has(keyRD)) {
+        if (tarjetaTieneFilaRD(t) && !desactivadasEmulacion.has(keyRD)) {
           totals[m - 1] += totalMesTarjetaMinimo(t, m, "RD");
         }
-        if (t.tieneMonedaSecundaria && Number(t.pagoMinimoUSD) > 0 && !desactivadasEmulacion.has(keyUSD)) {
+        if (tarjetaTieneFilaUSD(t) && !desactivadasEmulacion.has(keyUSD)) {
           totals[m - 1] += totalMesTarjetaMinimo(t, m, "USD");
         }
       }
@@ -1634,11 +1695,11 @@ export default function PresupuestoAnual({
         const t = tarjetasConPagoMinimo[idx];
         const keyRD = `tarjeta:${t.id || idx}-rd`;
         const keyUSD = `tarjeta:${t.id || idx}-usd`;
-        if (!desactivadasEmulacion.has(keyRD)) {
+        if (tarjetaTieneFilaRD(t) && !desactivadasEmulacion.has(keyRD)) {
           totals[`${m}-Q1`] += getCeldaTarjetaMinimo(t, m, "Q1", "RD");
           totals[`${m}-Q2`] += getCeldaTarjetaMinimo(t, m, "Q2", "RD");
         }
-        if (t.tieneMonedaSecundaria && Number(t.pagoMinimoUSD) > 0 && !desactivadasEmulacion.has(keyUSD)) {
+        if (tarjetaTieneFilaUSD(t) && !desactivadasEmulacion.has(keyUSD)) {
           totals[`${m}-Q1`] += getCeldaTarjetaMinimo(t, m, "Q1", "USD");
           totals[`${m}-Q2`] += getCeldaTarjetaMinimo(t, m, "Q2", "USD");
         }
@@ -1763,8 +1824,10 @@ export default function PresupuestoAnual({
     for (let idx = 0; idx < tarjetasConPagoMinimo.length; idx++) {
       const t = tarjetasConPagoMinimo[idx];
       for (let m = 1; m <= 12; m++) {
-        sum += totalMesTarjetaMinimo(t, m, "RD");
-        if (t.tieneMonedaSecundaria && Number(t.pagoMinimoUSD) > 0) {
+        if (tarjetaTieneFilaRD(t)) {
+          sum += totalMesTarjetaMinimo(t, m, "RD");
+        }
+        if (tarjetaTieneFilaUSD(t)) {
           sum += totalMesTarjetaMinimo(t, m, "USD");
         }
       }
@@ -1826,6 +1889,26 @@ export default function PresupuestoAnual({
       map[key].total += monto;
       if (!a.aplicadoAPresupuesto) map[key].sinMerge += monto;
       map[key].items.push(a);
+    }
+    return map;
+  }, [asignacionesExtraordinarias, year]);
+
+  const asignacionesDeudaPorCelda = useMemo(() => {
+    const map = {};
+    for (const a of asignacionesExtraordinarias || []) {
+      if (!a || Number(a.year) !== Number(year) || !a.destinoId || !a.quincena) continue;
+      if (a.destinoTipo === "tarjeta") {
+        const monKey = a.moneda === "USD" ? "USD" : "RD";
+        const key = `tarjeta-${a.destinoId}-${monKey}-${a.quincena}`;
+        if (!map[key]) map[key] = { total: 0, items: [] };
+        map[key].total += Number(a.montoDOP ?? a.montoOriginal) || 0;
+        map[key].items.push(a);
+      } else if (a.destinoTipo === "prestamo") {
+        const key = `prestamo-${a.destinoId}-${a.quincena}`;
+        if (!map[key]) map[key] = { total: 0, items: [] };
+        map[key].total += Number(a.montoDOP ?? a.montoOriginal) || 0;
+        map[key].items.push(a);
+      }
     }
     return map;
   }, [asignacionesExtraordinarias, year]);
@@ -1957,6 +2040,25 @@ export default function PresupuestoAnual({
         await quitarContratoPresupuestoCelda(contrato.id, year, mes, quincena);
       } else {
         await setContratoPresupuestoCelda(contrato.id, year, mes, quincena, validNum);
+      }
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const handleBlurTarjeta = async (tarjeta, mes, quincena, moneda, value) => {
+    if (!tarjeta?.id || esVistaCompartida) return;
+    const cleanStr = String(value ?? "").replace(/,/g, "").trim();
+    const num = parseFloat(cleanStr);
+    const validNum = Number.isFinite(num) && num > 0 ? num : 0;
+    const baseVal = getCeldaTarjetaMinimoBase(tarjeta, mes, quincena, moneda);
+    const key = `tarjeta-${tarjeta.id}-${moneda}-${mes}-${quincena}`;
+    setSavingKey(key);
+    try {
+      if (Math.abs(validNum - baseVal) < 0.005) {
+        await quitarTarjetaPresupuestoCelda(tarjeta.id, year, mes, quincena, moneda);
+      } else {
+        await setTarjetaPresupuestoCelda(tarjeta.id, year, mes, quincena, moneda, validNum);
       }
     } finally {
       setSavingKey(null);
@@ -4001,9 +4103,17 @@ export default function PresupuestoAnual({
                       );
                       const cellKey = `prestamo-${p.id}-${mes}-${q}`;
                       const esInicioTrimestre = i % 3 === 0 && q === "Q1";
-                      const tooltipPrestamo = tieneOverride
-                        ? `Editado manualmente: ${formatMoney(val)} (cálculo automático: ${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`
-                        : `Préstamo ${p.numero}: clic para editar o presupuestar en esta quincena`;
+                      const asigPrest = asignacionesDeudaPorCelda[`prestamo-${p.id}-${mes}-${q}`];
+                      const tooltipPrestamo = [
+                        tieneOverride
+                          ? `Editado manualmente: ${formatMoney(val)} (cálculo automático: ${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`
+                          : `Préstamo ${p.numero}: clic para editar o presupuestar en esta quincena`,
+                        asigPrest?.total > 0
+                          ? `Asignación extraordinaria planificada: ${formatMoney(asigPrest.total)} (${asigPrest.items.map((it) => it.eventoTipo || "Extra").join(", ")})`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
                       return (
                         <td
                           key={`${p.id}-${mes}-${q}`}
@@ -4016,7 +4126,11 @@ export default function PresupuestoAnual({
                               : "none",
                             padding: 0,
                             position: "relative",
-                            background: tieneOverride ? "rgba(217, 119, 6, 0.08)" : "transparent",
+                            background: tieneOverride
+                              ? "rgba(217, 119, 6, 0.08)"
+                              : asigPrest?.total > 0
+                              ? "rgba(16, 185, 129, 0.06)"
+                              : "transparent",
                           }}
                           title={tooltipPrestamo}
                         >
@@ -4037,6 +4151,23 @@ export default function PresupuestoAnual({
                             nota={null}
                             onSave={(num) => handleBlurPrestamo(p, mes, q, num)}
                           />
+                          {asigPrest?.total > 0 && (
+                            <div
+                              style={{
+                                position: "absolute",
+                                bottom: 1,
+                                left: 2,
+                                fontSize: 8,
+                                fontWeight: 700,
+                                color: "var(--sage)",
+                                pointerEvents: "none",
+                                lineHeight: 1,
+                              }}
+                              title={`Asignado de ingreso extra: ${formatMoney(asigPrest.total)}`}
+                            >
+                              ★Extra
+                            </div>
+                          )}
                           {tieneOverride && !esVistaCompartida && (
                             <button
                               type="button"
@@ -4303,10 +4434,11 @@ export default function PresupuestoAnual({
                 const diaPago = Number(t.fechaPago) || 20;
                 const quincenaEfectiva = diaPago >= 15 ? "Q2" : "Q1";
                 const rowIdx = categorias.length + prestamosActivos.length + contratosActivos.length + idx * 2;
-                const tieneUSD = t.tieneMonedaSecundaria && Number(t.pagoMinimoUSD) > 0;
-                const tieneRD = (Number(t.pagoMinimo) || 0) > 0 || !tieneUSD;
+                const tieneUSD = tarjetaTieneFilaUSD(t);
+                const tieneRD = tarjetaTieneFilaRD(t);
                 const desactivadaRD = desactivadasEmulacion.has(`tarjeta:${t.id || idx}-rd`);
                 const desactivadaUSD = desactivadasEmulacion.has(`tarjeta:${t.id || idx}-usd`);
+                const factorUSD = tipoCambio && tipoCambio > 0 ? tipoCambio : 60.3;
 
                 return (
                   <React.Fragment key={`tarjeta-minimo-${t.id || idx}`}>
@@ -4338,13 +4470,13 @@ export default function PresupuestoAnual({
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                           }}
-                          title={`Pago mínimo de tarjeta: ${t.nombre || "Tarjeta"}${t.banco ? ` · ${t.banco}` : ""} (vence día ${diaPago} · ${quincenaEfectiva})${desactivadaRD ? " — Desactivado en la simulación" : ""}`}
+                          title={`Tarjeta de crédito: ${t.nombre || "Tarjeta"}${t.banco ? ` · ${t.banco}` : ""} (vence día ${diaPago} · ${quincenaEfectiva}) · Haz clic en cualquier quincena para editar el monto en pesos${desactivadaRD ? " — Desactivado en la simulación" : ""}`}
                         >
                           <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             <MiniSwitch
                               checked={!desactivadaRD}
                               onChange={() => toggleEmulacion(`tarjeta:${t.id || idx}-rd`)}
-                              title={desactivadaRD ? `Activar pago mínimo de ${t.nombre || "Tarjeta"} en el presupuesto` : `Desactivar pago mínimo de ${t.nombre || "Tarjeta"} de la simulación`}
+                              title={desactivadaRD ? `Activar pago de ${t.nombre || "Tarjeta"} en el presupuesto` : `Desactivar pago de ${t.nombre || "Tarjeta"} de la simulación`}
                             />
                             <CreditCard size={10} style={{ flexShrink: 0 }} />
                             <span
@@ -4400,7 +4532,7 @@ export default function PresupuestoAnual({
                                   marginLeft: 2,
                                   flexShrink: 0,
                                 }}
-                                title={`Configurar año de simulación para pago mínimo RD$ de ${t.nombre || "Tarjeta"}`}
+                                title={`Configurar año de simulación para pago RD$ de ${t.nombre || "Tarjeta"}`}
                               >
                                 <Sliders size={8.5} />
                               </button>
@@ -4412,6 +4544,25 @@ export default function PresupuestoAnual({
                           const trimestre = obtenerTrimestreMes(i);
                           return QUINCENAS.map((q) => {
                             const val = getCeldaTarjetaMinimo(t, mes, q, "RD");
+                            const baseAuto = getCeldaTarjetaMinimoBase(t, mes, q, "RD");
+                            const tieneOverride = tieneOverrideTarjeta(t, mes, q, "RD");
+                            const cellKey = `tarjeta-${t.id || idx}-RD-${mes}-${q}`;
+                            const infoQ = presupuestoIngresosAnual?.ingresosPorQuincena?.[`${mes}-${q}`];
+                            const tieneExtraQ = Boolean(
+                              infoQ && ((infoQ.regalia || 0) > 0 || (infoQ.bonificacion || 0) > 0 || (infoQ.bonoVacacional || 0) > 0 || (infoQ.otrosPuntuales || 0) > 0)
+                            );
+                            const asigTarj = t.id ? asignacionesDeudaPorCelda[`tarjeta-${t.id}-RD-${mes}-${q}`] : null;
+                            const tooltipTarjetaRD = [
+                              tieneOverride
+                                ? `Editado manualmente: ${formatMoney(val)} (mínimo automático: ${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`
+                                : `${t.nombre || "Tarjeta"} (RD$): clic para editar o asignar monto en pesos en esta quincena`,
+                              tieneExtraQ ? "Quincena con ingreso extraordinario disponible (ej. Doble Sueldo)" : null,
+                              asigTarj?.total > 0
+                                ? `Asignación planificada: ${formatMoney(asigTarj.total)} (${asigTarj.items.map((it) => it.eventoTipo || "Extra").join(", ")})`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ");
                             const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                             return (
                               <td
@@ -4423,14 +4574,82 @@ export default function PresupuestoAnual({
                                     : q === "Q1"
                                     ? "1px solid var(--line-soft)"
                                     : "none",
-                                  padding: "6px 4px",
-                                  textAlign: "right",
-                                  color: "var(--stamp)",
-                                  opacity: desactivadaRD ? 0.25 : (val ? 1 : 0.35),
-                                  textDecoration: desactivadaRD ? "line-through" : "none",
+                                  padding: 0,
+                                  position: "relative",
+                                  background: tieneOverride
+                                    ? "rgba(217, 119, 6, 0.08)"
+                                    : asigTarj?.total > 0
+                                    ? "rgba(16, 185, 129, 0.06)"
+                                    : "transparent",
                                 }}
+                                title={tooltipTarjetaRD}
                               >
-                                {formatMoney(val) || "—"}
+                                <CeldaPresupuestoInput
+                                  val={val}
+                                  montoEvento={0}
+                                  bloqueada={esVistaCompartida || !t.id}
+                                  tooltipTexto={tooltipTarjetaRD}
+                                  savingKey={savingKey}
+                                  cellKey={cellKey}
+                                  cellStyle={{
+                                    ...cellStyle,
+                                    color: "var(--stamp)",
+                                    fontWeight: tieneOverride ? 700 : 500,
+                                    opacity: desactivadaRD ? 0.25 : (val ? 1 : 0.65),
+                                    textDecoration: desactivadaRD ? "line-through" : "none",
+                                  }}
+                                  nota={null}
+                                  onSave={(num) => handleBlurTarjeta(t, mes, q, "RD", num)}
+                                />
+                                {asigTarj?.total > 0 && (
+                                  <div
+                                    style={{
+                                      position: "absolute",
+                                      bottom: 1,
+                                      left: 2,
+                                      fontSize: 8,
+                                      fontWeight: 700,
+                                      color: "var(--sage)",
+                                      pointerEvents: "none",
+                                      lineHeight: 1,
+                                    }}
+                                    title={`Asignado desde ingreso extra: ${formatMoney(asigTarj.total)}`}
+                                  >
+                                    ★Extra
+                                  </div>
+                                )}
+                                {tieneOverride && !esVistaCompartida && t.id && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      quitarTarjetaPresupuestoCelda(t.id, year, mes, q, "RD");
+                                    }}
+                                    title={`Restaurar valor automático (${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`}
+                                    style={{
+                                      position: "absolute",
+                                      top: 1,
+                                      left: 2,
+                                      zIndex: 2,
+                                      width: 11,
+                                      height: 11,
+                                      padding: 0,
+                                      border: "none",
+                                      borderRadius: 3,
+                                      background: "rgba(217, 119, 6, 0.22)",
+                                      color: "var(--amber)",
+                                      fontSize: 8.5,
+                                      fontWeight: 800,
+                                      lineHeight: 1,
+                                      cursor: "pointer",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                    }}
+                                  >
+                                    ↺
+                                  </button>
+                                )}
                               </td>
                             );
                           });
@@ -4481,13 +4700,13 @@ export default function PresupuestoAnual({
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                           }}
-                          title={`Pago mínimo USD: US$ ${Number(t.pagoMinimoUSD || 0).toFixed(2)} (tasa ~${tipoCambio || 60.3}) · vence día ${diaPago} (${quincenaEfectiva})${desactivadaUSD ? " — Desactivado en la simulación" : ""}`}
+                          title={`Pago USD convertido a RD$ (mín. US$ ${Number(t.pagoMinimoUSD || 0).toFixed(2)} · tasa ~${factorUSD}) · vence día ${diaPago} (${quincenaEfectiva}) · Haz clic en cualquier celda para editar en pesos${desactivadaUSD ? " — Desactivado en la simulación" : ""}`}
                         >
                           <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             <MiniSwitch
                               checked={!desactivadaUSD}
                               onChange={() => toggleEmulacion(`tarjeta:${t.id || idx}-usd`)}
-                              title={desactivadaUSD ? `Activar pago mínimo USD de ${t.nombre || "Tarjeta"} en el presupuesto` : `Desactivar pago mínimo USD de ${t.nombre || "Tarjeta"} de la simulación`}
+                              title={desactivadaUSD ? `Activar pago USD de ${t.nombre || "Tarjeta"} en el presupuesto` : `Desactivar pago USD de ${t.nombre || "Tarjeta"} de la simulación`}
                             />
                             <CreditCard size={10} style={{ flexShrink: 0 }} />
                             <span
@@ -4543,7 +4762,7 @@ export default function PresupuestoAnual({
                                   marginLeft: 2,
                                   flexShrink: 0,
                                 }}
-                                title={`Configurar año de simulación para pago mínimo USD de ${t.nombre || "Tarjeta"}`}
+                                title={`Configurar año de simulación para pago USD de ${t.nombre || "Tarjeta"}`}
                               >
                                 <Sliders size={8.5} />
                               </button>
@@ -4555,6 +4774,28 @@ export default function PresupuestoAnual({
                           const trimestre = obtenerTrimestreMes(i);
                           return QUINCENAS.map((q) => {
                             const val = getCeldaTarjetaMinimo(t, mes, q, "USD");
+                            const baseAuto = getCeldaTarjetaMinimoBase(t, mes, q, "USD");
+                            const tieneOverride = tieneOverrideTarjeta(t, mes, q, "USD");
+                            const cellKey = `tarjeta-${t.id || idx}-USD-${mes}-${q}`;
+                            const infoQ = presupuestoIngresosAnual?.ingresosPorQuincena?.[`${mes}-${q}`];
+                            const tieneExtraQ = Boolean(
+                              infoQ && ((infoQ.regalia || 0) > 0 || (infoQ.bonificacion || 0) > 0 || (infoQ.bonoVacacional || 0) > 0 || (infoQ.otrosPuntuales || 0) > 0)
+                            );
+                            const asigTarj = t.id ? asignacionesDeudaPorCelda[`tarjeta-${t.id}-USD-${mes}-${q}`] : null;
+                            const equivUSD = val > 0 ? val / factorUSD : 0;
+                            const tooltipTarjetaUSD = [
+                              tieneOverride
+                                ? `Editado manualmente en pesos: ${formatMoney(val)} (≈ US$ ${equivUSD.toFixed(2)} · mínimo automático: ${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`
+                                : val > 0
+                                ? `Equivalente en RD$ de US$ ${equivUSD.toFixed(2)} — clic para editar el monto en pesos`
+                                : `${t.nombre || "Tarjeta"} (USD en RD$): clic para asignar monto en pesos en esta quincena`,
+                              tieneExtraQ ? "Quincena con ingreso extraordinario disponible (ej. Doble Sueldo)" : null,
+                              asigTarj?.total > 0
+                                ? `Asignación planificada: ${formatMoney(asigTarj.total)} (${asigTarj.items.map((it) => it.eventoTipo || "Extra").join(", ")})`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ");
                             const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                             return (
                               <td
@@ -4566,15 +4807,82 @@ export default function PresupuestoAnual({
                                     : q === "Q1"
                                     ? "1px solid var(--line-soft)"
                                     : "none",
-                                  padding: "6px 4px",
-                                  textAlign: "right",
-                                  color: "var(--stamp)",
-                                  opacity: desactivadaUSD ? 0.25 : (val ? 1 : 0.35),
-                                  textDecoration: desactivadaUSD ? "line-through" : "none",
+                                  padding: 0,
+                                  position: "relative",
+                                  background: tieneOverride
+                                    ? "rgba(217, 119, 6, 0.08)"
+                                    : asigTarj?.total > 0
+                                    ? "rgba(16, 185, 129, 0.06)"
+                                    : "transparent",
                                 }}
-                                title={val > 0 ? `US$ ${Number(t.pagoMinimoUSD || 0).toFixed(2)}` : undefined}
+                                title={tooltipTarjetaUSD}
                               >
-                                {formatMoney(val) || "—"}
+                                <CeldaPresupuestoInput
+                                  val={val}
+                                  montoEvento={0}
+                                  bloqueada={esVistaCompartida || !t.id}
+                                  tooltipTexto={tooltipTarjetaUSD}
+                                  savingKey={savingKey}
+                                  cellKey={cellKey}
+                                  cellStyle={{
+                                    ...cellStyle,
+                                    color: "var(--stamp)",
+                                    fontWeight: tieneOverride ? 700 : 500,
+                                    opacity: desactivadaUSD ? 0.25 : (val ? 1 : 0.65),
+                                    textDecoration: desactivadaUSD ? "line-through" : "none",
+                                  }}
+                                  nota={null}
+                                  onSave={(num) => handleBlurTarjeta(t, mes, q, "USD", num)}
+                                />
+                                {asigTarj?.total > 0 && (
+                                  <div
+                                    style={{
+                                      position: "absolute",
+                                      bottom: 1,
+                                      left: 2,
+                                      fontSize: 8,
+                                      fontWeight: 700,
+                                      color: "var(--sage)",
+                                      pointerEvents: "none",
+                                      lineHeight: 1,
+                                    }}
+                                    title={`Asignado desde ingreso extra: ${formatMoney(asigTarj.total)}`}
+                                  >
+                                    ★Extra
+                                  </div>
+                                )}
+                                {tieneOverride && !esVistaCompartida && t.id && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      quitarTarjetaPresupuestoCelda(t.id, year, mes, q, "USD");
+                                    }}
+                                    title={`Restaurar valor automático (${baseAuto > 0 ? formatMoney(baseAuto) : "$0"})`}
+                                    style={{
+                                      position: "absolute",
+                                      top: 1,
+                                      left: 2,
+                                      zIndex: 2,
+                                      width: 11,
+                                      height: 11,
+                                      padding: 0,
+                                      border: "none",
+                                      borderRadius: 3,
+                                      background: "rgba(217, 119, 6, 0.22)",
+                                      color: "var(--amber)",
+                                      fontSize: 8.5,
+                                      fontWeight: 800,
+                                      lineHeight: 1,
+                                      cursor: "pointer",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                    }}
+                                  >
+                                    ↺
+                                  </button>
+                                )}
                               </td>
                             );
                           });
@@ -4591,7 +4899,7 @@ export default function PresupuestoAnual({
                             opacity: desactivadaUSD ? 0.45 : 1,
                             textDecoration: desactivadaUSD ? "line-through" : "none",
                           }}
-                          title={`US$ ${(Number(t.pagoMinimoUSD || 0) * 12).toFixed(2)} / año${desactivadaUSD ? " (excluido en simulación)" : ""}`}
+                          title={`≈ US$ ${(totalPorTarjetaMinimo(t, "USD") / factorUSD).toFixed(2)} / año${desactivadaUSD ? " (excluido en simulación)" : ""}`}
                         >
                           {formatMoney(totalPorTarjetaMinimo(t, "USD")) || "0"}
                         </td>

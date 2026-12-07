@@ -579,34 +579,100 @@ export function generarItemsPeriodo({
     }
   }
 
-  // Pagos mínimos de tarjetas de crédito basados en el balance y corte actual (primer vencimiento nov 2026 en adelante)
+  // Pagos mínimos o abonos presupuestados de tarjetas de crédito (incluye ediciones manuales en Presupuesto Anual)
   const aplicaTarjetas = periodo.year > 2026 || (periodo.year === 2026 && periodo.month >= 11);
-  if (aplicaTarjetas) {
-    for (const t of tarjetas || []) {
-      if (t.estado && t.estado !== "Activa") continue;
-      const diasEnMes = new Date(periodo.year, periodo.month, 0).getDate();
-      const diaPago = Math.min(Number(t.fechaPago) || 20, diasEnMes);
-      const q = diaPago >= 15 ? "Q2" : "Q1";
-      if (q !== periodo.quincena) continue;
+  for (const t of tarjetas || []) {
+    if (t.estado && t.estado !== "Activa") continue;
+    const diasEnMes = new Date(periodo.year, periodo.month, 0).getDate();
+    const diaPago = Math.min(Number(t.fechaPago) || 20, diasEnMes);
+    const q = diaPago >= 15 ? "Q2" : "Q1";
 
+    const ovKeyRD = `${periodo.year}-${periodo.month}-${periodo.quincena}-RD`;
+    const ovKeyLegacy = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    const tieneOvRD = Boolean(
+      t.presupuestoOverrides &&
+      (Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD) ||
+        Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyLegacy))
+    );
+    const montoOvRD = tieneOvRD
+      ? Number(
+          Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD)
+            ? t.presupuestoOverrides[ovKeyRD]
+            : t.presupuestoOverrides[ovKeyLegacy]
+        )
+      : null;
+
+    if (tieneOvRD && Number.isFinite(montoOvRD)) {
+      if (montoOvRD > 0) {
+        const pagoMinRD = Number(t.pagoMinimo) || 0;
+        list.push({
+          key:
+            q === periodo.quincena
+              ? `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`
+              : `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}-${periodo.quincena}`,
+          nombre:
+            montoOvRD > pagoMinRD + 0.01
+              ? `Tarjeta ${t.alias || t.nombre} — abono presupuestado`
+              : `Tarjeta ${t.alias || t.nombre} — pago presupuestado`,
+          monto: montoOvRD,
+          icon: CreditCard,
+          metodoDefault: null,
+          esTarjeta: true,
+          esPresupuestoOverride: true,
+          esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}`,
+          tarjetaId: t.id,
+          tarjetaNombre: t.alias || t.nombre,
+          entidadName: t.entidadName || "",
+        });
+      }
+    } else if (aplicaTarjetas && q === periodo.quincena) {
       const saldoRD = Number(t.saldoActual) || 0;
-    const pagoMinRD = Number(t.pagoMinimo) || 0;
-    if (saldoRD > 0 && pagoMinRD > 0) {
-      list.push({
-        key: `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`,
-        nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo`,
-        monto: pagoMinRD,
-        icon: CreditCard,
-        metodoDefault: null,
-        esTarjeta: true,
-        esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}`,
-        tarjetaId: t.id,
-        tarjetaNombre: t.alias || t.nombre,
-        entidadName: t.entidadName || "",
-      });
+      const pagoMinRD = Number(t.pagoMinimo) || 0;
+      if (saldoRD > 0 && pagoMinRD > 0) {
+        list.push({
+          key: `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`,
+          nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo`,
+          monto: pagoMinRD,
+          icon: CreditCard,
+          metodoDefault: null,
+          esTarjeta: true,
+          esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}`,
+          tarjetaId: t.id,
+          tarjetaNombre: t.alias || t.nombre,
+          entidadName: t.entidadName || "",
+        });
+      }
     }
 
-    if (t.tieneMonedaSecundaria) {
+    const ovKeyUSD = `${periodo.year}-${periodo.month}-${periodo.quincena}-USD`;
+    const tieneOvUSD = Boolean(
+      t.presupuestoOverrides &&
+      Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyUSD)
+    );
+    const montoOvUSD = tieneOvUSD ? Number(t.presupuestoOverrides[ovKeyUSD]) : null;
+
+    if (tieneOvUSD && Number.isFinite(montoOvUSD)) {
+      if (montoOvUSD > 0) {
+        list.push({
+          key:
+            q === periodo.quincena
+              ? `tarjeta-${t.id}-usd-${periodo.year}-${periodo.month}`
+              : `tarjeta-${t.id}-usd-${periodo.year}-${periodo.month}-${periodo.quincena}`,
+          nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado (USD)`,
+          monto: Math.round(montoOvUSD * 100) / 100,
+          montoOriginalUSD: tipoCambio ? Math.round((montoOvUSD / tipoCambio) * 100) / 100 : montoOvUSD,
+          monedaOriginal: "USD",
+          icon: CreditCard,
+          metodoDefault: null,
+          esTarjeta: true,
+          esPresupuestoOverride: true,
+          esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}-usd`,
+          tarjetaId: t.id,
+          tarjetaNombre: t.alias || t.nombre,
+          entidadName: t.entidadName || "",
+        });
+      }
+    } else if (aplicaTarjetas && t.tieneMonedaSecundaria && q === periodo.quincena) {
       const saldoUSD = Number(t.saldoActualUSD) || 0;
       const pagoMinUSD = Number(t.pagoMinimoUSD) || 0;
       if (saldoUSD > 0 && pagoMinUSD > 0) {
@@ -627,7 +693,6 @@ export function generarItemsPeriodo({
       }
     }
   }
-}
 
   if (pagoRapido?.activo && fuentesIngreso && categoriasGasto && presupuesto) {
     const ingresoQuincenal = ingresoMensualNeto(fuentesIngreso) / 2;
@@ -649,9 +714,21 @@ export function generarItemsPeriodo({
       const diasEnMesT = new Date(periodo.year, periodo.month, 0).getDate();
       const diaPagoT = Math.min(Number(t.fechaPago), diasEnMesT);
       const qT = diaPagoT >= 15 ? "Q2" : "Q1";
-      if (qT !== periodo.quincena) continue;
-      if (t.saldoActual > 0 && t.pagoMinimo) minimoTarjetasQuincena += Number(t.pagoMinimo) || 0;
-      if (t.saldoActualUSD > 0 && t.pagoMinimoUSD) minimoTarjetasQuincena += (Number(t.pagoMinimoUSD) || 0) * (tipoCambio || 1);
+      const ovKeyRD = `${periodo.year}-${periodo.month}-${periodo.quincena}-RD`;
+      const ovKeyLegacy = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+      if (t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD)) {
+        minimoTarjetasQuincena += Math.max(Number(t.presupuestoOverrides[ovKeyRD]) || 0, 0);
+      } else if (t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyLegacy)) {
+        minimoTarjetasQuincena += Math.max(Number(t.presupuestoOverrides[ovKeyLegacy]) || 0, 0);
+      } else if (qT === periodo.quincena && t.saldoActual > 0 && t.pagoMinimo) {
+        minimoTarjetasQuincena += Number(t.pagoMinimo) || 0;
+      }
+      const ovKeyUSD = `${periodo.year}-${periodo.month}-${periodo.quincena}-USD`;
+      if (t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyUSD)) {
+        minimoTarjetasQuincena += Math.max(Number(t.presupuestoOverrides[ovKeyUSD]) || 0, 0);
+      } else if (qT === periodo.quincena && t.saldoActualUSD > 0 && t.pagoMinimoUSD) {
+        minimoTarjetasQuincena += (Number(t.pagoMinimoUSD) || 0) * (tipoCambio || 1);
+      }
     }
     const extraQuincenal = Math.max(ingresoQuincenal - resumenQuincena.presupuestado - minimoTarjetasQuincena, 0);
     if (extraQuincenal > 0) {

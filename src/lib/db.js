@@ -2495,6 +2495,24 @@ export async function updateTarjeta(id, fields) {
   await updateDoc(doc(db, "tarjetas", id), fields);
 }
 
+export async function setTarjetaPresupuestoCelda(id, year, month, quincena, moneda = "RD", amount = 0) {
+  const monKey = moneda === "USD" ? "USD" : "RD";
+  await updateDoc(doc(db, "tarjetas", id), {
+    [`presupuestoOverrides.${year}-${month}-${quincena}-${monKey}`]: Number(amount) || 0,
+  });
+}
+
+export async function quitarTarjetaPresupuestoCelda(id, year, month, quincena, moneda = "RD") {
+  const monKey = moneda === "USD" ? "USD" : "RD";
+  const updates = {
+    [`presupuestoOverrides.${year}-${month}-${quincena}-${monKey}`]: deleteField(),
+  };
+  if (monKey === "RD") {
+    updates[`presupuestoOverrides.${year}-${month}-${quincena}`] = deleteField();
+  }
+  await updateDoc(doc(db, "tarjetas", id), updates);
+}
+
 export async function updateTarjetaEstado(id, estado) {
   await updateDoc(doc(db, "tarjetas", id), { estado });
 }
