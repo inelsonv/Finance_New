@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { ChevronDown, ChevronUp, Lightbulb, RotateCw, Camera } from "lucide-react";
 import { construirModeloCRV2014, crearTexturaSombraContacto } from "../lib/crv2014Model";
+
+const CRV_GLB_URL = "/models/honda-crv-2014.glb";
 
 const CAMERA_PRESETS = {
   frontal: { label: "3/4 Frontal", pos: [-4.05, 1.38, 4.45], target: [0, 0.72, 0.1] },
@@ -39,6 +42,261 @@ function detectarSoftwareWebGL() {
   }
 }
 
+function disposeObject3D(root) {
+  if (!root) return;
+  const geos = new Set();
+  const mats = new Set();
+  const texs = new Set();
+
+  root.traverse((obj) => {
+    if (obj.isMesh) {
+      if (obj.geometry) geos.add(obj.geometry);
+      const matList = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of matList) {
+        if (!mat) continue;
+        mats.add(mat);
+        for (const val of Object.values(mat)) {
+          if (val && val.isTexture) texs.add(val);
+        }
+      }
+    }
+  });
+
+  geos.forEach((g) => g.dispose());
+  texs.forEach((t) => t.dispose());
+  mats.forEach((m) => m.dispose());
+}
+
+function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesIniciales }) {
+  const paintMaterials = [];
+  const headlightMaterials = [];
+  const taillightMaterials = [];
+  const matCache = new Map();
+
+  let frontZSum = 0;
+  let frontCount = 0;
+  let rearZSum = 0;
+  let rearCount = 0;
+
+  gltfScene.updateMatrixWorld(true);
+
+  const tmpBox = new THREE.Box3();
+  const tmpCenter = new THREE.Vector3();
+
+  // Primer recorrido: orientar materiales PBR y medir posiciones de faros/calaveras
+  gltfScene.traverse((obj) => {
+    if (!obj.isMesh) return;
+
+    const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const isSingle = !Array.isArray(obj.material);
+
+    const mappedMats = origMats.map((origMat) => {
+      if (!origMat) return origMat;
+      if (matCache.has(origMat)) return matCache.get(origMat);
+
+      const rawName = (origMat.name || "").trim();
+      const lower = rawName.toLowerCase();
+      let nextMat = origMat;
+
+      if (!rawName || /pintura|body|paint|carpaint/i.test(lower)) {
+        // Material blanco por defecto de la carrocería en SketchUp
+        nextMat = new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(colorInicial),
+          metalness: 0.05,
+          roughness: 0.24,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.06,
+          envMapIntensity: 1.18,
+          side: THREE.DoubleSide,
+        });
+        paintMaterials.push(nextMat);
+      } else if (lower.includes("vidros")) {
+        nextMat = new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color("#182430"),
+          metalness: 0.08,
+          roughness: 0.05,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          transparent: true,
+          opacity: isSoftwareGl ? 0.56 : 0.66,
+          envMapIntensity: 1.55,
+          side: THREE.DoubleSide,
+        });
+      } else if (lower.includes("vidro laranja")) {
+        nextMat = new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color("#f59e0b"),
+          emissive: new THREE.Color("#f97316"),
+          emissiveIntensity: lucesIniciales ? 0.55 : 0.05,
+          metalness: 0.08,
+          roughness: 0.08,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 0.58,
+          side: THREE.DoubleSide,
+        });
+        headlightMaterials.push(nextMat);
+      } else if (lower.includes("vidro vermelho")) {
+        nextMat = new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color("#b91c1c"),
+          emissive: new THREE.Color("#dc2626"),
+          emissiveIntensity: lucesIniciales ? 0.95 : 0.1,
+          metalness: 0.08,
+          roughness: 0.1,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 0.74,
+          side: THREE.DoubleSide,
+        });
+        taillightMaterials.push(nextMat);
+      } else {
+        origMat.transparent = false;
+        origMat.alphaTest = 0;
+        origMat.side = THREE.DoubleSide;
+
+        if (lower.includes("cromado")) {
+          origMat.color.set("#eef2f6");
+          origMat.metalness = 0.94;
+          origMat.roughness = 0.12;
+          origMat.envMapIntensity = 1.5;
+        } else if (lower.includes("roda")) {
+          origMat.color.set("#d8dee6");
+          origMat.metalness = 0.84;
+          origMat.roughness = 0.24;
+          origMat.envMapIntensity = 1.35;
+        } else if (lower.includes("pneu")) {
+          origMat.metalness = 0.04;
+          origMat.roughness = 0.88;
+        } else if (lower.includes("plastico")) {
+          origMat.color.set("#1b1e23");
+          origMat.metalness = 0.04;
+          origMat.roughness = 0.80;
+        } else if (lower.includes("metal preto")) {
+          origMat.color.set("#282d35");
+          origMat.metalness = 0.24;
+          origMat.roughness = 0.44;
+        } else if (lower.includes("interno")) {
+          origMat.color.set("#23272e");
+          origMat.metalness = 0.02;
+          origMat.roughness = 0.90;
+        } else if (lower.includes("espelho")) {
+          origMat.color.set("#dbeafe");
+          origMat.metalness = 0.96;
+          origMat.roughness = 0.05;
+          origMat.envMapIntensity = 1.6;
+        } else if (lower.includes("farol")) {
+          origMat.color.set("#e2e8f0");
+          origMat.metalness = 0.85;
+          origMat.roughness = 0.16;
+          origMat.emissive = new THREE.Color("#fff5d6");
+          origMat.emissiveIntensity = lucesIniciales ? 0.75 : 0.0;
+          headlightMaterials.push(origMat);
+        } else if (lower.includes("vermelho")) {
+          origMat.metalness = 0.2;
+          origMat.roughness = 0.25;
+          origMat.emissive = new THREE.Color("#dc2626");
+          origMat.emissiveIntensity = lucesIniciales ? 0.85 : 0.08;
+          taillightMaterials.push(origMat);
+        } else if (lower.includes("lanterna") || lower.includes("freio")) {
+          origMat.metalness = 0.72;
+          origMat.roughness = 0.28;
+        }
+        origMat.needsUpdate = true;
+      }
+
+      matCache.set(origMat, nextMat);
+      if (nextMat !== origMat) origMat.dispose();
+      return nextMat;
+    });
+
+    obj.material = isSingle ? mappedMats[0] : mappedMats;
+
+    const firstMatName = (mappedMats[0]?.name || origMats[0]?.name || "").toLowerCase();
+    const isGlass = firstMatName.includes("vidro");
+    obj.castShadow = !isSoftwareGl && !isGlass;
+    obj.receiveShadow = !isSoftwareGl && !isGlass;
+
+    // Medir dónde están los faros y dónde las luces traseras para asegurar que el frente apunte a +Z
+    if (firstMatName.includes("farol") || firstMatName.includes("vidro laranja")) {
+      tmpBox.setFromObject(obj);
+      tmpBox.getCenter(tmpCenter);
+      frontZSum += tmpCenter.z;
+      frontCount += 1;
+    } else if (firstMatName.includes("vidro vermelho") || firstMatName.includes("metal vermelho")) {
+      tmpBox.setFromObject(obj);
+      tmpBox.getCenter(tmpCenter);
+      rearZSum += tmpCenter.z;
+      rearCount += 1;
+    }
+  });
+
+  // Alinear eje longitudinal a Z y frente hacia +Z
+  const rawBox = new THREE.Box3().setFromObject(gltfScene);
+  const rawSize = rawBox.getSize(new THREE.Vector3());
+  if (rawSize.x > rawSize.z) {
+    gltfScene.rotation.y += Math.PI / 2;
+    gltfScene.updateMatrixWorld(true);
+
+    // Recalcular Z tras rotar 90 grados
+    frontZSum = 0;
+    frontCount = 0;
+    rearZSum = 0;
+    rearCount = 0;
+    gltfScene.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      const n = (mat?.name || "").toLowerCase();
+      if (n.includes("farol") || n.includes("vidro laranja")) {
+        tmpBox.setFromObject(obj);
+        tmpBox.getCenter(tmpCenter);
+        frontZSum += tmpCenter.z;
+        frontCount += 1;
+      } else if (n.includes("vidro vermelho") || n.includes("metal vermelho")) {
+        tmpBox.setFromObject(obj);
+        tmpBox.getCenter(tmpCenter);
+        rearZSum += tmpCenter.z;
+        rearCount += 1;
+      }
+    });
+  }
+
+  if (frontCount > 0 && rearCount > 0 && frontZSum / frontCount < rearZSum / rearCount) {
+    gltfScene.rotation.y += Math.PI;
+    gltfScene.updateMatrixWorld(true);
+  }
+
+  // Escalar exactamente a 4.57 m de largo (dimensiones reales Honda CR-V 2014) y apoyar en y = 0
+  const normBox = new THREE.Box3().setFromObject(gltfScene);
+  const normSize = normBox.getSize(new THREE.Vector3());
+  const longitudActual = Math.max(normSize.x, normSize.z, 0.001);
+  const factorEscala = 4.57 / longitudActual;
+  gltfScene.scale.multiplyScalar(factorEscala);
+  gltfScene.updateMatrixWorld(true);
+
+  const scaledBox = new THREE.Box3().setFromObject(gltfScene);
+  const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
+
+  const carGroup = new THREE.Group();
+  carGroup.name = "HondaCRV2014RealGLB";
+  gltfScene.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+  carGroup.add(gltfScene);
+
+  return {
+    root: carGroup,
+    setColorPintura: (hex) => {
+      for (const m of paintMaterials) m.color.set(hex);
+    },
+    setLucesEncendidas: (on) => {
+      for (const m of headlightMaterials) {
+        m.emissiveIntensity = m.transparent ? (on ? 0.65 : 0.05) : (on ? 0.85 : 0.0);
+      }
+      for (const m of taillightMaterials) {
+        m.emissiveIntensity = on ? 0.95 : 0.08;
+      }
+    },
+    dispose: () => disposeObject3D(carGroup),
+  };
+}
+
 export default function Vehiculo3DViewer({
   nombre = "Honda CR-V 2014",
   placa = "CR-V 2014",
@@ -54,6 +312,7 @@ export default function Vehiculo3DViewer({
   const [colorHex, setColorHex] = useState("#f8f9fb");
   const [controlesVisibles, setControlesVisibles] = useState(true);
   const [webglError, setWebglError] = useState(false);
+  const [estadoModelo, setEstadoModelo] = useState("cargando");
 
   const estadoRef = useRef({ lucesEncendidas: true, autoRotar: false, colorHex: "#f8f9fb" });
   estadoRef.current = { lucesEncendidas, autoRotar, colorHex };
@@ -94,7 +353,6 @@ export default function Vehiculo3DViewer({
     scene.background = new THREE.Color(bgHex);
     scene.fog = new THREE.FogExp2(bgHex, 0.032);
 
-    // Entorno HDR procedural obligatorio (RoomEnvironment) para pintura perlada, cromo y cristales
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envTex = pmremGenerator.fromScene(roomEnv, 0.04).texture;
@@ -118,7 +376,6 @@ export default function Vehiculo3DViewer({
     controls.autoRotateSpeed = 1.1;
     controls.update();
 
-    // Iluminación de estudio de 3 puntos cálido/frío
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x263142, 1.05);
     scene.add(hemiLight);
 
@@ -156,7 +413,6 @@ export default function Vehiculo3DViewer({
       scene.add(rectLightSide);
     }
 
-    // Piso del estudio y plataforma giratoria sutil + sombra de contacto
     const pisoGeo = new THREE.CircleGeometry(14, 48);
     pisoGeo.rotateX(-Math.PI / 2);
     const pisoMat = new THREE.MeshStandardMaterial({
@@ -210,21 +466,16 @@ export default function Vehiculo3DViewer({
     sombraMesh.position.y = 0.004;
     scene.add(sombraMesh);
 
-    // Modelo Honda CR-V 2014
-    const crv = construirModeloCRV2014({
+    // Modelo inicial instantáneo mientras termina de cargar el GLB real
+    let modeloActivo = construirModeloCRV2014({
       placa,
       isSoftwareGl,
       maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
     });
-    crv.setColorPintura(estadoRef.current.colorHex);
-    crv.setLucesEncendidas(estadoRef.current.lucesEncendidas);
-    scene.add(crv.root);
+    modeloActivo.setColorPintura(estadoRef.current.colorHex);
+    modeloActivo.setLucesEncendidas(estadoRef.current.lucesEncendidas);
+    scene.add(modeloActivo.root);
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
-
-    // Control de renderizado bajo demanda + transición suave de cámara
     let frameId = 0;
     let disposed = false;
     let renderBusy = false;
@@ -316,6 +567,45 @@ export default function Vehiculo3DViewer({
       });
     }
 
+    // Cargar el modelo 3D real descargado (Honda CR-V LX 4ta generación GLB)
+    setEstadoModelo("cargando");
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(
+      CRV_GLB_URL,
+      (gltf) => {
+        if (disposed) {
+          disposeObject3D(gltf.scene);
+          return;
+        }
+        const modeloReal = prepararModeloGLB(gltf.scene, {
+          isSoftwareGl,
+          colorInicial: estadoRef.current.colorHex,
+          lucesIniciales: estadoRef.current.lucesEncendidas,
+        });
+
+        scene.remove(modeloActivo.root);
+        modeloActivo.dispose();
+        modeloActivo = modeloReal;
+        scene.add(modeloActivo.root);
+
+        if (!isSoftwareGl) {
+          renderer.compile(scene, camera);
+        }
+        setEstadoModelo("glb");
+        requestRender();
+      },
+      undefined,
+      () => {
+        if (!disposed) {
+          setEstadoModelo("fallback");
+        }
+      }
+    );
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
     const onControlStart = () => {
       camTransitionActive = false;
     };
@@ -359,11 +649,11 @@ export default function Vehiculo3DViewer({
         requestRender();
       },
       setLuces: (on) => {
-        crv.setLucesEncendidas(on);
+        modeloActivo.setLucesEncendidas(on);
         requestRender();
       },
       setColor: (hex) => {
-        crv.setColorPintura(hex);
+        modeloActivo.setColorPintura(hex);
         requestRender();
       },
       setAutoRotar: (on) => {
@@ -386,7 +676,7 @@ export default function Vehiculo3DViewer({
       if (resizeObserver) resizeObserver.disconnect();
       window.removeEventListener("resize", handleResize);
 
-      crv.dispose();
+      modeloActivo.dispose();
       pisoGeo.dispose();
       pisoMat.dispose();
       tarimaGeo.dispose();
@@ -445,20 +735,19 @@ export default function Vehiculo3DViewer({
 
   return (
     <div className="despensa-3d-stage" style={{ height: altura }}>
-      {/* Contenedor aislado del canvas WebGL */}
       <div
         ref={mountRef}
         className="despensa-3d-canvas"
         aria-label={`Modelo 3D interactivo de ${nombre}`}
       />
 
-      {/* Insignia superior minimalista */}
       <div className="despensa-3d-badge">
         <div className="despensa-3d-badge-title">{nombre}</div>
-        <div className="despensa-3d-badge-sub">{subtitulo}</div>
+        <div className="despensa-3d-badge-sub">
+          {estadoModelo === "cargando" ? "Cargando modelo 3D real…" : subtitulo}
+        </div>
       </div>
 
-      {/* Dock inferior colapsable para mantener despejado el centro del modelo */}
       <div className={`despensa-3d-dock-wrap${controlesVisibles ? "" : " is-collapsed"}`}>
         <button
           type="button"
