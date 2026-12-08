@@ -1,6 +1,41 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Trash2, X, Pencil, Check, Car, Home, Laptop, Package2, Wrench, Calendar, DollarSign, ChevronDown, ChevronUp, ShieldCheck, Box } from "lucide-react";
-import { addActivo, deleteActivo, updateActivoEstado, updateActivo, addMantenimiento, deleteMantenimiento } from "../lib/db";
+import {
+  Plus,
+  Trash2,
+  X,
+  Pencil,
+  Check,
+  Car,
+  Home,
+  Laptop,
+  Package2,
+  Wrench,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+  Box,
+  Tag,
+  CarFront,
+  ClipboardCheck,
+  FileText,
+  Contact,
+  AlertTriangle,
+  Clock,
+  ExternalLink,
+} from "lucide-react";
+import {
+  addActivo,
+  deleteActivo,
+  updateActivoEstado,
+  updateActivo,
+  addMantenimiento,
+  deleteMantenimiento,
+  addSeguro,
+  updateSeguro,
+  addRenovacion,
+  updateRenovacion,
+} from "../lib/db";
 import { confirm } from "../lib/confirm";
 import Vehiculo3DViewer from "./Vehiculo3DViewer.jsx";
 
@@ -127,7 +162,7 @@ const emptyMantForm = () => ({
   notas: "",
 });
 
-export default function Activos({ activos, mantenimientos, seguros }) {
+export default function Activos({ activos, mantenimientos, seguros = [], renovaciones = [], onNavigate }) {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState(null);
@@ -144,6 +179,11 @@ export default function Activos({ activos, mantenimientos, seguros }) {
 
   const esActivoVehiculo = (a) =>
     a?.tipo === "Vehículo" || /\b(cr-?v|honda|veh[ií]culo|carro|auto|suv)\b/i.test(a?.nombre || "");
+
+  const vehiculosCount = useMemo(
+    () => (activos || []).filter((a) => esActivoVehiculo(a)).length,
+    [activos]
+  );
 
   const primerVehiculo = useMemo(
     () => (activos || []).find((a) => esActivoVehiculo(a)) || null,
@@ -173,6 +213,18 @@ export default function Activos({ activos, mantenimientos, seguros }) {
     }
     return map;
   }, [seguros]);
+
+  const abrirFormularioCRV = () => {
+    setForm({
+      ...emptyForm(),
+      nombre: "Honda CR-V 2014 Blanca",
+      tipo: "Vehículo",
+      marca: "Honda",
+      modelo: "CR-V",
+      anio: "2014",
+    });
+    setShowForm(true);
+  };
 
   const startEdit = (a) => {
     setEditingId(a.id);
@@ -418,22 +470,21 @@ export default function Activos({ activos, mantenimientos, seguros }) {
             </div>
             <button
               type="button"
-              onClick={() => {
-                setForm({
-                  ...emptyForm(),
-                  nombre: "Honda CR-V 2014 Blanca",
-                  tipo: "Vehículo",
-                  marca: "Honda",
-                  modelo: "CR-V",
-                  anio: "2014",
-                });
-                setShowForm(true);
-              }}
+              onClick={abrirFormularioCRV}
               style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer" }}
             >
               <Plus size={13} /> Registrar en Activos
             </button>
           </div>
+          <EtiquetasDocumentosVehiculo
+            activo={null}
+            nombreVehiculo="Honda CR-V 2014 Blanca"
+            seguros={seguros}
+            renovaciones={renovaciones}
+            vehiculosCount={vehiculosCount}
+            onNavigate={onNavigate}
+            onRequireRegistroVehiculo={abrirFormularioCRV}
+          />
           <Vehiculo3DViewer
             nombre="Honda CR-V 2014"
             placa="CR-V 2014"
@@ -632,6 +683,17 @@ export default function Activos({ activos, mantenimientos, seguros }) {
 
                 {seguroActivo && <SeguroVigenciaBar seguro={seguroActivo} />}
 
+                {esActivoVehiculo(a) && (
+                  <EtiquetasDocumentosVehiculo
+                    activo={a}
+                    nombreVehiculo={a.nombre}
+                    seguros={seguros}
+                    renovaciones={renovaciones}
+                    vehiculosCount={vehiculosCount}
+                    onNavigate={onNavigate}
+                  />
+                )}
+
                 {a.notas && <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 8 }}>{a.notas}</div>}
 
                 <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 10, flexWrap: "wrap" }}>
@@ -802,5 +864,809 @@ function EstadoBadge({ estado, onChange }) {
         <option key={e} value={e}>{e}</option>
       ))}
     </select>
+  );
+}
+
+const SUGERENCIAS_DOCUMENTOS_VEHICULO = [
+  "Extintor y triángulo",
+  "Botiquín de emergencia",
+  "Paso Rápido / Peaje",
+  "Certificado de no multa",
+  "Permiso de tintado",
+  "Gato y llave de cruz",
+];
+
+function elegirMejorRegistro(items) {
+  if (!items || items.length === 0) return null;
+  return [...items].sort((a, b) => {
+    const aActivo = a.estado === "Activo" ? 1 : 0;
+    const bActivo = b.estado === "Activo" ? 1 : 0;
+    if (aActivo !== bActivo) return bActivo - aActivo;
+    return (b.fechaVencimiento || "").localeCompare(a.fechaVencimiento || "");
+  })[0];
+}
+
+function evaluarEstadoEtiqueta({ registrado, estado, fechaVencimiento, numeroReferencia, diasAviso }) {
+  if (!registrado) {
+    return { tone: "empty", statusText: "Sin registrar", alDia: false };
+  }
+  const estadoNorm = estado || "Al día";
+  if (estadoNorm === "Cancelado") {
+    return { tone: "muted", statusText: "Cancelado", alDia: false };
+  }
+  if (estadoNorm === "Vencido") {
+    return { tone: "danger", statusText: "Vencido", alDia: false };
+  }
+  if (estadoNorm === "Pendiente" || estadoNorm === "Por renovar") {
+    return { tone: "warn", statusText: estadoNorm, alDia: false };
+  }
+  const dias = diasHasta(fechaVencimiento);
+  const aviso = Number.isFinite(Number(diasAviso)) ? Number(diasAviso) : 30;
+  if (dias != null) {
+    if (dias < 0) {
+      return { tone: "danger", statusText: `Vencido hace ${Math.abs(dias)}d`, alDia: false };
+    }
+    if (dias === 0) {
+      return { tone: "warn", statusText: "Vence hoy", alDia: true };
+    }
+    if (dias <= aviso) {
+      return { tone: "warn", statusText: `Vence en ${dias}d`, alDia: true };
+    }
+    return { tone: "ok", statusText: `Al día · ${formatDateDisplay(fechaVencimiento)}`, alDia: true };
+  }
+  if (numeroReferencia) {
+    return { tone: "ok", statusText: `Al día · ${numeroReferencia}`, alDia: true };
+  }
+  return { tone: "ok", statusText: "Al día", alDia: true };
+}
+
+function EtiquetasDocumentosVehiculo({
+  activo,
+  nombreVehiculo,
+  seguros = [],
+  renovaciones = [],
+  vehiculosCount = 0,
+  onNavigate,
+  onRequireRegistroVehiculo,
+}) {
+  const [selectedKey, setSelectedKey] = useState(null);
+  const [editor, setEditor] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const etiquetas = useMemo(() => {
+    const activoId = activo?.id || null;
+    const permitirFallbackUnico = vehiculosCount <= 1;
+
+    // 1. Póliza de seguro del vehículo
+    const segurosAsociados = (seguros || []).filter((s) =>
+      activoId ? s.activoId === activoId : s.tipo === "Vehículo"
+    );
+    const segurosFinales =
+      segurosAsociados.length > 0
+        ? segurosAsociados
+        : permitirFallbackUnico
+        ? (seguros || []).filter((s) => s.tipo === "Vehículo" && !s.activoId)
+        : [];
+    const poliza = elegirMejorRegistro(segurosFinales);
+
+    // 2. Renovaciones asociadas al vehículo (Marbete, Inspección técnica, Licencia, etc.)
+    const matchVehiculoRenovacion = (r, tipo) => {
+      if (r.tipo !== tipo) return false;
+      if (activoId && r.activoId === activoId) return true;
+      if (tipo === "Licencia de conducir" && !r.activoId) return true;
+      if (permitirFallbackUnico && !r.activoId) return true;
+      return false;
+    };
+
+    const marbete = elegirMejorRegistro((renovaciones || []).filter((r) => matchVehiculoRenovacion(r, "Marbete")));
+    const inspeccion = elegirMejorRegistro(
+      (renovaciones || []).filter((r) => matchVehiculoRenovacion(r, "Inspección técnica"))
+    );
+    const licenciaRenov = elegirMejorRegistro(
+      (renovaciones || []).filter((r) => matchVehiculoRenovacion(r, "Licencia de conducir"))
+    );
+
+    const docsPersonalizados = Array.isArray(activo?.documentosVehiculo) ? activo.documentosVehiculo : [];
+    const matriculaDoc = docsPersonalizados.find((d) => d.id === "matricula" || d.tipo === "Matrícula") || null;
+    const licenciaDoc = docsPersonalizados.find((d) => d.id === "licencia" || d.tipo === "Licencia de conducir") || null;
+
+    const list = [
+      {
+        key: "poliza",
+        kind: "seguro",
+        nombre: "Póliza de seguro",
+        Icon: ShieldCheck,
+        record: poliza,
+        registrado: Boolean(poliza),
+        estado: poliza?.estado || "Activo",
+        numeroReferencia: poliza?.numeroPoliza || "",
+        entidad: poliza?.entidadName || "",
+        fechaInicio: poliza?.fechaInicio || todayStr(),
+        fechaVencimiento: poliza?.fechaVencimiento || "",
+        notas: poliza?.notas || "",
+        diasAviso: poliza?.diasAviso ?? 30,
+        fuenteLabel: "Seguros",
+        navTab: "seguros",
+      },
+      {
+        key: "marbete",
+        kind: "renovacion",
+        tipoRenovacion: "Marbete",
+        nombre: "Marbete",
+        Icon: CarFront,
+        record: marbete,
+        registrado: Boolean(marbete),
+        estado: marbete?.estado || "Activo",
+        numeroReferencia: marbete?.numeroReferencia || "",
+        entidad: marbete?.entidadName || "",
+        fechaInicio: marbete?.fechaInicio || todayStr(),
+        fechaVencimiento: marbete?.fechaVencimiento || "",
+        notas: marbete?.notas || "",
+        diasAviso: marbete?.diasAviso ?? 30,
+        fuenteLabel: "Renovaciones",
+        navTab: "renovaciones",
+      },
+      {
+        key: "inspeccion",
+        kind: "renovacion",
+        tipoRenovacion: "Inspección técnica",
+        nombre: "Inspección técnica",
+        Icon: ClipboardCheck,
+        record: inspeccion,
+        registrado: Boolean(inspeccion),
+        estado: inspeccion?.estado || "Activo",
+        numeroReferencia: inspeccion?.numeroReferencia || "",
+        entidad: inspeccion?.entidadName || "",
+        fechaInicio: inspeccion?.fechaInicio || todayStr(),
+        fechaVencimiento: inspeccion?.fechaVencimiento || "",
+        notas: inspeccion?.notas || "",
+        diasAviso: inspeccion?.diasAviso ?? 30,
+        fuenteLabel: "Renovaciones",
+        navTab: "renovaciones",
+      },
+      {
+        key: "matricula",
+        kind: "customDoc",
+        docId: matriculaDoc?.id || "matricula",
+        tipoDoc: "Matrícula",
+        nombre: matriculaDoc?.nombre || "Matrícula",
+        Icon: FileText,
+        record: matriculaDoc,
+        registrado: Boolean(matriculaDoc),
+        estado: matriculaDoc?.estado || "Al día",
+        numeroReferencia: matriculaDoc?.numeroReferencia || "",
+        entidad: matriculaDoc?.entidad || "",
+        fechaVencimiento: matriculaDoc?.fechaVencimiento || "",
+        notas: matriculaDoc?.notas || "",
+        diasAviso: 30,
+        fuenteLabel: "Documento del vehículo",
+      },
+      licenciaRenov
+        ? {
+            key: "licencia",
+            kind: "renovacion",
+            tipoRenovacion: "Licencia de conducir",
+            nombre: "Licencia de conducir",
+            Icon: Contact,
+            record: licenciaRenov,
+            registrado: true,
+            estado: licenciaRenov.estado || "Activo",
+            numeroReferencia: licenciaRenov.numeroReferencia || "",
+            entidad: licenciaRenov.entidadName || "",
+            fechaInicio: licenciaRenov.fechaInicio || todayStr(),
+            fechaVencimiento: licenciaRenov.fechaVencimiento || "",
+            notas: licenciaRenov.notas || "",
+            diasAviso: licenciaRenov.diasAviso ?? 30,
+            fuenteLabel: "Renovaciones",
+            navTab: "renovaciones",
+          }
+        : {
+            key: "licencia",
+            kind: "customDoc",
+            docId: licenciaDoc?.id || "licencia",
+            tipoDoc: "Licencia de conducir",
+            nombre: licenciaDoc?.nombre || "Licencia de conducir",
+            Icon: Contact,
+            record: licenciaDoc,
+            registrado: Boolean(licenciaDoc),
+            estado: licenciaDoc?.estado || "Al día",
+            numeroReferencia: licenciaDoc?.numeroReferencia || "",
+            entidad: licenciaDoc?.entidad || "",
+            fechaVencimiento: licenciaDoc?.fechaVencimiento || "",
+            notas: licenciaDoc?.notas || "",
+            diasAviso: 30,
+            fuenteLabel: "Documento del vehículo",
+            navTab: "renovaciones",
+          },
+    ];
+
+    // Otras renovaciones ligadas explícitamente a este vehículo
+    if (activoId) {
+      for (const r of renovaciones || []) {
+        if (
+          r.activoId === activoId &&
+          r.tipo !== "Marbete" &&
+          r.tipo !== "Inspección técnica" &&
+          r.tipo !== "Licencia de conducir"
+        ) {
+          list.push({
+            key: `ren-${r.id}`,
+            kind: "renovacion",
+            tipoRenovacion: r.tipo || "Otro",
+            nombre: r.nombre || r.tipo || "Trámite",
+            Icon: FileText,
+            record: r,
+            registrado: true,
+            estado: r.estado || "Activo",
+            numeroReferencia: r.numeroReferencia || "",
+            entidad: r.entidadName || "",
+            fechaInicio: r.fechaInicio || todayStr(),
+            fechaVencimiento: r.fechaVencimiento || "",
+            notas: r.notas || "",
+            diasAviso: r.diasAviso ?? 30,
+            fuenteLabel: "Renovaciones",
+            navTab: "renovaciones",
+          });
+        }
+      }
+    }
+
+    // Documentos y requisitos adicionales guardados en el activo
+    for (const d of docsPersonalizados) {
+      if (d.id === "matricula" || d.tipo === "Matrícula" || d.id === "licencia" || d.tipo === "Licencia de conducir") {
+        continue;
+      }
+      list.push({
+        key: `doc-${d.id}`,
+        kind: "customDoc",
+        docId: d.id,
+        tipoDoc: d.tipo || "Documento",
+        nombre: d.nombre,
+        Icon: Tag,
+        record: d,
+        registrado: true,
+        estado: d.estado || "Al día",
+        numeroReferencia: d.numeroReferencia || "",
+        entidad: d.entidad || "",
+        fechaVencimiento: d.fechaVencimiento || "",
+        notas: d.notas || "",
+        diasAviso: 30,
+        fuenteLabel: "Documento del vehículo",
+        removable: true,
+      });
+    }
+
+    return list.map((item) => ({
+      ...item,
+      eval: evaluarEstadoEtiqueta(item),
+    }));
+  }, [activo, seguros, renovaciones, vehiculosCount]);
+
+  const alDiaCount = etiquetas.filter((e) => e.eval.alDia).length;
+
+  const abrirEtiqueta = (item) => {
+    if (selectedKey === item.key) {
+      setSelectedKey(null);
+      setEditor(null);
+      setError(null);
+      return;
+    }
+    setSelectedKey(item.key);
+    setError(null);
+    setEditor({
+      mode: "existing",
+      item,
+      nombre: item.nombre,
+      estado: item.registrado ? item.estado : item.kind === "customDoc" ? "Al día" : "Activo",
+      numeroReferencia: item.numeroReferencia || "",
+      entidad: item.entidad || "",
+      fechaInicio: item.fechaInicio || todayStr(),
+      fechaVencimiento: item.fechaVencimiento || "",
+      notas: item.notas || "",
+    });
+  };
+
+  const abrirNuevoDocumento = () => {
+    if (selectedKey === "__new__") {
+      setSelectedKey(null);
+      setEditor(null);
+      setError(null);
+      return;
+    }
+    setSelectedKey("__new__");
+    setError(null);
+    setEditor({
+      mode: "new",
+      nombre: "",
+      estado: "Al día",
+      numeroReferencia: "",
+      entidad: "",
+      fechaVencimiento: "",
+      notas: "",
+    });
+  };
+
+  const cerrarEditor = () => {
+    setSelectedKey(null);
+    setEditor(null);
+    setError(null);
+  };
+
+  const guardarEditor = async () => {
+    if (!editor) return;
+    setError(null);
+
+    if (editor.mode === "new") {
+      if (!activo?.id) {
+        onRequireRegistroVehiculo?.();
+        return;
+      }
+      const nombreTrim = editor.nombre.trim();
+      if (!nombreTrim) {
+        setError("Escribe el nombre del documento o requisito (ej. Extintor y triángulo).");
+        return;
+      }
+      setSaving(true);
+      try {
+        const actuales = Array.isArray(activo.documentosVehiculo) ? activo.documentosVehiculo : [];
+        const nuevo = {
+          id: `doc_${Date.now()}`,
+          nombre: nombreTrim,
+          tipo: "Documento",
+          estado: editor.estado || "Al día",
+          numeroReferencia: editor.numeroReferencia.trim(),
+          entidad: editor.entidad.trim(),
+          fechaVencimiento: editor.fechaVencimiento || null,
+          notas: editor.notas.trim(),
+        };
+        await updateActivo(activo.id, { documentosVehiculo: [...actuales, nuevo] });
+        cerrarEditor();
+      } catch (err) {
+        setError(err.message || String(err));
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    const { item } = editor;
+    setSaving(true);
+    try {
+      if (item.kind === "seguro") {
+        const nombrePoliza =
+          editor.nombre.trim() || `Seguro de vehículo${nombreVehiculo ? ` - ${nombreVehiculo}` : ""}`;
+        if (item.record?.id) {
+          await updateSeguro(item.record.id, {
+            estado: editor.estado,
+            numeroPoliza: editor.numeroReferencia.trim(),
+            entidadName: editor.entidad.trim() || item.record.entidadName || "",
+            fechaVencimiento: editor.fechaVencimiento || null,
+            notas: editor.notas.trim(),
+            ...(activo?.id && !item.record.activoId ? { activoId: activo.id, activoNombre: activo.nombre || "" } : {}),
+          });
+        } else {
+          await addSeguro({
+            nombre: nombrePoliza === "Póliza de seguro" && nombreVehiculo ? `Seguro - ${nombreVehiculo}` : nombrePoliza,
+            tipo: "Vehículo",
+            entidadId: null,
+            entidadName: editor.entidad.trim(),
+            activoId: activo?.id || null,
+            activoNombre: activo?.nombre || nombreVehiculo || "",
+            numeroPoliza: editor.numeroReferencia.trim(),
+            fechaInicio: editor.fechaInicio || todayStr(),
+            fechaVencimiento: editor.fechaVencimiento || null,
+            primaMonto: null,
+            primaFrecuencia: "Anual",
+            diasAviso: 30,
+            estado: editor.estado || "Activo",
+            notas: editor.notas.trim(),
+          });
+        }
+      } else if (item.kind === "renovacion") {
+        if (item.record?.id) {
+          await updateRenovacion(item.record.id, {
+            estado: editor.estado,
+            numeroReferencia: editor.numeroReferencia.trim(),
+            entidadName: editor.entidad.trim() || item.record.entidadName || "",
+            fechaVencimiento: editor.fechaVencimiento || null,
+            notas: editor.notas.trim(),
+            ...(activo?.id && !item.record.activoId && item.tipoRenovacion !== "Licencia de conducir"
+              ? { activoId: activo.id, activoNombre: activo.nombre || "" }
+              : {}),
+          });
+        } else {
+          const nombreDefault =
+            item.tipoRenovacion === "Licencia de conducir"
+              ? "Licencia de conducir"
+              : `${item.tipoRenovacion}${nombreVehiculo ? ` - ${nombreVehiculo}` : ""}`;
+          await addRenovacion({
+            nombre: editor.nombre.trim() && editor.nombre.trim() !== item.nombre ? editor.nombre.trim() : nombreDefault,
+            tipo: item.tipoRenovacion,
+            entidadId: null,
+            entidadName: editor.entidad.trim(),
+            activoId: item.tipoRenovacion === "Licencia de conducir" ? null : activo?.id || null,
+            activoNombre: item.tipoRenovacion === "Licencia de conducir" ? "" : activo?.nombre || nombreVehiculo || "",
+            numeroReferencia: editor.numeroReferencia.trim(),
+            fechaInicio: editor.fechaInicio || todayStr(),
+            fechaVencimiento: editor.fechaVencimiento || null,
+            monto: null,
+            diasAviso: 30,
+            estado: editor.estado || "Activo",
+            categoriaGasto: null,
+            notas: editor.notas.trim(),
+          });
+        }
+      } else if (item.kind === "customDoc") {
+        if (!activo?.id) {
+          onRequireRegistroVehiculo?.();
+          setSaving(false);
+          return;
+        }
+        const actuales = Array.isArray(activo.documentosVehiculo) ? activo.documentosVehiculo : [];
+        const docPayload = {
+          id: item.docId,
+          nombre: editor.nombre.trim() || item.nombre,
+          tipo: item.tipoDoc || "Documento",
+          estado: editor.estado || "Al día",
+          numeroReferencia: editor.numeroReferencia.trim(),
+          entidad: editor.entidad.trim(),
+          fechaVencimiento: editor.fechaVencimiento || null,
+          notas: editor.notas.trim(),
+        };
+        const existe = actuales.some((d) => d.id === item.docId);
+        const nextDocs = existe ? actuales.map((d) => (d.id === item.docId ? docPayload : d)) : [...actuales, docPayload];
+        await updateActivo(activo.id, { documentosVehiculo: nextDocs });
+      }
+      cerrarEditor();
+    } catch (err) {
+      setError(err.message || String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const eliminarDocumentoCustom = async () => {
+    if (!editor?.item || editor.item.kind !== "customDoc" || !activo?.id) return;
+    if (!(await confirm(`¿Quitar la etiqueta "${editor.item.nombre}" de este vehículo?`))) return;
+    setSaving(true);
+    try {
+      const actuales = Array.isArray(activo.documentosVehiculo) ? activo.documentosVehiculo : [];
+      const nextDocs = actuales.filter((d) => d.id !== editor.item.docId);
+      await updateActivo(activo.id, { documentosVehiculo: nextDocs });
+      cerrarEditor();
+    } catch (err) {
+      setError(err.message || String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toneStyles = {
+    ok: { bg: "var(--sage-bg)", color: "var(--sage)", border: "1px solid var(--sage)" },
+    warn: { bg: "var(--amber-bg)", color: "var(--amber)", border: "1px solid var(--amber)" },
+    danger: { bg: "var(--stamp-bg)", color: "var(--stamp)", border: "1px solid var(--stamp)" },
+    muted: { bg: "var(--line-soft)", color: "var(--ink-soft)", border: "1px solid var(--line)" },
+    empty: { bg: "var(--paper)", color: "var(--ink-soft)", border: "1px dashed var(--muted-line)" },
+  };
+
+  return (
+    <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 7, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 10.5, fontWeight: 600, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+          Documentos y requisitos al día
+        </span>
+        <span className="despensa-mono" style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
+          {alDiaCount}/{etiquetas.length} al día
+        </span>
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {etiquetas.map((item) => {
+          const { tone, statusText } = item.eval;
+          const st = toneStyles[tone] || toneStyles.empty;
+          const selected = selectedKey === item.key;
+          const ItemIcon =
+            tone === "danger"
+              ? AlertTriangle
+              : tone === "warn"
+              ? Clock
+              : item.Icon || Tag;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => abrirEtiqueta(item)}
+              title={`${item.nombre} — ${statusText}. Toca para ver o actualizar`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "4px 9px",
+                borderRadius: 6,
+                background: st.bg,
+                color: st.color,
+                border: selected ? "1.5px solid var(--ink)" : st.border,
+                fontSize: 11.5,
+                lineHeight: 1.25,
+                cursor: "pointer",
+                textAlign: "left",
+                maxWidth: "100%",
+              }}
+            >
+              <ItemIcon size={12} style={{ flexShrink: 0 }} />
+              <span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{item.nombre}</span>
+              <span aria-hidden="true" style={{ opacity: 0.65 }}>·</span>
+              <span className="despensa-mono" style={{ fontSize: 10.5, fontWeight: 500, whiteSpace: "nowrap" }}>
+                {statusText}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={abrirNuevoDocumento}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            padding: "4px 9px",
+            borderRadius: 6,
+            background: selectedKey === "__new__" ? "var(--ink)" : "transparent",
+            color: selectedKey === "__new__" ? "var(--paper)" : "var(--sage)",
+            border: "1px dashed var(--sage)",
+            fontSize: 11.5,
+            fontWeight: 600,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {selectedKey === "__new__" ? <X size={12} /> : <Plus size={12} />}
+          {selectedKey === "__new__" ? "Cerrar" : "Agregar etiqueta"}
+        </button>
+      </div>
+
+      {editor && (
+        <div
+          style={{
+            marginTop: 9,
+            padding: 12,
+            borderRadius: 8,
+            border: "1px solid var(--line)",
+            background: "var(--paper)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink)" }}>
+              {editor.mode === "new" ? "Nuevo documento o requisito del vehículo" : editor.item.nombre}
+              {editor.mode === "existing" && (
+                <span style={{ fontSize: 11, fontWeight: 400, color: "var(--ink-soft)", marginLeft: 8 }}>
+                  Sincronizado con {editor.item.fuenteLabel}
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {editor.mode === "existing" && editor.item.navTab && onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate(editor.item.navTab)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: 11,
+                    fontWeight: 500,
+                    color: "var(--sage)",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                >
+                  Ir a {editor.item.fuenteLabel} <ExternalLink size={11} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={cerrarEditor}
+                title="Cerrar"
+                style={{ background: "transparent", border: "none", color: "var(--ink-soft)", cursor: "pointer", padding: 2 }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+
+          {!activo?.id && (editor.mode === "new" || editor.item?.kind === "customDoc") ? (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12, color: "var(--ink-soft)" }}>
+              <span>Registra primero el vehículo en Activos para guardar documentos o etiquetas personalizadas.</span>
+              {onRequireRegistroVehiculo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cerrarEditor();
+                    onRequireRegistroVehiculo();
+                  }}
+                  style={{
+                    padding: "6px 11px",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    background: "var(--sage)",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 7,
+                    cursor: "pointer",
+                  }}
+                >
+                  Registrar Honda CR-V 2014
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {editor.mode === "new" && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
+                  {SUGERENCIAS_DOCUMENTOS_VEHICULO.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => setEditor({ ...editor, nombre: sug })}
+                      style={{
+                        padding: "3px 8px",
+                        fontSize: 11,
+                        borderRadius: 6,
+                        border: `1px solid ${editor.nombre === sug ? "var(--sage)" : "var(--line)"}`,
+                        background: editor.nombre === sug ? "var(--sage-bg)" : "var(--card)",
+                        color: editor.nombre === sug ? "var(--sage)" : "var(--ink-soft)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 8, marginBottom: 8 }}>
+                {(editor.mode === "new" || editor.item.kind === "customDoc") ? (
+                  <input
+                    placeholder="Nombre del documento o requisito"
+                    value={editor.nombre}
+                    onChange={(e) => setEditor({ ...editor, nombre: e.target.value })}
+                    style={{ padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)" }}
+                  />
+                ) : (
+                  <input
+                    placeholder={editor.item.kind === "seguro" ? "Aseguradora (ej. Seguros Reservas)" : "Institución / entidad (opcional)"}
+                    value={editor.entidad}
+                    onChange={(e) => setEditor({ ...editor, entidad: e.target.value })}
+                    style={{ padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)" }}
+                  />
+                )}
+                <select
+                  value={editor.estado}
+                  onChange={(e) => setEditor({ ...editor, estado: e.target.value })}
+                  style={{ padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)" }}
+                >
+                  {editor.mode === "new" || editor.item?.kind === "customDoc" ? (
+                    <>
+                      <option value="Al día">Al día</option>
+                      <option value="Por renovar">Por renovar</option>
+                      <option value="Vencido">Vencido</option>
+                      <option value="Pendiente">Pendiente</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="Activo">Activo (Al día)</option>
+                      <option value="Vencido">Vencido</option>
+                      <option value="Cancelado">Cancelado</option>
+                    </>
+                  )}
+                </select>
+              </div>
+
+              <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+                <div>
+                  <div style={{ fontSize: 10, color: "var(--ink-soft)", marginBottom: 3 }}>
+                    {editor.item?.kind === "seguro" ? "No. de póliza" : "No. de referencia / placa"}
+                  </div>
+                  <input
+                    className="despensa-mono"
+                    placeholder="Opcional"
+                    value={editor.numeroReferencia}
+                    onChange={(e) => setEditor({ ...editor, numeroReferencia: e.target.value })}
+                    style={{ width: "100%", padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)" }}
+                  />
+                </div>
+                <div>
+                  <div style={{ fontSize: 10, color: "var(--ink-soft)", marginBottom: 3 }}>
+                    Fecha de vencimiento (opcional)
+                  </div>
+                  <input
+                    type="date"
+                    value={editor.fechaVencimiento}
+                    onChange={(e) => setEditor({ ...editor, fechaVencimiento: e.target.value })}
+                    style={{ width: "100%", padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)" }}
+                  />
+                </div>
+              </div>
+
+              <input
+                placeholder="Notas (ej. cobertura full, ubicación física, recordatorio)"
+                value={editor.notas}
+                onChange={(e) => setEditor({ ...editor, notas: e.target.value })}
+                style={{ width: "100%", padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)", marginBottom: 8 }}
+              />
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={guardarEditor}
+                    disabled={saving}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "6px 12px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      background: "var(--sage)",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: 7,
+                      cursor: saving ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <Check size={13} /> {saving ? "Guardando…" : "Guardar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cerrarEditor}
+                    style={{
+                      padding: "6px 11px",
+                      fontSize: 12,
+                      fontWeight: 500,
+                      background: "var(--card)",
+                      color: "var(--ink-soft)",
+                      border: "1px solid var(--line)",
+                      borderRadius: 7,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+
+                {editor.mode === "existing" && editor.item.kind === "customDoc" && editor.item.registrado && (
+                  <button
+                    type="button"
+                    onClick={eliminarDocumentoCustom}
+                    disabled={saving}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "5px 9px",
+                      fontSize: 11.5,
+                      color: "var(--stamp)",
+                      background: "transparent",
+                      border: "1px solid var(--line)",
+                      borderRadius: 6,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Trash2 size={12} /> Quitar
+                  </button>
+                )}
+              </div>
+
+              {error && <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--stamp)" }}>{error}</div>}
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

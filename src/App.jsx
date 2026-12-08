@@ -1626,7 +1626,15 @@ export default function App() {
             onOpenChecklist={(periodoObjetivo) => handleNavigate("checklist-pagos", periodoObjetivo)}
           />
         )}
-        {tab === "activos" && <Activos activos={activos} mantenimientos={mantenimientos} seguros={seguros} />}
+        {tab === "activos" && (
+          <Activos
+            activos={activos}
+            mantenimientos={mantenimientos}
+            seguros={seguros}
+            renovaciones={renovaciones}
+            onNavigate={setTab}
+          />
+        )}
         {tab === "ahorro" && (
           <Ahorro metas={metasAhorro} cuentas={cuentas} movimientos={movimientos} fuentesIngreso={fuentesIngreso} activos={activos} onNavigate={setTab} />
         )}
