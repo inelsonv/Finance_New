@@ -1237,8 +1237,19 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
-    app.get('*', (_req, res) => {
+    const setStaticHeaders = (res: express.Response, filePath: string) => {
+      if (filePath.endsWith('.glb')) {
+        res.setHeader('Content-Type', 'model/gltf-binary');
+      } else if (filePath.endsWith('.gltf')) {
+        res.setHeader('Content-Type', 'model/gltf+json');
+      }
+    };
+    app.use(express.static(path.resolve(__dirname, 'dist'), { setHeaders: setStaticHeaders }));
+    app.use(express.static(path.resolve(__dirname, 'public'), { setHeaders: setStaticHeaders }));
+    app.get('*', (req, res) => {
+      if (/\.(glb|gltf|wasm|js|css|png|jpg|jpeg|svg|webp|ico|json)$/i.test(req.path)) {
+        return res.status(404).end();
+      }
       res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
     });
   }

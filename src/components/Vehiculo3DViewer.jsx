@@ -2,13 +2,19 @@ import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { ChevronDown, ChevronUp, Lightbulb, RotateCw, Camera } from "lucide-react";
+import crvGlbUrl from "../assets/models/honda-crv-2014.glb?url";
 
-const CRV_GLB_URL = "/models/honda-crv-2014.glb";
-const DRACO_DECODER_PATH = "/draco/";
+const BASE_URL = import.meta.env.BASE_URL || "/";
+const CRV_GLB_CANDIDATES = Array.from(
+  new Set([
+    crvGlbUrl,
+    `${BASE_URL.endsWith("/") ? BASE_URL : `${BASE_URL}/`}models/honda-crv-2014.glb`,
+    "/models/honda-crv-2014.glb",
+  ])
+);
 
 const CAMERA_PRESETS = {
   frontal: { label: "3/4 Frontal", pos: [-3.45, 1.24, 3.85], target: [0, 0.72, 0.05] },
@@ -629,44 +635,75 @@ export default function Vehiculo3DViewer({
       });
     }
 
-    // Cargar únicamente el modelo 3D literal de la Honda CR-V 2014 (Draco local, sin mostrar ningún modelo previo)
+    // Cargar únicamente el modelo 3D literal de la Honda CR-V 2014 (GLB estándar sin workers ni WASM)
     setEstadoModelo("cargando");
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath(DRACO_DECODER_PATH);
     const gltfLoader = new GLTFLoader();
-    gltfLoader.setDRACOLoader(dracoLoader);
+    const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
 
-    gltfLoader.load(
-      CRV_GLB_URL,
-      (gltf) => {
-        if (disposed) {
-          disposeObject3D(gltf.scene);
-          dracoLoader.dispose();
+    async function cargarCRV() {
+      let lastError = null;
+      for (const candidateUrl of CRV_GLB_CANDIDATES) {
+        if (disposed) return;
+        try {
+          const res = await fetch(candidateUrl, {
+            signal: abortCtrl?.signal,
+            credentials: "same-origin",
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status} (${candidateUrl})`);
+          }
+          const buffer = await res.arrayBuffer();
+          if (disposed) return;
+          if (buffer.byteLength < 12) {
+            throw new Error(`Archivo vacío (${candidateUrl})`);
+          }
+          // Verificar firma binaria glTF ("glTF" = 0x46546C67) para descartar HTML de fallback
+          const magic = new DataView(buffer).getUint32(0, true);
+          if (magic !== 0x46546c67) {
+            throw new Error(`Respuesta no es un GLB válido (${candidateUrl})`);
+          }
+
+          await new Promise((resolve, reject) => {
+            gltfLoader.parse(
+              buffer,
+              "",
+              (gltf) => {
+                if (disposed) {
+                  disposeObject3D(gltf.scene);
+                  resolve();
+                  return;
+                }
+                modeloActivo = prepararModeloGLB(gltf.scene, {
+                  isSoftwareGl,
+                  maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+                  colorInicial: estadoRef.current.colorHex,
+                  lucesIniciales: estadoRef.current.lucesEncendidas,
+                });
+                scene.add(modeloActivo.root);
+
+                if (!isSoftwareGl) {
+                  renderer.compile(scene, camera);
+                }
+                setEstadoModelo("glb");
+                requestRender();
+                resolve();
+              },
+              (err) => reject(err || new Error("Error al parsear GLB"))
+            );
+          });
           return;
-        }
-        modeloActivo = prepararModeloGLB(gltf.scene, {
-          isSoftwareGl,
-          maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
-          colorInicial: estadoRef.current.colorHex,
-          lucesIniciales: estadoRef.current.lucesEncendidas,
-        });
-        scene.add(modeloActivo.root);
-
-        if (!isSoftwareGl) {
-          renderer.compile(scene, camera);
-        }
-        dracoLoader.dispose();
-        setEstadoModelo("glb");
-        requestRender();
-      },
-      undefined,
-      () => {
-        dracoLoader.dispose();
-        if (!disposed) {
-          setEstadoModelo("error");
+        } catch (err) {
+          if (disposed || err?.name === "AbortError") return;
+          lastError = err;
         }
       }
-    );
+      if (!disposed) {
+        console.error("Error cargando Honda CR-V 3D:", lastError);
+        setEstadoModelo("error");
+      }
+    }
+
+    cargarCRV();
 
     const onControlStart = () => {
       camTransitionActive = false;
@@ -729,6 +766,7 @@ export default function Vehiculo3DViewer({
 
     return () => {
       disposed = true;
+      abortCtrl?.abort();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       apiRef.current = null;
@@ -739,7 +777,6 @@ export default function Vehiculo3DViewer({
       window.removeEventListener("resize", handleResize);
 
       modeloActivo?.dispose();
-      dracoLoader.dispose();
       pisoGeo.dispose();
       pisoMat.dispose();
       tarimaGeo.dispose();

@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-finance-v12";
+const CACHE_NAME = "smart-finance-v13";
 const APP_SHELL = ["./", "./index.html", "./icon.svg", "./manifest.json"];
 
 self.addEventListener("install", (event) => {
@@ -18,10 +18,15 @@ self.addEventListener("activate", (event) => {
 });
 
 // Estrategia: red primero (para no mostrar datos viejos), con respaldo en caché
-// si no hay conexión. Los datos reales siempre vienen de Firestore, que ya
-// maneja su propia caché/reconexión.
+// solo para rutas HTML/app-shell. Nunca interceptar archivos binarios 3D (.glb/.wasm)
+// ni devolver index.html ante errores de recursos estáticos.
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = event.request.url || "";
+  if (/\.(glb|gltf|wasm)(\?.*)?$/i.test(url)) {
+    return;
+  }
+
   const isHtml = event.request.mode === "navigate" || event.request.headers.get("accept")?.includes("text/html");
 
   event.respondWith(
@@ -33,6 +38,12 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("./index.html") || caches.match("/index.html")))
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          if (isHtml) return caches.match("./index.html") || caches.match("/index.html");
+          return Response.error();
+        })
+      )
   );
 });
