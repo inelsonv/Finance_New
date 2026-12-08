@@ -650,10 +650,18 @@ export default function Calendario({
     setShowForm(false);
   };
 
-  const handleClickCeldaDia = (dateStr, cobroInfo) => {
+  const handleClickCeldaDia = (dateStr) => {
     seleccionarDia(dateStr);
-    if (cobroInfo && onOpenChecklist) {
+  };
+
+  const handleDobleClickCeldaDia = (dateStr, cobroInfo, tienePagoDeuda = false) => {
+    seleccionarDia(dateStr);
+    if (!onOpenChecklist) return;
+    if (cobroInfo?.periodo) {
       onOpenChecklist(cobroInfo.periodo);
+    } else if (tienePagoDeuda) {
+      const periodoDia = clasificarFecha(dateStr, configCobros.diasParaPresupuesto);
+      if (periodoDia) onOpenChecklist(periodoDia);
     }
   };
 
@@ -1512,6 +1520,7 @@ export default function Calendario({
               .filter(Boolean)
               .join(" ");
 
+            const tienePagoDeuda = eventosDia.some((e) => e.esTarjetaSintetica || e.esPrestamoSintetico);
             const tooltipParts = [];
             if (cobroInfo) {
               const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
@@ -1520,7 +1529,9 @@ export default function Calendario({
                 cobroInfo.asignacionesDia?.length > 0
                   ? ` · ${cobroInfo.asignacionesDia.length} apartado(s) planificados`
                   : "";
-              tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt}${planTxt} · Ir al Checklist (${cobroInfo.labelCompleto})`);
+              tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt}${planTxt} · Doble clic para abrir Checklist (${cobroInfo.labelCompleto})`);
+            } else if (tienePagoDeuda) {
+              tooltipParts.push("Día de pago · Doble clic para abrir Checklist de esta quincena");
             }
             tooltipParts.push(...eventosDia.map((e) => e.titulo));
             tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
@@ -1529,7 +1540,8 @@ export default function Calendario({
               <button
                 key={cell.dateStr}
                 type="button"
-                onClick={() => handleClickCeldaDia(cell.dateStr, cobroInfo)}
+                onClick={() => handleClickCeldaDia(cell.dateStr)}
+                onDoubleClick={() => handleDobleClickCeldaDia(cell.dateStr, cobroInfo, tienePagoDeuda)}
                 className={cellClassNames}
                 aria-current={esHoy ? "date" : undefined}
                 aria-pressed={esSeleccionado}
@@ -1610,9 +1622,17 @@ export default function Calendario({
           return (
             <>
               {cobroSeleccionado && (
-                <button
-                  type="button"
-                  onClick={() => onOpenChecklist && onOpenChecklist(cobroSeleccionado.periodo)}
+                <div
+                  role={onOpenChecklist ? "button" : undefined}
+                  tabIndex={onOpenChecklist ? 0 : undefined}
+                  onDoubleClick={() => onOpenChecklist && onOpenChecklist(cobroSeleccionado.periodo)}
+                  onKeyDown={(e) => {
+                    if (onOpenChecklist && e.key === "Enter") {
+                      e.preventDefault();
+                      onOpenChecklist(cobroSeleccionado.periodo);
+                    }
+                  }}
+                  title={onOpenChecklist ? "Doble clic para ver el detalle del Checklist de pagos" : undefined}
                   style={{
                     width: "100%",
                     display: "flex",
@@ -1627,6 +1647,7 @@ export default function Calendario({
                     cursor: onOpenChecklist ? "pointer" : "default",
                     textAlign: "left",
                     color: "var(--ink)",
+                    userSelect: "none",
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -1669,12 +1690,12 @@ export default function Calendario({
                         </div>
                       )}
                       <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-                        Ver Checklist de pagos · <strong>{cobroSeleccionado.labelCompleto}</strong>
+                        Doble clic para ver el detalle del Checklist · <strong>{cobroSeleccionado.labelCompleto}</strong>
                       </div>
                     </div>
                   </div>
                   <ArrowRight size={16} style={{ color: "var(--cal-cobro-color)", flexShrink: 0 }} />
-                </button>
+                </div>
               )}
 
               {eventosDelDiaSeleccionado.length === 0 && !showForm && !cobroSeleccionado ? (

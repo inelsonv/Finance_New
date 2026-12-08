@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Minus, Trash2, Search, X, Image as ImageIcon, Camera, Package, Clock, Sparkles, ShoppingCart, Check, ScanLine, Link as LinkIcon, UtensilsCrossed, Pill, MessageCircle, Send, RotateCcw } from "lucide-react";
+import { Plus, Minus, Trash2, Search, X, Image as ImageIcon, Camera, Package, Clock, Sparkles, ShoppingCart, ScanLine, Link as LinkIcon, UtensilsCrossed, Pill, MessageCircle, Send, RotateCcw } from "lucide-react";
 import {
   addProduct,
   deleteProduct,
@@ -195,6 +195,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   const [configSaving, setConfigSaving] = useState(false);
   const [dismissedSugerencias, setDismissedSugerencias] = useState([]);
   const [agregadoId, setAgregadoId] = useState(null);
+  const [editingPriceId, setEditingPriceId] = useState(null);
   const [showScanner, setShowScanner] = useState(false);
   const [scanBusy, setScanBusy] = useState(false);
   const [scanMsg, setScanMsg] = useState(null);
@@ -219,22 +220,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
     () => (ordenesCompra || []).filter((orden) => orden.estado !== "Completada" && orden.estado !== "Cancelada"),
     [ordenesCompra]
   );
-  const productosEnOrdenesAbiertas = useMemo(() => {
-    const incluidos = new Map();
-    for (const orden of ordenesAbiertas) {
-      for (const item of orden.items || []) {
-        if (!item.productId) continue;
-        const ordenesProducto = incluidos.get(item.productId) || [];
-        ordenesProducto.push({
-          id: orden.id,
-          folio: orden.folio,
-          cantidad: Number(item.cantidad) || 1,
-        });
-        incluidos.set(item.productId, ordenesProducto);
-      }
-    }
-    return incluidos;
-  }, [ordenesAbiertas]);
   const productosMarcados = useMemo(
     () => products.filter((product) => productosSeleccionados.has(product.id)),
     [products, productosSeleccionados]
@@ -258,9 +243,10 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   }, [historialCompras, products, dismissedSugerencias]);
 
   const agregarACompra = async (product) => {
-    await agregarItemABorrador(ordenVigente, { productId: product.id, productName: product.name, precioUnitario: product.price });
+    const ordenDestino = ordenesAbiertas.find((orden) => orden.id === ordenSeleccionadaId) || ordenVigente;
+    await agregarItemABorrador(ordenDestino, { productId: product.id, productName: product.name, precioUnitario: product.price });
     setAgregadoId(product.id);
-    setTimeout(() => setAgregadoId(null), 1500);
+    setTimeout(() => setAgregadoId((prev) => (prev === product.id ? null : prev)), 1300);
   };
 
   const alternarSeleccionProducto = (productId) => {
@@ -616,8 +602,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       {ordenesAbiertas.length === 0 && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "11px 13px", marginBottom: 14, border: "1px solid var(--line)", borderRadius: 10, background: "var(--card)", flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 180 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 3 }}>La selección está desactivada</div>
-            <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Crea una orden de compra para poder marcar productos del catálogo.</div>
+            <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 3 }}>Sin orden de compra abierta</div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Crea una orden de compra o toca + Agregar en cualquier producto para iniciar tu lista.</div>
             {errorSeleccion && <div role="alert" style={{ marginTop: 5, fontSize: 11.5, color: "var(--stamp)" }}>{errorSeleccion}</div>}
           </div>
           <button
@@ -633,15 +619,42 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
 
       {productosMarcados.length > 0 && (
         <div className="despensa-catalogo-seleccion-barra">
-          <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ minWidth: 0, flex: "1 1 200px" }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
-              {productosMarcados.length} producto{productosMarcados.length === 1 ? "" : "s"} seleccionado{productosMarcados.length === 1 ? "" : "s"}
+              {productosMarcados.length} producto{productosMarcados.length === 1 ? "" : "s"} elegido{productosMarcados.length === 1 ? "" : "s"}
             </div>
             <div className="despensa-mono" style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 3 }}>
               Total estimado: ${productosMarcados.reduce((total, product) => total + (Number(product.price) || 0), 0).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
+            <div className="despensa-scroll-x" style={{ display: "flex", gap: 5, marginTop: 6, overflowX: "auto", paddingBottom: 2 }}>
+              {productosMarcados.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => alternarSeleccionProducto(item.id)}
+                  title={`Quitar ${item.name}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "3px 7px",
+                    borderRadius: 6,
+                    border: "1px solid var(--line)",
+                    background: "var(--card)",
+                    color: "var(--ink)",
+                    fontSize: 11,
+                    whiteSpace: "nowrap",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <span style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</span>
+                  <X size={11} style={{ color: "var(--ink-soft)" }} />
+                </button>
+              ))}
+            </div>
           </div>
-            {ordenesAbiertas.length > 1 && (
+          {ordenesAbiertas.length > 1 && (
             <select
               aria-label="Orden de compra abierta"
               value={ordenSeleccionadaId}
@@ -1085,40 +1098,25 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
             : "No hay productos que coincidan con la búsqueda."}
         </div>
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(148px, 1fr))",
-            gap: 12,
-          }}
-        >
+        <div className="despensa-catalogo-grid">
           {filtered.map((p) => {
-            const seleccionado = productosSeleccionados.has(p.id);
-            const ordenesDelProducto = productosEnOrdenesAbiertas.get(p.id) || [];
-            const incluidoEnOrden = ordenesDelProducto.length > 0;
-            const incluidoEnDestino = ordenesDelProducto.some((orden) => orden.id === ordenSeleccionadaId);
-            const unidadesEnOrden = ordenesDelProducto.reduce((total, orden) => total + orden.cantidad, 0);
+            const precioNum = Number(p.price) || 0;
+            const precioTexto = `$${precioNum.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            const editandoPrecio = editingPriceId === p.id;
             return (
             <div
               key={p.id}
               id={`producto-card-${p.id}`}
               data-record-id={p.id}
+              className={`despensa-catalogo-card${configuringId === p.id ? " despensa-catalogo-card--configuring" : ""}`}
               onClick={(event) => {
                 if (!ordenesAbiertas.length || urlPickerId === p.id || event.target.closest("button, input, select, textarea, a")) return;
                 alternarSeleccionProducto(p.id);
               }}
               aria-disabled={!ordenesAbiertas.length}
-              title={ordenesAbiertas.length ? "Haz clic para seleccionar este producto" : "Crea una orden de compra para habilitar la selección"}
+              title={ordenesAbiertas.length ? "Haz clic para elegir este producto para una orden" : "Usa + Agregar o crea una orden de compra"}
               style={{
-                background: configuringId === p.id ? "var(--sage-bg)" : (seleccionado || incluidoEnOrden ? "var(--sage-bg)" : "var(--card)"),
-                border: configuringId === p.id ? "2px solid var(--sage)" : (seleccionado || incluidoEnOrden ? "2px solid var(--sage)" : "1px solid var(--line)"),
-                boxShadow: configuringId === p.id ? "0 0 0 2px var(--sage), 0 4px 12px rgba(0,0,0,0.12)" : (seleccionado || incluidoEnOrden ? "0 0 0 2px var(--sage-bg)" : "none"),
-                borderRadius: 12,
-                overflow: "hidden",
-                display: "flex",
-                flexDirection: "column",
                 cursor: ordenesAbiertas.length ? "pointer" : "default",
-                boxShadow: seleccionado || incluidoEnOrden ? "0 0 0 2px var(--sage-bg)" : "none",
               }}
             >
               <div style={{ position: "relative" }}>
@@ -1133,16 +1131,16 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (p.imageUrl) alternarSeleccionProducto(p.id);
-                    else rowFileRefs.current[p.id]?.click();
+                    if (p.imageUrl && ordenesAbiertas.length) alternarSeleccionProducto(p.id);
+                    else if (!p.imageUrl) rowFileRefs.current[p.id]?.click();
                   }}
-                  title={p.imageUrl ? (ordenesAbiertas.length ? "Seleccionar producto" : "La selección requiere una orden abierta") : "Agregar foto"}
+                  title={p.imageUrl ? (ordenesAbiertas.length ? "Elegir para orden de compra" : "Foto del producto") : "Agregar foto"}
                   style={{
                     width: "100%",
                     aspectRatio: "1 / 1",
                     border: "none",
                     borderBottom: "1px solid var(--line-soft)",
-                backgroundColor: p.imageUrl ? "#ffffff" : "var(--paper)",
+                    backgroundColor: p.imageUrl ? "#ffffff" : "var(--paper)",
                     backgroundImage: p.imageUrl ? `url(${p.imageUrl})` : "none",
                     backgroundSize: "contain",
                     backgroundPosition: "center",
@@ -1157,16 +1155,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                   }}
                 >
                   {!p.imageUrl && <ImageIcon size={26} />}
-                </button>
-                <button
-                  type="button"
-                  aria-label={seleccionado ? `Quitar ${p.name} de la selección` : `Seleccionar ${p.name}`}
-                  aria-pressed={seleccionado}
-                  onClick={(event) => { event.stopPropagation(); alternarSeleccionProducto(p.id); }}
-                  disabled={!ordenesAbiertas.length}
-                  style={{ position: "absolute", top: 6, left: 6, zIndex: 2, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", border: seleccionado ? "1px solid var(--sage)" : "1px solid var(--line)", borderRadius: 8, background: seleccionado ? "var(--sage)" : "var(--paper)", color: seleccionado ? "#fff" : "var(--ink-soft)", boxShadow: "0 1px 6px rgba(0,0,0,0.2)", cursor: ordenesAbiertas.length ? "pointer" : "not-allowed", opacity: ordenesAbiertas.length ? 1 : 0.55 }}
-                >
-                  {seleccionado ? <Check size={16} /> : <span style={{ width: 12, height: 12, border: "1px solid currentColor", borderRadius: 3 }} />}
                 </button>
                 {p.imageUrl && (
                   <button
@@ -1189,7 +1177,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                   style={{
                     position: "absolute",
                     bottom: 6,
-                    left: 6,
+                    left: p.imageUrl ? 34 : 6,
                     width: 24,
                     height: 24,
                     borderRadius: "50%",
@@ -1310,7 +1298,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                 )}
               </div>
 
-              <div style={{ padding: "8px 10px 10px", display: "flex", flexDirection: "column", flex: 1 }}>
+              <div style={{ padding: "9px 10px 10px", display: "flex", flexDirection: "column", flex: 1 }}>
                 <div
                   style={{
                     fontSize: 13,
@@ -1325,101 +1313,100 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                 >
                   {p.name}
                 </div>
-                <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2, marginBottom: incluidoEnOrden || seleccionado ? 5 : 8 }}>
+                <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2, marginBottom: 8 }}>
                   {p.category} · por {p.unit}
                 </div>
-                {(incluidoEnOrden || seleccionado) && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 7 }}>
-                    {incluidoEnOrden && (
-                      <span title={`${unidadesEnOrden} unidad(es) en ${ordenesDelProducto.map((orden) => orden.folio).join(", ")}`} style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "3px 6px", borderRadius: 6, background: "var(--sage)", color: "#fff", fontSize: 9.5, fontWeight: 600 }}>
-                        <Check size={10} /> {incluidoEnDestino ? "En esta orden" : "En otra orden"} · {unidadesEnOrden}
-                      </span>
-                    )}
-                    {seleccionado && (
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "3px 6px", borderRadius: 6, background: "var(--card)", border: "1px solid var(--sage)", color: "var(--sage)", fontSize: 9.5, fontWeight: 600 }}>
-                        Para agregar
-                      </span>
-                    )}
-                  </div>
-                )}
 
-                <div style={{ marginTop: "auto", display: "flex", alignItems: "center", gap: 5 }}>
-                  <div className="despensa-mono" style={{ display: "flex", alignItems: "center", gap: 1, fontSize: 12.5, flex: 1, minWidth: 0 }}>
-                    $
+                {editandoPrecio ? (
+                  <div
+                    className="despensa-catalogo-precio"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="despensa-catalogo-precio-label">$</span>
                     <input
+                      autoFocus
                       type="number"
                       step="0.01"
                       min="0"
-                      defaultValue={Number(p.price || 0).toFixed(2)}
-                      key={p.price}
-                      onBlur={(e) => handlePriceBlur(p.id, e.target.value)}
-                      style={{
-                        width: "100%",
-                        minWidth: 0,
-                        padding: "4px 5px",
-                        border: "1px solid var(--line)",
-                        borderRadius: 6,
-                        fontSize: 12.5,
-                        fontFamily: "IBM Plex Mono, monospace",
-                        textAlign: "right",
+                      inputMode="decimal"
+                      aria-label={`Precio de ${p.name}`}
+                      defaultValue={precioNum.toFixed(2)}
+                      key={`edit-${p.id}-${p.price}`}
+                      onBlur={(e) => {
+                        handlePriceBlur(p.id, e.target.value);
+                        setEditingPriceId(null);
                       }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.currentTarget.blur();
+                        } else if (e.key === "Escape") {
+                          setEditingPriceId(null);
+                        }
+                      }}
+                      className="despensa-mono despensa-catalogo-precio-input"
                     />
                   </div>
+                ) : (
                   <button
-                    onClick={() => openConfig(p)}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingPriceId(p.id);
+                    }}
+                    title="Toca para editar el precio"
+                    aria-label={`Precio de ${p.name}: ${precioTexto}. Toca para editar`}
+                    className="despensa-catalogo-precio"
+                  >
+                    <span className="despensa-catalogo-precio-label">Precio</span>
+                    <span
+                      className={`despensa-mono despensa-catalogo-precio-valor${precioNum <= 0 ? " despensa-catalogo-precio-valor--cero" : ""}`}
+                    >
+                      {precioTexto}
+                    </span>
+                  </button>
+                )}
+
+                <div className="despensa-catalogo-acciones">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleAddToList(p.id);
+                    }}
+                    title="Agregar a orden de compra"
+                    className="despensa-catalogo-btn-add"
+                  >
+                    <Plus size={14} />
+                    <span>{agregadoId === p.id ? "Agregado" : "Agregar"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openConfig(p);
+                    }}
                     title="Seguimiento de inventario"
+                    className="despensa-catalogo-btn-icon"
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 26,
-                      height: 26,
-                      flexShrink: 0,
                       background: p.seguimiento ? "var(--sage-bg)" : "transparent",
                       color: p.seguimiento ? "var(--sage)" : "var(--ink-soft)",
                       border: p.seguimiento ? "none" : "1px solid var(--line)",
-                      borderRadius: 6,
-                      cursor: "pointer",
                     }}
                   >
-                    <Package size={13} />
+                    <Package size={14} />
                   </button>
                   <button
-                    onClick={() => handleAddToList(p.id)}
-                    title="Agregar a orden de compra"
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 26,
-                      height: 26,
-                      flexShrink: 0,
-                      background: agregadoId === p.id ? "var(--sage)" : "var(--sage-bg)",
-                      color: agregadoId === p.id ? "#fff" : "var(--sage)",
-                      border: "none",
-                      borderRadius: 6,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {agregadoId === p.id ? <Check size={14} /> : <Plus size={14} />}
-                  </button>
-                  <button
-                    onClick={async () => {
+                    type="button"
+                    onClick={async (e) => {
+                      e.stopPropagation();
                       if (await confirm("¿Eliminar este producto del catálogo?")) deleteProduct(p.id);
                     }}
                     title="Eliminar producto"
+                    className="despensa-catalogo-btn-icon"
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 26,
-                      height: 26,
-                      flexShrink: 0,
                       background: "transparent",
                       color: "var(--stamp)",
-                      border: "none",
-                      borderRadius: 6,
-                      cursor: "pointer",
+                      border: "1px solid var(--line)",
                     }}
                   >
                     <Trash2 size={14} />
