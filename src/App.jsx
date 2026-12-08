@@ -1560,6 +1560,8 @@ export default function App() {
             categoriasGasto={categoriasGasto}
             presupuesto={presupuestoAnual}
             presupuestoYear={presupuestoYear}
+            contratos={contratos}
+            eventos={eventos}
             diasCobro={diasCobro}
             cuentas={cuentas}
             entidades={entidades}

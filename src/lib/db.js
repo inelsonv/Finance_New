@@ -3187,6 +3187,8 @@ export async function addAsignacionExtraordinaria({
   notas = "",
   aplicadoAPresupuesto = false,
   montoAplicadoCelda = 0,
+  origenEstrategia = false,
+  estrategiaMetodo = null,
 }) {
   const docRef = await addDoc(collection(db, "asignacionesExtraordinarias"), {
     eventoKey: eventoKey || "",
@@ -3213,6 +3215,8 @@ export async function addAsignacionExtraordinaria({
     notas: (notas || "").trim(),
     aplicadoAPresupuesto: Boolean(aplicadoAPresupuesto),
     montoAplicadoCelda: Number(montoAplicadoCelda) || 0,
+    origenEstrategia: Boolean(origenEstrategia),
+    estrategiaMetodo: estrategiaMetodo || null,
     ejecutada: false,
     fechaEjecucion: null,
     movimientoId: null,
@@ -3833,12 +3837,21 @@ export function watchEstrategiaDeudas(onChange, onError) {
   );
 }
 
-export async function activarEstrategiaDeudas(metodo) {
-  await setDoc(doc(db, "config", "estrategiaDeudas"), { activo: true, metodo });
+export async function activarEstrategiaDeudas(metodo, extra = {}) {
+  await setDoc(doc(db, "config", "estrategiaDeudas"), {
+    activo: true,
+    metodo,
+    fechaActivacion: new Date().toISOString(),
+    ...extra,
+  });
 }
 
 export async function desactivarEstrategiaDeudas() {
-  await setDoc(doc(db, "config", "estrategiaDeudas"), { activo: false }, { merge: true });
+  await setDoc(
+    doc(db, "config", "estrategiaDeudas"),
+    { activo: false, distribucionAplicada: null },
+    { merge: true }
+  );
 }
 
 // "Pago rápido" — activa destinar todo el excedente disponible (después de

@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import {
   Snowflake,
   Mountain,
@@ -19,6 +19,9 @@ import {
   ExternalLink,
   Gift,
   ArrowRight,
+  Lock,
+  Layers,
+  RotateCcw,
 } from "lucide-react";
 import {
   activarEstrategiaDeudas,
@@ -30,13 +33,23 @@ import {
   updatePrestamoEstado,
   updateTarjeta,
   marcarConsumosComoPagados,
+  setTarjetaPresupuestoCelda,
+  quitarTarjetaPresupuestoCelda,
+  setPrestamoPresupuestoCelda,
+  quitarPrestamoPresupuestoCelda,
+  addAsignacionExtraordinaria,
+  deleteAsignacionExtraordinaria,
 } from "../lib/db";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
-import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
-import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { evaluarCuentasParaPago, calcularSaldosCuentas, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { construirEventosExtraordinariosAnual } from "../lib/presupuestoIngreso";
+import {
+  ordenarDeudasPorMetodo,
+  seleccionarQuincenaPorDefecto,
+  calcularDistribucionEstrategia,
+  etiquetaQuincena,
+} from "../lib/estrategiaDistribucion";
 import { ModalSegmentadorExtraordinario } from "./SegmentadorExtraordinario";
 
 function formatMoney(n) {
@@ -75,12 +88,16 @@ export default function EstrategiaDeudas({
   categoriasGasto,
   presupuesto,
   presupuestoYear,
+  contratos = [],
+  eventos = [],
   diasCobro,
   cuentas = [],
   entidades = [],
   onOpenDeuda,
 }) {
   const [metodo, setMetodo] = useState(() => (estrategiaDeudas?.activo ? estrategiaDeudas.metodo : "bola"));
+  const metodoTocadoRef = useRef(false);
+  const periodoTocadoRef = useRef(false);
   const [pagoRapido, setPagoRapido] = useState({});
 
   const irAModuloDeuda = (deuda) => {
@@ -96,8 +113,41 @@ export default function EstrategiaDeudas({
     const unsub = watchPagoRapido(setPagoRapido, () => setPagoRapido({}));
     return () => unsub && unsub();
   }, []);
+
+  useEffect(() => {
+    if (!metodoTocadoRef.current && estrategiaDeudas?.activo && estrategiaDeudas?.metodo) {
+      setMetodo(estrategiaDeudas.metodo);
+    }
+  }, [estrategiaDeudas?.activo, estrategiaDeudas?.metodo]);
+
   const [activando, setActivando] = useState(false);
-  const [periodoSeleccionado, setPeriodoSeleccionado] = useState(() => periodoActualConfigurado(diasCobro));
+  const [periodoSeleccionado, setPeriodoSeleccionado] = useState(() =>
+    seleccionarQuincenaPorDefecto({
+      fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      diasCobro,
+      estrategiaDeudas,
+    })
+  );
+
+  useEffect(() => {
+    if (periodoTocadoRef.current) return;
+    const sugerido = seleccionarQuincenaPorDefecto({
+      fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      diasCobro,
+      estrategiaDeudas,
+    });
+    if (sugerido) {
+      setPeriodoSeleccionado((prev) =>
+        prev.year === sugerido.year && prev.month === sugerido.month && prev.quincena === sugerido.quincena
+          ? prev
+          : sugerido
+      );
+    }
+  }, [fuentesIngreso, ingresosPuntuales, vacaciones, diasCobro, estrategiaDeudas]);
 
   // Estados para el flujo de pago de deudas desde este módulo
   const [modalPagoAbierto, setModalPagoAbierto] = useState(false);
@@ -117,103 +167,290 @@ export default function EstrategiaDeudas({
   const [presetFuturo, setPresetFuturo] = useState(null);
   const [eventoFuturoFocus, setEventoFuturoFocus] = useState(null);
 
-  const estaActivaEsteMetodo = estrategiaDeudas?.activo && estrategiaDeudas.metodo === metodo;
+  const estrategiaActivaMetodo = estrategiaDeudas?.activo ? estrategiaDeudas.metodo : null;
+  const estaActivaEsteMetodo = Boolean(estrategiaActivaMetodo && estrategiaActivaMetodo === metodo);
+  const otraEstrategiaActiva = Boolean(estrategiaActivaMetodo && estrategiaActivaMetodo !== metodo);
+  const nombreEstrategia = (m) => (m === "bola" ? "Bola de nieve" : "Avalancha");
+
+  const deudas = useMemo(() => {
+    const ordenadas = ordenarDeudasPorMetodo({
+      prestamos,
+      tarjetas,
+      movimientos,
+      tipoCambio,
+      metodo,
+    });
+    return ordenadas.map((d) => ({
+      ...d,
+      icon: d.tipo === "prestamo" ? Landmark : CreditCard,
+    }));
+  }, [prestamos, tarjetas, movimientos, metodo, tipoCambio]);
+
+  const distribucionPreview = useMemo(
+    () =>
+      calcularDistribucionEstrategia({
+        metodo,
+        year: periodoSeleccionado.year,
+        month: periodoSeleccionado.month,
+        quincena: periodoSeleccionado.quincena,
+        prestamos,
+        tarjetas,
+        movimientos,
+        tipoCambio,
+        fuentesIngreso,
+        ingresosPuntuales,
+        vacaciones,
+        categoriasGasto,
+        presupuesto,
+        contratos,
+        eventos,
+        diasCobro,
+        asignacionesExtraordinarias,
+        estrategiaDeudas,
+      }),
+    [
+      metodo,
+      periodoSeleccionado.year,
+      periodoSeleccionado.month,
+      periodoSeleccionado.quincena,
+      prestamos,
+      tarjetas,
+      movimientos,
+      tipoCambio,
+      fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      categoriasGasto,
+      presupuesto,
+      contratos,
+      eventos,
+      diasCobro,
+      asignacionesExtraordinarias,
+      estrategiaDeudas,
+    ]
+  );
+
+  const revertirDistribucionActual = async () => {
+    const distrib = estrategiaDeudas?.distribucionAplicada;
+    if (distrib && Array.isArray(distrib.celdas)) {
+      for (const celda of distrib.celdas) {
+        if (!celda?.id) continue;
+        try {
+          if (celda.tipo === "tarjeta") {
+            const mon = celda.moneda === "USD" ? "USD" : "RD";
+            if (celda.teniaOverridePrevio) {
+              await setTarjetaPresupuestoCelda(
+                celda.id,
+                distrib.year,
+                distrib.month,
+                distrib.quincena,
+                mon,
+                celda.valorOverridePrevio
+              );
+            } else {
+              await quitarTarjetaPresupuestoCelda(
+                celda.id,
+                distrib.year,
+                distrib.month,
+                distrib.quincena,
+                mon
+              );
+            }
+          } else if (celda.tipo === "prestamo") {
+            if (celda.teniaOverridePrevio) {
+              await setPrestamoPresupuestoCelda(
+                celda.id,
+                distrib.year,
+                distrib.month,
+                distrib.quincena,
+                celda.valorOverridePrevio
+              );
+            } else {
+              await quitarPrestamoPresupuestoCelda(
+                celda.id,
+                distrib.year,
+                distrib.month,
+                distrib.quincena
+              );
+            }
+          }
+        } catch (err) {
+          console.warn("No se pudo revertir celda de presupuesto:", err);
+        }
+      }
+    }
+
+    const idsAEliminar = new Set([
+      ...(Array.isArray(distrib?.asignacionIds) ? distrib.asignacionIds : []),
+      ...(asignacionesExtraordinarias || [])
+        .filter((a) => a && a.origenEstrategia && !a.ejecutada)
+        .map((a) => a.id),
+    ]);
+    for (const idAsig of idsAEliminar) {
+      if (!idAsig) continue;
+      await deleteAsignacionExtraordinaria(idAsig).catch(() => {});
+    }
+  };
+
+  const aplicarDistribucionYActivar = async () => {
+    const plan = distribucionPreview;
+    const celdasSnapshot = [];
+    const asignacionIds = [];
+    const ev = plan.eventoQuincena;
+
+    for (const item of plan.modificaciones) {
+      const d = item.deuda;
+      if (item.tipo === "tarjeta") {
+        await setTarjetaPresupuestoCelda(
+          item.targetId,
+          plan.year,
+          plan.month,
+          plan.quincena,
+          item.monedaCelda || "RD",
+          item.montoFinalCelda
+        );
+      } else if (item.tipo === "prestamo") {
+        await setPrestamoPresupuestoCelda(
+          item.targetId,
+          plan.year,
+          plan.month,
+          plan.quincena,
+          item.montoFinalCelda
+        );
+      }
+
+      celdasSnapshot.push({
+        tipo: item.tipo,
+        id: item.targetId,
+        moneda: item.monedaCelda || null,
+        nombre: d.nombre,
+        teniaOverridePrevio: Boolean(item.teniaOverridePrevio),
+        valorOverridePrevio: item.teniaOverridePrevio ? Number(item.valorOverridePrevio) || 0 : null,
+        montoBase: item.base,
+        extraAsignado: item.extra,
+        montoFinalCelda: item.montoFinalCelda,
+        quedaSaldada: Boolean(item.quedaSaldada),
+      });
+
+      if (ev && item.extra > 0.009) {
+        const esUSD = Boolean(d.esUSD);
+        const factor = plan.factorCambio || 60.3;
+        const montoOriginal = esUSD
+          ? Math.round((item.extra / factor) * 100) / 100
+          : item.extra;
+        const asigRef = await addAsignacionExtraordinaria({
+          eventoKey: ev.eventoKey,
+          eventoTitulo: ev.titulo,
+          eventoTipo: ev.tipo,
+          year: plan.year,
+          fechaEvento: ev.fecha,
+          fechaEtiqueta: ev.fechaEtiqueta,
+          quincena: plan.qKey,
+          periodoKey: ev.periodoKey,
+          categoriaSegmento: "deuda",
+          destinoTipo: item.tipo,
+          destinoId: item.targetId,
+          destinoNombre: d.nombre,
+          entidadId: d.tarjetaObj?.entidadId || d.prestamoObj?.entidadId || null,
+          entidadName: d.subtitulo || "",
+          moneda: esUSD ? "USD" : "DOP",
+          montoOriginal,
+          tasaCambioUsada: esUSD ? factor : null,
+          montoDOP: item.extra,
+          notas: `Distribución automática (${nombreEstrategia(metodo)})${item.quedaSaldada ? " · Liquidación" : ""}`,
+          aplicadoAPresupuesto: true,
+          montoAplicadoCelda: item.extra,
+          origenEstrategia: true,
+          estrategiaMetodo: metodo,
+        });
+        if (asigRef?.id) asignacionIds.push(asigRef.id);
+      }
+    }
+
+    const distribucionAplicada = {
+      year: plan.year,
+      month: plan.month,
+      quincena: plan.quincena,
+      qKey: plan.qKey,
+      quincenaLabel: plan.quincenaLabel,
+      ingresoEsperado: plan.ingresoEsperado,
+      gastosNoDeuda: plan.gastosNoDeuda,
+      excedenteDistribuido: plan.totalExtraAsignado,
+      celdas: celdasSnapshot,
+      asignacionIds,
+      fechaDistribucion: new Date().toISOString(),
+    };
+
+    await activarEstrategiaDeudas(metodo, { distribucionAplicada });
+    return distribucionAplicada;
+  };
 
   const handleActivar = async () => {
+    if (otraEstrategiaActiva || activando) return;
     setActivando(true);
     try {
-      await activarEstrategiaDeudas(metodo);
+      const dist = await aplicarDistribucionYActivar();
+      const resumenCeldas = dist.celdas
+        .map((c) => `${c.nombre}: ${formatMoney(c.montoFinalCelda)}${c.quedaSaldada ? " (saldada)" : ""}`)
+        .join(" · ");
+      setAlertaExito({
+        titulo: `Estrategia ${nombreEstrategia(metodo)} activada`,
+        detalle:
+          dist.celdas.length > 0
+            ? `Se asignó automáticamente al presupuesto de ${dist.quincenaLabel}: ${resumenCeldas}.`
+            : `Estrategia activada para ${dist.quincenaLabel}. No había excedente adicional libre para reasignar.`,
+      });
+    } catch (err) {
+      console.error("Error al activar estrategia de deudas:", err);
+    } finally {
+      setActivando(false);
+    }
+  };
+
+  const handleReaplicarQuincena = async () => {
+    if (!estaActivaEsteMetodo || activando) return;
+    setActivando(true);
+    try {
+      await revertirDistribucionActual();
+      const dist = await aplicarDistribucionYActivar();
+      const resumenCeldas = dist.celdas
+        .map((c) => `${c.nombre}: ${formatMoney(c.montoFinalCelda)}`)
+        .join(" · ");
+      setAlertaExito({
+        titulo: `Distribución actualizada en ${dist.quincenaLabel}`,
+        detalle:
+          dist.celdas.length > 0
+            ? `Se reasignó el presupuesto según ${nombreEstrategia(metodo)}: ${resumenCeldas}.`
+            : `No había excedente adicional libre para reasignar en ${dist.quincenaLabel}.`,
+      });
+    } catch (err) {
+      console.error("Error al reaplicar distribución:", err);
     } finally {
       setActivando(false);
     }
   };
 
   const handleDesactivar = async () => {
+    if (activando) return;
     setActivando(true);
+    const metodoPrevio = estrategiaActivaMetodo || metodo;
+    const quincenaPrevia = estrategiaDeudas?.distribucionAplicada?.quincenaLabel;
+    const teniaCeldas = (estrategiaDeudas?.distribucionAplicada?.celdas || []).length > 0;
     try {
+      await revertirDistribucionActual();
       await desactivarEstrategiaDeudas();
+      setAlertaExito({
+        titulo: `Estrategia ${nombreEstrategia(metodoPrevio)} desactivada`,
+        detalle: teniaCeldas
+          ? `Se revirtió la asignación automática en el presupuesto (${quincenaPrevia || "quincena aplicada"}) y ya puedes activar otra estrategia si deseas.`
+          : "Ya puedes activar otra estrategia cuando lo necesites.",
+      });
+    } catch (err) {
+      console.error("Error al desactivar estrategia de deudas:", err);
     } finally {
       setActivando(false);
     }
   };
-
-  const pagadoPorPrestamo = useMemo(() => {
-    const map = {};
-    for (const m of movimientos) {
-      if (m.category !== "Pago de préstamo" || !m.prestamoId) continue;
-      map[m.prestamoId] = (map[m.prestamoId] || 0) + (Number(m.amount) || 0);
-    }
-    return map;
-  }, [movimientos]);
-
-  const deudas = useMemo(() => {
-    const list = [];
-
-    for (const p of prestamos) {
-      if (p.estado !== "Activo" && p.estado !== "En mora") continue;
-      const pagado = pagadoPorPrestamo[p.id] || 0;
-      const saldo = calcularSaldoPendientePrestamo(p, pagado);
-      if (saldo <= 0) continue;
-      list.push({
-        id: `p-${p.id}`,
-        tipo: "prestamo",
-        prestamoId: p.id,
-        prestamoObj: p,
-        nombre: `Préstamo ${p.numero}`,
-        subtitulo: p.entidadName || "Sin entidad",
-        saldo,
-        tasaInteres: p.tasaInteres ?? null,
-        cuotaMinima: p.cuota ?? null,
-        icon: Landmark,
-      });
-    }
-
-    for (const t of tarjetas) {
-      if (t.estado !== "Activa" || (t.tipoTarjeta || "Crédito") !== "Crédito") continue;
-      if (t.saldoActual != null && t.saldoActual > 0) {
-        list.push({
-          id: `t-${t.id}`,
-          tipo: "tarjeta",
-          tarjetaId: t.id,
-          tarjetaObj: t,
-          nombre: t.nombre,
-          subtitulo: t.entidadName || "Sin entidad",
-          saldo: t.saldoActual,
-          tasaInteres: t.tasaInteres ?? null,
-          cuotaMinima: t.pagoMinimo ?? null,
-          icon: CreditCard,
-        });
-      }
-      // Si la tarjeta también maneja saldo en dólares, se agrega como una
-      // deuda aparte — convertida a RD$ (con la tasa de cambio actual) solo
-      // para poder ordenarla junto a las demás, pero el pago mínimo se
-      // muestra en su moneda original.
-      if (t.saldoActualUSD != null && t.saldoActualUSD > 0) {
-        const saldoEnRDS = tipoCambio ? t.saldoActualUSD * tipoCambio : t.saldoActualUSD;
-        list.push({
-          id: `t-${t.id}-usd`,
-          tipo: "tarjeta",
-          tarjetaId: t.id,
-          tarjetaObj: t,
-          nombre: `${t.nombre} (USD)`,
-          subtitulo: t.entidadName || "Sin entidad",
-          saldo: saldoEnRDS,
-          saldoOriginalUSD: t.saldoActualUSD,
-          tasaInteres: t.tasaInteres ?? null,
-          cuotaMinima: t.pagoMinimoUSD ?? null,
-          esUSD: true,
-          icon: CreditCard,
-        });
-      }
-    }
-
-    const ordenadas =
-      metodo === "bola"
-        ? [...list].sort((a, b) => a.saldo - b.saldo)
-        : [...list].sort((a, b) => (b.tasaInteres ?? -1) - (a.tasaInteres ?? -1));
-
-    return ordenadas;
-  }, [prestamos, tarjetas, pagadoPorPrestamo, metodo, tipoCambio]);
 
   // Manejo de apertura y cambio de deuda para pagar
   const abrirModalPago = (d) => {
@@ -474,39 +711,20 @@ export default function EstrategiaDeudas({
     return tasas.length > 0 ? Math.max(...tasas) : null;
   }, [deudas]);
 
-  // Cuánto dinero "extra" queda disponible esta quincena, después de tu
-  // ingreso esperado menos todo lo presupuestado (gastos fijos/variables +
-  // cuotas de préstamo) y los pagos mínimos de tarjeta — esa es la parte que
-  // se sugiere destinar a tu deuda prioritaria.
   const disponibleExtra = useMemo(() => {
-    if (!fuentesIngreso || !categoriasGasto || !presupuesto) return null;
-    const periodo = periodoSeleccionado;
-    const ingreso = ingresoMensualNeto(fuentesIngreso) / 2;
-    const resumen = calcularResumenQuincena({
-      year: periodo.year,
-      month: periodo.month,
-      quincena: periodo.quincena,
-      presupuesto,
-      categoriasGasto,
-      prestamos,
-      movimientos,
-      diasCobro,
-    });
-
-    let minimoTarjetas = 0;
-    for (const t of tarjetas || []) {
-      if (t.estado !== "Activa" || !t.fechaPago) continue;
-      const diasEnMes = new Date(periodo.year, periodo.month, 0).getDate();
-      const diaPago = Math.min(Number(t.fechaPago), diasEnMes);
-      const q = diaPago >= 15 ? "Q2" : "Q1";
-      if (q !== periodo.quincena) continue;
-      if (t.saldoActual > 0 && t.pagoMinimo) minimoTarjetas += Number(t.pagoMinimo) || 0;
-      if (t.saldoActualUSD > 0 && t.pagoMinimoUSD) minimoTarjetas += (Number(t.pagoMinimoUSD) || 0) * (tipoCambio || 1);
-    }
-
-    const extra = ingreso - resumen.presupuestado - minimoTarjetas;
-    return { ingreso, presupuestado: resumen.presupuestado, minimoTarjetas, extra, periodo };
-  }, [fuentesIngreso, categoriasGasto, presupuesto, prestamos, tarjetas, movimientos, diasCobro, tipoCambio, periodoSeleccionado]);
+    if (!distribucionPreview) return null;
+    return {
+      ingreso: distribucionPreview.ingresoEsperado,
+      presupuestado: distribucionPreview.gastosNoDeuda + distribucionPreview.sumaBasesDeudas,
+      minimoTarjetas: 0,
+      extra: distribucionPreview.excedenteDisponible,
+      periodo: {
+        year: distribucionPreview.year,
+        month: distribucionPreview.month,
+        quincena: distribucionPreview.quincena,
+      },
+    };
+  }, [distribucionPreview]);
 
   // Proyección de "Pago rápido": cuánto se tardaría en saldar la deuda
   // prioritaria a ritmo normal (solo la cuota mínima) vs. destinándole
@@ -797,7 +1015,10 @@ export default function EstrategiaDeudas({
 
           <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
             <button
-              onClick={() => setMetodo("bola")}
+              onClick={() => {
+                metodoTocadoRef.current = true;
+                setMetodo("bola");
+              }}
               style={{
                 flex: 1,
                 display: "flex",
@@ -808,16 +1029,33 @@ export default function EstrategiaDeudas({
                 fontSize: 13,
                 fontWeight: 500,
                 borderRadius: 8,
-                border: "1px solid var(--line)",
+                border: metodo === "bola" ? "1.5px solid var(--sage)" : "1px solid var(--line)",
                 background: metodo === "bola" ? "var(--sage-bg)" : "var(--card)",
                 color: metodo === "bola" ? "var(--sage)" : "var(--ink-soft)",
                 cursor: "pointer",
               }}
             >
               <Snowflake size={14} /> Bola de nieve
+              {estrategiaActivaMetodo === "bola" && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: "1px 6px",
+                    borderRadius: 10,
+                    background: "var(--sage)",
+                    color: "#fff",
+                  }}
+                >
+                  Activa
+                </span>
+              )}
             </button>
             <button
-              onClick={() => setMetodo("avalancha")}
+              onClick={() => {
+                metodoTocadoRef.current = true;
+                setMetodo("avalancha");
+              }}
               style={{
                 flex: 1,
                 display: "flex",
@@ -828,57 +1066,150 @@ export default function EstrategiaDeudas({
                 fontSize: 13,
                 fontWeight: 500,
                 borderRadius: 8,
-                border: "1px solid var(--line)",
+                border: metodo === "avalancha" ? "1.5px solid var(--sage)" : "1px solid var(--line)",
                 background: metodo === "avalancha" ? "var(--sage-bg)" : "var(--card)",
                 color: metodo === "avalancha" ? "var(--sage)" : "var(--ink-soft)",
                 cursor: "pointer",
               }}
             >
               <Mountain size={14} /> Avalancha
+              {estrategiaActivaMetodo === "avalancha" && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: "1px 6px",
+                    borderRadius: 10,
+                    background: "var(--sage)",
+                    color: "#fff",
+                  }}
+                >
+                  Activa
+                </span>
+              )}
             </button>
           </div>
 
-          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 16, lineHeight: 1.5, display: "flex", gap: 6 }}>
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 14, lineHeight: 1.5, display: "flex", gap: 6 }}>
             <Info size={13} style={{ flexShrink: 0, marginTop: 1 }} />
             {metodo === "bola"
               ? "Bola de nieve: ordena tus deudas de menor a mayor saldo. Paga el mínimo en todas, y todo el dinero extra que puedas destínalo a la más pequeña hasta liquidarla; luego sigue con la siguiente. Genera avances rápidos y motivación."
-              : "Avalancha: ordena tus deudas de mayor a menor tasa de interés. Paga el mínimo en todas, y el dinero extra destínalo a la de tasa más alta primero. Matemáticamente es la que menos intereses totales termina pagando."}
+              : "Avalancha: ordena tus deudas de mayor a menor tasa de interés (priorizando tarjetas de crédito). Paga el mínimo en todas, y el dinero extra destínalo a la de tasa más alta primero. Matemáticamente es la que menos intereses totales termina pagando."}
           </div>
 
-          <div style={{ marginBottom: 16 }}>
-            {estaActivaEsteMetodo ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "var(--sage-bg)", color: "var(--sage)", borderRadius: 8 }}>
-                  <Check size={13} /> Estrategia activa
+          {/* Control de activación única + distribución automática en el presupuesto */}
+          <div
+            style={{
+              background: "var(--card)",
+              border: otraEstrategiaActiva
+                ? "1px solid var(--amber)"
+                : estaActivaEsteMetodo
+                ? "1.5px solid var(--sage)"
+                : "1px solid var(--line)",
+              borderRadius: 12,
+              padding: "14px 16px",
+              marginBottom: 16,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Layers size={15} style={{ color: otraEstrategiaActiva ? "var(--amber)" : "var(--sage)" }} />
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
+                    Activación y distribución en presupuesto ({nombreEstrategia(metodo)})
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                    Solo se permite 1 estrategia activa a la vez. Al activarla, el abono prioritario se asigna a la quincena elegida.
+                  </div>
+                </div>
+              </div>
+
+              {distribucionPreview?.infoQ &&
+                ((distribucionPreview.infoQ.regalia || 0) > 0 ||
+                  (distribucionPreview.infoQ.bonificacion || 0) > 0) && (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: "3px 9px",
+                      borderRadius: 8,
+                      background: "var(--sage-bg)",
+                      color: "var(--sage)",
+                      border: "1px solid var(--sage)",
+                    }}
+                  >
+                    <Gift size={12} />
+                    {(distribucionPreview.infoQ.regalia || 0) > 0
+                      ? "Incluye Doble Sueldo (cobro 15 dic)"
+                      : "Incluye Bonificación"}
+                  </span>
+                )}
+            </div>
+
+            {otraEstrategiaActiva && (
+              <div
+                style={{
+                  background: "var(--amber-bg)",
+                  border: "1px solid var(--amber)",
+                  borderRadius: 9,
+                  padding: "10px 12px",
+                  marginBottom: 12,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--ink)" }}>
+                  <Lock size={15} style={{ color: "var(--amber)", flexShrink: 0 }} />
+                  <span>
+                    Ya tienes activa la estrategia <strong>{nombreEstrategia(estrategiaActivaMetodo)}</strong>
+                    {estrategiaDeudas?.distribucionAplicada?.quincenaLabel
+                      ? ` (${estrategiaDeudas.distribucionAplicada.quincenaLabel})`
+                      : ""}
+                    . Desactívala primero para poder activar <strong>{nombreEstrategia(metodo)}</strong>.
+                  </span>
                 </div>
                 <button
+                  type="button"
                   onClick={handleDesactivar}
                   disabled={activando}
-                  style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 12px", fontSize: 11.5, background: "transparent", border: "1px solid var(--line)", borderRadius: 8, color: "var(--ink-soft)", cursor: "pointer" }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "6px 12px",
+                    borderRadius: 7,
+                    border: "1px solid var(--amber)",
+                    background: "var(--card)",
+                    color: "var(--ink)",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: activando ? "not-allowed" : "pointer",
+                  }}
                 >
-                  <Power size={12} /> Desactivar
+                  <RotateCcw size={12} />
+                  {activando ? "Revirtiendo…" : `Desactivar ${nombreEstrategia(estrategiaActivaMetodo)}`}
                 </button>
               </div>
-            ) : (
-              <button
-                onClick={handleActivar}
-                disabled={activando}
-                style={{ padding: "8px 16px", fontSize: 12.5, fontWeight: 600, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer" }}
-              >
-                {activando ? "Activando…" : `Activar esta estrategia`}
-              </button>
             )}
-            <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 6 }}>
-              Al activarla, recibirás una notificación si tu deuda prioritaria según este plan queda atrasada.
-            </div>
-          </div>
 
-          {disponibleExtra && (
-            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+            {/* Selector de quincena destino para cálculo y distribución */}
+            <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-soft)" }}>
+                Quincena destino en presupuesto:
+              </span>
               <select
                 value={periodoSeleccionado.month}
-                onChange={(e) => setPeriodoSeleccionado({ ...periodoSeleccionado, month: Number(e.target.value) })}
-                style={{ padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12, background: "var(--card)" }}
+                onChange={(e) => {
+                  periodoTocadoRef.current = true;
+                  setPeriodoSeleccionado({ ...periodoSeleccionado, month: Number(e.target.value) });
+                }}
+                style={{ padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12, background: "var(--paper)" }}
               >
                 {["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"].map(
                   (nombre, i) => (
@@ -889,19 +1220,196 @@ export default function EstrategiaDeudas({
               <input
                 type="number"
                 value={periodoSeleccionado.year}
-                onChange={(e) => setPeriodoSeleccionado({ ...periodoSeleccionado, year: Number(e.target.value) || periodoSeleccionado.year })}
-                style={{ width: 80, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12 }}
+                onChange={(e) => {
+                  periodoTocadoRef.current = true;
+                  setPeriodoSeleccionado({ ...periodoSeleccionado, year: Number(e.target.value) || periodoSeleccionado.year });
+                }}
+                style={{ width: 76, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12, background: "var(--paper)" }}
               />
               <select
                 value={periodoSeleccionado.quincena}
-                onChange={(e) => setPeriodoSeleccionado({ ...periodoSeleccionado, quincena: e.target.value })}
-                style={{ padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12, background: "var(--card)" }}
+                onChange={(e) => {
+                  periodoTocadoRef.current = true;
+                  setPeriodoSeleccionado({ ...periodoSeleccionado, quincena: e.target.value });
+                }}
+                style={{ padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12, background: "var(--paper)" }}
               >
                 <option value="Q1">1ra quincena</option>
                 <option value="Q2">2da quincena</option>
               </select>
             </div>
-          )}
+
+            {/* Vista previa de la distribución en el presupuesto */}
+            {distribucionPreview && (
+              <div
+                style={{
+                  background: "var(--paper)",
+                  border: "1px solid var(--line-soft)",
+                  borderRadius: 9,
+                  padding: "10px 12px",
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 11.5, marginBottom: distribucionPreview.modificaciones.length > 0 ? 8 : 0 }}>
+                  <div>
+                    <span style={{ color: "var(--ink-soft)" }}>Ingreso quincena: </span>
+                    <strong className="despensa-mono">{formatMoney(distribucionPreview.ingresoEsperado)}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--ink-soft)" }}>Compromisos base: </span>
+                    <strong className="despensa-mono">{formatMoney(distribucionPreview.gastosNoDeuda + distribucionPreview.sumaBasesDeudas)}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--ink-soft)" }}>Excedente para deudas: </span>
+                    <strong className="despensa-mono" style={{ color: distribucionPreview.excedenteDisponible > 0 ? "var(--sage)" : "var(--ink)" }}>
+                      {formatMoney(distribucionPreview.excedenteDisponible)}
+                    </strong>
+                  </div>
+                </div>
+
+                {distribucionPreview.modificaciones.length > 0 ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-soft)" }}>
+                      {estaActivaEsteMetodo
+                        ? `Distribución en ${distribucionPreview.quincenaLabel}:`
+                        : `Al activar ${nombreEstrategia(metodo)} se asignará en ${distribucionPreview.quincenaLabel}:`}
+                    </div>
+                    {distribucionPreview.modificaciones.map((item, idx) => (
+                      <div
+                        key={item.deuda.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          fontSize: 12,
+                          padding: "5px 8px",
+                          borderRadius: 6,
+                          background: "var(--card)",
+                          border: "1px solid var(--line-soft)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 700, color: idx === 0 ? "var(--amber)" : "var(--ink)" }}>
+                            #{idx + 1} {item.deuda.nombre}
+                          </span>
+                          {item.quedaSaldada ? (
+                            <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--sage)", background: "var(--sage-bg)", padding: "1px 6px", borderRadius: 6 }}>
+                              Queda saldada
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: 10.5, color: "var(--blue)" }}>
+                              Abona {item.porcentajeSaldo}%
+                            </span>
+                          )}
+                        </div>
+                        <div className="despensa-mono" style={{ fontSize: 12 }}>
+                          <span style={{ color: "var(--ink-soft)" }}>
+                            {item.base > 0 ? `Base ${formatMoney(item.base)} + ` : ""}
+                            Extra {formatMoney(item.extra)} →{" "}
+                          </span>
+                          <strong style={{ color: "var(--sage)" }}>{formatMoney(item.montoFinalCelda)}</strong>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+                    No hay excedente libre adicional en {distribucionPreview.quincenaLabel} para incrementar celdas de deuda (se mantienen los mínimos configurados).
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              {estaActivaEsteMetodo ? (
+                <>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "var(--sage-bg)", color: "var(--sage)", borderRadius: 8 }}>
+                    <Check size={13} /> Estrategia activa
+                    {estrategiaDeudas?.distribucionAplicada?.quincenaLabel
+                      ? ` · ${estrategiaDeudas.distribucionAplicada.quincenaLabel}`
+                      : ""}
+                  </div>
+                  {(estrategiaDeudas?.distribucionAplicada?.year !== periodoSeleccionado.year ||
+                    estrategiaDeudas?.distribucionAplicada?.month !== periodoSeleccionado.month ||
+                    estrategiaDeudas?.distribucionAplicada?.quincena !== periodoSeleccionado.quincena) && (
+                    <button
+                      type="button"
+                      onClick={handleReaplicarQuincena}
+                      disabled={activando}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "7px 12px",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: "var(--amber)",
+                        color: "#18181b",
+                        border: "none",
+                        borderRadius: 8,
+                        cursor: activando ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      <Layers size={13} />
+                      {activando ? "Aplicando…" : `Mover distribución a ${etiquetaQuincena(periodoSeleccionado.year, periodoSeleccionado.month, periodoSeleccionado.quincena)}`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleDesactivar}
+                    disabled={activando}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "7px 12px",
+                      fontSize: 11.5,
+                      background: "transparent",
+                      border: "1px solid var(--line)",
+                      borderRadius: 8,
+                      color: "var(--ink-soft)",
+                      cursor: activando ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <Power size={12} />
+                    {activando ? "Revirtiendo…" : "Desactivar y revertir"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleActivar}
+                  disabled={activando || otraEstrategiaActiva}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "8px 16px",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    background: otraEstrategiaActiva ? "var(--line)" : "var(--sage)",
+                    color: otraEstrategiaActiva ? "var(--ink-soft)" : "#fff",
+                    border: "none",
+                    borderRadius: 8,
+                    cursor: activando || otraEstrategiaActiva ? "not-allowed" : "pointer",
+                    opacity: otraEstrategiaActiva ? 0.7 : 1,
+                  }}
+                >
+                  {otraEstrategiaActiva && <Lock size={13} />}
+                  {activando
+                    ? "Activando y distribuyendo…"
+                    : otraEstrategiaActiva
+                    ? "Desactiva la estrategia actual para activar esta"
+                    : "Activar esta estrategia y asignar al presupuesto"}
+                </button>
+              )}
+            </div>
+            <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 6 }}>
+              Al activarla, se asigna el excedente en el orden de esta estrategia al presupuesto de la quincena seleccionada y recibirás aviso si tu deuda prioritaria queda atrasada.
+            </div>
+          </div>
 
           {disponibleExtra && (
             <div
@@ -1328,6 +1836,14 @@ export default function EstrategiaDeudas({
               const esMayorInteres = mayorTasaInteres != null && d.tasaInteres === mayorTasaInteres && d.tasaInteres > 0;
               const destinoModuloLabel = d.tipo === "prestamo" ? "Préstamos" : "Tarjetas";
               const plan = planPorDeuda[d.id];
+              const celdaDistribuida =
+                estrategiaDeudas?.activo && Array.isArray(estrategiaDeudas?.distribucionAplicada?.celdas)
+                  ? estrategiaDeudas.distribucionAplicada.celdas.find((c) => {
+                      const targetId = d.tipo === "tarjeta" ? d.tarjetaId : d.prestamoId;
+                      const moneda = d.tipo === "tarjeta" ? (d.esUSD ? "USD" : "RD") : null;
+                      return c.tipo === d.tipo && c.id === targetId && (c.moneda || null) === moneda;
+                    })
+                  : null;
               const esSiguienteFoco =
                 !plan?.seraSaldada &&
                 resumenPlanFuturo.deudasSaldadas.length > 0 &&
@@ -1423,6 +1939,26 @@ export default function EstrategiaDeudas({
                           style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--amber-bg)", color: "var(--amber)" }}
                         >
                           Siguiente foco tras liquidaciones
+                        </span>
+                      )}
+                      {celdaDistribuida && (
+                        <span
+                          className="despensa-tab-font"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: 20,
+                            background: "var(--sage-bg)",
+                            color: "var(--sage)",
+                            border: "1px solid var(--sage)",
+                          }}
+                          title={`Asignado en presupuesto de ${estrategiaDeudas.distribucionAplicada.quincenaLabel}`}
+                        >
+                          <Layers size={10} /> En presupuesto ({estrategiaDeudas.distribucionAplicada.quincenaLabel}): {formatMoney(celdaDistribuida.montoFinalCelda)}
                         </span>
                       )}
                       {plan?.seraSaldada && (
