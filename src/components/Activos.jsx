@@ -142,8 +142,11 @@ export default function Activos({ activos, mantenimientos, seguros }) {
   const [mantSaving, setMantSaving] = useState(false);
   const [mantError, setMantError] = useState(null);
 
+  const esActivoVehiculo = (a) =>
+    a?.tipo === "Vehículo" || /\b(cr-?v|honda|veh[ií]culo|carro|auto|suv)\b/i.test(a?.nombre || "");
+
   const primerVehiculo = useMemo(
-    () => (activos || []).find((a) => a.tipo === "Vehículo") || null,
+    () => (activos || []).find((a) => esActivoVehiculo(a)) || null,
     [activos]
   );
   const activo3DActualId = vehiculo3DOpenId === undefined ? primerVehiculo?.id || null : vehiculo3DOpenId;
@@ -650,7 +653,7 @@ export default function Activos({ activos, mantenimientos, seguros }) {
                     Mantenimiento ({historial.length})
                     {expandido ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                   </button>
-                  {a.tipo === "Vehículo" && (
+                  {esActivoVehiculo(a) && (
                     <button
                       type="button"
                       onClick={() => setVehiculo3DOpenId(activo3DActualId === a.id ? null : a.id)}
@@ -674,7 +677,7 @@ export default function Activos({ activos, mantenimientos, seguros }) {
                   )}
                 </div>
 
-                {a.tipo === "Vehículo" && activo3DActualId === a.id && (
+                {esActivoVehiculo(a) && activo3DActualId === a.id && (
                   <Vehiculo3DViewer
                     nombre={a.nombre || "Honda CR-V 2014"}
                     placa={a.identificador || "CR-V 2014"}

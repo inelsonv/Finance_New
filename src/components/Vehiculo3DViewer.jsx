@@ -2,18 +2,19 @@ import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { ChevronDown, ChevronUp, Lightbulb, RotateCw, Camera } from "lucide-react";
-import { construirModeloCRV2014, crearTexturaSombraContacto } from "../lib/crv2014Model";
 
 const CRV_GLB_URL = "/models/honda-crv-2014.glb";
+const DRACO_DECODER_PATH = "/draco/";
 
 const CAMERA_PRESETS = {
-  frontal: { label: "3/4 Frontal", pos: [-4.05, 1.38, 4.45], target: [0, 0.72, 0.1] },
-  perfil: { label: "Perfil", pos: [-5.35, 1.25, 0.05], target: [0, 0.74, 0] },
-  trasera: { label: "Trasera", pos: [3.95, 1.65, -4.35], target: [0, 0.74, -0.1] },
-  superior: { label: "Techo", pos: [-2.15, 4.65, 2.55], target: [0, 0.68, 0] },
+  frontal: { label: "3/4 Frontal", pos: [-3.45, 1.24, 3.85], target: [0, 0.72, 0.05] },
+  perfil: { label: "Perfil", pos: [-5.15, 1.15, 0.0], target: [0, 0.74, 0] },
+  trasera: { label: "Trasera", pos: [3.45, 1.42, -3.85], target: [0, 0.74, -0.05] },
+  superior: { label: "Techo", pos: [-2.05, 4.25, 2.35], target: [0, 0.68, 0] },
 };
 
 const COLORES_CRV = [
@@ -26,6 +27,8 @@ const COLORES_CRV = [
 // Vectores reutilizables fuera del bucle para cero GC
 const _camGoalPos = new THREE.Vector3();
 const _camGoalTarget = new THREE.Vector3();
+const _tmpBox = new THREE.Box3();
+const _tmpCenter = new THREE.Vector3();
 
 function detectarSoftwareWebGL() {
   try {
@@ -40,6 +43,32 @@ function detectarSoftwareWebGL() {
   } catch {
     return true;
   }
+}
+
+function crearTexturaSombraContacto() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+
+  ctx.clearRect(0, 0, 512, 512);
+  ctx.save();
+  ctx.translate(256, 256);
+  ctx.scale(0.68, 1.38);
+  const grad = ctx.createRadialGradient(0, 0, 35, 0, 0, 215);
+  grad.addColorStop(0, "rgba(0, 0, 0, 0.82)");
+  grad.addColorStop(0.56, "rgba(0, 0, 0, 0.46)");
+  grad.addColorStop(0.85, "rgba(0, 0, 0, 0.14)");
+  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 220, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function disposeObject3D(root) {
@@ -67,7 +96,7 @@ function disposeObject3D(root) {
   mats.forEach((m) => m.dispose());
 }
 
-function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesIniciales }) {
+function prepararModeloGLB(gltfScene, { isSoftwareGl, maxAnisotropy, colorInicial, lucesIniciales }) {
   const paintMaterials = [];
   const headlightMaterials = [];
   const taillightMaterials = [];
@@ -80,71 +109,90 @@ function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesInicial
 
   gltfScene.updateMatrixWorld(true);
 
-  const tmpBox = new THREE.Box3();
-  const tmpCenter = new THREE.Vector3();
-
-  // Primer recorrido: orientar materiales PBR y medir posiciones de faros/calaveras
   gltfScene.traverse((obj) => {
     if (!obj.isMesh) return;
+
+    if (obj.geometry && !obj.geometry.attributes.normal) {
+      obj.geometry.computeVertexNormals();
+    }
 
     const origMats = Array.isArray(obj.material) ? obj.material : [obj.material];
     const isSingle = !Array.isArray(obj.material);
 
+    let hasGlass = false;
+    let isRearCluster = false;
+    let isFrontCluster = false;
+
     const mappedMats = origMats.map((origMat) => {
       if (!origMat) return origMat;
-      if (matCache.has(origMat)) return matCache.get(origMat);
 
       const rawName = (origMat.name || "").trim();
       const lower = rawName.toLowerCase();
+
+      if (lower.includes("vidro")) hasGlass = true;
+      if (lower.includes("vidro vermelho") || lower.includes("metal vermelho")) isRearCluster = true;
+      if (lower.includes("farol") || lower.includes("vidro laranja")) isFrontCluster = true;
+
+      if (matCache.has(origMat)) return matCache.get(origMat);
+
       let nextMat = origMat;
 
       if (!rawName || /pintura|body|paint|carpaint/i.test(lower)) {
-        // Material blanco por defecto de la carrocería en SketchUp
+        // Carrocería principal en blanco perlado automotriz con barniz claro (clearcoat)
         nextMat = new THREE.MeshPhysicalMaterial({
+          name: rawName || "CarroceriaCRV",
           color: new THREE.Color(colorInicial),
-          metalness: 0.05,
-          roughness: 0.24,
+          metalness: 0.04,
+          roughness: 0.22,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.06,
-          envMapIntensity: 1.18,
+          clearcoatRoughness: 0.05,
+          reflectivity: 0.9,
+          envMapIntensity: 1.25,
           side: THREE.DoubleSide,
         });
         paintMaterials.push(nextMat);
       } else if (lower.includes("vidros")) {
+        // Parabrisas, cristales y micas transparentes de faros (sin bloquear el interior ni proyectores)
         nextMat = new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color("#182430"),
-          metalness: 0.08,
-          roughness: 0.05,
+          name: rawName,
+          color: new THREE.Color("#1e293b"),
+          metalness: 0.1,
+          roughness: 0.04,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.03,
+          clearcoatRoughness: 0.02,
           transparent: true,
-          opacity: isSoftwareGl ? 0.56 : 0.66,
-          envMapIntensity: 1.55,
+          opacity: isSoftwareGl ? 0.34 : 0.38,
+          depthWrite: false,
+          envMapIntensity: 1.85,
           side: THREE.DoubleSide,
         });
       } else if (lower.includes("vidro laranja")) {
         nextMat = new THREE.MeshPhysicalMaterial({
+          name: rawName,
           color: new THREE.Color("#f59e0b"),
           emissive: new THREE.Color("#f97316"),
-          emissiveIntensity: lucesIniciales ? 0.55 : 0.05,
+          emissiveIntensity: lucesIniciales ? 0.75 : 0.08,
           metalness: 0.08,
           roughness: 0.08,
           clearcoat: 1.0,
           transparent: true,
-          opacity: 0.58,
+          opacity: 0.72,
+          depthWrite: false,
           side: THREE.DoubleSide,
         });
         headlightMaterials.push(nextMat);
       } else if (lower.includes("vidro vermelho")) {
         nextMat = new THREE.MeshPhysicalMaterial({
+          name: rawName,
           color: new THREE.Color("#b91c1c"),
           emissive: new THREE.Color("#dc2626"),
-          emissiveIntensity: lucesIniciales ? 0.95 : 0.1,
+          emissiveIntensity: lucesIniciales ? 0.95 : 0.08,
           metalness: 0.08,
-          roughness: 0.1,
+          roughness: 0.08,
           clearcoat: 1.0,
           transparent: true,
-          opacity: 0.74,
+          opacity: 0.76,
+          depthWrite: false,
           side: THREE.DoubleSide,
         });
         taillightMaterials.push(nextMat);
@@ -153,27 +201,33 @@ function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesInicial
         origMat.alphaTest = 0;
         origMat.side = THREE.DoubleSide;
 
+        if (origMat.map) {
+          origMat.map.colorSpace = THREE.SRGBColorSpace;
+          origMat.map.anisotropy = maxAnisotropy;
+        }
+
         if (lower.includes("cromado")) {
-          origMat.color.set("#eef2f6");
-          origMat.metalness = 0.94;
-          origMat.roughness = 0.12;
-          origMat.envMapIntensity = 1.5;
+          origMat.color.set("#f1f5f9");
+          origMat.metalness = 0.96;
+          origMat.roughness = 0.10;
+          origMat.envMapIntensity = 1.65;
         } else if (lower.includes("roda")) {
-          origMat.color.set("#d8dee6");
-          origMat.metalness = 0.84;
-          origMat.roughness = 0.24;
-          origMat.envMapIntensity = 1.35;
+          origMat.color.set("#dbe2ea");
+          origMat.metalness = 0.85;
+          origMat.roughness = 0.22;
+          origMat.envMapIntensity = 1.45;
         } else if (lower.includes("pneu")) {
-          origMat.metalness = 0.04;
+          origMat.color.set("#cbd2da");
+          origMat.metalness = 0.03;
           origMat.roughness = 0.88;
         } else if (lower.includes("plastico")) {
-          origMat.color.set("#1b1e23");
+          origMat.color.set("#1b1f26");
           origMat.metalness = 0.04;
-          origMat.roughness = 0.80;
+          origMat.roughness = 0.76;
         } else if (lower.includes("metal preto")) {
-          origMat.color.set("#282d35");
-          origMat.metalness = 0.24;
-          origMat.roughness = 0.44;
+          origMat.color.set("#2b313a");
+          origMat.metalness = 0.28;
+          origMat.roughness = 0.42;
         } else if (lower.includes("interno")) {
           origMat.color.set("#23272e");
           origMat.metalness = 0.02;
@@ -183,22 +237,31 @@ function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesInicial
           origMat.metalness = 0.96;
           origMat.roughness = 0.05;
           origMat.envMapIntensity = 1.6;
-        } else if (lower.includes("farol")) {
-          origMat.color.set("#e2e8f0");
-          origMat.metalness = 0.85;
-          origMat.roughness = 0.16;
-          origMat.emissive = new THREE.Color("#fff5d6");
-          origMat.emissiveIntensity = lucesIniciales ? 0.75 : 0.0;
+        } else if (lower.includes("farol") || lower === "carro metal lanterna traseira") {
+          // Ópticas delanteras principales y neblineros (en el GLB "Lanterna Traseira" sin #1 pertenece al foco delantero)
+          origMat.color.set("#f1f5f9");
+          origMat.metalness = 0.92;
+          origMat.roughness = 0.12;
+          origMat.envMapIntensity = 1.6;
+          origMat.emissive = new THREE.Color("#fff8e1");
+          origMat.emissiveIntensity = lucesIniciales ? 0.65 : 0.0;
           headlightMaterials.push(origMat);
         } else if (lower.includes("vermelho")) {
-          origMat.metalness = 0.2;
-          origMat.roughness = 0.25;
+          origMat.metalness = 0.22;
+          origMat.roughness = 0.22;
           origMat.emissive = new THREE.Color("#dc2626");
           origMat.emissiveIntensity = lucesIniciales ? 0.85 : 0.08;
           taillightMaterials.push(origMat);
-        } else if (lower.includes("lanterna") || lower.includes("freio")) {
-          origMat.metalness = 0.72;
-          origMat.roughness = 0.28;
+        } else if (lower.includes("lanterna")) {
+          origMat.color.set("#e2e8f0");
+          origMat.metalness = 0.35;
+          origMat.roughness = 0.2;
+          origMat.emissive = new THREE.Color("#f8fafc");
+          origMat.emissiveIntensity = lucesIniciales ? 0.25 : 0.0;
+          taillightMaterials.push(origMat);
+        } else if (lower.includes("freio")) {
+          origMat.metalness = 0.78;
+          origMat.roughness = 0.30;
         }
         origMat.needsUpdate = true;
       }
@@ -209,34 +272,33 @@ function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesInicial
     });
 
     obj.material = isSingle ? mappedMats[0] : mappedMats;
+    obj.castShadow = !isSoftwareGl && !hasGlass;
+    // Evitar auto-sombreado por caras internas de SketchUp sobre la pintura blanca
+    obj.receiveShadow = false;
+    if (hasGlass) {
+      obj.renderOrder = isRearCluster || isFrontCluster ? 3 : 2;
+    }
 
-    const firstMatName = (mappedMats[0]?.name || origMats[0]?.name || "").toLowerCase();
-    const isGlass = firstMatName.includes("vidro");
-    obj.castShadow = !isSoftwareGl && !isGlass;
-    obj.receiveShadow = !isSoftwareGl && !isGlass;
-
-    // Medir dónde están los faros y dónde las luces traseras para asegurar que el frente apunte a +Z
-    if (firstMatName.includes("farol") || firstMatName.includes("vidro laranja")) {
-      tmpBox.setFromObject(obj);
-      tmpBox.getCenter(tmpCenter);
-      frontZSum += tmpCenter.z;
+    if (isFrontCluster) {
+      _tmpBox.setFromObject(obj);
+      _tmpBox.getCenter(_tmpCenter);
+      frontZSum += _tmpCenter.z;
       frontCount += 1;
-    } else if (firstMatName.includes("vidro vermelho") || firstMatName.includes("metal vermelho")) {
-      tmpBox.setFromObject(obj);
-      tmpBox.getCenter(tmpCenter);
-      rearZSum += tmpCenter.z;
+    } else if (isRearCluster) {
+      _tmpBox.setFromObject(obj);
+      _tmpBox.getCenter(_tmpCenter);
+      rearZSum += _tmpCenter.z;
       rearCount += 1;
     }
   });
 
-  // Alinear eje longitudinal a Z y frente hacia +Z
+  // Asegurar que la longitud corra en el eje Z con el frente mirando hacia +Z
   const rawBox = new THREE.Box3().setFromObject(gltfScene);
   const rawSize = rawBox.getSize(new THREE.Vector3());
   if (rawSize.x > rawSize.z) {
     gltfScene.rotation.y += Math.PI / 2;
     gltfScene.updateMatrixWorld(true);
 
-    // Recalcular Z tras rotar 90 grados
     frontZSum = 0;
     frontCount = 0;
     rearZSum = 0;
@@ -246,14 +308,14 @@ function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesInicial
       const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
       const n = (mat?.name || "").toLowerCase();
       if (n.includes("farol") || n.includes("vidro laranja")) {
-        tmpBox.setFromObject(obj);
-        tmpBox.getCenter(tmpCenter);
-        frontZSum += tmpCenter.z;
+        _tmpBox.setFromObject(obj);
+        _tmpBox.getCenter(_tmpCenter);
+        frontZSum += _tmpCenter.z;
         frontCount += 1;
       } else if (n.includes("vidro vermelho") || n.includes("metal vermelho")) {
-        tmpBox.setFromObject(obj);
-        tmpBox.getCenter(tmpCenter);
-        rearZSum += tmpCenter.z;
+        _tmpBox.setFromObject(obj);
+        _tmpBox.getCenter(_tmpCenter);
+        rearZSum += _tmpCenter.z;
         rearCount += 1;
       }
     });
@@ -264,12 +326,11 @@ function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesInicial
     gltfScene.updateMatrixWorld(true);
   }
 
-  // Escalar exactamente a 4.57 m de largo (dimensiones reales Honda CR-V 2014) y apoyar en y = 0
+  // Escalar exactamente a 4.57 m y apoyar neumáticos en y = 0
   const normBox = new THREE.Box3().setFromObject(gltfScene);
   const normSize = normBox.getSize(new THREE.Vector3());
   const longitudActual = Math.max(normSize.x, normSize.z, 0.001);
-  const factorEscala = 4.57 / longitudActual;
-  gltfScene.scale.multiplyScalar(factorEscala);
+  gltfScene.scale.multiplyScalar(4.57 / longitudActual);
   gltfScene.updateMatrixWorld(true);
 
   const scaledBox = new THREE.Box3().setFromObject(gltfScene);
@@ -287,10 +348,15 @@ function prepararModeloGLB(gltfScene, { isSoftwareGl, colorInicial, lucesInicial
     },
     setLucesEncendidas: (on) => {
       for (const m of headlightMaterials) {
-        m.emissiveIntensity = m.transparent ? (on ? 0.65 : 0.05) : (on ? 0.85 : 0.0);
+        if (m.transparent) m.emissiveIntensity = on ? 0.75 : 0.08;
+        else m.emissiveIntensity = on ? 0.65 : 0.0;
       }
       for (const m of taillightMaterials) {
-        m.emissiveIntensity = on ? 0.95 : 0.08;
+        if ((m.name || "").toLowerCase().includes("lanterna")) {
+          m.emissiveIntensity = on ? 0.25 : 0.0;
+        } else {
+          m.emissiveIntensity = on ? 0.95 : 0.08;
+        }
       }
     },
     dispose: () => disposeObject3D(carGroup),
@@ -301,7 +367,7 @@ export default function Vehiculo3DViewer({
   nombre = "Honda CR-V 2014",
   placa = "CR-V 2014",
   subtitulo = "White Diamond Pearl · 4ta Gen",
-  altura = "clamp(280px, 44vw, 410px)",
+  altura = "clamp(300px, 46vw, 430px)",
 }) {
   const mountRef = useRef(null);
   const apiRef = useRef(null);
@@ -335,13 +401,13 @@ export default function Vehiculo3DViewer({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const initW = Math.max(260, container.clientWidth || 640);
-    const initH = Math.max(220, container.clientHeight || 360);
+    const initH = Math.max(240, container.clientHeight || 380);
     renderer.setSize(initW, initH);
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
@@ -349,9 +415,9 @@ export default function Vehiculo3DViewer({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const bgHex = 0x111724;
+    const bgHex = 0x131a26;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.032);
+    scene.fog = new THREE.FogExp2(bgHex, 0.028);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -360,7 +426,7 @@ export default function Vehiculo3DViewer({
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(38, initW / initH, 0.1, 60);
+    const camera = new THREE.PerspectiveCamera(35, initW / initH, 0.1, 60);
     camera.position.set(...CAMERA_PRESETS.frontal.pos);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -368,75 +434,80 @@ export default function Vehiculo3DViewer({
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
-    controls.minDistance = 2.9;
-    controls.maxDistance = 9.5;
-    controls.minPolarAngle = 0.22;
+    controls.minDistance = 2.6;
+    controls.maxDistance = 9.0;
+    controls.minPolarAngle = 0.20;
     controls.maxPolarAngle = Math.PI / 2 - 0.03;
     controls.autoRotate = false;
     controls.autoRotateSpeed = 1.1;
     controls.update();
 
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x263142, 1.05);
+    // Estudio fotográfico 3 puntos + luz suave de relleno lateral + softboxes
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x263142, 1.1);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfffaf0, 2.15);
-    keyLight.position.set(-5.5, 8.2, 5.5);
+    const keyLight = new THREE.DirectionalLight(0xfffaf2, 2.25);
+    keyLight.position.set(-5.2, 8.4, 5.4);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 22;
-    keyLight.shadow.camera.left = -4.2;
-    keyLight.shadow.camera.right = 4.2;
-    keyLight.shadow.camera.top = 4.2;
-    keyLight.shadow.camera.bottom = -4.2;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.camera.left = -3.8;
+    keyLight.shadow.camera.right = 3.8;
+    keyLight.shadow.camera.top = 3.8;
+    keyLight.shadow.camera.bottom = -3.8;
+    keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xbae6fd, 1.1);
-    rimLight.position.set(5.2, 4.5, -5.5);
+    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.72);
+    fillLight.position.set(4.5, 2.8, 4.2);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xbae6fd, 1.18);
+    rimLight.position.set(5.2, 4.6, -5.4);
     scene.add(rimLight);
 
     let rectLightTop = null;
     let rectLightSide = null;
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      rectLightTop = new THREE.RectAreaLight(0xffffff, 2.5, 5.0, 2.2);
-      rectLightTop.position.set(0, 4.2, 0.3);
+      rectLightTop = new THREE.RectAreaLight(0xffffff, 2.6, 5.2, 2.4);
+      rectLightTop.position.set(0, 4.1, 0.25);
       rectLightTop.lookAt(0, 0.8, 0);
       scene.add(rectLightTop);
 
-      rectLightSide = new THREE.RectAreaLight(0xf1f5f9, 1.5, 4.5, 1.2);
-      rectLightSide.position.set(-4.5, 2.1, 0);
+      rectLightSide = new THREE.RectAreaLight(0xf1f5f9, 1.65, 4.6, 1.3);
+      rectLightSide.position.set(-4.3, 2.0, 0.4);
       rectLightSide.lookAt(0, 0.8, 0);
       scene.add(rectLightSide);
     }
 
-    const pisoGeo = new THREE.CircleGeometry(14, 48);
+    const pisoGeo = new THREE.CircleGeometry(15, 48);
     pisoGeo.rotateX(-Math.PI / 2);
     const pisoMat = new THREE.MeshStandardMaterial({
       color: 0x0f1521,
-      roughness: 0.85,
-      metalness: 0.12,
+      roughness: 0.86,
+      metalness: 0.10,
     });
     const pisoMesh = new THREE.Mesh(pisoGeo, pisoMat);
     pisoMesh.position.y = -0.022;
-    pisoMesh.receiveShadow = true;
+    pisoMesh.receiveShadow = !isSoftwareGl;
     scene.add(pisoMesh);
 
-    const tarimaGeo = new THREE.CylinderGeometry(3.15, 3.25, 0.022, 64);
+    const tarimaGeo = new THREE.CylinderGeometry(3.05, 3.15, 0.022, 64);
     const tarimaMat = new THREE.MeshStandardMaterial({
       color: 0x1b2333,
-      roughness: 0.55,
-      metalness: 0.25,
+      roughness: 0.52,
+      metalness: 0.26,
     });
     const tarimaMesh = new THREE.Mesh(tarimaGeo, tarimaMat);
     tarimaMesh.position.y = -0.011;
-    tarimaMesh.receiveShadow = true;
+    tarimaMesh.receiveShadow = !isSoftwareGl;
     scene.add(tarimaMesh);
 
-    const aroTarimaGeo = new THREE.RingGeometry(3.11, 3.145, 64);
+    const aroTarimaGeo = new THREE.RingGeometry(3.01, 3.045, 64);
     aroTarimaGeo.rotateX(-Math.PI / 2);
     const aroTarimaMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
@@ -451,31 +522,22 @@ export default function Vehiculo3DViewer({
     scene.add(aroTarima);
 
     const sombraTex = crearTexturaSombraContacto();
-    const sombraGeo = new THREE.PlaneGeometry(3.5, 5.4);
+    const sombraGeo = new THREE.PlaneGeometry(2.65, 5.05);
     sombraGeo.rotateX(-Math.PI / 2);
     const sombraMat = new THREE.MeshBasicMaterial({
       map: sombraTex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
     const sombraMesh = new THREE.Mesh(sombraGeo, sombraMat);
-    sombraMesh.position.y = 0.004;
+    sombraMesh.position.y = 0.003;
     scene.add(sombraMesh);
 
-    // Modelo inicial instantáneo mientras termina de cargar el GLB real
-    let modeloActivo = construirModeloCRV2014({
-      placa,
-      isSoftwareGl,
-      maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
-    });
-    modeloActivo.setColorPintura(estadoRef.current.colorHex);
-    modeloActivo.setLucesEncendidas(estadoRef.current.lucesEncendidas);
-    scene.add(modeloActivo.root);
-
+    let modeloActivo = null;
     let frameId = 0;
     let disposed = false;
     let renderBusy = false;
@@ -567,44 +629,44 @@ export default function Vehiculo3DViewer({
       });
     }
 
-    // Cargar el modelo 3D real descargado (Honda CR-V LX 4ta generación GLB)
+    // Cargar únicamente el modelo 3D literal de la Honda CR-V 2014 (Draco local, sin mostrar ningún modelo previo)
     setEstadoModelo("cargando");
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath(DRACO_DECODER_PATH);
     const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
+
     gltfLoader.load(
       CRV_GLB_URL,
       (gltf) => {
         if (disposed) {
           disposeObject3D(gltf.scene);
+          dracoLoader.dispose();
           return;
         }
-        const modeloReal = prepararModeloGLB(gltf.scene, {
+        modeloActivo = prepararModeloGLB(gltf.scene, {
           isSoftwareGl,
+          maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
           colorInicial: estadoRef.current.colorHex,
           lucesIniciales: estadoRef.current.lucesEncendidas,
         });
-
-        scene.remove(modeloActivo.root);
-        modeloActivo.dispose();
-        modeloActivo = modeloReal;
         scene.add(modeloActivo.root);
 
         if (!isSoftwareGl) {
           renderer.compile(scene, camera);
         }
+        dracoLoader.dispose();
         setEstadoModelo("glb");
         requestRender();
       },
       undefined,
       () => {
+        dracoLoader.dispose();
         if (!disposed) {
-          setEstadoModelo("fallback");
+          setEstadoModelo("error");
         }
       }
     );
-
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
 
     const onControlStart = () => {
       camTransitionActive = false;
@@ -618,7 +680,7 @@ export default function Vehiculo3DViewer({
     const handleResize = () => {
       if (disposed || !container) return;
       const w = Math.max(260, container.clientWidth || 640);
-      const h = Math.max(220, container.clientHeight || 360);
+      const h = Math.max(240, container.clientHeight || 380);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -649,11 +711,11 @@ export default function Vehiculo3DViewer({
         requestRender();
       },
       setLuces: (on) => {
-        modeloActivo.setLucesEncendidas(on);
+        modeloActivo?.setLucesEncendidas(on);
         requestRender();
       },
       setColor: (hex) => {
-        modeloActivo.setColorPintura(hex);
+        modeloActivo?.setColorPintura(hex);
         requestRender();
       },
       setAutoRotar: (on) => {
@@ -676,7 +738,8 @@ export default function Vehiculo3DViewer({
       if (resizeObserver) resizeObserver.disconnect();
       window.removeEventListener("resize", handleResize);
 
-      modeloActivo.dispose();
+      modeloActivo?.dispose();
+      dracoLoader.dispose();
       pisoGeo.dispose();
       pisoMat.dispose();
       tarimaGeo.dispose();
@@ -741,11 +804,39 @@ export default function Vehiculo3DViewer({
         aria-label={`Modelo 3D interactivo de ${nombre}`}
       />
 
+      {estadoModelo !== "glb" && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            pointerEvents: "none",
+            zIndex: 3,
+          }}
+        >
+          <div
+            style={{
+              padding: "10px 16px",
+              borderRadius: 10,
+              background: "rgba(15, 23, 42, 0.88)",
+              border: "1px solid rgba(148, 163, 184, 0.25)",
+              color: "#e2e8f0",
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            {estadoModelo === "error"
+              ? "No se pudo cargar el modelo 3D de la Honda CR-V."
+              : "Preparando Honda CR-V 2014 3D…"}
+          </div>
+        </div>
+      )}
+
       <div className="despensa-3d-badge">
         <div className="despensa-3d-badge-title">{nombre}</div>
-        <div className="despensa-3d-badge-sub">
-          {estadoModelo === "cargando" ? "Cargando modelo 3D real…" : subtitulo}
-        </div>
+        <div className="despensa-3d-badge-sub">{subtitulo}</div>
       </div>
 
       <div className={`despensa-3d-dock-wrap${controlesVisibles ? "" : " is-collapsed"}`}>
