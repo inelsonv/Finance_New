@@ -7,14 +7,14 @@ import { ChevronDown, ChevronUp, Lightbulb, RotateCw, Camera } from "lucide-reac
 import { construirModeloCRV2014, crearTexturaSombraContacto } from "../lib/crv2014Model";
 
 const CAMERA_PRESETS = {
-  frontal: { label: "3/4 Frontal", pos: [4.15, 1.82, 4.35], target: [0, 0.72, 0.1] },
-  perfil: { label: "Perfil", pos: [5.35, 1.25, 0.05], target: [0, 0.74, 0] },
-  trasera: { label: "Trasera", pos: [-3.95, 1.78, -4.35], target: [0, 0.74, -0.1] },
-  superior: { label: "Techo", pos: [2.15, 4.65, 2.55], target: [0, 0.68, 0] },
+  frontal: { label: "3/4 Frontal", pos: [-4.05, 1.38, 4.45], target: [0, 0.72, 0.1] },
+  perfil: { label: "Perfil", pos: [-5.35, 1.25, 0.05], target: [0, 0.74, 0] },
+  trasera: { label: "Trasera", pos: [3.95, 1.65, -4.35], target: [0, 0.74, -0.1] },
+  superior: { label: "Techo", pos: [-2.15, 4.65, 2.55], target: [0, 0.68, 0] },
 };
 
 const COLORES_CRV = [
-  { id: "blanco-perla", label: "Blanco Perla", hex: "#f3f5f8" },
+  { id: "blanco-taffeta", label: "Blanco", hex: "#f8f9fb" },
   { id: "plata", label: "Plata", hex: "#cbd5e1" },
   { id: "gris-urbano", label: "Gris", hex: "#475569" },
   { id: "negro", label: "Negro", hex: "#1e293b" },
@@ -51,11 +51,11 @@ export default function Vehiculo3DViewer({
   const [vistaActiva, setVistaActiva] = useState("frontal");
   const [lucesEncendidas, setLucesEncendidas] = useState(true);
   const [autoRotar, setAutoRotar] = useState(false);
-  const [colorHex, setColorHex] = useState("#f3f5f8");
+  const [colorHex, setColorHex] = useState("#f8f9fb");
   const [controlesVisibles, setControlesVisibles] = useState(true);
   const [webglError, setWebglError] = useState(false);
 
-  const estadoRef = useRef({ lucesEncendidas: true, autoRotar: false, colorHex: "#f3f5f8" });
+  const estadoRef = useRef({ lucesEncendidas: true, autoRotar: false, colorHex: "#f8f9fb" });
   estadoRef.current = { lucesEncendidas, autoRotar, colorHex };
 
   useEffect(() => {
@@ -119,11 +119,11 @@ export default function Vehiculo3DViewer({
     controls.update();
 
     // Iluminación de estudio de 3 puntos cálido/frío
-    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x263142, 1.05);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff5e6, 2.05);
-    keyLight.position.set(5.5, 8.0, 5.5);
+    const keyLight = new THREE.DirectionalLight(0xfffaf0, 2.15);
+    keyLight.position.set(-5.5, 8.2, 5.5);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
@@ -137,21 +137,21 @@ export default function Vehiculo3DViewer({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xbae6fd, 1.05);
-    rimLight.position.set(-5.0, 4.5, -5.5);
+    const rimLight = new THREE.DirectionalLight(0xbae6fd, 1.1);
+    rimLight.position.set(5.2, 4.5, -5.5);
     scene.add(rimLight);
 
     let rectLightTop = null;
     let rectLightSide = null;
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      rectLightTop = new THREE.RectAreaLight(0xffffff, 2.4, 5.0, 2.2);
+      rectLightTop = new THREE.RectAreaLight(0xffffff, 2.5, 5.0, 2.2);
       rectLightTop.position.set(0, 4.2, 0.3);
       rectLightTop.lookAt(0, 0.8, 0);
       scene.add(rectLightTop);
 
-      rectLightSide = new THREE.RectAreaLight(0xe0f2fe, 1.4, 4.5, 1.2);
-      rectLightSide.position.set(4.5, 2.1, 0);
+      rectLightSide = new THREE.RectAreaLight(0xf1f5f9, 1.5, 4.5, 1.2);
+      rectLightSide.position.set(-4.5, 2.1, 0);
       rectLightSide.lookAt(0, 0.8, 0);
       scene.add(rectLightSide);
     }
