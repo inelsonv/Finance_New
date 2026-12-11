@@ -3038,14 +3038,10 @@ export async function sincronizarPrestamoBHDAbogados20261211() {
   });
 }
 
-// Actualiza a RD$ 12,321.82 el monto/saldo pendiente del préstamo PT12.
-// Protegida con bandera única en Firestore para ejecutarse una sola vez y respetar pagos o ediciones posteriores.
-export async function sincronizarPrestamoPT12_20261211() {
+async function sincronizarSaldoPrestamoPorCodigo({ codigo, numeroRegex, montoObjetivo, flagDocId, syncTag, tagField }) {
   if (!isOwnerUser(getCurrentDbUser())) return;
 
-  const SYNC_TAG = "2026-12-11-pt12-v1";
-  const MONTO_OBJETIVO = 12321.82;
-  const flagRef = doc(db, "config", "prestamoPT12_20261211_v1");
+  const flagRef = doc(db, "config", flagDocId);
   const flagSnap = await getDoc(flagRef);
   if (flagSnap.exists()) return;
 
@@ -3057,31 +3053,32 @@ export async function sincronizarPrestamoPT12_20261211() {
   const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const movimientosList = movimientosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const normCodigo = (val) => String(val || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const codigoNorm = normCodigo(codigo);
 
   let prestamoMatch =
-    prestamosList.find((p) => normCodigo(p.numero) === "PT12" && p.estado !== "Pagado") ||
-    prestamosList.find((p) => normCodigo(p.numero) === "PT12") ||
+    prestamosList.find((p) => normCodigo(p.numero) === codigoNorm && p.estado !== "Pagado") ||
+    prestamosList.find((p) => normCodigo(p.numero) === codigoNorm) ||
     null;
 
   if (!prestamoMatch) {
     const porTexto = prestamosList.filter((p) => {
       const combinado = [p.numero, p.tipo, p.notas, p.cuentaDestinoNombre].filter(Boolean).join(" ");
-      return /\bpt[\s-]?12\b/i.test(combinado);
+      return numeroRegex.test(combinado);
     });
     prestamoMatch = porTexto.find((p) => p.estado !== "Pagado") || porTexto[0] || null;
   }
 
   if (!prestamoMatch) {
-    console.warn("No se encontró el préstamo PT12 para actualizar.");
+    console.warn(`No se encontró el préstamo ${codigo} para actualizar.`);
     return;
   }
 
-  if (prestamoMatch.syncPrestamoPT12Tag === SYNC_TAG) {
+  if (prestamoMatch[tagField] === syncTag) {
     await setDoc(flagRef, {
       aplicado: true,
       prestamoId: prestamoMatch.id,
-      numero: prestamoMatch.numero || "PT12",
-      tag: SYNC_TAG,
+      numero: prestamoMatch.numero || codigo,
+      tag: syncTag,
       aplicadoEn: serverTimestamp(),
     });
     return;
@@ -3098,14 +3095,14 @@ export async function sincronizarPrestamoPT12_20261211() {
 
   const prevPendiente = Number(calcularSaldoPendientePrestamo(prestamoMatch, pagado).toFixed(2));
   const updates = {
-    saldoActual: MONTO_OBJETIVO,
+    saldoActual: montoObjetivo,
     pagadoAlSync: Number(pagado.toFixed(2)),
-    syncPrestamoPT12Tag: SYNC_TAG,
+    [tagField]: syncTag,
   };
   if (pagado <= 0.01) {
-    updates.montoAprobado = MONTO_OBJETIVO;
+    updates.montoAprobado = montoObjetivo;
   }
-  if (Math.abs(MONTO_OBJETIVO - prevPendiente) >= 0.01) {
+  if (Math.abs(montoObjetivo - prevPendiente) >= 0.01) {
     updates.saldoAnterior = prevPendiente;
   }
   if (prestamoMatch.estado === "Pagado") {
@@ -3117,11 +3114,35 @@ export async function sincronizarPrestamoPT12_20261211() {
   await setDoc(flagRef, {
     aplicado: true,
     prestamoId: prestamoMatch.id,
-    numero: prestamoMatch.numero || "PT12",
-    montoNuevo: MONTO_OBJETIVO,
+    numero: prestamoMatch.numero || codigo,
+    montoNuevo: montoObjetivo,
     prevPendiente,
-    tag: SYNC_TAG,
+    tag: syncTag,
     aplicadoEn: serverTimestamp(),
+  });
+}
+
+// Actualiza a RD$ 12,321.82 el monto/saldo pendiente del préstamo PT12.
+export async function sincronizarPrestamoPT12_20261211() {
+  return sincronizarSaldoPrestamoPorCodigo({
+    codigo: "PT12",
+    numeroRegex: /\bpt[\s-]?12\b/i,
+    montoObjetivo: 12321.82,
+    flagDocId: "prestamoPT12_20261211_v1",
+    syncTag: "2026-12-11-pt12-v1",
+    tagField: "syncPrestamoPT12Tag",
+  });
+}
+
+// Actualiza a RD$ 30,643.00 el monto/saldo pendiente del préstamo PT10.
+export async function sincronizarPrestamoPT10_20261211() {
+  return sincronizarSaldoPrestamoPorCodigo({
+    codigo: "PT10",
+    numeroRegex: /\bpt[\s-]?10\b/i,
+    montoObjetivo: 30643.0,
+    flagDocId: "prestamoPT10_20261211_v1",
+    syncTag: "2026-12-11-pt10-v1",
+    tagField: "syncPrestamoPT10Tag",
   });
 }
 
