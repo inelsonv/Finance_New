@@ -14,7 +14,8 @@ import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuinc
 import { consumoPresupuesto } from "../lib/presupuestoConsumo";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
-import { evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { evaluarCuentasParaPago, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
+import { pagadoDePrestamo } from "../lib/endeudamiento";
 import { construirEventosExtraordinariosAnual, resumirAsignacionesEvento } from "../lib/presupuestoIngreso";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -302,6 +303,113 @@ export default function ChecklistPagos({
   const [ejecutandoAsigSaving, setEjecutandoAsigSaving] = useState(false);
   const [planDeudasExpandido, setPlanDeudasExpandido] = useState(true);
   const [activandoEstrategiaChecklist, setActivandoEstrategiaChecklist] = useState(false);
+
+  const obtenerAtajosMontoItem = (it) => {
+    const presupuestado = Math.round((Number(it.montoPresupuestado ?? it.monto) || 0) * 100) / 100;
+    if (it.esTarjeta) {
+      const tarjeta = (tarjetas || []).find((t) => t.id === it.tarjetaId);
+      const factorCambio = Number(tipoCambio) > 0 ? Number(tipoCambio) : 60.3;
+      const esUSD = it.monedaOriginal === "USD";
+      const minimoRaw = esUSD ? (Number(tarjeta?.pagoMinimoUSD) || 0) * factorCambio : Number(tarjeta?.pagoMinimo) || 0;
+      const totalRaw = esUSD ? (Number(tarjeta?.saldoActualUSD) || 0) * factorCambio : Number(tarjeta?.saldoActual) || 0;
+      return {
+        minimo: Math.round(Math.max(minimoRaw, 0) * 100) / 100,
+        total: Math.round(Math.max(totalRaw, 0) * 100) / 100,
+        cuota: null,
+        presupuestado,
+      };
+    }
+    if (it.esPrestamo) {
+      const prestamo = it.prestamo || (prestamos || []).find((p) => p.id === it.prestamoId);
+      const pagado = prestamo ? pagadoDePrestamo(prestamo, movimientos) : 0;
+      const saldoRaw = prestamo ? calcularSaldoPendientePrestamo(prestamo, pagado) : Number(it.saldoDeudaRD) || 0;
+      let cuotaRaw = 0;
+      if (it.esCuotaDividida && prestamo) {
+        const q1 = prestamo.cuotaQ1 != null ? Number(prestamo.cuotaQ1) : Math.round((Number(prestamo.cuota) || 0) / 2);
+        const q2 = prestamo.cuotaQ2 != null ? Number(prestamo.cuotaQ2) : (Number(prestamo.cuota) || 0) - q1;
+        cuotaRaw = it.quincenaParte === "Q1" ? q1 : q2;
+      } else if (Number(prestamo?.cuota) > 0) {
+        cuotaRaw = Number(prestamo.cuota);
+      } else if (Number(it.montoBaseEstrategia) > 0) {
+        cuotaRaw = Number(it.montoBaseEstrategia);
+      } else {
+        cuotaRaw = presupuestado;
+      }
+      const cuota = Math.round(Math.max(cuotaRaw, 0) * 100) / 100;
+      return {
+        minimo: cuota,
+        cuota,
+        total: Math.round(Math.max(saldoRaw, 0) * 100) / 100,
+        presupuestado,
+      };
+    }
+    return {
+      minimo: presupuestado,
+      cuota: null,
+      total: null,
+      presupuestado,
+    };
+  };
+
+  const resolverAtajoMontoTexto = (texto, it) => {
+    const raw = String(texto || "").trim();
+    if (!raw) return null;
+    let cmd = null;
+    if (/^[a-zA-ZáéíóúÁÉÍÓÚ]+$/.test(raw)) {
+      cmd = raw.toLowerCase();
+    } else {
+      const mEnd = raw.match(/([a-zA-Z]+)$/);
+      const mStart = raw.match(/^([a-zA-Z])[\d.,\s]+$/);
+      if (mEnd) cmd = mEnd[1].toLowerCase();
+      else if (mStart) cmd = mStart[1].toLowerCase();
+    }
+    if (!cmd) return null;
+    const atajos = obtenerAtajosMontoItem(it);
+    if (cmd === "m" || cmd === "min" || cmd === "minimo" || cmd === "mínimo") {
+      if (atajos.minimo != null) return { tipo: "valor", valor: atajos.minimo };
+    }
+    if (cmd === "c" || cmd === "cuota") {
+      if (atajos.cuota != null) return { tipo: "valor", valor: atajos.cuota };
+      if (atajos.minimo != null) return { tipo: "valor", valor: atajos.minimo };
+    }
+    if (cmd === "t" || cmd === "tot" || cmd === "total" || cmd === "s" || cmd === "saldo") {
+      if (atajos.total != null) return { tipo: "valor", valor: atajos.total };
+    }
+    if (cmd === "p" || cmd === "presup" || cmd === "b" || cmd === "base") {
+      return { tipo: "valor", valor: atajos.presupuestado };
+    }
+    if (cmd === "r" || cmd === "reset" || cmd === "auto") {
+      return { tipo: "reset", valor: atajos.presupuestado };
+    }
+    return null;
+  };
+
+  const guardarMontoEditadoItem = async (it, overrideTexto = montoEditado, forzarReset = false) => {
+    const actual = checklist?.items?.[it.key] || {};
+    if (forzarReset) {
+      await setChecklistItem(periodoKey, it.key, { ...actual, montoOverride: null });
+      setEditandoMontoKey(null);
+      return;
+    }
+    const atajo = resolverAtajoMontoTexto(overrideTexto, it);
+    if (atajo?.tipo === "reset") {
+      await setChecklistItem(periodoKey, it.key, { ...actual, montoOverride: null });
+      setEditandoMontoKey(null);
+      return;
+    }
+    const limpio = String(overrideTexto ?? "").replace(/,/g, "").trim();
+    const nuevoMonto =
+      atajo?.tipo === "valor"
+        ? atajo.valor
+        : Number.isFinite(Number(limpio))
+        ? Math.max(Number(limpio), 0)
+        : 0;
+    await setChecklistItem(periodoKey, it.key, { ...actual, montoOverride: nuevoMonto });
+    if (it.esEvento && it.eventoId) {
+      await updateEvento(it.eventoId, { montoEstimado: nuevoMonto });
+    }
+    setEditandoMontoKey(null);
+  };
 
   const toggleDeudaHabilitadaChecklist = async (deudaId, habilitadaActualmente, yaPagada) => {
     if (!deudaId || yaPagada) return;
@@ -2528,38 +2636,111 @@ export default function ChecklistPagos({
 
                   {/* Monto editable o botón de monto a la derecha */}
                   <div style={{ flexShrink: 0, textAlign: "right", alignSelf: "flex-start", marginLeft: 4 }}>
-                    {editandoMontoKey === it.key ? (
-                      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                        <input
-                          type="number"
-                          value={montoEditado}
-                          onChange={(e) => setMontoEditado(e.target.value)}
-                          autoFocus
-                          onKeyDown={(e) => e.key === "Enter" && e.target.blur()}
-                          style={{ width: 85, padding: "4px 6px", fontSize: 12.5, border: "1px solid var(--sage)", borderRadius: 6, textAlign: "right" }}
-                        />
-                        <button
-                          onClick={async () => {
-                            const actual = checklist?.items?.[it.key] || {};
-                            const nuevoMonto = Number(montoEditado) || 0;
-                            await setChecklistItem(periodoKey, it.key, { ...actual, montoOverride: nuevoMonto });
-                            if (it.esEvento && it.eventoId) {
-                              await updateEvento(it.eventoId, { montoEstimado: nuevoMonto });
-                            }
-                            setEditandoMontoKey(null);
-                          }}
-                          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer", flexShrink: 0 }}
-                        >
-                          <Check size={12} />
-                        </button>
-                        <button
-                          onClick={() => setEditandoMontoKey(null)}
-                          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, background: "transparent", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", flexShrink: 0 }}
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                    ) : (
+                    {editandoMontoKey === it.key ? (() => {
+                      const atajos = obtenerAtajosMontoItem(it);
+                      const tieneOverrideManual = checklist?.items?.[it.key]?.montoOverride != null;
+                      return (
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            <input
+                              type="text"
+                              value={montoEditado}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const atajo = resolverAtajoMontoTexto(val, it);
+                                if (atajo && atajo.tipo === "valor") {
+                                  setMontoEditado(String(atajo.valor));
+                                  return;
+                                }
+                                setMontoEditado(val);
+                              }}
+                              onFocus={(e) => e.target.select()}
+                              autoFocus
+                              placeholder={it.esTarjeta ? "m / t" : it.esPrestamo ? "c / t" : "Monto"}
+                              title={
+                                it.esTarjeta
+                                  ? "Escribe 'm' para mínimo o 't' para total adeudado"
+                                  : it.esPrestamo
+                                  ? "Escribe 'c' para cuota o 't' para total adeudado"
+                                  : "Escribe un monto o 'r' para restaurar automático"
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  guardarMontoEditadoItem(it);
+                                } else if (e.key === "Escape") {
+                                  setEditandoMontoKey(null);
+                                }
+                              }}
+                              className="despensa-mono"
+                              style={{ width: 92, padding: "4px 6px", fontSize: 12.5, border: "1px solid var(--sage)", borderRadius: 6, textAlign: "right", background: "var(--paper)", color: "var(--ink)" }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => guardarMontoEditadoItem(it)}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer", flexShrink: 0 }}
+                            >
+                              <Check size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditandoMontoKey(null)}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, background: "transparent", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 6, cursor: "pointer", flexShrink: 0 }}
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                          {(it.esTarjeta || it.esPrestamo || tieneOverrideManual) && (
+                            <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                              {it.esTarjeta && atajos.minimo > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setMontoEditado(String(atajos.minimo))}
+                                  title={`Usar monto mínimo (${formatMoney(atajos.minimo)}) · Letra 'm'`}
+                                  className="despensa-mono"
+                                  style={{ fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 5, border: "1px solid rgba(168, 85, 247, 0.45)", background: "rgba(168, 85, 247, 0.12)", color: "#c084fc", cursor: "pointer" }}
+                                >
+                                  M · Mín
+                                </button>
+                              )}
+                              {it.esPrestamo && atajos.cuota > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setMontoEditado(String(atajos.cuota))}
+                                  title={`Usar cuota (${formatMoney(atajos.cuota)}) · Letra 'c'`}
+                                  className="despensa-mono"
+                                  style={{ fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 5, border: "1px solid rgba(245, 158, 11, 0.45)", background: "var(--amber-bg)", color: "var(--amber)", cursor: "pointer" }}
+                                >
+                                  C · Cuota
+                                </button>
+                              )}
+                              {(it.esTarjeta || it.esPrestamo) && atajos.total > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setMontoEditado(String(atajos.total))}
+                                  title={`Usar total adeudado (${formatMoney(atajos.total)}) · Letra 't'`}
+                                  className="despensa-mono"
+                                  style={{ fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 5, border: "1px solid rgba(16, 185, 129, 0.45)", background: "var(--sage-bg)", color: "var(--sage)", cursor: "pointer" }}
+                                >
+                                  T · Total
+                                </button>
+                              )}
+                              {tieneOverrideManual && (
+                                <button
+                                  type="button"
+                                  onClick={() => guardarMontoEditadoItem(it, "", true)}
+                                  title="Restaurar monto calculado automático · Letra 'r'"
+                                  className="despensa-mono"
+                                  style={{ fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 5, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink-soft)", cursor: "pointer" }}
+                                >
+                                  R · Auto
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })() : (
                       <button
                         onClick={() => {
                           if (it.bloqueadoPagado) return;
@@ -2567,7 +2748,15 @@ export default function ChecklistPagos({
                           setMontoEditado(String(it.monto || ""));
                         }}
                         disabled={it.bloqueadoPagado}
-                        title={it.bloqueadoPagado ? "Préstamo saldado — ya no se puede modificar" : "Tocar para editar el monto"}
+                        title={
+                          it.bloqueadoPagado
+                            ? "Préstamo saldado — ya no se puede modificar"
+                            : it.esTarjeta
+                            ? "Tocar para editar (usa 'm' para mínimo o 't' para total)"
+                            : it.esPrestamo
+                            ? "Tocar para editar (usa 'c' para cuota o 't' para total)"
+                            : "Tocar para editar el monto"
+                        }
                         className="despensa-mono"
                         style={{
                           fontSize: 13.5,
