@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, Gift, PiggyBank, CheckCircle2, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, Gift, PiggyBank, CheckCircle2, Plus, Snowflake, Flame, AlertTriangle } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
 import { ModalSegmentadorExtraordinario } from "./SegmentadorExtraordinario.jsx";
-import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
-import { watchChecklistPeriodo, setChecklistItem, addMovimiento, ejecutarAsignacionExtraordinaria, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
+import { generarItemsPeriodo, generarPlanChecklistPeriodo } from "../lib/generadorChecklistItems";
+import { watchChecklistPeriodo, setChecklistItem, addMovimiento, ejecutarAsignacionExtraordinaria, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado, activarEstrategiaDeudas } from "../lib/db";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
@@ -206,8 +206,8 @@ export default function ChecklistPagos({
     return () => unsub && unsub();
   }, []);
 
-  const items = useMemo(() => {
-    return generarItemsPeriodo({
+  const { items, planEstrategia } = useMemo(() => {
+    return generarPlanChecklistPeriodo({
       periodo,
       categoriasGasto,
       presupuesto: presupuestoEfectivo,
@@ -221,11 +221,14 @@ export default function ChecklistPagos({
       tipoCambio,
       pagoRapido,
       fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      asignacionesExtraordinarias,
       checklist,
       overridesLocales,
       diasCobro,
     });
-  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, checklist, overridesLocales]);
+  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, checklist, overridesLocales]);
 
   // Ítems presupuestados en la otra quincena del mismo mes (para aviso rápido y navegación)
   const otraQuincena = periodo.quincena === "Q1" ? "Q2" : "Q1";
@@ -244,11 +247,14 @@ export default function ChecklistPagos({
       tipoCambio,
       pagoRapido,
       fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      asignacionesExtraordinarias,
       checklist,
       overridesLocales,
       diasCobro,
     });
-  }, [periodo, otraQuincena, categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, checklist, overridesLocales]);
+  }, [periodo, otraQuincena, categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, checklist, overridesLocales]);
 
   const esItemPagado = (it) => {
     if (it.bloqueadoPagado) return true;
@@ -294,6 +300,8 @@ export default function ChecklistPagos({
   const [segmentadorAbiertoKey, setSegmentadorAbiertoKey] = useState(null);
   const [modalEjecutarAsig, setModalEjecutarAsig] = useState(null);
   const [ejecutandoAsigSaving, setEjecutandoAsigSaving] = useState(false);
+  const [planDeudasExpandido, setPlanDeudasExpandido] = useState(true);
+  const [activandoEstrategiaChecklist, setActivandoEstrategiaChecklist] = useState(false);
 
   const planExtraordinarioQuincena = useMemo(() => {
     const { eventos } = construirEventosExtraordinariosAnual({
@@ -984,6 +992,8 @@ export default function ChecklistPagos({
       ...actual,
       pagado: true,
       metodoPago,
+      montoPagado: Number(it.monto) || 0,
+      nombre: it.nombre || actual.nombre || "",
       cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
       cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
     });
@@ -1746,6 +1756,324 @@ export default function ChecklistPagos({
         </div>
       )}
 
+      {planEstrategia && planEstrategia.activo && planEstrategia.items?.length > 0 && (
+        <div
+          style={{
+            background: "var(--card)",
+            border: "1.5px solid rgba(245, 158, 11, 0.4)",
+            borderRadius: 12,
+            padding: "12px 14px",
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+              <div
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 9,
+                  background: planEstrategia.metodo === "bola" ? "rgba(59, 130, 246, 0.14)" : "rgba(245, 158, 11, 0.16)",
+                  color: planEstrategia.metodo === "bola" ? "var(--blue, #3b82f6)" : "var(--amber)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {planEstrategia.metodo === "bola" ? <Snowflake size={16} /> : <Flame size={16} />}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>Orden de Deudas · {planEstrategia.metodo === "bola" ? "Bola de nieve" : "Avalancha"}</span>
+                  <span
+                    className="despensa-mono"
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: "1px 7px",
+                      borderRadius: 8,
+                      background: "var(--sage-bg)",
+                      color: "var(--sage)",
+                    }}
+                  >
+                    {planEstrategia.items.filter((x) => x.quedaSaldada).length > 0
+                      ? `${planEstrategia.items.filter((x) => x.quedaSaldada).length} por liquidar 100%`
+                      : `${planEstrategia.items.length} activas`}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+                  Presupuesto asignado en orden según el ingreso de esta quincena hasta agotar los recursos.
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                disabled={activandoEstrategiaChecklist}
+                onClick={async () => {
+                  const nuevoMetodo = planEstrategia.metodo === "bola" ? "avalancha" : "bola";
+                  setActivandoEstrategiaChecklist(true);
+                  try {
+                    await activarEstrategiaDeudas(nuevoMetodo);
+                  } finally {
+                    setActivandoEstrategiaChecklist(false);
+                  }
+                }}
+                style={{
+                  padding: "4px 9px",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  borderRadius: 7,
+                  border: "1px solid var(--line)",
+                  background: "var(--paper)",
+                  color: "var(--ink)",
+                  cursor: activandoEstrategiaChecklist ? "wait" : "pointer",
+                }}
+              >
+                Cambiar a {planEstrategia.metodo === "bola" ? "Avalancha" : "Bola de nieve"}
+              </button>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate("estrategia-deudas")}
+                  style={{
+                    padding: "4px 9px",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    borderRadius: 7,
+                    border: "1px solid var(--amber)",
+                    background: "var(--amber-bg)",
+                    color: "var(--amber)",
+                    cursor: "pointer",
+                  }}
+                >
+                  Ver estrategia
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPlanDeudasExpandido((v) => !v)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 3,
+                  padding: "4px 8px",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  borderRadius: 7,
+                  border: "1px solid var(--line)",
+                  background: "transparent",
+                  color: "var(--ink-soft)",
+                  cursor: "pointer",
+                }}
+              >
+                {planDeudasExpandido ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+              gap: 8,
+              marginTop: 10,
+            }}
+          >
+            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 9, padding: "8px 10px" }}>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Ingreso de la quincena</div>
+              <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--sage)" }}>
+                {formatMoney(planEstrategia.ingresoEsperado)}
+              </div>
+              {planEstrategia.infoQ && (planEstrategia.infoQ.regalia > 0 || planEstrategia.infoQ.bonificacion > 0 || planEstrategia.infoQ.otrosPuntuales > 0) && (
+                <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1 }}>
+                  Salario {formatMoney(planEstrategia.infoQ.regularNeto || 0)}
+                  {planEstrategia.infoQ.regalia > 0 ? ` + Doble sueldo ${formatMoney(planEstrategia.infoQ.regalia)}` : ""}
+                  {planEstrategia.infoQ.bonificacion > 0 ? ` + Bono ${formatMoney(planEstrategia.infoQ.bonificacion)}` : ""}
+                  {planEstrategia.infoQ.otrosPuntuales > 0 ? ` + Extra ${formatMoney(planEstrategia.infoQ.otrosPuntuales)}` : ""}
+                </div>
+              )}
+            </div>
+            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 9, padding: "8px 10px" }}>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Gastos no deuda</div>
+              <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)" }}>
+                {formatMoney(planEstrategia.gastosNoDeuda)}
+              </div>
+              {planEstrategia.montoDeudasPagadasEnPeriodo > 0 && (
+                <div style={{ fontSize: 10, color: "var(--sage)", marginTop: 1 }}>
+                  + Ya pagado a deudas: {formatMoney(planEstrategia.montoDeudasPagadasEnPeriodo)}
+                </div>
+              )}
+            </div>
+            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 9, padding: "8px 10px" }}>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Disponible para deudas</div>
+              <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: planEstrategia.disponibleParaDeudas > 0 ? "var(--blue, #3b82f6)" : "var(--stamp)" }}>
+                {formatMoney(planEstrategia.disponibleParaDeudas)}
+              </div>
+            </div>
+            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 9, padding: "8px 10px" }}>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Asignado a deudas</div>
+              <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--amber)" }}>
+                {formatMoney(planEstrategia.totalAsignadoDeudas)}
+              </div>
+              {planEstrategia.deficitMinimos > 0.01 ? (
+                <div style={{ fontSize: 10, color: "var(--stamp)", fontWeight: 600, marginTop: 1 }}>
+                  Faltan {formatMoney(planEstrategia.deficitMinimos)} para cubrir todos los mínimos
+                </div>
+              ) : planEstrategia.excedenteRestante > 0.01 ? (
+                <div style={{ fontSize: 10, color: "var(--sage)", fontWeight: 600, marginTop: 1 }}>
+                  Sobrante libre: {formatMoney(planEstrategia.excedenteRestante)}
+                </div>
+              ) : (
+                <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1 }}>
+                  Recursos asignados al 100%
+                </div>
+              )}
+            </div>
+          </div>
+
+          {planDeudasExpandido && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 10 }}>
+              {planEstrategia.items.map((alloc, idx) => {
+                const orden = idx + 1;
+                const d = alloc.deuda;
+                const badgeConfig = alloc.yaPagadaEnPeriodo
+                  ? { label: "Pagada en quincena", bg: "var(--sage-bg)", color: "var(--sage)", border: "rgba(16, 185, 129, 0.35)" }
+                  : alloc.quedaSaldada
+                  ? { label: "Liquidar 100%", bg: "var(--sage-bg)", color: "var(--sage)", border: "rgba(16, 185, 129, 0.45)" }
+                  : alloc.extra > 0.009
+                  ? { label: "Mínimo + Abono extra", bg: "rgba(59, 130, 246, 0.14)", color: "var(--blue, #3b82f6)", border: "rgba(59, 130, 246, 0.35)" }
+                  : alloc.estadoCobertura === "agotado"
+                  ? { label: "Recursos agotados", bg: "var(--stamp-bg)", color: "var(--stamp)", border: "rgba(239, 68, 68, 0.35)" }
+                  : alloc.estadoCobertura === "parcial"
+                  ? { label: `Cubre ${formatMoney(alloc.montoCubierto)}`, bg: "var(--stamp-bg)", color: "var(--stamp)", border: "rgba(239, 68, 68, 0.35)" }
+                  : alloc.base > 0
+                  ? { label: "Mínimo", bg: "var(--paper)", color: "var(--ink-soft)", border: "var(--line)" }
+                  : { label: "Sin cuota en quincena", bg: "var(--paper)", color: "var(--ink-soft)", border: "var(--line)" };
+
+                return (
+                  <div
+                    key={d.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      flexWrap: "wrap",
+                      padding: "6px 10px",
+                      borderRadius: 8,
+                      background: orden === 1 && !alloc.yaPagadaEnPeriodo ? "rgba(245, 158, 11, 0.1)" : "var(--paper)",
+                      border: `1px solid ${orden === 1 && !alloc.yaPagadaEnPeriodo ? "rgba(245, 158, 11, 0.45)" : "var(--line)"}`,
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, flexWrap: "wrap" }}>
+                      <span
+                        className="despensa-mono"
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 800,
+                          padding: "2px 7px",
+                          borderRadius: 6,
+                          background: orden === 1 ? "var(--stamp-bg)" : "var(--card)",
+                          color: orden === 1 ? "var(--stamp)" : "var(--ink)",
+                          border: `1px solid ${orden === 1 ? "var(--stamp)" : "var(--line)"}`,
+                          flexShrink: 0,
+                        }}
+                      >
+                        #{orden}
+                      </span>
+                      <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+                        {d.nombre}
+                        {d.subtitulo && d.subtitulo !== "Sin entidad" ? ` · ${d.subtitulo}` : ""}
+                      </span>
+                      <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                        Saldo: <strong className="despensa-mono" style={{ color: "var(--ink)" }}>{formatMoney(alloc.saldoRD)}</strong>
+                      </span>
+                      <span
+                        className="despensa-mono"
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          padding: "1px 7px",
+                          borderRadius: 8,
+                          background: badgeConfig.bg,
+                          color: badgeConfig.color,
+                          border: `1px solid ${badgeConfig.border}`,
+                        }}
+                      >
+                        {badgeConfig.label}
+                      </span>
+                    </div>
+                    <div className="despensa-mono" style={{ fontWeight: 700, fontSize: 12.5, color: alloc.montoFinalCelda > 0 ? (alloc.quedaSaldada ? "var(--sage)" : "var(--ink)") : "var(--ink-soft)", flexShrink: 0 }}>
+                      {alloc.yaPagadaEnPeriodo ? "Pagada" : formatMoney(alloc.montoFinalCelda)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {planEstrategia && !planEstrategia.activo && planEstrategia.deudasOrdenadasCount > 0 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+            background: "var(--card)",
+            border: "1px dashed var(--amber)",
+            borderRadius: 11,
+            padding: "10px 14px",
+            marginBottom: 14,
+            fontSize: 12,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 220 }}>
+            <Snowflake size={16} style={{ color: "var(--blue, #3b82f6)", flexShrink: 0 }} />
+            <span style={{ color: "var(--ink)" }}>
+              Tienes <strong>{planEstrategia.deudasOrdenadasCount} deudas activas</strong> y{" "}
+              <strong className="despensa-mono" style={{ color: "var(--sage)" }}>{formatMoney(planEstrategia.disponibleParaDeudas)}</strong>{" "}
+              disponibles en esta quincena. Activa <strong>Bola de nieve</strong> para ordenar los pagos y asignar el presupuesto automáticamente.
+            </span>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              disabled={activandoEstrategiaChecklist}
+              onClick={async () => {
+                setActivandoEstrategiaChecklist(true);
+                try {
+                  await activarEstrategiaDeudas("bola");
+                } finally {
+                  setActivandoEstrategiaChecklist(false);
+                }
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "6px 11px",
+                fontSize: 11.5,
+                fontWeight: 700,
+                borderRadius: 7,
+                border: "none",
+                background: "var(--sage)",
+                color: "#fff",
+                cursor: activandoEstrategiaChecklist ? "wait" : "pointer",
+              }}
+            >
+              <Snowflake size={12} /> Activar Bola de nieve
+            </button>
+          </div>
+        </div>
+      )}
+
       {!presupuestoDisponible && (
         <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 12 }}>
           Solo se muestran categorías presupuestadas del año {presupuestoYear} (el que estás usando en Presupuesto mensual). Los préstamos sí se calculan para cualquier año.
@@ -2035,9 +2363,43 @@ export default function ChecklistPagos({
                         Saldado
                       </span>
                     )}
-                    {it.esPrioridadDeuda && !estado.pagado && (
-                      <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 600, padding: "1px 6px", borderRadius: 10, background: "var(--stamp-bg)", color: "var(--stamp)", textDecoration: "none", display: "inline-block", verticalAlign: "middle" }}>
-                        Prioridad
+                    {it.prioridadOrden != null && !estado.pagado && (
+                      <span
+                        className="despensa-mono"
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 700,
+                          padding: "1px 6px",
+                          borderRadius: 10,
+                          background: it.prioridadOrden === 1 ? "var(--stamp-bg)" : "rgba(245, 158, 11, 0.16)",
+                          color: it.prioridadOrden === 1 ? "var(--stamp)" : "var(--amber)",
+                          border: `1px solid ${it.prioridadOrden === 1 ? "rgba(239, 68, 68, 0.35)" : "rgba(245, 158, 11, 0.35)"}`,
+                          textDecoration: "none",
+                          display: "inline-block",
+                          verticalAlign: "middle",
+                        }}
+                      >
+                        #{it.prioridadOrden} {it.prioridadOrden === 1 ? "Prioridad" : "Orden"}
+                      </span>
+                    )}
+                    {it.rolEstrategia === "liquidar" && !estado.pagado && (
+                      <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 700, padding: "1px 6px", borderRadius: 10, background: "var(--sage-bg)", color: "var(--sage)", border: "1px solid rgba(16, 185, 129, 0.4)", textDecoration: "none", display: "inline-block", verticalAlign: "middle" }}>
+                        Liquidar 100%
+                      </span>
+                    )}
+                    {it.rolEstrategia === "abono_extra" && !estado.pagado && (
+                      <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 700, padding: "1px 6px", borderRadius: 10, background: "rgba(59, 130, 246, 0.14)", color: "var(--blue, #3b82f6)", border: "1px solid rgba(59, 130, 246, 0.35)", textDecoration: "none", display: "inline-block", verticalAlign: "middle" }}>
+                        Mínimo + Abono
+                      </span>
+                    )}
+                    {it.rolEstrategia === "minimo" && !estado.pagado && (
+                      <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 600, padding: "1px 6px", borderRadius: 10, background: "var(--paper)", color: "var(--ink-soft)", border: "1px solid var(--line)", textDecoration: "none", display: "inline-block", verticalAlign: "middle" }}>
+                        Mínimo
+                      </span>
+                    )}
+                    {(it.rolEstrategia === "sin_recursos" || it.rolEstrategia === "parcial") && !estado.pagado && (
+                      <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 700, padding: "1px 6px", borderRadius: 10, background: "var(--stamp-bg)", color: "var(--stamp)", border: "1px solid rgba(239, 68, 68, 0.35)", textDecoration: "none", display: "inline-block", verticalAlign: "middle" }}>
+                        {it.rolEstrategia === "parcial" ? `Cubre ${formatMoney(it.montoCubiertoEstrategia)}` : "Recursos agotados"}
                       </span>
                     )}
                     {it.esEvento && (
@@ -2260,6 +2622,34 @@ export default function ChecklistPagos({
                     {it.esPagoRapido && (
                       <div style={{ fontSize: 11, color: "var(--amber)", display: "flex", alignItems: "center", gap: 3, fontWeight: 600 }}>
                         🚀 Monto aumentado por Pago rápido
+                      </div>
+                    )}
+
+                    {it.prioridadOrden != null && !estado.pagado && (
+                      <div style={{ fontSize: 11, color: it.rolEstrategia === "sin_recursos" || it.rolEstrategia === "parcial" ? "var(--stamp)" : it.quedaSaldadaEstrategia ? "var(--sage)" : "var(--ink-soft)", display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", fontWeight: 500 }}>
+                        {it.rolEstrategia === "sin_recursos" ? (
+                          <>
+                            <AlertTriangle size={11} />
+                            <span>Recursos de la quincena agotados en prioridades anteriores · Saldo deuda: {formatMoney(it.saldoDeudaRD)}</span>
+                          </>
+                        ) : it.rolEstrategia === "parcial" ? (
+                          <>
+                            <AlertTriangle size={11} />
+                            <span>Disponible cubre {formatMoney(it.montoCubiertoEstrategia)} (faltan {formatMoney(it.deficitRecursosEstrategia)}) · Saldo: {formatMoney(it.saldoDeudaRD)}</span>
+                          </>
+                        ) : it.montoExtraEstrategia > 0.009 ? (
+                          <span>
+                            {it.estrategiaMetodo === "bola" ? "❄️ Bola de nieve" : "🔥 Avalancha"}:{" "}
+                            {it.montoBaseEstrategia > 0
+                              ? `Base ${formatMoney(it.montoBaseEstrategia)} + Extra ${formatMoney(it.montoExtraEstrategia)}`
+                              : `Asignado completo (${formatMoney(it.montoExtraEstrategia)})`}{" "}
+                            {it.quedaSaldadaEstrategia
+                              ? "→ ¡Queda saldada al 100%!"
+                              : `(${it.porcentajeSaldoEstrategia}% del saldo ${formatMoney(it.saldoDeudaRD)})`}
+                          </span>
+                        ) : it.saldoDeudaRD > 0 ? (
+                          <span>Saldo total de deuda: <strong className="despensa-mono">{formatMoney(it.saldoDeudaRD)}</strong></span>
+                        ) : null}
                       </div>
                     )}
 

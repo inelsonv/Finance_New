@@ -121,7 +121,7 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
 }
 
 function calcularCuotaAutomaticaPrestamo(prestamo, year, month, quincena, movimientos = []) {
-  if (!prestamo || prestamo.estado !== "Activo") return 0;
+  if (!prestamo || (prestamo.estado !== "Activo" && prestamo.estado !== "En mora")) return 0;
 
   if (prestamo.frecuenciaCuota === "Fecha límite" && prestamo.fechaLimite) {
     const [fy, fm, fd] = String(prestamo.fechaLimite).split("-").map(Number);
@@ -352,6 +352,9 @@ export function calcularDistribucionEstrategia({
   diasCobro = [15, 30],
   asignacionesExtraordinarias = [],
   estrategiaDeudas = null,
+  gastosNoDeudaOverride = null,
+  deudasPagadasEnPeriodoIds = null,
+  montoDeudasPagadasEnPeriodo = 0,
 }) {
   const targetYear = Number(year) || new Date().getFullYear();
   const targetMonth = Math.min(Math.max(Number(month) || 1, 1), 12);
@@ -381,27 +384,45 @@ export function calcularDistribucionEstrategia({
       ? Number(infoQ.total)
       : ingresoMensualNeto(fuentesIngreso || []) / 2;
 
-  const resumenNoDeuda = calcularResumenQuincena({
-    year: targetYear,
-    month: targetMonth,
-    quincena: targetQuincena,
-    presupuesto,
-    categoriasGasto,
-    prestamos: [],
-    contratos,
-    eventos,
-    movimientos,
-    diasCobro,
-    tarjetas: [],
-    tipoCambio: factorCambio,
-  });
-  const gastosNoDeuda = Number(resumenNoDeuda?.presupuestado) || 0;
+  let gastosNoDeuda = 0;
+  if (gastosNoDeudaOverride != null && Number.isFinite(Number(gastosNoDeudaOverride))) {
+    gastosNoDeuda = Math.max(Number(gastosNoDeudaOverride), 0);
+  } else {
+    const resumenNoDeuda = calcularResumenQuincena({
+      year: targetYear,
+      month: targetMonth,
+      quincena: targetQuincena,
+      presupuesto,
+      categoriasGasto,
+      prestamos: [],
+      contratos,
+      eventos,
+      movimientos,
+      diasCobro,
+      tarjetas: [],
+      tipoCambio: factorCambio,
+    });
+    gastosNoDeuda = Number(resumenNoDeuda?.presupuestado) || 0;
+  }
 
   const distribucionPrevia = estrategiaDeudas?.activo ? estrategiaDeudas.distribucionAplicada : null;
 
   const basesPorDeuda = {};
+  const saldosPorDeuda = {};
   let sumaBasesDeudas = 0;
   for (const d of deudasOrdenadas) {
+    const yaPagada = Boolean(deudasPagadasEnPeriodoIds && deudasPagadasEnPeriodoIds.has(d.id));
+    const saldoRD =
+      d.esUSD && d.saldoOriginalUSD != null
+        ? Math.round(Number(d.saldoOriginalUSD) * factorCambio * 100) / 100
+        : Math.round((Number(d.saldo) || 0) * 100) / 100;
+    saldosPorDeuda[d.id] = saldoRD;
+
+    if (yaPagada) {
+      basesPorDeuda[d.id] = { montoBase: 0, teniaOverridePrevio: false, valorOverridePrevio: null, yaPagada: true };
+      continue;
+    }
+
     const infoBase = obtenerValorBaseDeudaEnQuincena({
       deuda: d,
       year: targetYear,
@@ -411,9 +432,15 @@ export function calcularDistribucionEstrategia({
       tipoCambio: factorCambio,
       distribucionPrevia,
     });
-    basesPorDeuda[d.id] = infoBase;
-    sumaBasesDeudas += infoBase.montoBase;
+    const baseAcotada = Math.min(Math.max(Number(infoBase.montoBase) || 0, 0), saldoRD);
+    basesPorDeuda[d.id] = {
+      ...infoBase,
+      montoBase: Math.round(baseAcotada * 100) / 100,
+      yaPagada: false,
+    };
+    sumaBasesDeudas += basesPorDeuda[d.id].montoBase;
   }
+  sumaBasesDeudas = Math.round(sumaBasesDeudas * 100) / 100;
 
   // Asignaciones extraordinarias manuales (no creadas por estrategia) en esta quincena
   let totalManualNoAplicadas = 0;
@@ -434,21 +461,53 @@ export function calcularDistribucionEstrategia({
     }
   }
 
+  const yaPagadoDeudasNum = Math.max(Number(montoDeudasPagadasEnPeriodo) || 0, 0);
+  const disponibleParaDeudas = Math.max(
+    Math.round((ingresoEsperado - gastosNoDeuda - totalManualNoAplicadas - yaPagadoDeudasNum) * 100) / 100,
+    0
+  );
   const excedenteDisponible = Math.max(
-    Math.round((ingresoEsperado - gastosNoDeuda - sumaBasesDeudas - totalManualNoAplicadas) * 100) / 100,
+    Math.round((disponibleParaDeudas - sumaBasesDeudas) * 100) / 100,
+    0
+  );
+  const deficitMinimos = Math.max(
+    Math.round((sumaBasesDeudas - disponibleParaDeudas) * 100) / 100,
     0
   );
 
   let restante = excedenteDisponible;
+  let recursosParaMinimos = Math.min(disponibleParaDeudas, sumaBasesDeudas);
   let totalExtraAsignado = 0;
+  let totalAsignadoDeudas = 0;
   const items = [];
 
   for (const d of deudasOrdenadas) {
-    const { montoBase, teniaOverridePrevio, valorOverridePrevio } = basesPorDeuda[d.id];
-    const saldoRD =
-      d.esUSD && d.saldoOriginalUSD != null
-        ? Math.round(Number(d.saldoOriginalUSD) * factorCambio * 100) / 100
-        : Math.round((Number(d.saldo) || 0) * 100) / 100;
+    const infoBase = basesPorDeuda[d.id];
+    const saldoRD = saldosPorDeuda[d.id] || 0;
+    if (infoBase.yaPagada) {
+      items.push({
+        deuda: d,
+        tipo: d.tipo,
+        targetId: d.tipo === "tarjeta" ? d.tarjetaId : d.prestamoId,
+        monedaCelda: d.tipo === "tarjeta" ? (d.esUSD ? "USD" : "RD") : null,
+        base: 0,
+        extra: 0,
+        montoFinalCelda: 0,
+        montoCubierto: 0,
+        deficitRecursos: 0,
+        estadoCobertura: "pagada",
+        saldoRD,
+        quedaSaldada: false,
+        porcentajeSaldo: 0,
+        seModifica: false,
+        yaPagadaEnPeriodo: true,
+        teniaOverridePrevio: false,
+        valorOverridePrevio: null,
+      });
+      continue;
+    }
+
+    const { montoBase, teniaOverridePrevio, valorOverridePrevio } = infoBase;
     const manualNoAplicado = manualNoAplicadoPorDeuda[d.id] || 0;
     const faltaPorCubrir = Math.max(Math.round((saldoRD - montoBase - manualNoAplicado) * 100) / 100, 0);
     const extra = Math.round(Math.min(restante, faltaPorCubrir) * 100) / 100;
@@ -456,6 +515,20 @@ export function calcularDistribucionEstrategia({
 
     restante = Math.max(Math.round((restante - extra) * 100) / 100, 0);
     totalExtraAsignado = Math.round((totalExtraAsignado + extra) * 100) / 100;
+    totalAsignadoDeudas = Math.round((totalAsignadoDeudas + montoFinalCelda) * 100) / 100;
+
+    const cubiertoBase = Math.round(Math.min(recursosParaMinimos, montoBase) * 100) / 100;
+    recursosParaMinimos = Math.max(Math.round((recursosParaMinimos - cubiertoBase) * 100) / 100, 0);
+    const montoCubierto = Math.round((cubiertoBase + extra) * 100) / 100;
+    const deficitRecursos = Math.max(Math.round((montoFinalCelda - montoCubierto) * 100) / 100, 0);
+    const estadoCobertura =
+      montoFinalCelda <= 0.01
+        ? "sin_cuota"
+        : deficitRecursos <= 0.01
+        ? "cubierto"
+        : montoCubierto > 0.01
+        ? "parcial"
+        : "agotado";
 
     const quedaSaldada = saldoRD > 0 && montoFinalCelda + manualNoAplicado >= saldoRD - 0.5;
     const porcentajeSaldo = saldoRD > 0 ? Math.min(Math.round(((montoFinalCelda + manualNoAplicado) / saldoRD) * 100), 100) : 0;
@@ -468,10 +541,14 @@ export function calcularDistribucionEstrategia({
       base: montoBase,
       extra,
       montoFinalCelda,
+      montoCubierto,
+      deficitRecursos,
+      estadoCobertura,
       saldoRD,
       quedaSaldada,
       porcentajeSaldo,
       seModifica: extra > 0.009,
+      yaPagadaEnPeriodo: false,
       teniaOverridePrevio,
       valorOverridePrevio,
     });
@@ -507,6 +584,10 @@ export function calcularDistribucionEstrategia({
     gastosNoDeuda,
     sumaBasesDeudas,
     totalManualNoAplicadas,
+    montoDeudasPagadasEnPeriodo: yaPagadoDeudasNum,
+    disponibleParaDeudas,
+    totalAsignadoDeudas,
+    deficitMinimos,
     excedenteDisponible,
     totalExtraAsignado,
     excedenteRestante: restante,

@@ -7,6 +7,8 @@ import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import { clasificarFecha } from "./quincenaConfig";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { pagadoDePrestamo } from "./endeudamiento";
+import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
+import { ordenarDeudasPorMetodo, calcularDistribucionEstrategia } from "./estrategiaDistribucion";
 
 const MES_NOMBRES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -65,7 +67,7 @@ export function esCategoriaConsumoGradual(categoriaOItem) {
   return false;
 }
 
-export function generarItemsPeriodo({
+export function generarPlanChecklistPeriodo({
   periodo,
   categoriasGasto = [],
   presupuesto = {},
@@ -79,6 +81,9 @@ export function generarItemsPeriodo({
   tipoCambio,
   pagoRapido = {},
   fuentesIngreso = [],
+  ingresosPuntuales = [],
+  vacaciones = [],
+  asignacionesExtraordinarias = [],
   checklist = {},
   overridesLocales = {},
   diasCobro = [15, 30],
@@ -95,36 +100,16 @@ export function generarItemsPeriodo({
     !presupuestoYear ||
     periodo.year === presupuestoYear;
 
-  let idPrioridadDeuda = null;
-  if (estrategiaDeudas?.activo) {
-    const pagadoPorPrestamoLocal = {};
-    for (const m of movimientos || []) {
-      if (m.category !== "Pago de préstamo" || !m.prestamoId) continue;
-      pagadoPorPrestamoLocal[m.prestamoId] = (pagadoPorPrestamoLocal[m.prestamoId] || 0) + (Number(m.amount) || 0);
-    }
-    const candidatas = [];
-    for (const p of prestamos || []) {
-      if (p.estado !== "Activo") continue;
-      const saldo = calcularSaldoPendientePrestamo(p, pagadoPorPrestamoLocal[p.id] || 0);
-      if (saldo <= 0) continue;
-      candidatas.push({ id: `prestamo-${p.id}`, saldo, tasaInteres: p.tasaInteres ?? null });
-    }
-    for (const t of tarjetas || []) {
-      if (t.estado !== "Activa" || (t.tipoTarjeta || "Crédito") !== "Crédito") continue;
-      if (t.saldoActual != null && t.saldoActual > 0) {
-        candidatas.push({ id: `tarjeta-${t.id}`, saldo: t.saldoActual, tasaInteres: t.tasaInteres ?? null });
-      }
-      if (t.saldoActualUSD != null && t.saldoActualUSD > 0) {
-        const saldoEnRDS = tipoCambio ? t.saldoActualUSD * tipoCambio : t.saldoActualUSD;
-        candidatas.push({ id: `tarjeta-${t.id}`, saldo: saldoEnRDS, tasaInteres: t.tasaInteres ?? null });
-      }
-    }
-    const ordenadas =
-      estrategiaDeudas.metodo === "bola"
-        ? [...candidatas].sort((a, b) => a.saldo - b.saldo)
-        : [...candidatas].sort((a, b) => (b.tasaInteres ?? -1) - (a.tasaInteres ?? -1));
-    idPrioridadDeuda = ordenadas[0]?.id || null;
-  }
+  const estrategiaActiva = Boolean(estrategiaDeudas?.activo);
+  const metodoActivo = estrategiaActiva ? (estrategiaDeudas?.metodo || "bola") : "bola";
+  const deudasOrdenadasBase = ordenarDeudasPorMetodo({
+    prestamos,
+    tarjetas,
+    movimientos,
+    tipoCambio,
+    metodo: metodoActivo,
+  });
+  const idPrioridadDeuda = estrategiaActiva ? (deudasOrdenadasBase[0]?.id || null) : null;
 
   if (presupuestoDisponible) {
     // Reunir nombres únicos de categorias existentes en categoriasGasto y en las llaves del presupuesto
@@ -343,7 +328,7 @@ export function generarItemsPeriodo({
   }
 
   for (const p of prestamos || []) {
-    if (p.estado !== "Activo" && p.estado !== "Pagado") continue;
+    if (p.estado !== "Activo" && p.estado !== "Pagado" && p.estado !== "En mora") continue;
     const saldado = p.estado === "Pagado";
     const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
     const tienePresupuestoOverride = Boolean(
@@ -364,7 +349,7 @@ export function generarItemsPeriodo({
         metodoDefault: p.metodoPago || "Transferencia",
         esPrestamo: true,
         prestamo: p,
-        esPrioridadDeuda: idPrioridadDeuda === `prestamo-${p.id}`,
+        esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
         prestamoId: p.id,
         prestamoNumero: p.numero,
         fechaCuota: fechaCuotaEnMes(periodo.year, periodo.month, diaSugerido),
@@ -413,7 +398,7 @@ export function generarItemsPeriodo({
           metodoDefault: p.metodoPago || "Transferencia",
           esPrestamo: true,
           prestamo: p,
-          esPrioridadDeuda: idPrioridadDeuda === `prestamo-${p.id}`,
+          esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
           prestamoId: p.id,
           prestamoNumero: p.numero,
           fechaCuota: fechaEfectiva,
@@ -449,7 +434,7 @@ export function generarItemsPeriodo({
               metodoDefault: p.metodoPago || "Transferencia",
               esPrestamo: true,
               prestamo: p,
-              esPrioridadDeuda: idPrioridadDeuda === `prestamo-${p.id}`,
+              esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
               prestamoId: p.id,
               prestamoNumero: p.numero,
               fechaCuota: p.fechaLimite,
@@ -499,7 +484,7 @@ export function generarItemsPeriodo({
           metodoDefault: p.metodoPago || "Transferencia",
           esPrestamo: true,
           prestamo: p,
-          esPrioridadDeuda: idPrioridadDeuda === `prestamo-${p.id}`,
+          esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
           prestamoId: p.id,
           prestamoNumero: p.numero,
           fechaCuota: fechaCuotaEnMes(periodo.year, periodo.month, diaSugerido),
@@ -526,7 +511,7 @@ export function generarItemsPeriodo({
         metodoDefault: p.metodoPago || "Transferencia",
         esPrestamo: true,
         prestamo: p,
-        esPrioridadDeuda: idPrioridadDeuda === `prestamo-${p.id}`,
+        esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
         prestamoId: p.id,
         prestamoNumero: p.numero,
         fechaCuota: fechaCuotaEnMes(periodo.year, periodo.month, Number(p.fechaInicio.slice(-2))),
@@ -561,7 +546,7 @@ export function generarItemsPeriodo({
         metodoDefault: p.metodoPago || "Transferencia",
         esPrestamo: true,
         prestamo: p,
-        esPrioridadDeuda: idPrioridadDeuda === `prestamo-${p.id}`,
+        esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
         prestamoId: p.id,
         prestamoNumero: p.numero,
         fechaCuota: destino.fecha || fechaCuotaEnMes(destino.year, destino.month, Number(p.fechaInicio?.slice(-2))),
@@ -619,7 +604,7 @@ export function generarItemsPeriodo({
           metodoDefault: null,
           esTarjeta: true,
           esPresupuestoOverride: true,
-          esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}`,
+          esPrioridadDeuda: idPrioridadDeuda === `t-${t.id}`,
           tarjetaId: t.id,
           tarjetaNombre: t.alias || t.nombre,
           entidadName: t.entidadName || "",
@@ -636,7 +621,7 @@ export function generarItemsPeriodo({
           icon: CreditCard,
           metodoDefault: null,
           esTarjeta: true,
-          esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}`,
+          esPrioridadDeuda: idPrioridadDeuda === `t-${t.id}`,
           tarjetaId: t.id,
           tarjetaNombre: t.alias || t.nombre,
           entidadName: t.entidadName || "",
@@ -666,7 +651,7 @@ export function generarItemsPeriodo({
           metodoDefault: null,
           esTarjeta: true,
           esPresupuestoOverride: true,
-          esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}-usd`,
+          esPrioridadDeuda: idPrioridadDeuda === `t-${t.id}-usd`,
           tarjetaId: t.id,
           tarjetaNombre: t.alias || t.nombre,
           entidadName: t.entidadName || "",
@@ -685,7 +670,7 @@ export function generarItemsPeriodo({
           icon: CreditCard,
           metodoDefault: null,
           esTarjeta: true,
-          esPrioridadDeuda: idPrioridadDeuda === `tarjeta-${t.id}-usd`,
+          esPrioridadDeuda: idPrioridadDeuda === `t-${t.id}-usd`,
           tarjetaId: t.id,
           tarjetaNombre: t.alias || t.nombre,
           entidadName: t.entidadName || "",
@@ -694,7 +679,312 @@ export function generarItemsPeriodo({
     }
   }
 
-  if (pagoRapido?.activo && fuentesIngreso && categoriasGasto && presupuesto) {
+  const estaItemEliminado = (it) => {
+    if (checklist?.items?.[it.key]?.eliminado) return true;
+    if (it.nombre && checklist?.items?.[it.nombre]?.eliminado) return true;
+    if (it.categoriaPresupuestoKey && checklist?.items?.[it.categoriaPresupuestoKey]?.eliminado) return true;
+    return false;
+  };
+
+  // Preservar ítems de estrategia de deuda ya marcados como pagados en este período aunque su préstamo pasara a "Pagado"
+  for (const [savedKey, savedVal] of Object.entries(checklist?.items || {})) {
+    if (!savedVal?.pagado || savedVal?.eliminado) continue;
+    if (!savedKey.endsWith("-estrategia")) continue;
+    if (list.some((x) => x.key === savedKey)) continue;
+    const montoSnap = Number(savedVal.montoPagado ?? savedVal.montoOverride ?? 0);
+    if (savedKey.startsWith("prestamo-")) {
+      const pid = savedKey.replace(/^prestamo-/, "").replace(/-estrategia$/, "");
+      const p = (prestamos || []).find((pr) => pr.id === pid);
+      if (p) {
+        list.push({
+          key: savedKey,
+          nombre: savedVal.nombre || `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""}`,
+          monto: montoSnap > 0 ? montoSnap : Number(p.montoAprobado) || 0,
+          icon: Landmark,
+          metodoDefault: p.metodoPago || "Transferencia",
+          esPrestamo: true,
+          prestamo: p,
+          esAsignacionEstrategia: true,
+          prestamoId: p.id,
+          prestamoNumero: p.numero,
+          entidadId: p.entidadId || "",
+          entidadName: p.entidadName || "",
+          bloqueadoPagado: p.estado === "Pagado",
+        });
+      }
+    } else if (savedKey.startsWith("tarjeta-")) {
+      const m = savedKey.match(/^tarjeta-(.+?)-(rd|usd)-\d+-\d+-Q\d+-estrategia$/);
+      const tid = m?.[1];
+      const esUSD = m?.[2] === "usd";
+      const t = tid ? (tarjetas || []).find((tr) => tr.id === tid) : null;
+      if (t) {
+        list.push({
+          key: savedKey,
+          nombre: savedVal.nombre || `Tarjeta ${t.alias || t.nombre}${esUSD ? " (USD)" : ""} — abono estrategia`,
+          monto: montoSnap,
+          monedaOriginal: esUSD ? "USD" : undefined,
+          icon: CreditCard,
+          metodoDefault: null,
+          esTarjeta: true,
+          esAsignacionEstrategia: true,
+          tarjetaId: t.id,
+          tarjetaNombre: t.alias || t.nombre,
+          entidadName: t.entidadName || "",
+        });
+      }
+    }
+  }
+
+  // Calcular gastos no-deuda reales del período (respetando eliminados y overrides del checklist)
+  let gastosNoDeudaReal = 0;
+  for (const it of list) {
+    if (it.esPrestamo || it.esTarjeta) continue;
+    if (estaItemEliminado(it)) continue;
+    const ov = checklist?.items?.[it.key]?.montoOverride;
+    const m = ov != null ? Number(ov) || 0 : Number(it.monto) || 0;
+    gastosNoDeudaReal += Math.max(m, 0);
+  }
+  gastosNoDeudaReal = Math.round(gastosNoDeudaReal * 100) / 100;
+
+  // Rastrear deudas ya pagadas durante esta quincena para no duplicar gasto del mismo ingreso
+  const deudasPagadasEnPeriodoIds = new Set();
+  let montoDeudasPagadasEnPeriodo = 0;
+  for (const it of list) {
+    if (!it.esPrestamo && !it.esTarjeta) continue;
+    if (estaItemEliminado(it)) continue;
+    const saved = checklist?.items?.[it.key];
+    if (!saved?.pagado) continue;
+    const deudaId = it.esPrestamo
+      ? `p-${it.prestamoId}`
+      : it.monedaOriginal === "USD"
+      ? `t-${it.tarjetaId}-usd`
+      : `t-${it.tarjetaId}`;
+    deudasPagadasEnPeriodoIds.add(deudaId);
+    const m = saved.montoOverride != null ? Number(saved.montoOverride) || 0 : Number(saved.montoPagado ?? it.monto) || 0;
+    montoDeudasPagadasEnPeriodo += Math.max(m, 0);
+  }
+  const periodoKeyStr = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+  for (const a of asignacionesExtraordinarias || []) {
+    if (!a || !a.ejecutada || a.periodoKey !== periodoKeyStr) continue;
+    const montoDOP = Number(a.montoDOP ?? a.montoOriginal) || 0;
+    if (montoDOP <= 0) continue;
+    if (a.destinoTipo === "prestamo" && a.destinoId) {
+      const k = `p-${a.destinoId}`;
+      if (!deudasPagadasEnPeriodoIds.has(k)) {
+        deudasPagadasEnPeriodoIds.add(k);
+        montoDeudasPagadasEnPeriodo += montoDOP;
+      }
+    } else if (a.destinoTipo === "tarjeta" && a.destinoId) {
+      const k = a.moneda === "USD" ? `t-${a.destinoId}-usd` : `t-${a.destinoId}`;
+      if (!deudasPagadasEnPeriodoIds.has(k)) {
+        deudasPagadasEnPeriodoIds.add(k);
+        montoDeudasPagadasEnPeriodo += montoDOP;
+      }
+    } else {
+      gastosNoDeudaReal = Math.round((gastosNoDeudaReal + montoDOP) * 100) / 100;
+    }
+  }
+  montoDeudasPagadasEnPeriodo = Math.round(montoDeudasPagadasEnPeriodo * 100) / 100;
+
+  let planEstrategia = null;
+
+  if (estrategiaActiva) {
+    const plan = calcularDistribucionEstrategia({
+      metodo: metodoActivo,
+      year: periodo.year,
+      month: periodo.month,
+      quincena: periodo.quincena,
+      prestamos,
+      tarjetas,
+      movimientos,
+      tipoCambio,
+      fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      categoriasGasto,
+      presupuesto,
+      contratos,
+      eventos,
+      diasCobro,
+      asignacionesExtraordinarias,
+      estrategiaDeudas,
+      gastosNoDeudaOverride: gastosNoDeudaReal,
+      deudasPagadasEnPeriodoIds,
+      montoDeudasPagadasEnPeriodo,
+    });
+
+    planEstrategia = {
+      activo: true,
+      ...plan,
+    };
+
+    const totalDeudasOrden = plan.items.length;
+    plan.items.forEach((alloc, idx) => {
+      const orden = idx + 1;
+      const d = alloc.deuda;
+      const matchingItems = list.filter((it) => {
+        if (d.tipo === "prestamo") {
+          return it.esPrestamo && it.prestamoId === d.prestamoId && !it.bloqueadoPagado;
+        }
+        if (d.tipo === "tarjeta") {
+          return (
+            it.esTarjeta &&
+            it.tarjetaId === d.tarjetaId &&
+            (d.esUSD ? it.monedaOriginal === "USD" : it.monedaOriginal !== "USD")
+          );
+        }
+        return false;
+      });
+
+      const rolDeItem = alloc.yaPagadaEnPeriodo
+        ? "pagada"
+        : alloc.quedaSaldada
+        ? "liquidar"
+        : alloc.extra > 0.009
+        ? "abono_extra"
+        : alloc.estadoCobertura === "agotado"
+        ? "sin_recursos"
+        : alloc.estadoCobertura === "parcial"
+        ? "parcial"
+        : "minimo";
+
+      if (matchingItems.length > 0) {
+        matchingItems.forEach((it, mIdx) => {
+          it.prioridadOrden = orden;
+          it.totalDeudasOrden = totalDeudasOrden;
+          it.estrategiaMetodo = metodoActivo;
+          it.esPrioridadDeuda = orden === 1;
+          it.saldoDeudaRD = alloc.saldoRD;
+          it.saldoDeudaUSD = d.esUSD ? d.saldoOriginalUSD : null;
+          it.quedaSaldadaEstrategia = alloc.quedaSaldada;
+          it.porcentajeSaldoEstrategia = alloc.porcentajeSaldo;
+          it.estadoCoberturaEstrategia = alloc.estadoCobertura;
+          it.montoCubiertoEstrategia = alloc.montoCubierto;
+          it.deficitRecursosEstrategia = alloc.deficitRecursos;
+
+          const yaPagadoItem = Boolean(checklist?.items?.[it.key]?.pagado);
+          const tieneOverrideManual = checklist?.items?.[it.key]?.montoOverride != null;
+          if (mIdx === 0 && !alloc.yaPagadaEnPeriodo && !yaPagadoItem && !tieneOverrideManual) {
+            it.montoBaseEstrategia = alloc.base;
+            it.montoExtraEstrategia = alloc.extra;
+            it.rolEstrategia = rolDeItem;
+            it.monto = alloc.montoFinalCelda;
+            if (d.esUSD && tipoCambio > 0) {
+              it.montoOriginalUSD = Math.round((alloc.montoFinalCelda / tipoCambio) * 100) / 100;
+            }
+          } else if (mIdx === 0 && yaPagadoItem) {
+            it.rolEstrategia = "pagada";
+          } else {
+            it.rolEstrategia = rolDeItem;
+          }
+        });
+      } else if (!alloc.yaPagadaEnPeriodo && alloc.extra > 0.009) {
+        if (d.tipo === "prestamo" && d.prestamoObj) {
+          const p = d.prestamoObj;
+          const synthKey = `prestamo-${p.id}-estrategia`;
+          if (!checklist?.items?.[synthKey]?.eliminado) {
+            list.push({
+              key: synthKey,
+              nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""}`,
+              monto: alloc.montoFinalCelda,
+              icon: Landmark,
+              metodoDefault: p.metodoPago || "Transferencia",
+              esPrestamo: true,
+              prestamo: p,
+              esAsignacionEstrategia: true,
+              prioridadOrden: orden,
+              totalDeudasOrden,
+              estrategiaMetodo: metodoActivo,
+              esPrioridadDeuda: orden === 1,
+              rolEstrategia: rolDeItem,
+              montoBaseEstrategia: alloc.base,
+              montoExtraEstrategia: alloc.extra,
+              quedaSaldadaEstrategia: alloc.quedaSaldada,
+              saldoDeudaRD: alloc.saldoRD,
+              porcentajeSaldoEstrategia: alloc.porcentajeSaldo,
+              estadoCoberturaEstrategia: alloc.estadoCobertura,
+              montoCubiertoEstrategia: alloc.montoCubierto,
+              deficitRecursosEstrategia: alloc.deficitRecursos,
+              prestamoId: p.id,
+              prestamoNumero: p.numero,
+              entidadId: p.entidadId || "",
+              entidadName: p.entidadName || "",
+              cuentaDestinoNumero: p.cuentaDestinoNumero || (p.numero === "PT01" ? "0002804611" : ""),
+              cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || (p.numero === "PT01" ? "Julian Ochoa" : ""),
+              cuentaDestinoBanco: p.cuentaDestinoBanco || (p.numero === "PT01" ? "Banco Popular" : (p.entidadName || "")),
+              cuentaDestinoTipo: p.cuentaDestinoTipo || (p.numero === "PT01" ? "Cuentas de Terceros" : ""),
+              bloqueadoPagado: false,
+              origenKey: null,
+              tieneOverride: false,
+            });
+          }
+        } else if (d.tipo === "tarjeta" && d.tarjetaObj) {
+          const t = d.tarjetaObj;
+          const synthKey = `tarjeta-${t.id}-${d.esUSD ? "usd" : "rd"}-${periodo.year}-${periodo.month}-${periodo.quincena}-estrategia`;
+          if (!checklist?.items?.[synthKey]?.eliminado) {
+            list.push({
+              key: synthKey,
+              nombre: `Tarjeta ${t.alias || t.nombre}${d.esUSD ? " (USD)" : ""} — abono estrategia`,
+              monto: alloc.montoFinalCelda,
+              montoOriginalUSD: d.esUSD && tipoCambio > 0 ? Math.round((alloc.montoFinalCelda / tipoCambio) * 100) / 100 : undefined,
+              monedaOriginal: d.esUSD ? "USD" : undefined,
+              icon: CreditCard,
+              metodoDefault: null,
+              esTarjeta: true,
+              esAsignacionEstrategia: true,
+              prioridadOrden: orden,
+              totalDeudasOrden,
+              estrategiaMetodo: metodoActivo,
+              esPrioridadDeuda: orden === 1,
+              rolEstrategia: rolDeItem,
+              montoBaseEstrategia: alloc.base,
+              montoExtraEstrategia: alloc.extra,
+              quedaSaldadaEstrategia: alloc.quedaSaldada,
+              saldoDeudaRD: alloc.saldoRD,
+              saldoDeudaUSD: d.esUSD ? d.saldoOriginalUSD : null,
+              porcentajeSaldoEstrategia: alloc.porcentajeSaldo,
+              estadoCoberturaEstrategia: alloc.estadoCobertura,
+              montoCubiertoEstrategia: alloc.montoCubierto,
+              deficitRecursosEstrategia: alloc.deficitRecursos,
+              tarjetaId: t.id,
+              tarjetaNombre: t.alias || t.nombre,
+              entidadName: t.entidadName || "",
+            });
+          }
+        }
+      }
+    });
+  } else {
+    const qKey = `${periodo.month}-${periodo.quincena}`;
+    const presupuestoIngresosAnual = calcularPresupuestoIngresosAnual({
+      fuentesIngreso,
+      ingresosPuntuales,
+      vacaciones,
+      year: periodo.year,
+      diasCobro,
+    });
+    const infoQ = presupuestoIngresosAnual?.ingresosPorQuincena?.[qKey] || null;
+    const ingresoEsperado =
+      infoQ && Number.isFinite(Number(infoQ.total)) && Number(infoQ.total) > 0
+        ? Number(infoQ.total)
+        : ingresoMensualNeto(fuentesIngreso || []) / 2;
+    planEstrategia = {
+      activo: false,
+      metodo: "bola",
+      year: periodo.year,
+      month: periodo.month,
+      quincena: periodo.quincena,
+      qKey,
+      infoQ,
+      ingresoEsperado,
+      gastosNoDeuda: gastosNoDeudaReal,
+      disponibleParaDeudas: Math.max(Math.round((ingresoEsperado - gastosNoDeudaReal) * 100) / 100, 0),
+      deudasOrdenadasCount: deudasOrdenadasBase.length,
+      items: [],
+    };
+  }
+
+  if (!estrategiaActiva && pagoRapido?.activo && fuentesIngreso && categoriasGasto && presupuesto) {
     const ingresoQuincenal = ingresoMensualNeto(fuentesIngreso) / 2;
     const resumenQuincena = calcularResumenQuincena({
       year: periodo.year,
@@ -752,16 +1042,36 @@ export function generarItemsPeriodo({
   const esGastoPrioritario = (item) =>
     item.clasificacion === "Fijo" || /^(combustible|gasolina)$/i.test(item.nombre?.trim() || "");
 
-  const listFiltrada = list.filter((it) => {
-    if (checklist?.items?.[it.key]?.eliminado) return false;
-    if (it.nombre && checklist?.items?.[it.nombre]?.eliminado) return false;
-    if (it.categoriaPresupuestoKey && checklist?.items?.[it.categoriaPresupuestoKey]?.eliminado) return false;
-    return true;
-  });
+  const listFiltrada = list.filter((it) => !estaItemEliminado(it));
 
-  return listFiltrada.sort((a, b) => {
+  const itemsOrdenados = listFiltrada.sort((a, b) => {
+    if (estrategiaActiva) {
+      const grupo = (it) => {
+        if (it.bloqueadoPagado) return 3;
+        if (it.prioridadOrden != null) return 1;
+        if (esGastoPrioritario(it)) return 0;
+        return 2;
+      };
+      const ga = grupo(a);
+      const gb = grupo(b);
+      if (ga !== gb) return ga - gb;
+      if (ga === 1 && gb === 1) {
+        const diffOrd = (a.prioridadOrden ?? 9999) - (b.prioridadOrden ?? 9999);
+        if (diffOrd !== 0) return diffOrd;
+      }
+      return b.monto - a.monto;
+    }
     const prioridadA = esGastoPrioritario(a) ? 0 : 1;
     const prioridadB = esGastoPrioritario(b) ? 0 : 1;
     return prioridadA - prioridadB || b.monto - a.monto;
   });
+
+  return {
+    items: itemsOrdenados,
+    planEstrategia,
+  };
+}
+
+export function generarItemsPeriodo(params) {
+  return generarPlanChecklistPeriodo(params).items;
 }
