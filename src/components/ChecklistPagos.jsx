@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, Credit
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
 import { ModalSegmentadorExtraordinario } from "./SegmentadorExtraordinario.jsx";
 import { generarItemsPeriodo, generarPlanChecklistPeriodo } from "../lib/generadorChecklistItems";
-import { watchChecklistPeriodo, setChecklistItem, addMovimiento, ejecutarAsignacionExtraordinaria, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado, activarEstrategiaDeudas } from "../lib/db";
+import { watchChecklistPeriodo, setChecklistItem, setChecklistDeudaHabilitada, addMovimiento, ejecutarAsignacionExtraordinaria, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado, activarEstrategiaDeudas } from "../lib/db";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
@@ -302,6 +302,30 @@ export default function ChecklistPagos({
   const [ejecutandoAsigSaving, setEjecutandoAsigSaving] = useState(false);
   const [planDeudasExpandido, setPlanDeudasExpandido] = useState(true);
   const [activandoEstrategiaChecklist, setActivandoEstrategiaChecklist] = useState(false);
+
+  const toggleDeudaHabilitadaChecklist = async (deudaId, habilitadaActualmente, yaPagada) => {
+    if (!deudaId || yaPagada) return;
+    const nuevoHabilitada = !habilitadaActualmente;
+    setChecklist((prev) => ({
+      ...(prev || {}),
+      deudasDeshabilitadas: {
+        ...(prev?.deudasDeshabilitadas || {}),
+        [deudaId]: !nuevoHabilitada,
+      },
+    }));
+    try {
+      await setChecklistDeudaHabilitada(periodoKey, deudaId, nuevoHabilitada);
+    } catch (err) {
+      console.error("Error al actualizar estado de deuda en quincena:", err);
+      setChecklist((prev) => ({
+        ...(prev || {}),
+        deudasDeshabilitadas: {
+          ...(prev?.deudasDeshabilitadas || {}),
+          [deudaId]: habilitadaActualmente ? false : true,
+        },
+      }));
+    }
+  };
 
   const planExtraordinarioQuincena = useMemo(() => {
     const { eventos } = construirEventosExtraordinariosAnual({
@@ -1797,13 +1821,13 @@ export default function ChecklistPagos({
                       color: "var(--sage)",
                     }}
                   >
-                    {planEstrategia.items.filter((x) => x.quedaSaldada).length > 0
-                      ? `${planEstrategia.items.filter((x) => x.quedaSaldada).length} por liquidar 100%`
-                      : `${planEstrategia.items.length} activas`}
+                    {planEstrategia.items.filter((x) => x.quedaSaldada && !x.deshabilitadaEnPeriodo && !x.yaPagadaEnPeriodo).length > 0
+                      ? `${planEstrategia.items.filter((x) => x.quedaSaldada && !x.deshabilitadaEnPeriodo && !x.yaPagadaEnPeriodo).length} por liquidar 100%`
+                      : `${planEstrategia.items.filter((x) => !x.deshabilitadaEnPeriodo).length} habilitadas`}
                   </span>
                 </div>
                 <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-                  Presupuesto asignado en orden según el ingreso de esta quincena hasta agotar los recursos.
+                  Presupuesto asignado en orden según el ingreso de esta quincena. Marca o desmarca las deudas que deseas pagar o posponer en esta quincena.
                 </div>
               </div>
             </div>
@@ -1936,83 +1960,124 @@ export default function ChecklistPagos({
 
           {planDeudasExpandido && (
             <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 10 }}>
-              {planEstrategia.items.map((alloc, idx) => {
-                const orden = idx + 1;
-                const d = alloc.deuda;
-                const badgeConfig = alloc.yaPagadaEnPeriodo
-                  ? { label: "Pagada en quincena", bg: "var(--sage-bg)", color: "var(--sage)", border: "rgba(16, 185, 129, 0.35)" }
-                  : alloc.quedaSaldada
-                  ? { label: "Liquidar 100%", bg: "var(--sage-bg)", color: "var(--sage)", border: "rgba(16, 185, 129, 0.45)" }
-                  : alloc.extra > 0.009
-                  ? { label: "Mínimo + Abono extra", bg: "rgba(59, 130, 246, 0.14)", color: "var(--blue, #3b82f6)", border: "rgba(59, 130, 246, 0.35)" }
-                  : alloc.estadoCobertura === "agotado"
-                  ? { label: "Recursos agotados", bg: "var(--stamp-bg)", color: "var(--stamp)", border: "rgba(239, 68, 68, 0.35)" }
-                  : alloc.estadoCobertura === "parcial"
-                  ? { label: `Cubre ${formatMoney(alloc.montoCubierto)}`, bg: "var(--stamp-bg)", color: "var(--stamp)", border: "rgba(239, 68, 68, 0.35)" }
-                  : alloc.base > 0
-                  ? { label: "Mínimo", bg: "var(--paper)", color: "var(--ink-soft)", border: "var(--line)" }
-                  : { label: "Sin cuota en quincena", bg: "var(--paper)", color: "var(--ink-soft)", border: "var(--line)" };
+              {(() => {
+                const primerActivaId = planEstrategia.items.find(
+                  (x) => !x.deshabilitadaEnPeriodo && !x.yaPagadaEnPeriodo
+                )?.deuda?.id;
+                return planEstrategia.items.map((alloc, idx) => {
+                  const orden = idx + 1;
+                  const d = alloc.deuda;
+                  const deshabilitada = Boolean(alloc.deshabilitadaEnPeriodo);
+                  const esPrioridadActiva = d.id === primerActivaId;
+                  const badgeConfig = alloc.yaPagadaEnPeriodo
+                    ? { label: "Pagada en quincena", bg: "var(--sage-bg)", color: "var(--sage)", border: "rgba(16, 185, 129, 0.35)" }
+                    : deshabilitada
+                    ? { label: "Pospuesta · Otra quincena", bg: "var(--paper)", color: "var(--ink-soft)", border: "var(--line)" }
+                    : alloc.estadoCobertura === "agotado"
+                    ? { label: "Recursos agotados", bg: "var(--stamp-bg)", color: "var(--stamp)", border: "rgba(239, 68, 68, 0.35)" }
+                    : alloc.estadoCobertura === "parcial"
+                    ? { label: `Cubre ${formatMoney(alloc.montoCubierto)}`, bg: "var(--stamp-bg)", color: "var(--stamp)", border: "rgba(239, 68, 68, 0.35)" }
+                    : alloc.quedaSaldada
+                    ? { label: "Liquidar 100%", bg: "var(--sage-bg)", color: "var(--sage)", border: "rgba(16, 185, 129, 0.45)" }
+                    : alloc.extra > 0.009
+                    ? { label: "Mínimo + Abono extra", bg: "rgba(59, 130, 246, 0.14)", color: "var(--blue, #3b82f6)", border: "rgba(59, 130, 246, 0.35)" }
+                    : alloc.base > 0
+                    ? { label: "Mínimo", bg: "var(--paper)", color: "var(--ink-soft)", border: "var(--line)" }
+                    : { label: "Sin cuota en quincena", bg: "var(--paper)", color: "var(--ink-soft)", border: "var(--line)" };
 
-                return (
-                  <div
-                    key={d.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      flexWrap: "wrap",
-                      padding: "6px 10px",
-                      borderRadius: 8,
-                      background: orden === 1 && !alloc.yaPagadaEnPeriodo ? "rgba(245, 158, 11, 0.1)" : "var(--paper)",
-                      border: `1px solid ${orden === 1 && !alloc.yaPagadaEnPeriodo ? "rgba(245, 158, 11, 0.45)" : "var(--line)"}`,
-                      fontSize: 12,
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, flexWrap: "wrap" }}>
-                      <span
-                        className="despensa-mono"
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 800,
-                          padding: "2px 7px",
-                          borderRadius: 6,
-                          background: orden === 1 ? "var(--stamp-bg)" : "var(--card)",
-                          color: orden === 1 ? "var(--stamp)" : "var(--ink)",
-                          border: `1px solid ${orden === 1 ? "var(--stamp)" : "var(--line)"}`,
-                          flexShrink: 0,
-                        }}
-                      >
-                        #{orden}
-                      </span>
-                      <span style={{ fontWeight: 600, color: "var(--ink)" }}>
-                        {d.nombre}
-                        {d.subtitulo && d.subtitulo !== "Sin entidad" ? ` · ${d.subtitulo}` : ""}
-                      </span>
-                      <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                        Saldo: <strong className="despensa-mono" style={{ color: "var(--ink)" }}>{formatMoney(alloc.saldoRD)}</strong>
-                      </span>
-                      <span
-                        className="despensa-mono"
-                        style={{
-                          fontSize: 10,
-                          fontWeight: 700,
-                          padding: "1px 7px",
-                          borderRadius: 8,
-                          background: badgeConfig.bg,
-                          color: badgeConfig.color,
-                          border: `1px solid ${badgeConfig.border}`,
-                        }}
-                      >
-                        {badgeConfig.label}
-                      </span>
+                  return (
+                    <div
+                      key={d.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        padding: "6px 10px",
+                        borderRadius: 8,
+                        background: esPrioridadActiva ? "rgba(245, 158, 11, 0.1)" : "var(--paper)",
+                        border: `1px ${deshabilitada ? "dashed" : "solid"} ${esPrioridadActiva ? "rgba(245, 158, 11, 0.45)" : "var(--line)"}`,
+                        fontSize: 12,
+                        opacity: deshabilitada ? 0.62 : 1,
+                        transition: "opacity 0.15s ease, border-color 0.15s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          disabled={alloc.yaPagadaEnPeriodo}
+                          onClick={() => toggleDeudaHabilitadaChecklist(d.id, !deshabilitada, alloc.yaPagadaEnPeriodo)}
+                          title={
+                            alloc.yaPagadaEnPeriodo
+                              ? "Ya pagada en esta quincena"
+                              : deshabilitada
+                              ? "Habilitar pago de esta deuda en esta quincena"
+                              : "Deshabilitar pago en esta quincena (posponer para otra quincena)"
+                          }
+                          aria-label={deshabilitada ? `Habilitar ${d.nombre}` : `Deshabilitar ${d.nombre}`}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            width: 20,
+                            height: 20,
+                            borderRadius: 6,
+                            border: alloc.yaPagadaEnPeriodo || !deshabilitada ? "1.5px solid var(--sage)" : "1.5px solid var(--line)",
+                            background: alloc.yaPagadaEnPeriodo || !deshabilitada ? "var(--sage)" : "var(--card)",
+                            color: "#fff",
+                            cursor: alloc.yaPagadaEnPeriodo ? "not-allowed" : "pointer",
+                            flexShrink: 0,
+                            opacity: alloc.yaPagadaEnPeriodo ? 0.65 : 1,
+                            transition: "all 0.15s ease",
+                          }}
+                        >
+                          {(alloc.yaPagadaEnPeriodo || !deshabilitada) && <Check size={13} strokeWidth={3} />}
+                        </button>
+                        <span
+                          className="despensa-mono"
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 800,
+                            padding: "2px 7px",
+                            borderRadius: 6,
+                            background: esPrioridadActiva ? "var(--stamp-bg)" : "var(--card)",
+                            color: esPrioridadActiva ? "var(--stamp)" : "var(--ink)",
+                            border: `1px solid ${esPrioridadActiva ? "var(--stamp)" : "var(--line)"}`,
+                            flexShrink: 0,
+                          }}
+                        >
+                          #{orden}
+                        </span>
+                        <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+                          {d.nombre}
+                          {d.subtitulo && d.subtitulo !== "Sin entidad" ? ` · ${d.subtitulo}` : ""}
+                        </span>
+                        <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                          Saldo: <strong className="despensa-mono" style={{ color: "var(--ink)" }}>{formatMoney(alloc.saldoRD)}</strong>
+                        </span>
+                        <span
+                          className="despensa-mono"
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: "1px 7px",
+                            borderRadius: 8,
+                            background: badgeConfig.bg,
+                            color: badgeConfig.color,
+                            border: `1px solid ${badgeConfig.border}`,
+                          }}
+                        >
+                          {badgeConfig.label}
+                        </span>
+                      </div>
+                      <div className="despensa-mono" style={{ fontWeight: 700, fontSize: 12.5, color: deshabilitada ? "var(--ink-soft)" : alloc.montoFinalCelda > 0 ? (alloc.quedaSaldada ? "var(--sage)" : "var(--ink)") : "var(--ink-soft)", flexShrink: 0 }}>
+                        {alloc.yaPagadaEnPeriodo ? "Pagada" : deshabilitada ? "$0.00" : formatMoney(alloc.montoFinalCelda)}
+                      </div>
                     </div>
-                    <div className="despensa-mono" style={{ fontWeight: 700, fontSize: 12.5, color: alloc.montoFinalCelda > 0 ? (alloc.quedaSaldada ? "var(--sage)" : "var(--ink)") : "var(--ink-soft)", flexShrink: 0 }}>
-                      {alloc.yaPagadaEnPeriodo ? "Pagada" : formatMoney(alloc.montoFinalCelda)}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
           )}
         </div>

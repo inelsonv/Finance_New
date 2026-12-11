@@ -209,6 +209,7 @@ export function obtenerValorBaseDeudaEnQuincena({
   movimientos = [],
   tipoCambio = 0,
   distribucionPrevia = null,
+  ignorarOverridesLiquidacion = false,
 }) {
   const factorCambio = Number(tipoCambio) > 0 ? Number(tipoCambio) : 60.3;
   const moneda = deuda.tipo === "tarjeta" ? (deuda.esUSD ? "USD" : "RD") : null;
@@ -226,10 +227,23 @@ export function obtenerValorBaseDeudaEnQuincena({
     );
     if (snap) {
       if (snap.teniaOverridePrevio) {
+        const ovSnap = Math.max(Number(snap.valorOverridePrevio) || 0, 0);
+        const autoSnap =
+          deuda.tipo === "tarjeta"
+            ? calcularMinimoAutomaticoTarjeta(deuda.tarjetaObj, year, month, quincena, moneda, factorCambio)
+            : calcularCuotaAutomaticaPrestamo(deuda.prestamoObj, year, month, quincena, movimientos);
+        const saldoSnap = Math.round((Number(deuda.saldo) || 0) * 100) / 100;
+        if (ignorarOverridesLiquidacion && saldoSnap > 1 && ovSnap >= saldoSnap - 1 && autoSnap < saldoSnap - 1) {
+          return {
+            montoBase: Math.round(autoSnap * 100) / 100,
+            teniaOverridePrevio: true,
+            valorOverridePrevio: ovSnap,
+          };
+        }
         return {
-          montoBase: Math.max(Number(snap.valorOverridePrevio) || 0, 0),
+          montoBase: ovSnap,
           teniaOverridePrevio: true,
-          valorOverridePrevio: Number(snap.valorOverridePrevio) || 0,
+          valorOverridePrevio: ovSnap,
         };
       }
       const autoVal =
@@ -247,18 +261,28 @@ export function obtenerValorBaseDeudaEnQuincena({
   if (deuda.tipo === "tarjeta") {
     const t = deuda.tarjetaObj;
     const keyMoneda = `${year}-${month}-${quincena}-${moneda}`;
+    const autoVal = calcularMinimoAutomaticoTarjeta(t, year, month, quincena, moneda, factorCambio);
+    const saldoCard =
+      moneda === "USD"
+        ? (Number(t?.saldoActualUSD) || 0) * factorCambio
+        : Number(t?.saldoActual) || 0;
     if (t?.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, keyMoneda)) {
       const ovVal = Math.max(Number(t.presupuestoOverrides[keyMoneda]) || 0, 0);
+      if (ignorarOverridesLiquidacion && saldoCard > 1 && ovVal >= saldoCard - 1 && autoVal < saldoCard - 1) {
+        return { montoBase: Math.round(autoVal * 100) / 100, teniaOverridePrevio: true, valorOverridePrevio: ovVal };
+      }
       return { montoBase: ovVal, teniaOverridePrevio: true, valorOverridePrevio: ovVal };
     }
     if (moneda === "RD") {
       const keyLegacy = `${year}-${month}-${quincena}`;
       if (t?.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, keyLegacy)) {
         const ovVal = Math.max(Number(t.presupuestoOverrides[keyLegacy]) || 0, 0);
+        if (ignorarOverridesLiquidacion && saldoCard > 1 && ovVal >= saldoCard - 1 && autoVal < saldoCard - 1) {
+          return { montoBase: Math.round(autoVal * 100) / 100, teniaOverridePrevio: true, valorOverridePrevio: ovVal };
+        }
         return { montoBase: ovVal, teniaOverridePrevio: true, valorOverridePrevio: ovVal };
       }
     }
-    const autoVal = calcularMinimoAutomaticoTarjeta(t, year, month, quincena, moneda, factorCambio);
     return {
       montoBase: Math.round(autoVal * 100) / 100,
       teniaOverridePrevio: false,
@@ -268,11 +292,15 @@ export function obtenerValorBaseDeudaEnQuincena({
 
   const p = deuda.prestamoObj;
   const ovKey = `${year}-${month}-${quincena}`;
+  const autoVal = calcularCuotaAutomaticaPrestamo(p, year, month, quincena, movimientos);
+  const saldoPres = calcularSaldoPendientePrestamo(p, pagadoDePrestamo(p, movimientos));
   if (p?.presupuestoOverrides && Object.prototype.hasOwnProperty.call(p.presupuestoOverrides, ovKey)) {
     const ovVal = Math.max(Number(p.presupuestoOverrides[ovKey]) || 0, 0);
+    if (ignorarOverridesLiquidacion && saldoPres > 1 && ovVal >= saldoPres - 1 && autoVal < saldoPres - 1) {
+      return { montoBase: Math.round(autoVal * 100) / 100, teniaOverridePrevio: true, valorOverridePrevio: ovVal };
+    }
     return { montoBase: ovVal, teniaOverridePrevio: true, valorOverridePrevio: ovVal };
   }
-  const autoVal = calcularCuotaAutomaticaPrestamo(p, year, month, quincena, movimientos);
   return {
     montoBase: Math.round(autoVal * 100) / 100,
     teniaOverridePrevio: false,
@@ -355,6 +383,8 @@ export function calcularDistribucionEstrategia({
   gastosNoDeudaOverride = null,
   deudasPagadasEnPeriodoIds = null,
   montoDeudasPagadasEnPeriodo = 0,
+  deudasDeshabilitadasIds = null,
+  ignorarOverridesLiquidacion = true,
 }) {
   const targetYear = Number(year) || new Date().getFullYear();
   const targetMonth = Math.min(Math.max(Number(month) || 1, 1), 12);
@@ -412,14 +442,21 @@ export function calcularDistribucionEstrategia({
   let sumaBasesDeudas = 0;
   for (const d of deudasOrdenadas) {
     const yaPagada = Boolean(deudasPagadasEnPeriodoIds && deudasPagadasEnPeriodoIds.has(d.id));
+    const deshabilitada = !yaPagada && Boolean(deudasDeshabilitadasIds && deudasDeshabilitadasIds.has(d.id));
     const saldoRD =
       d.esUSD && d.saldoOriginalUSD != null
         ? Math.round(Number(d.saldoOriginalUSD) * factorCambio * 100) / 100
         : Math.round((Number(d.saldo) || 0) * 100) / 100;
     saldosPorDeuda[d.id] = saldoRD;
 
-    if (yaPagada) {
-      basesPorDeuda[d.id] = { montoBase: 0, teniaOverridePrevio: false, valorOverridePrevio: null, yaPagada: true };
+    if (yaPagada || deshabilitada) {
+      basesPorDeuda[d.id] = {
+        montoBase: 0,
+        teniaOverridePrevio: false,
+        valorOverridePrevio: null,
+        yaPagada,
+        deshabilitada,
+      };
       continue;
     }
 
@@ -431,12 +468,14 @@ export function calcularDistribucionEstrategia({
       movimientos,
       tipoCambio: factorCambio,
       distribucionPrevia,
+      ignorarOverridesLiquidacion,
     });
     const baseAcotada = Math.min(Math.max(Number(infoBase.montoBase) || 0, 0), saldoRD);
     basesPorDeuda[d.id] = {
       ...infoBase,
       montoBase: Math.round(baseAcotada * 100) / 100,
       yaPagada: false,
+      deshabilitada: false,
     };
     sumaBasesDeudas += basesPorDeuda[d.id].montoBase;
   }
@@ -484,7 +523,7 @@ export function calcularDistribucionEstrategia({
   for (const d of deudasOrdenadas) {
     const infoBase = basesPorDeuda[d.id];
     const saldoRD = saldosPorDeuda[d.id] || 0;
-    if (infoBase.yaPagada) {
+    if (infoBase.yaPagada || infoBase.deshabilitada) {
       items.push({
         deuda: d,
         tipo: d.tipo,
@@ -495,12 +534,13 @@ export function calcularDistribucionEstrategia({
         montoFinalCelda: 0,
         montoCubierto: 0,
         deficitRecursos: 0,
-        estadoCobertura: "pagada",
+        estadoCobertura: infoBase.yaPagada ? "pagada" : "deshabilitada",
         saldoRD,
         quedaSaldada: false,
         porcentajeSaldo: 0,
         seModifica: false,
-        yaPagadaEnPeriodo: true,
+        yaPagadaEnPeriodo: Boolean(infoBase.yaPagada),
+        deshabilitadaEnPeriodo: Boolean(infoBase.deshabilitada),
         teniaOverridePrevio: false,
         valorOverridePrevio: null,
       });
@@ -530,7 +570,10 @@ export function calcularDistribucionEstrategia({
         ? "parcial"
         : "agotado";
 
-    const quedaSaldada = saldoRD > 0 && montoFinalCelda + manualNoAplicado >= saldoRD - 0.5;
+    const quedaSaldada =
+      estadoCobertura === "cubierto" &&
+      saldoRD > 0 &&
+      montoFinalCelda + manualNoAplicado >= saldoRD - 0.5;
     const porcentajeSaldo = saldoRD > 0 ? Math.min(Math.round(((montoFinalCelda + manualNoAplicado) / saldoRD) * 100), 100) : 0;
 
     items.push({
@@ -549,6 +592,7 @@ export function calcularDistribucionEstrategia({
       porcentajeSaldo,
       seModifica: extra > 0.009,
       yaPagadaEnPeriodo: false,
+      deshabilitadaEnPeriodo: false,
       teniaOverridePrevio,
       valorOverridePrevio,
     });

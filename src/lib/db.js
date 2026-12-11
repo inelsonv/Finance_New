@@ -4080,12 +4080,16 @@ export function watchEstrategiaDeudas(onChange, onError) {
 }
 
 export async function activarEstrategiaDeudas(metodo, extra = {}) {
-  await setDoc(doc(db, "config", "estrategiaDeudas"), {
-    activo: true,
-    metodo,
-    fechaActivacion: new Date().toISOString(),
-    ...extra,
-  });
+  await setDoc(
+    doc(db, "config", "estrategiaDeudas"),
+    {
+      activo: true,
+      metodo,
+      fechaActivacion: new Date().toISOString(),
+      ...extra,
+    },
+    { merge: true }
+  );
 }
 
 export async function desactivarEstrategiaDeudas() {
@@ -4209,6 +4213,14 @@ export function watchChecklistTodos(onChange, onError) {
 
 export async function setChecklistItem(periodoKey, itemKey, fields) {
   await setDoc(doc(db, "checklistPagos", periodoKey), { items: { [itemKey]: fields } }, { merge: true });
+}
+
+export async function setChecklistDeudaHabilitada(periodoKey, deudaId, habilitada) {
+  await setDoc(
+    doc(db, "checklistPagos", periodoKey),
+    { deudasDeshabilitadas: { [deudaId]: !habilitada } },
+    { merge: true }
+  );
 }
 
 export function watchInicioOrden(onChange, onError) {

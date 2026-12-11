@@ -786,6 +786,12 @@ export function generarPlanChecklistPeriodo({
   }
   montoDeudasPagadasEnPeriodo = Math.round(montoDeudasPagadasEnPeriodo * 100) / 100;
 
+  const deudasDeshabilitadasIds = new Set(
+    Object.entries(checklist?.deudasDeshabilitadas || {})
+      .filter(([, disabled]) => disabled === true)
+      .map(([id]) => id)
+  );
+
   let planEstrategia = null;
 
   if (estrategiaActiva) {
@@ -811,6 +817,7 @@ export function generarPlanChecklistPeriodo({
       gastosNoDeudaOverride: gastosNoDeudaReal,
       deudasPagadasEnPeriodoIds,
       montoDeudasPagadasEnPeriodo,
+      deudasDeshabilitadasIds,
     });
 
     planEstrategia = {
@@ -838,14 +845,16 @@ export function generarPlanChecklistPeriodo({
 
       const rolDeItem = alloc.yaPagadaEnPeriodo
         ? "pagada"
-        : alloc.quedaSaldada
-        ? "liquidar"
-        : alloc.extra > 0.009
-        ? "abono_extra"
+        : alloc.deshabilitadaEnPeriodo
+        ? "pospuesta"
         : alloc.estadoCobertura === "agotado"
         ? "sin_recursos"
         : alloc.estadoCobertura === "parcial"
         ? "parcial"
+        : alloc.quedaSaldada
+        ? "liquidar"
+        : alloc.extra > 0.009
+        ? "abono_extra"
         : "minimo";
 
       if (matchingItems.length > 0) {
@@ -861,10 +870,11 @@ export function generarPlanChecklistPeriodo({
           it.estadoCoberturaEstrategia = alloc.estadoCobertura;
           it.montoCubiertoEstrategia = alloc.montoCubierto;
           it.deficitRecursosEstrategia = alloc.deficitRecursos;
+          it.deshabilitadaEnEstrategia = Boolean(alloc.deshabilitadaEnPeriodo);
 
           const yaPagadoItem = Boolean(checklist?.items?.[it.key]?.pagado);
           const tieneOverrideManual = checklist?.items?.[it.key]?.montoOverride != null;
-          if (mIdx === 0 && !alloc.yaPagadaEnPeriodo && !yaPagadoItem && !tieneOverrideManual) {
+          if (mIdx === 0 && !alloc.yaPagadaEnPeriodo && !alloc.deshabilitadaEnPeriodo && !yaPagadoItem && !tieneOverrideManual) {
             it.montoBaseEstrategia = alloc.base;
             it.montoExtraEstrategia = alloc.extra;
             it.rolEstrategia = rolDeItem;
@@ -878,7 +888,7 @@ export function generarPlanChecklistPeriodo({
             it.rolEstrategia = rolDeItem;
           }
         });
-      } else if (!alloc.yaPagadaEnPeriodo && alloc.extra > 0.009) {
+      } else if (!alloc.yaPagadaEnPeriodo && !alloc.deshabilitadaEnPeriodo && alloc.extra > 0.009) {
         if (d.tipo === "prestamo" && d.prestamoObj) {
           const p = d.prestamoObj;
           const synthKey = `prestamo-${p.id}-estrategia`;
@@ -1042,7 +1052,11 @@ export function generarPlanChecklistPeriodo({
   const esGastoPrioritario = (item) =>
     item.clasificacion === "Fijo" || /^(combustible|gasolina)$/i.test(item.nombre?.trim() || "");
 
-  const listFiltrada = list.filter((it) => !estaItemEliminado(it));
+  const listFiltrada = list.filter(
+    (it) =>
+      !estaItemEliminado(it) &&
+      !(it.deshabilitadaEnEstrategia && !checklist?.items?.[it.key]?.pagado && !it.bloqueadoPagado)
+  );
 
   const itemsOrdenados = listFiltrada.sort((a, b) => {
     if (estrategiaActiva) {
