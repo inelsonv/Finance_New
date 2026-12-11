@@ -2904,6 +2904,131 @@ export async function sincronizarTarjetaCreditoLocal() {
   return sincronizarResumenProductosBancoPopular();
 }
 
+// Actualiza a RD$ 69,496.00 el monto/saldo del préstamo del BHD gestionado por una empresa de abogados.
+// Protegida con bandera única en Firestore para ejecutarse una sola vez y respetar pagos o ediciones posteriores.
+export async function sincronizarPrestamoBHDAbogados20261211() {
+  if (!isOwnerUser(getCurrentDbUser())) return;
+
+  const SYNC_TAG = "2026-12-11-v1";
+  const MONTO_OBJETIVO = 69496.0;
+  const flagRef = doc(db, "config", "prestamoBHDAbogados_20261211_v1");
+  const flagSnap = await getDoc(flagRef);
+  if (flagSnap.exists()) return;
+
+  const [prestamosSnap, movimientosSnap, entidadesSnap] = await Promise.all([
+    getDocs(collection(db, "prestamos")),
+    getDocs(collection(db, "movimientos")),
+    getDocs(collection(db, "entidades")),
+  ]);
+
+  const entidadesMap = {};
+  for (const d of entidadesSnap.docs) {
+    entidadesMap[d.id] = { id: d.id, ...d.data() };
+  }
+
+  const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const movimientosList = movimientosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  const clasificarPrestamo = (p) => {
+    const ent = p.entidadId ? entidadesMap[p.entidadId] : null;
+    const txt = normBancoTxt(
+      [
+        p.numero,
+        p.tipo,
+        p.entidadName,
+        p.notas,
+        p.cuentaDestinoBanco,
+        p.cuentaDestinoNombre,
+        p.cuentaDestinoBeneficiario,
+        p.activoNombre,
+        ent?.name,
+        ent?.type,
+        ent?.notes,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+    const tieneBHD = txt.includes("bhd");
+    const tieneAbogado = /\b(abogad[oa]s?|bufete|juridic[oa]s?|legal(es)?|cobro(s)?|cobranza|judicial|despacho)\b/.test(
+      txt
+    );
+    const noPagado = p.estado !== "Pagado";
+    const enMora = p.estado === "En mora";
+    return { p, tieneBHD, tieneAbogado, noPagado, enMora };
+  };
+
+  const candidatos = prestamosList.map(clasificarPrestamo);
+
+  let match =
+    candidatos.find((c) => c.tieneBHD && c.tieneAbogado && c.noPagado && c.enMora) ||
+    candidatos.find((c) => c.tieneBHD && c.tieneAbogado && c.noPagado) ||
+    candidatos.find((c) => c.tieneBHD && c.tieneAbogado) ||
+    candidatos.find((c) => c.tieneBHD && c.enMora) ||
+    null;
+
+  if (!match) {
+    const bhdActivos = candidatos.filter((c) => c.tieneBHD && c.noPagado);
+    if (bhdActivos.length === 1) {
+      match = bhdActivos[0];
+    }
+  }
+  if (!match) {
+    const abogadoActivos = candidatos.filter((c) => c.tieneAbogado && c.noPagado);
+    if (abogadoActivos.length === 1) {
+      match = abogadoActivos[0];
+    }
+  }
+  if (!match) {
+    const bhdTodos = candidatos.filter((c) => c.tieneBHD);
+    if (bhdTodos.length === 1) {
+      match = bhdTodos[0];
+    }
+  }
+
+  if (!match) {
+    console.warn("No se encontró el préstamo del BHD en gestión de abogados para actualizar.");
+    return;
+  }
+
+  const prestamoMatch = match.p;
+  if (prestamoMatch.syncPrestamoBHDTag === SYNC_TAG) {
+    await setDoc(flagRef, { aplicado: true, prestamoId: prestamoMatch.id, tag: SYNC_TAG, aplicadoEn: serverTimestamp() });
+    return;
+  }
+
+  const pagado = movimientosList
+    .filter(
+      (m) =>
+        m.category === "Pago de préstamo" &&
+        (m.prestamoId === prestamoMatch.id ||
+          (m.prestamoNumero && prestamoMatch.numero && m.prestamoNumero === prestamoMatch.numero))
+    )
+    .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+
+  const prevPendiente = Number(calcularSaldoPendientePrestamo(prestamoMatch, pagado).toFixed(2));
+  const updates = {
+    saldoActual: MONTO_OBJETIVO,
+    pagadoAlSync: Number(pagado.toFixed(2)),
+    syncPrestamoBHDTag: SYNC_TAG,
+  };
+  if (pagado <= 0.01) {
+    updates.montoAprobado = MONTO_OBJETIVO;
+  }
+  if (Math.abs(MONTO_OBJETIVO - prevPendiente) >= 0.01) {
+    updates.saldoAnterior = prevPendiente;
+  }
+
+  await updateDoc(doc(db, "prestamos", prestamoMatch.id), updates);
+  await setDoc(flagRef, {
+    aplicado: true,
+    prestamoId: prestamoMatch.id,
+    montoNuevo: MONTO_OBJETIVO,
+    prevPendiente,
+    tag: SYNC_TAG,
+    aplicadoEn: serverTimestamp(),
+  });
+}
+
 
 // ---- Biblioteca: registro personal de libros (estilo Goodreads) ----
 export function watchLibros(onChange, onError) {

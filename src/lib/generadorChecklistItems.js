@@ -105,7 +105,7 @@ export function generarItemsPeriodo({
     const candidatas = [];
     for (const p of prestamos || []) {
       if (p.estado !== "Activo") continue;
-      const saldo = Math.max((Number(p.montoAprobado) || 0) - (pagadoPorPrestamoLocal[p.id] || 0), 0);
+      const saldo = calcularSaldoPendientePrestamo(p, pagadoPorPrestamoLocal[p.id] || 0);
       if (saldo <= 0) continue;
       candidatas.push({ id: `prestamo-${p.id}`, saldo, tasaInteres: p.tasaInteres ?? null });
     }

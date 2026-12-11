@@ -13,6 +13,7 @@ import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { fetchInflacionRD } from "../lib/inflacionRD";
 import { diasRestantesProducto, unidadesRestantesProducto, formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
 import { calcularCompromisoPrestamosEndeudamiento, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes } from "../lib/endeudamiento";
+import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 
 const UMBRAL_DIAS = 7;
 
@@ -215,7 +216,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       const candidatas = [];
       for (const p of prestamos) {
         if (p.estado !== "Activo") continue;
-        const saldo = Math.max((Number(p.montoAprobado) || 0) - (pagadoPorPrestamoLocal[p.id] || 0), 0);
+        const saldo = calcularSaldoPendientePrestamo(p, pagadoPorPrestamoLocal[p.id] || 0);
         if (saldo <= 0) continue;
         candidatas.push({ id: `p-${p.id}`, saldo, tasaInteres: p.tasaInteres ?? null });
       }
