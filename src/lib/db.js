@@ -2049,6 +2049,15 @@ export async function recalcularEstadoPrestamo(prestamoId) {
   const pagosSnap = await getDocs(query(collection(db, "movimientos"), where("prestamoId", "==", prestamoId)));
   const totalPagado = pagosSnap.docs.reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
 
+  if (p.saldoActual != null && p.pagadoAlSync != null) {
+    const pendienteReal = calcularSaldoPendientePrestamo(p, totalPagado);
+    if (pendienteReal <= 0.01) {
+      await updateDoc(prestamoRef, { estado: "Pagado" });
+      return { estadoAnterior: p.estado, estadoNuevo: "Pagado", totalPagado, totalAPagar: Number(p.saldoActual) || 0 };
+    }
+    return { estadoAnterior: p.estado, estadoNuevo: p.estado, totalPagado, totalAPagar: pendienteReal };
+  }
+
   // Solo se promueve a "Pagado" si los pagos registrados cubren o superan el total a pagar
   if (totalAPagar > 0 && totalPagado >= totalAPagar) {
     await updateDoc(prestamoRef, { estado: "Pagado" });
@@ -3022,6 +3031,93 @@ export async function sincronizarPrestamoBHDAbogados20261211() {
   await setDoc(flagRef, {
     aplicado: true,
     prestamoId: prestamoMatch.id,
+    montoNuevo: MONTO_OBJETIVO,
+    prevPendiente,
+    tag: SYNC_TAG,
+    aplicadoEn: serverTimestamp(),
+  });
+}
+
+// Actualiza a RD$ 12,321.82 el monto/saldo pendiente del préstamo PT12.
+// Protegida con bandera única en Firestore para ejecutarse una sola vez y respetar pagos o ediciones posteriores.
+export async function sincronizarPrestamoPT12_20261211() {
+  if (!isOwnerUser(getCurrentDbUser())) return;
+
+  const SYNC_TAG = "2026-12-11-pt12-v1";
+  const MONTO_OBJETIVO = 12321.82;
+  const flagRef = doc(db, "config", "prestamoPT12_20261211_v1");
+  const flagSnap = await getDoc(flagRef);
+  if (flagSnap.exists()) return;
+
+  const [prestamosSnap, movimientosSnap] = await Promise.all([
+    getDocs(collection(db, "prestamos")),
+    getDocs(collection(db, "movimientos")),
+  ]);
+
+  const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const movimientosList = movimientosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const normCodigo = (val) => String(val || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+  let prestamoMatch =
+    prestamosList.find((p) => normCodigo(p.numero) === "PT12" && p.estado !== "Pagado") ||
+    prestamosList.find((p) => normCodigo(p.numero) === "PT12") ||
+    null;
+
+  if (!prestamoMatch) {
+    const porTexto = prestamosList.filter((p) => {
+      const combinado = [p.numero, p.tipo, p.notas, p.cuentaDestinoNombre].filter(Boolean).join(" ");
+      return /\bpt[\s-]?12\b/i.test(combinado);
+    });
+    prestamoMatch = porTexto.find((p) => p.estado !== "Pagado") || porTexto[0] || null;
+  }
+
+  if (!prestamoMatch) {
+    console.warn("No se encontró el préstamo PT12 para actualizar.");
+    return;
+  }
+
+  if (prestamoMatch.syncPrestamoPT12Tag === SYNC_TAG) {
+    await setDoc(flagRef, {
+      aplicado: true,
+      prestamoId: prestamoMatch.id,
+      numero: prestamoMatch.numero || "PT12",
+      tag: SYNC_TAG,
+      aplicadoEn: serverTimestamp(),
+    });
+    return;
+  }
+
+  const pagado = movimientosList
+    .filter(
+      (m) =>
+        m.category === "Pago de préstamo" &&
+        (m.prestamoId === prestamoMatch.id ||
+          (m.prestamoNumero && prestamoMatch.numero && normCodigo(m.prestamoNumero) === normCodigo(prestamoMatch.numero)))
+    )
+    .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+
+  const prevPendiente = Number(calcularSaldoPendientePrestamo(prestamoMatch, pagado).toFixed(2));
+  const updates = {
+    saldoActual: MONTO_OBJETIVO,
+    pagadoAlSync: Number(pagado.toFixed(2)),
+    syncPrestamoPT12Tag: SYNC_TAG,
+  };
+  if (pagado <= 0.01) {
+    updates.montoAprobado = MONTO_OBJETIVO;
+  }
+  if (Math.abs(MONTO_OBJETIVO - prevPendiente) >= 0.01) {
+    updates.saldoAnterior = prevPendiente;
+  }
+  if (prestamoMatch.estado === "Pagado") {
+    updates.estado = "Activo";
+    updates.marcadoPagadoManual = false;
+  }
+
+  await updateDoc(doc(db, "prestamos", prestamoMatch.id), updates);
+  await setDoc(flagRef, {
+    aplicado: true,
+    prestamoId: prestamoMatch.id,
+    numero: prestamoMatch.numero || "PT12",
     montoNuevo: MONTO_OBJETIVO,
     prevPendiente,
     tag: SYNC_TAG,
