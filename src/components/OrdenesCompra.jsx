@@ -20,6 +20,7 @@ import {
 import { addOrdenCompra, updateOrdenCompra, deleteOrdenCompra, registrarCompraProducto, deleteHistorialCompra, addMovimiento, deleteMovimiento, agregarItemABorrador } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import ProductoImagen from "./ProductoImagen.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -452,13 +453,23 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
                     height: 56,
                     borderRadius: 10,
                     flexShrink: 0,
-                    background: producto?.imageUrl ? `url(${producto.imageUrl}) center/cover` : "var(--line-soft)",
+                    background: "var(--line-soft)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
+                    overflow: "hidden",
                   }}
                 >
-                  {!producto?.imageUrl && <Package size={24} style={{ color: "var(--ink-soft)" }} />}
+                  {producto?.imageUrl ? (
+                    <ProductoImagen
+                      src={producto.imageUrl}
+                      alt={it.productName || ""}
+                      fit="cover"
+                      fallback={<Package size={24} style={{ color: "var(--ink-soft)" }} />}
+                    />
+                  ) : (
+                    <Package size={24} style={{ color: "var(--ink-soft)" }} />
+                  )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, textDecoration: it.comprado ? "line-through" : "none", color: it.comprado ? "var(--ink-soft)" : "var(--ink)" }}>
@@ -914,13 +925,23 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
                                 height: 36,
                                 borderRadius: 6,
                                 flexShrink: 0,
-                                background: producto?.imageUrl ? `url(${producto.imageUrl}) center/cover` : "var(--line-soft)",
+                                background: "var(--line-soft)",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
+                                overflow: "hidden",
                               }}
                             >
-                              {!producto?.imageUrl && <Package size={16} style={{ color: "var(--ink-soft)" }} />}
+                              {producto?.imageUrl ? (
+                                <ProductoImagen
+                                  src={producto.imageUrl}
+                                  alt={it.productName || ""}
+                                  fit="cover"
+                                  fallback={<Package size={16} style={{ color: "var(--ink-soft)" }} />}
+                                />
+                              ) : (
+                                <Package size={16} style={{ color: "var(--ink-soft)" }} />
+                              )}
                             </div>
                           )}
                           {!modoCompra && o.estado === "Compra presencial" && (

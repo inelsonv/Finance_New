@@ -23,23 +23,27 @@ import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import { confirm } from "../lib/confirm";
 import BarcodeScanner from "./BarcodeScanner.jsx";
 import ComprasProrateadas from "./ComprasProrateadas.jsx";
+import ProductoImagen from "./ProductoImagen.jsx";
 import { buscarImagenParaProducto, buscarProductosSupermercadosRd, buscarPrecioParaProducto, formatearPrecioRD } from "../lib/supermercadosRd";
 
 const CATEGORIES = ["Limpieza", "Higiene personal", "Alimentos", "Bebidas", "Otros"];
 const UNITS = ["unidad", "kg", "g", "l", "ml", "paquete", "rollo"];
 
 async function buscarProductoPorCodigo(codigo) {
-  try {
-    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${codigo}.json`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data.status !== 1 || !data.product) return null;
-    const p = data.product;
-    const nombre = [p.product_name, p.brands].filter(Boolean).join(" - ");
-    return { nombre: nombre || p.generic_name || null, imagen: p.image_front_small_url || p.image_url || null };
-  } catch {
-    return null;
+  for (const host of ["world.openfoodfacts.org", "world.openfoodfacts.net"]) {
+    try {
+      const res = await fetch(`https://${host}/api/v2/product/${codigo}.json`);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data.status !== 1 || !data.product) continue;
+      const p = data.product;
+      const nombre = [p.product_name, p.brands].filter(Boolean).join(" - ");
+      return { nombre: nombre || p.generic_name || null, imagen: p.image_front_small_url || p.image_url || null };
+    } catch {
+      // Prueba siguiente espejo
+    }
   }
+  return null;
 }
 
 export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus }) {
@@ -77,7 +81,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       let cambios = [];
 
       if (infoBravo?.imagenUrl && !p.imageUrl) {
-        await setProductImageUrl(p.id, infoBravo.imagenUrl);
+        await uploadProductImageFromUrl(p.id, infoBravo.imagenUrl).catch(() => setProductImageUrl(p.id, infoBravo.imagenUrl));
         cambios.push("foto oficial");
       }
       if (infoBravo?.precio && (!p.price || Number(p.price) === 0)) {
@@ -90,14 +94,14 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       } else {
         const img = await buscarImagenParaProducto(p.name);
         if (img) {
-          await setProductImageUrl(p.id, img);
-          setScanMsg({ tipo: "ok", texto: `Foto encontrada en supermercadosrd.com para "${p.name}".` });
+          await uploadProductImageFromUrl(p.id, img).catch(() => setProductImageUrl(p.id, img));
+          setScanMsg({ tipo: "ok", texto: `Foto encontrada y guardada para "${p.name}".` });
         } else {
-          setScanMsg({ tipo: "info", texto: `No se encontró foto ni precio automático para "${p.name}" en supermercadosrd.com.` });
+          setScanMsg({ tipo: "info", texto: `No se encontró foto automática para "${p.name}". Puedes subirla o pegar su URL.` });
         }
       }
     } catch (err) {
-      setScanMsg({ tipo: "error", texto: "Error buscando datos en supermercadosrd.com." });
+      setScanMsg({ tipo: "error", texto: "Error buscando foto para el producto." });
     } finally {
       setUploadingId(null);
     }
@@ -337,6 +341,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       setShowForm(true);
       if (resultado?.nombre) {
         setForm((f) => ({ ...f, name: resultado.nombre, codigoBarras: codigo }));
+        if (resultado.imagen) setImagenPendienteUrl(resultado.imagen);
         setScanMsg({ tipo: "ok", texto: `Encontrado: ${resultado.nombre}. Revisa el nombre y completa el precio.` });
       } else {
         setForm((f) => ({ ...f, name: "", codigoBarras: codigo }));
@@ -371,10 +376,9 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       if (formImage) {
         await uploadProductImage(docRef.id, formImage);
       } else if (imagenPendienteUrl) {
-        await uploadProductImageFromUrl(docRef.id, imagenPendienteUrl).catch(() => {
-          // Si falla la descarga automática de la imagen encontrada, no se
-          // bloquea el guardado del producto — solo se queda sin foto.
-        });
+        await uploadProductImageFromUrl(docRef.id, imagenPendienteUrl).catch(() =>
+          setProductImageUrl(docRef.id, imagenPendienteUrl).catch(() => {})
+        );
       }
       setForm({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "" });
       setFormImage(null);
@@ -982,7 +986,16 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                         background: "var(--card)",
                       }}
                     >
-                      <img src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <ProductoImagen
+                        src={img}
+                        alt=""
+                        fit="cover"
+                        fallback={
+                          <span style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-soft)" }}>
+                            <ImageIcon size={18} />
+                          </span>
+                        }
+                      />
                     </button>
                   ))}
                 </div>
@@ -1008,20 +1021,26 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                 flexShrink: 0,
                 borderRadius: 8,
                 border: "1px dashed var(--line)",
-                backgroundColor: formImagePreview ? "#ffffff" : "var(--card)",
-                backgroundImage: formImagePreview ? `url(${formImagePreview})` : "none",
-                backgroundSize: "contain",
-                backgroundPosition: "center",
-                backgroundRepeat: "no-repeat",
+                backgroundColor: (formImagePreview || imagenPendienteUrl) ? "#ffffff" : "var(--card)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 color: "var(--ink-soft)",
                 cursor: "pointer",
                 padding: 0,
+                overflow: "hidden",
               }}
             >
-              {!formImagePreview && <Camera size={18} />}
+              {(formImagePreview || imagenPendienteUrl) ? (
+                <ProductoImagen
+                  src={formImagePreview || imagenPendienteUrl}
+                  alt={form.name || "Vista previa"}
+                  fit="contain"
+                  fallback={<Camera size={18} />}
+                />
+              ) : (
+                <Camera size={18} />
+              )}
             </button>
             <div
               className="despensa-formgrid"
@@ -1141,20 +1160,40 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                     border: "none",
                     borderBottom: "1px solid var(--line-soft)",
                     backgroundColor: p.imageUrl ? "#ffffff" : "var(--paper)",
-                    backgroundImage: p.imageUrl ? `url(${p.imageUrl})` : "none",
-                    backgroundSize: "contain",
-                    backgroundPosition: "center",
-                    backgroundRepeat: "no-repeat",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     color: "var(--ink-soft)",
                     cursor: "pointer",
                     padding: 0,
+                    overflow: "hidden",
                     opacity: uploadingId === p.id ? 0.5 : 1,
                   }}
                 >
-                  {!p.imageUrl && <ImageIcon size={26} />}
+                  {p.imageUrl ? (
+                    <ProductoImagen
+                      src={p.imageUrl}
+                      alt={p.name || ""}
+                      fit="contain"
+                      fallback={
+                        <span
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            background: "var(--paper)",
+                            color: "var(--ink-soft)",
+                          }}
+                        >
+                          <ImageIcon size={26} />
+                        </span>
+                      }
+                    />
+                  ) : (
+                    <ImageIcon size={26} />
+                  )}
                 </button>
                 {p.imageUrl && (
                   <button

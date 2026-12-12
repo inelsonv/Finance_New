@@ -5,6 +5,8 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 
 dotenv.config();
 
@@ -108,26 +110,137 @@ app.get('/api/recetas/imagen', async (req, res) => {
   res.json({ imageUrl });
 });
 
-// Endpoint para buscar productos e imágenes en vivo desde supermercadosrd.com
+function isPrivateOrReservedIp(ip: string): boolean {
+  if (!ip) return true;
+  let clean = ip.trim().toLowerCase();
+  if (clean.startsWith('::ffff:')) {
+    clean = clean.slice(7);
+  }
+  const version = net.isIP(clean);
+  if (version === 4) {
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (version === 6) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd') || clean.startsWith('ff')) return true;
+    return false;
+  }
+  return true;
+}
+
+async function validateExternalHttpUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('URL inválida');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Protocolo no permitido');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Credenciales en URL no permitidas');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    !hostname ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    hostname.endsWith('.arpa')
+  ) {
+    throw new Error('Host no permitido');
+  }
+  if (net.isIP(hostname)) {
+    if (isPrivateOrReservedIp(hostname)) {
+      throw new Error('Dirección IP privada no permitida');
+    }
+    return parsed;
+  }
+  const records = await dns.lookup(hostname, { all: true });
+  if (!records || records.length === 0 || records.some((r) => isPrivateOrReservedIp(r.address))) {
+    throw new Error('Destino de red no permitido');
+  }
+  return parsed;
+}
+
+async function fetchPublicImageWithRedirects(rawUrl: string, maxRedirects = 3) {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const validated = await validateExternalHttpUrl(currentUrl);
+    const resp = await fetch(validated.toString(), {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      },
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      if (!location) throw new Error('Redirección inválida');
+      currentUrl = new URL(location, validated).toString();
+      continue;
+    }
+    return resp;
+  }
+  throw new Error('Demasiadas redirecciones');
+}
+
+// Proxy seguro de imágenes externas para evitar bloqueos de Referer/hotlinking o CORS
+app.get('/api/imagen-proxy', async (req, res) => {
+  try {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!rawUrl || rawUrl.length > 2048) {
+      return res.status(400).send('URL inválida');
+    }
+    const resp = await fetchPublicImageWithRedirects(rawUrl);
+    if (!resp.ok) {
+      return res.status(502).send('No se pudo obtener la imagen');
+    }
+    const rawContentType = (resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!rawContentType.startsWith('image/')) {
+      return res.status(415).send('El recurso no es una imagen válida');
+    }
+    const contentLength = Number(resp.headers.get('content-length') || 0);
+    const maxBytes = 8 * 1024 * 1024;
+    if (contentLength > maxBytes) {
+      return res.status(413).send('Imagen demasiado grande');
+    }
+    const arrayBuffer = await resp.arrayBuffer();
+    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > maxBytes) {
+      return res.status(413).send('Tamaño de imagen no válido');
+    }
+    res.setHeader('Content-Type', rawContentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(Buffer.from(arrayBuffer));
+  } catch (err: any) {
+    return res.status(400).send(err?.message || 'Error cargando imagen');
+  }
+});
+
+// Endpoint para buscar productos e imágenes en vivo desde supermercados de RD y catálogos abiertos
 app.get('/api/supermercados/buscar', async (req, res) => {
   try {
     const query = ((req.query.q as string) || '').trim();
     if (!query) {
       return res.json({ productos: [] });
     }
-    const url = `https://supermercadosrd.com/api/list/search-suggestions?value=${encodeURIComponent(query)}&limit=20`;
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'application/json',
-      },
-    });
-    if (!response.ok) {
-      return res.json({ productos: [] });
-    }
-    const data = await response.json();
 
-    // Cargar catálogo de Bravo local (con cache en memoria)
+    // Cargar catálogo de Bravo local (con cache en memoria) si existe
     let catalogoBravo: any[] = [];
     try {
       const rutaCatalogo = path.resolve(__dirname, 'src/data/bravoProductos.json');
@@ -136,67 +249,126 @@ app.get('/api/supermercados/buscar', async (req, res) => {
       }
     } catch {}
 
-    const productos = (Array.isArray(data) ? data : [])
-      .filter((d: any) => d.kind === 'product' && d.image)
-      .map((d: any) => {
-        const nombreLimpio = String(d.phrase || '').trim();
-        const norm = nombreLimpio.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const productos: any[] = [];
+    const vistos = new Set<string>();
+    const agregarProducto = (item: any) => {
+      const clave = String(item?.nombre || '').trim().toLowerCase();
+      if (!clave || vistos.has(clave) || !item?.imagenUrl) return;
+      vistos.add(clave);
+      productos.push(item);
+    };
 
-        // 1. Coincidencia por ID o nombre en el catálogo oficial de Bravo
-        const matchExacto = catalogoBravo.find((p: any) => p.id === d.productId || p.nombre.toLowerCase() === nombreLimpio.toLowerCase());
-        const matchAprox = !matchExacto ? catalogoBravo.find((p: any) => {
-          const pNorm = (p.nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-          const words = norm.split(' ').filter((w: string) => w.length > 2);
-          return words.length > 0 && words.every((w: string) => pNorm.includes(w));
-        }) : null;
-
-        const info = matchExacto || matchAprox;
-
-        // Estimación inteligente en RD$ si no está en el catálogo verificado
-        let precio = info?.precio || 0;
-        let unidad = info?.unidad || 'unidad';
-        let categoria = info?.categoria || 'Despensa';
-
-        if (!precio) {
-          if (norm.includes('10 lb') && norm.includes('arroz')) precio = 435.0;
-          else if (norm.includes('5 lb') && norm.includes('arroz')) precio = 225.0;
-          else if (norm.includes('arroz')) precio = 240.0;
-          else if (norm.includes('5 l') || norm.includes('5l') || norm.includes('galon')) precio = norm.includes('oliva') ? 1395.0 : 625.0;
-          else if (norm.includes('aceite')) precio = norm.includes('oliva') ? 445.0 : 320.0;
-          else if (norm.includes('huevo') && (norm.includes('30') || norm.includes('carton'))) precio = 275.0;
-          else if (norm.includes('huevo')) precio = 135.0;
-          else if (norm.includes('leche') && norm.includes('1 l')) precio = 92.0;
-          else if (norm.includes('leche')) precio = 85.0;
-          else if (norm.includes('cloro') && (norm.includes('3.8') || norm.includes('galon'))) precio = 165.0;
-          else if (norm.includes('cloro')) precio = 115.0;
-          else if (norm.includes('detergente') && (norm.includes('3.8') || norm.includes('galon'))) precio = 465.0;
-          else if (norm.includes('lavaplatos')) precio = 145.0;
-          else if (norm.includes('queso')) precio = 285.0;
-          else if (norm.includes('jamon') || norm.includes('salchicha')) precio = 215.0;
-          else if (norm.includes('atun')) precio = 115.0;
-          else if (norm.includes('habichuela')) precio = 140.0;
-          else if (norm.includes('cafe')) precio = 265.0;
-          else if (norm.includes('pan')) precio = 95.0;
-          else precio = 165.0;
-        }
-
-        return {
-          id: d.productId,
-          nombre: d.phrase,
-          imagenUrl: d.image,
-          tienda: d.image.includes('superbravo') ? 'Supermercados Bravo' : 'Supermercados RD',
-          fuente: 'https://supermercadosrd.com/',
-          precio: precio,
-          moneda: 'DOP',
-          unidad: unidad,
-          categoria: categoria,
-        };
+    // 1. Consulta en vivo a supermercadosrd.com (si no está bloqueado)
+    try {
+      const url = `https://supermercadosrd.com/api/list/search-suggestions?value=${encodeURIComponent(query)}&limit=15`;
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(4500),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'application/json',
+        },
       });
+      if (response.ok && (response.headers.get('content-type') || '').includes('json')) {
+        const data = await response.json();
+        (Array.isArray(data) ? data : [])
+          .filter((d: any) => d.kind === 'product' && d.image)
+          .forEach((d: any) => {
+            const nombreLimpio = String(d.phrase || '').trim();
+            const norm = nombreLimpio.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const matchExacto = catalogoBravo.find((p: any) => p.id === d.productId || p.nombre.toLowerCase() === nombreLimpio.toLowerCase());
+            const matchAprox = !matchExacto ? catalogoBravo.find((p: any) => {
+              const pNorm = (p.nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+              const words = norm.split(' ').filter((w: string) => w.length > 2);
+              return words.length > 0 && words.every((w: string) => pNorm.includes(w));
+            }) : null;
+            const info = matchExacto || matchAprox;
+            agregarProducto({
+              id: d.productId,
+              nombre: nombreLimpio,
+              imagenUrl: d.image,
+              tienda: d.image.includes('superbravo') ? 'Supermercados Bravo' : 'Supermercados RD',
+              fuente: 'https://supermercadosrd.com/',
+              precio: info?.precio || 0,
+              moneda: 'DOP',
+              unidad: info?.unidad || 'unidad',
+              categoria: info?.categoria || 'Despensa',
+            });
+          });
+      }
+    } catch {}
+
+    // 2. Consulta en vivo a La Sirena RD (VTEX catalog API: productos reales RD con imagen y precio)
+    if (productos.length === 0) {
+      try {
+        const sirenaUrl = `https://www.sirena.do/api/catalog_system/pub/products/search/${encodeURIComponent(query)}?_from=0&_to=11`;
+        const respSirena = await fetch(sirenaUrl, {
+          signal: AbortSignal.timeout(6000),
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Accept': 'application/json',
+          },
+        });
+        if (respSirena.ok) {
+          const items = await respSirena.json();
+          if (Array.isArray(items)) {
+            for (const prod of items) {
+              const firstSku = prod?.items?.[0];
+              const imgUrl = firstSku?.images?.[0]?.imageUrl;
+              const price = Number(firstSku?.sellers?.[0]?.commertialOffer?.Price || 0);
+              if (prod?.productName && imgUrl) {
+                agregarProducto({
+                  id: prod.productId || firstSku?.itemId,
+                  nombre: String(prod.productName).trim(),
+                  imagenUrl: imgUrl,
+                  tienda: 'La Sirena RD',
+                  fuente: prod.link || 'https://www.sirena.do/',
+                  precio: Number.isFinite(price) ? price : 0,
+                  moneda: 'DOP',
+                  unidad: 'unidad',
+                  categoria: 'Despensa',
+                });
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 3. Respaldo internacional OpenFoodFacts (.net) si aún no hay resultados
+    if (productos.length === 0) {
+      try {
+        const offUrl = `https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=8`;
+        const respOff = await fetch(offUrl, {
+          signal: AbortSignal.timeout(6000),
+          headers: { 'User-Agent': 'SmartFinance/1.0' },
+        });
+        if (respOff.ok) {
+          const offData = await respOff.json();
+          for (const p of offData?.products || []) {
+            const img = p?.image_front_small_url || p?.image_front_url || p?.image_url;
+            const nombre = p?.product_name_es || p?.product_name || p?.generic_name;
+            if (nombre && img) {
+              agregarProducto({
+                id: p.code || nombre,
+                nombre: String(nombre).trim(),
+                imagenUrl: img,
+                tienda: 'OpenFoodFacts',
+                fuente: 'https://world.openfoodfacts.net/',
+                precio: 0,
+                moneda: 'DOP',
+                unidad: 'unidad',
+                categoria: 'Despensa',
+              });
+            }
+          }
+        }
+      } catch {}
+    }
 
     res.json({ productos });
   } catch (err: any) {
-    console.error('Error buscando en supermercadosrd.com:', err);
-    res.status(500).json({ error: err.message || 'Error al buscar en supermercadosrd.com' });
+    console.error('Error buscando productos:', err);
+    res.status(500).json({ error: err.message || 'Error al buscar productos' });
   }
 });
 

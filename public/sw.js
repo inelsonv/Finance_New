@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-finance-v13";
+const CACHE_NAME = "smart-finance-v14";
 const APP_SHELL = ["./", "./index.html", "./icon.svg", "./manifest.json"];
 
 self.addEventListener("install", (event) => {
@@ -18,11 +18,14 @@ self.addEventListener("activate", (event) => {
 });
 
 // Estrategia: red primero (para no mostrar datos viejos), con respaldo en caché
-// solo para rutas HTML/app-shell. Nunca interceptar archivos binarios 3D (.glb/.wasm)
-// ni devolver index.html ante errores de recursos estáticos.
+// solo para rutas HTML/app-shell del mismo origen. Nunca interceptar archivos
+// binarios 3D (.glb/.wasm) ni peticiones cross-origin (CDNs / Firebase Storage).
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = event.request.url || "";
+  if (!url.startsWith(self.location.origin)) {
+    return;
+  }
   if (/\.(glb|gltf|wasm)(\?.*)?$/i.test(url)) {
     return;
   }

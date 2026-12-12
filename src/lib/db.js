@@ -379,10 +379,7 @@ export async function guardarAsistenteChat(id, titulo, mensajes) {
 // permite descargas desde el navegador (CORS); en ese caso se informa al
 // usuario para que la descargue y suba manualmente.
 export async function uploadProductImageFromUrl(id, url) {
-  // Primero se intenta descargar directo desde el navegador (más rápido) —
-  // si el sitio de origen no permite CORS (como los CDNs de algunos
-  // supermercados), se recurre a una Cloud Function que la descarga desde
-  // el servidor, donde no aplica esa restricción.
+  // 1. Intenta descargar directo desde el navegador (si el origen permite CORS)
   try {
     const response = await fetch(url, { mode: "cors" });
     if (response.ok) {
@@ -396,7 +393,32 @@ export async function uploadProductImageFromUrl(id, url) {
       }
     }
   } catch (err) {
-    // Falla silenciosa aquí — se cae al respaldo del servidor abajo.
+    // Falla silenciosa aquí — se cae al proxy de servidor abajo.
+  }
+
+  // 2. Intenta vía proxy local del servidor (/api/imagen-proxy) para sortear CORS
+  // y subir la imagen al bucket de Firebase Storage con token de descarga válido.
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const proxyRes = await fetch(`/api/imagen-proxy?url=${encodeURIComponent(url)}`);
+      if (proxyRes.ok) {
+        const blob = await proxyRes.blob();
+        if (blob.type.startsWith("image/")) {
+          try {
+            const imgRef = ref(storage, `productos/${id}`);
+            await uploadBytes(imgRef, blob, { contentType: blob.type });
+            const downloadUrl = await getDownloadURL(imgRef);
+            await updateDoc(doc(db, "productos", id), { imageUrl: downloadUrl });
+            return downloadUrl;
+          } catch {
+            await setProductImageUrl(id, url);
+            return url;
+          }
+        }
+      }
+    } catch (err) {
+      // Continúa al respaldo de Cloud Function abajo.
+    }
   }
 
   const fn = httpsCallable(functions, "descargarImagenProducto");
