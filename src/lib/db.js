@@ -442,6 +442,29 @@ export async function updateProductPrice(id, price) {
   });
 }
 
+export async function batchUpdateBravoPrices(updates = []) {
+  if (!Array.isArray(updates) || updates.length === 0) return 0;
+  let actualizados = 0;
+  const chunkSize = 10;
+  for (let i = 0; i < updates.length; i += chunkSize) {
+    const chunk = updates.slice(i, i + chunkSize);
+    await Promise.all(
+      chunk.map(async (item) => {
+        if (!item?.id || !Number.isFinite(Number(item.precioNuevo)) || Number(item.precioNuevo) <= 0) return;
+        await updateDoc(doc(db, "productos", item.id), {
+          price: Number(item.precioNuevo),
+          precioBravoAnterior: Number(item.precioAnterior) || 0,
+          ultimoPrecioBravoAt: new Date().toISOString(),
+          tienda: "Supermercados Bravo",
+          updatedAt: serverTimestamp(),
+        });
+        actualizados++;
+      })
+    );
+  }
+  return actualizados;
+}
+
 export async function updateProducto(id, fields) {
   await updateDoc(doc(db, "productos", id), fields);
 }
@@ -4034,6 +4057,25 @@ export function watchWhatsappNotifConfig(onChange, onError) {
 
 export async function saveWhatsappNotifConfig(data) {
   await setDoc(doc(db, "config", "whatsappNotif"), data, { merge: true });
+}
+
+export function watchBravoSyncConfig(onChange, onError) {
+  return onSnapshot(
+    doc(db, "config", "bravoSync"),
+    (snap) => onChange(snap.exists() ? snap.data() : { autoSyncSemanal: true, frecuenciaDias: 7, notificarPorCorreo: true }),
+    (err) => onError && onError(err)
+  );
+}
+
+export async function saveBravoSyncConfig(data) {
+  await setDoc(
+    doc(db, "config", "bravoSync"),
+    {
+      ...data,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
 }
 
 // Estrategia de pago de deudas activa (avalancha o bola de nieve) — se

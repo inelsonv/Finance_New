@@ -7,7 +7,8 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoPT10_20261211 } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoPT10_20261211, watchBravoSyncConfig, saveBravoSyncConfig, batchUpdateBravoPrices, watchNotifConfig } from "./lib/db";
+import { sincronizarCatalogoBravo, dispararNotificacionNavegadorBravo, enviarCorreoActualizacionBravo, BRAVO_SYNC_INTERVAL_DAYS } from "./lib/supermercadosRd";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
@@ -284,7 +285,17 @@ export default function App() {
   const [planActual, setPlanActual] = useState(null);
   const [duoSyncVersion, setDuoSyncVersion] = useState(0);
   const [duoInfo, setDuoInfo] = useState({ esDuo: false, titularEmail: null });
+  const [bravoSyncConfig, setBravoSyncConfig] = useState(undefined);
+  const [notifEmailConfig, setNotifEmailConfig] = useState(null);
+  const [bravoSyncBusy, setBravoSyncBusy] = useState(false);
+  const [bravoToast, setBravoToast] = useState(null);
+  const bravoSyncEnCursoRef = useRef(false);
+  const productsRef = useRef([]);
   const mainRef = useRef(null);
+
+  useEffect(() => {
+    productsRef.current = products || [];
+  }, [products]);
 
   const scrollToTop = () => {
     if (mainRef.current) {
@@ -678,6 +689,8 @@ export default function App() {
         }
       }
     }, handleError);
+    const unsubBravoSync = watchBravoSyncConfig(setBravoSyncConfig, handleError);
+    const unsubNotifEmail = watchNotifConfig(setNotifEmailConfig, handleError);
     const unsubStatus = watchConnectionStatus(setSynced);
     return () => {
       unsubProducts();
@@ -730,9 +743,113 @@ export default function App() {
       unsubVersiculoHoy();
       unsubCofresGanados();
       unsubPlan();
+      unsubBravoSync();
+      unsubNotifEmail();
       unsubStatus();
     };
   }, [authorized, duoSyncVersion]);
+
+  const ejecutarSincronizacionBravo = async ({ manual = false } = {}) => {
+    if (bravoSyncEnCursoRef.current) return null;
+    bravoSyncEnCursoRef.current = true;
+    setBravoSyncBusy(true);
+    try {
+      const resultado = await sincronizarCatalogoBravo({ productosUsuario: productsRef.current || [] });
+      if (Array.isArray(resultado.actualizacionesUsuario) && resultado.actualizacionesUsuario.length > 0) {
+        await batchUpdateBravoPrices(resultado.actualizacionesUsuario);
+      }
+
+      const frecuenciaDias = Math.max(1, Math.min(7, Number(bravoSyncConfig?.frecuenciaDias) || BRAVO_SYNC_INTERVAL_DAYS));
+      const nextConfig = {
+        autoSyncSemanal: bravoSyncConfig?.autoSyncSemanal !== false,
+        frecuenciaDias,
+        notificarPorCorreo: bravoSyncConfig?.notificarPorCorreo !== false,
+        ultimaActualizacionMs: resultado.ultimaActualizacionMs,
+        proximaActualizacionMs: resultado.ultimaActualizacionMs + frecuenciaDias * 86400000,
+        totalCatalogo: resultado.totalCatalogo,
+        coincidenciasUsuario: resultado.coincidenciasUsuario,
+        actualizacionesCount: resultado.actualizacionesUsuario.length,
+        cambiosRecientes: resultado.actualizacionesUsuario.slice(0, 10),
+        cambiosCatalogoCount: (resultado.cambiosCatalogo || []).length,
+      };
+      await saveBravoSyncConfig(nextConfig);
+
+      try {
+        localStorage.setItem("smart-finance-bravo-last-auto-check", String(resultado.ultimaActualizacionMs));
+      } catch {}
+
+      const cambiosCount = resultado.actualizacionesUsuario.length;
+      const tituloNotif =
+        cambiosCount > 0
+          ? `Precios de Bravo actualizados (${cambiosCount} cambio${cambiosCount === 1 ? "" : "s"})`
+          : `Catálogo Bravo actualizado (${resultado.totalCatalogo} productos)`;
+      const cuerpoNotif =
+        cambiosCount > 0
+          ? resultado.actualizacionesUsuario
+              .slice(0, 3)
+              .map((c) => `${c.nombre}: RD$${Number(c.precioAnterior || 0).toLocaleString("es-DO")} → RD$${Number(c.precioNuevo || 0).toLocaleString("es-DO")}`)
+              .join(" · ")
+          : `Revisión semanal completada · ${resultado.coincidenciasUsuario || 0} producto(s) vinculados al día.`;
+
+      dispararNotificacionNavegadorBravo({
+        titulo: tituloNotif,
+        cuerpo: cuerpoNotif,
+        tag: `bravo-sync-${resultado.ultimaActualizacionMs}`,
+      }).catch(() => {});
+
+      const correoDestino = notifEmailConfig?.email || authUser?.email;
+      if (nextConfig.notificarPorCorreo !== false && correoDestino) {
+        enviarCorreoActualizacionBravo({ to: correoDestino, resultadoSync: resultado }).catch(() => {});
+      }
+
+      setBravoToast({
+        titulo: tituloNotif,
+        cuerpo: cuerpoNotif,
+        manual,
+        timestamp: resultado.ultimaActualizacionMs,
+      });
+
+      return resultado;
+    } catch (err) {
+      console.warn("Error en sincronización semanal Bravo:", err);
+      if (manual) throw err;
+      return null;
+    } finally {
+      bravoSyncEnCursoRef.current = false;
+      setBravoSyncBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!bravoToast) return;
+    const t = setTimeout(() => setBravoToast(null), 9000);
+    return () => clearTimeout(t);
+  }, [bravoToast]);
+
+  // Sincronización automática al menos una vez cada semana para precios de Supermercados Bravo
+  useEffect(() => {
+    if (!authorized || !esPropietario || loading || bravoSyncConfig === undefined) return;
+    if (bravoSyncConfig?.autoSyncSemanal === false) return;
+
+    const revisarYSincronizar = () => {
+      if (bravoSyncEnCursoRef.current) return;
+      const frecuenciaDias = Math.max(1, Math.min(7, Number(bravoSyncConfig?.frecuenciaDias) || BRAVO_SYNC_INTERVAL_DAYS));
+      const umbralMs = frecuenciaDias * 86400000;
+      const lastFs = Number(bravoSyncConfig?.ultimaActualizacionMs) || 0;
+      let lastLocal = 0;
+      try {
+        lastLocal = Number(localStorage.getItem("smart-finance-bravo-last-auto-check") || 0);
+      } catch {}
+      const ultimoSync = Math.max(lastFs, lastLocal);
+      if (!ultimoSync || Date.now() - ultimoSync >= umbralMs) {
+        ejecutarSincronizacionBravo({ manual: false });
+      }
+    };
+
+    revisarYSincronizar();
+    const timer = setInterval(revisarYSincronizar, 6 * 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [authorized, esPropietario, loading, bravoSyncConfig?.ultimaActualizacionMs, bravoSyncConfig?.autoSyncSemanal, bravoSyncConfig?.frecuenciaDias]);
 
   // Al abrir la app, revisa si la quincena que acaba de cerrar cumplió el
   // presupuesto (sin excederse), y en ese caso otorga puntos. Protegido
@@ -1072,6 +1189,7 @@ export default function App() {
         cuentas={cuentas}
         checklistTodos={checklistTodos}
         saludControles={saludControles}
+        bravoSyncConfig={bravoSyncConfig}
       />
       <PullToRefresh disabled={tab === "asistente"} />
       <main ref={mainRef} className={`despensa-main${tab === "asistente" ? " despensa-main--assistant" : ""}`}>
@@ -1204,6 +1322,7 @@ export default function App() {
                   isOwner={esPropietario}
                   checklistTodos={checklistTodos}
                   saludControles={saludControles}
+                  bravoSyncConfig={bravoSyncConfig}
                 />
               </div>
               <AccountMenu
@@ -1336,6 +1455,7 @@ export default function App() {
             isOwner={esPropietario}
             checklistTodos={checklistTodos}
             saludControles={saludControles}
+            bravoSyncConfig={bravoSyncConfig}
           />
         )}
         {tab === "puntos" && (
@@ -1420,6 +1540,11 @@ export default function App() {
             comprasProrateadas={comprasProrateadas}
             focusProductId={focusProductId}
             onClearFocus={() => setFocusProductId(null)}
+            bravoSyncConfig={bravoSyncConfig}
+            onSincronizarBravoAhora={() => ejecutarSincronizacionBravo({ manual: true })}
+            bravoSyncBusy={bravoSyncBusy}
+            notifEmailConfig={notifEmailConfig}
+            userEmail={authUser?.email || ""}
           />
         )}
         {esPropietario && tab === "recetas" && (
@@ -1690,6 +1815,59 @@ export default function App() {
         </div>
         </ErrorBoundary>
       </main>
+      {bravoToast && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            bottom: 78,
+            left: 16,
+            zIndex: 260,
+            maxWidth: 330,
+            background: "var(--card)",
+            border: "1.5px solid var(--sage)",
+            borderRadius: 12,
+            padding: "10px 12px",
+            boxShadow: "0 10px 26px rgba(0,0,0,0.18)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--sage)" }}>
+              {bravoToast.titulo}
+            </span>
+            <button
+              type="button"
+              onClick={() => setBravoToast(null)}
+              aria-label="Cerrar aviso"
+              style={{ background: "none", border: "none", color: "var(--ink-soft)", cursor: "pointer", padding: 2 }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.35, marginBottom: 6 }}>
+            {bravoToast.cuerpo}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setBravoToast(null);
+              seleccionarTab("catalogo");
+            }}
+            style={{
+              fontSize: 11.5,
+              fontWeight: 600,
+              padding: "4px 10px",
+              borderRadius: 6,
+              background: "var(--sage)",
+              color: "#fff",
+              border: "none",
+              cursor: "pointer",
+            }}
+          >
+            Ver catálogo Bravo
+          </button>
+        </div>
+      )}
       {asistenteFlotanteActivo && tab !== "asistente" && (
         <div className="despensa-asistente-flotante">
           {showAsistenteFlotante && (

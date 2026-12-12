@@ -62,6 +62,7 @@ export default function BottomNav({
   cuentas = [],
   checklistTodos,
   saludControles = [],
+  bravoSyncConfig = null,
 }) {
   const [showGasto, setShowGasto] = useState(false);
   const [showOpciones, setShowOpciones] = useState(false);
@@ -91,6 +92,7 @@ export default function BottomNav({
     isOwner,
     checklistTodos,
     saludControles,
+    bravoSyncConfig,
   });
   const noLeidas = contarNoLeidas(notificaciones);
 

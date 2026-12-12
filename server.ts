@@ -232,7 +232,452 @@ app.get('/api/imagen-proxy', async (req, res) => {
   }
 });
 
-// Endpoint para buscar productos e imágenes en vivo desde supermercados de RD y catálogos abiertos
+interface BravoCatalogItem {
+  id: string;
+  nombre: string;
+  nombreOriginal: string;
+  precio: number;
+  moneda: string;
+  unidad: string;
+  categoria: string;
+  tienda: string;
+  fuente: string;
+  imagenUrl: string | null;
+}
+
+const BRAVO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const BRAVO_WEEKLY_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+let bravoCatalogCache: { items: BravoCatalogItem[]; fetchedAt: number } = { items: [], fetchedAt: 0 };
+let previousBravoPriceMap = new Map<string, number>();
+let lastBravoCatalogDiffs: Array<{ nombre: string; precioAnterior: number; precioNuevo: number; diferencia: number }> = [];
+const productImageCache = new Map<string, string | null>();
+
+function normalizarTextoSimple(str: string): string {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatearNombreBravo(raw: string): string {
+  const tokensUnit = new Set(['ml', 'gr', 'oz', 'lb', 'lbs', 'kg', 'lt', 'lts', 'l', 'g', 'cc']);
+  const tokensLower = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'con', 'sin', 'en', 'y', 'para', 'al', 'a']);
+  return raw
+    .trim()
+    .split(/\s+/)
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (idx > 0 && tokensLower.has(lower)) return lower;
+      if (/^\d+(?:[.,/]\d+)?(?:ml|gr|oz|lb|lbs|kg|lt|lts|l|g)$/i.test(lower)) return lower;
+      if (tokensUnit.has(lower) && idx > 0) return lower;
+      if (lower === 'fda' || lower === 'uht') return lower.toUpperCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
+function inferirCategoriaBravo(nombre: string): string {
+  const n = normalizarTextoSimple(nombre);
+  if (/(jabon|shampoo|champu|desodorante|pasta dental|cepillo dental|papel higien|toalla sanit|crema corp|protector solar|rasuradora|afeitar|enjuague bucal|colonia|talco|panal|toallita|higiene|gel bano|acondicionador|locion|labial|algodon)/.test(n)) {
+    return 'Higiene personal';
+  }
+  if (/(cloro|detergente|suavizante|desinfectante|lavaplatos|limpiador|escoba|suape|trapeador|bolsa basura|servilleta|papel toalla|esponja|insecticida|ambientador|aromatizante|mistolin|ariel|ace |fabuloso|limp|blanqueador|brillo|quitamancha)/.test(n)) {
+    return 'Limpieza';
+  }
+  if (/(agua |refresco|jugo|nectar|soda|cerveza|vino|ron |whisky|te |cafe |malt|energiz|hidratante|gaseosa|coca|pepsi|sprite|fanta|presidente|leche |yogurt|yogur|bebida|batido|chocomilk|frutop|tang|clight|country club|red rock|kist)/.test(n)) {
+    return 'Bebidas';
+  }
+  if (/(pollo|res|cerdo|carne|jamon|salchicha|salami|chuleta|pescado|atun|sardina|huevo|arroz|habichuela|aceite|pan |queso|mantequilla|margarina|azucar|sal |harina|pasta|spaghetti|espagueti|salsa|ketchup|mayonesa|vinagre|galleta|cereal|avena|fruta|manzana|guineo|platano|yuca|papa|cebolla|ajo|tomate|chocolate|pudin|casabe|dulce|helado|pizza|hamburguesa|nugget|palomitas|albondiga|maiz|guisante|lenteja|garbanzo|frijol|tortilla|tostada|empanada|croqueta|lasagna|ravioli|fideo|macarron|penne|codito|aceituna|pepinillo|mostaza|adobo|sazon|caldo|sopita|sopa|mermelada|miel|nutella|mani|almendra|nuez|pasa|granola|postre|bizcocho|torta|gelatina|flan|caramelo|gomita|cocoa|levadura|maicena|tocino|bacon|chorizo|longaniza|mortadela|pavo|lomo|filete|pechuga|muslo|alitas|camaron|salmon|bacalao|tilapia|marisco|chicharron|yautia|name|batata|auyama|zanahoria|lechuga|repollo|brocoli|coliflor|pepino|berenjena|aji|pimiento|limon|naranja|pina|chinola|fresa|uva|pera|melon|sandia|mango|papaya|lechosa|aguacate|coco|toston|doritos|lays|platanito|palomita|mozzarella|cheddar|gouda|provolone|evaporada|condensada|crema|nata|corn flakes|zucarita|oreo|chips|snack)/.test(n)) {
+    return 'Alimentos';
+  }
+  return 'Otros';
+}
+
+function inferirUnidadBravo(nombre: string): string {
+  const n = normalizarTextoSimple(nombre);
+  if (/\b\d*\s*(kg|kilo)\b/.test(n)) return 'kg';
+  if (/\b\d*\s*(gr|g)\b/.test(n)) return 'g';
+  if (/\b\d*\s*(lt|lts|l|gal|galon)\b/.test(n)) return 'l';
+  if (/\b\d*\s*ml\b/.test(n)) return 'ml';
+  if (/\b(pack|paq|funda|bolsa|combi)\b/.test(n)) return 'paquete';
+  if (/\brollo\b/.test(n)) return 'rollo';
+  return 'unidad';
+}
+
+function limpiarQueryParaImagen(nombre: string): string {
+  return String(nombre || '')
+    .toLowerCase()
+    .replace(/\b\d+(?:[.,/]\d+)?\s*(?:ml|gr|oz|lb|lbs|kg|lt|lts|l|g|cc|und|un|pack)?\b/gi, ' ')
+    .replace(/\b(bravo|pia|fda|cong|pack|combi|und|un|lb|lbs|oz|lt|lts|ml|gr|kg|gal|bot|lat|cja|paq|funda|bolsa|reg|familiar|super|extra)\b/gi, ' ')
+    .replace(/[^a-záéíóúñ\s]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function getBravoCatalog(forceRefresh = false): Promise<BravoCatalogItem[]> {
+  const now = Date.now();
+  if (!forceRefresh && bravoCatalogCache.items.length > 0 && now - bravoCatalogCache.fetchedAt < BRAVO_CACHE_TTL_MS) {
+    return bravoCatalogCache.items;
+  }
+
+  const items: BravoCatalogItem[] = [];
+  const vistos = new Set<string>();
+
+  // 1. Catálogo oficial de Supermercados Bravo (superbravo.com.do/productosalcosto)
+  try {
+    const r = await fetch('https://www.superbravo.com.do/wp-json/wp/v2/pages/51514?_fields=content', {
+      signal: AbortSignal.timeout(9000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SmartFinance/1.0)', Accept: 'application/json' },
+    });
+    if (r.ok) {
+      const data = await r.json();
+      const rawHtml = String(data?.content?.rendered || '');
+      const lines = rawHtml
+        .replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>|<\/tr>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .split('\n')
+        .map((s) => s.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+
+      for (let i = 0; i < lines.length - 1; i++) {
+        const rawName = lines[i];
+        const nextLine = lines[i + 1];
+        const pm = nextLine.match(/^\$\s*([\d.,]+)$/);
+        if (pm && !rawName.startsWith('[vc_') && !rawName.startsWith('$') && rawName.length >= 2) {
+          const price = parseFloat(pm[1].replace(/\./g, '').replace(',', '.'));
+          const clave = normalizarTextoSimple(rawName);
+          if (Number.isFinite(price) && price > 0 && clave && !vistos.has(clave)) {
+            vistos.add(clave);
+            const displayName = formatearNombreBravo(rawName);
+            items.push({
+              id: `bravo-${items.length + 1}`,
+              nombre: displayName,
+              nombreOriginal: rawName,
+              precio: price,
+              moneda: 'DOP',
+              unidad: inferirUnidadBravo(rawName),
+              categoria: inferirCategoriaBravo(rawName),
+              tienda: 'Supermercados Bravo',
+              fuente: 'https://superbravo.com.do/productosalcosto/',
+              imagenUrl: productImageCache.get(clave) || null,
+            });
+          }
+          i++;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Error cargando catálogo Bravo:', (err as any)?.message || err);
+  }
+
+  // 2. Fusiona cualquier catálogo local si existiera
+  try {
+    const rutaCatalogo = path.resolve(__dirname, 'src/data/bravoProductos.json');
+    if (fs.existsSync(rutaCatalogo)) {
+      const localItems = JSON.parse(fs.readFileSync(rutaCatalogo, 'utf-8'));
+      if (Array.isArray(localItems)) {
+        for (const p of localItems) {
+          const clave = normalizarTextoSimple(p?.nombre || '');
+          if (clave && !vistos.has(clave)) {
+            vistos.add(clave);
+            items.push({
+              id: String(p.id || `bravo-local-${items.length + 1}`),
+              nombre: String(p.nombre).trim(),
+              nombreOriginal: String(p.nombre).trim(),
+              precio: Number(p.precio) || 0,
+              moneda: 'DOP',
+              unidad: p.unidad || 'unidad',
+              categoria: p.categoria || inferirCategoriaBravo(p.nombre),
+              tienda: 'Supermercados Bravo',
+              fuente: 'https://supermercadosrd.com/',
+              imagenUrl: p.imagenUrl || productImageCache.get(clave) || null,
+            });
+          }
+        }
+      }
+    }
+  } catch {}
+
+  if (items.length > 0) {
+    if (previousBravoPriceMap.size > 0) {
+      const diffs: Array<{ nombre: string; precioAnterior: number; precioNuevo: number; diferencia: number }> = [];
+      for (const item of items) {
+        const clave = normalizarTextoSimple(item.nombre);
+        const prevPrice = previousBravoPriceMap.get(clave);
+        if (prevPrice != null && Math.abs(item.precio - prevPrice) >= 0.01) {
+          diffs.push({
+            nombre: item.nombre,
+            precioAnterior: prevPrice,
+            precioNuevo: item.precio,
+            diferencia: Number((item.precio - prevPrice).toFixed(2)),
+          });
+        }
+      }
+      if (diffs.length > 0) {
+        lastBravoCatalogDiffs = diffs.slice(0, 50);
+      }
+    }
+    const nextMap = new Map<string, number>();
+    for (const item of items) {
+      nextMap.set(normalizarTextoSimple(item.nombre), item.precio);
+    }
+    previousBravoPriceMap = nextMap;
+    bravoCatalogCache = { items, fetchedAt: now };
+  }
+  return bravoCatalogCache.items;
+}
+
+async function resolverImagenProducto(nombre: string): Promise<string | null> {
+  const key = normalizarTextoSimple(nombre);
+  if (!key) return null;
+  if (productImageCache.has(key)) {
+    return productImageCache.get(key) || null;
+  }
+
+  const limpio = limpiarQueryParaImagen(nombre);
+  const words = limpio.split(' ').filter((w) => w.length > 2);
+  const queries = [...new Set([limpio, words.slice(0, 2).join(' '), words[0]].filter((q) => q && q.length >= 2))];
+
+  // 1. Intenta supermercadosrd.com si responde sin bloqueo Cloudflare
+  for (const q of queries.slice(0, 1)) {
+    try {
+      const smUrl = `https://supermercadosrd.com/api/list/search-suggestions?value=${encodeURIComponent(q)}&limit=5`;
+      const r = await fetch(smUrl, {
+        signal: AbortSignal.timeout(3000),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'application/json',
+        },
+      });
+      if (r.ok && (r.headers.get('content-type') || '').includes('json')) {
+        const data = await r.json();
+        const found = (Array.isArray(data) ? data : []).find((d: any) => d.kind === 'product' && d.image);
+        if (found?.image) {
+          productImageCache.set(key, found.image);
+          return found.image;
+        }
+      }
+    } catch {}
+  }
+
+  // 2. Busca imagen real en La Sirena RD (VTEX catalog API)
+  for (const q of queries) {
+    try {
+      const sirenaUrl = `https://www.sirena.do/api/catalog_system/pub/products/search/${encodeURIComponent(q)}?_from=0&_to=3`;
+      const r = await fetch(sirenaUrl, {
+        signal: AbortSignal.timeout(4500),
+        headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
+      });
+      if (r.ok) {
+        const list = await r.json();
+        const img = Array.isArray(list) ? list[0]?.items?.[0]?.images?.[0]?.imageUrl : null;
+        if (img) {
+          productImageCache.set(key, img);
+          return img;
+        }
+      }
+    } catch {}
+  }
+
+  // 3. OpenFoodFacts (.net)
+  for (const q of queries.slice(0, 2)) {
+    try {
+      const offUrl = `https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=3`;
+      const r = await fetch(offUrl, { signal: AbortSignal.timeout(4500), headers: { 'User-Agent': 'SmartFinance/1.0' } });
+      if (r.ok) {
+        const data = await r.json();
+        const p = (data?.products || []).find((it: any) => it?.image_front_small_url || it?.image_front_url || it?.image_url);
+        const img = p?.image_front_small_url || p?.image_front_url || p?.image_url;
+        if (img) {
+          productImageCache.set(key, img);
+          return img;
+        }
+      }
+    } catch {}
+  }
+
+  // 4. Wikipedia en español como último recurso visual para alimentos básicos
+  if (queries[0]) {
+    const wikiImg = await fetchDishImage(queries[0]).catch(() => null);
+    if (wikiImg) {
+      productImageCache.set(key, wikiImg);
+      return wikiImg;
+    }
+  }
+
+  productImageCache.set(key, null);
+  return null;
+}
+
+// Catálogo completo de Supermercados Bravo con precios reales RD$ y búsqueda/paginación
+app.get('/api/supermercados/catalogo-bravo', async (req, res) => {
+  try {
+    const q = normalizarTextoSimple(String(req.query.q || ''));
+    const categoria = String(req.query.categoria || '').trim();
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const limit = Math.min(48, Math.max(6, parseInt(String(req.query.limit || '24'), 10) || 24));
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+
+    const allItems = await getBravoCatalog(forceRefresh);
+    const palabras = q ? q.split(' ').filter((w) => w.length > 0) : [];
+
+    const filtrados = allItems.filter((item) => {
+      if (categoria && categoria !== 'Todas' && item.categoria !== categoria) return false;
+      if (palabras.length > 0) {
+        const hay = normalizarTextoSimple(`${item.nombre} ${item.categoria}`);
+        return palabras.every((w) => hay.includes(w));
+      }
+      return true;
+    });
+
+    const start = (page - 1) * limit;
+    const paginados = filtrados.slice(start, start + limit).map((item) => ({
+      ...item,
+      imagenUrl: item.imagenUrl || productImageCache.get(normalizarTextoSimple(item.nombre)) || null,
+    }));
+
+    const categoriasDisponibles = ['Todas', ...Array.from(new Set(allItems.map((i) => i.categoria))).sort()];
+    const ultimaActualizacionMs = bravoCatalogCache.fetchedAt || Date.now();
+
+    res.json({
+      total: filtrados.length,
+      totalCatalogo: allItems.length,
+      page,
+      limit,
+      categorias: categoriasDisponibles,
+      productos: paginados,
+      ultimaActualizacionMs,
+      proximaActualizacionMs: ultimaActualizacionMs + BRAVO_WEEKLY_INTERVAL_MS,
+      cambiosCatalogo: lastBravoCatalogDiffs,
+      fuente: 'Supermercados Bravo (superbravo.com.do)',
+    });
+  } catch (err: any) {
+    console.error('Error cargando catálogo Bravo:', err);
+    res.status(500).json({ error: err?.message || 'Error cargando catálogo de Bravo' });
+  }
+});
+
+// Sincronización semanal de precios del catálogo Bravo contra los productos guardados del usuario
+app.post('/api/supermercados/bravo/sincronizar-precios', async (req, res) => {
+  try {
+    const rawProductos = Array.isArray(req.body?.productosUsuario) ? req.body.productosUsuario : [];
+    const productosUsuario = rawProductos
+      .slice(0, 1000)
+      .filter((p: any) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim().length > 0)
+      .map((p: any) => ({
+        id: String(p.id).trim(),
+        name: String(p.name).trim(),
+        price: Number(p.price) || 0,
+        tienda: typeof p.tienda === 'string' ? p.tienda : '',
+        urlReferencia: typeof p.urlReferencia === 'string' ? p.urlReferencia : '',
+      }));
+
+    const catalogoBravo = await getBravoCatalog(true);
+    const now = Date.now();
+
+    const mapaExacto = new Map<string, BravoCatalogItem>();
+    for (const item of catalogoBravo) {
+      mapaExacto.set(normalizarTextoSimple(item.nombre), item);
+      if (item.nombreOriginal) {
+        mapaExacto.set(normalizarTextoSimple(item.nombreOriginal), item);
+      }
+    }
+
+    let coincidenciasUsuario = 0;
+    const actualizacionesUsuario: Array<{
+      id: string;
+      nombre: string;
+      precioAnterior: number;
+      precioNuevo: number;
+      diferencia: number;
+      fuente: string;
+    }> = [];
+
+    for (const prod of productosUsuario) {
+      const clave = normalizarTextoSimple(prod.name);
+      if (!clave) continue;
+
+      let matchBravo = mapaExacto.get(clave) || null;
+      const esProductoBravo =
+        prod.tienda === 'Supermercados Bravo' ||
+        prod.urlReferencia.includes('superbravo.com.do');
+
+      if (!matchBravo && esProductoBravo) {
+        const words = clave.split(' ').filter((w) => w.length > 2);
+        if (words.length >= 2) {
+          matchBravo =
+            catalogoBravo.find((b) => {
+              const bn = normalizarTextoSimple(b.nombre);
+              return words.every((w) => bn.includes(w));
+            }) || null;
+        }
+      }
+
+      if (!matchBravo) continue;
+      coincidenciasUsuario++;
+
+      if (Math.abs(matchBravo.precio - prod.price) >= 0.01) {
+        actualizacionesUsuario.push({
+          id: prod.id,
+          nombre: prod.name,
+          precioAnterior: prod.price,
+          precioNuevo: matchBravo.precio,
+          diferencia: Number((matchBravo.precio - prod.price).toFixed(2)),
+          fuente: matchBravo.fuente,
+        });
+      }
+    }
+
+    res.json({
+      ok: true,
+      ultimaActualizacionMs: now,
+      proximaActualizacionMs: now + BRAVO_WEEKLY_INTERVAL_MS,
+      totalCatalogo: catalogoBravo.length,
+      coincidenciasUsuario,
+      actualizacionesUsuario,
+      cambiosCatalogo: lastBravoCatalogDiffs,
+      fuente: 'Supermercados Bravo (superbravo.com.do)',
+    });
+  } catch (err: any) {
+    console.error('Error sincronizando precios Bravo:', err);
+    res.status(500).json({ error: err?.message || 'Error sincronizando precios de Supermercados Bravo' });
+  }
+});
+
+// Resuelve en lote imágenes reales para una lista de productos (máximo 30 por llamada)
+app.post('/api/supermercados/resolver-imagenes', async (req, res) => {
+  try {
+    const rawNombres = Array.isArray(req.body?.nombres) ? req.body.nombres : [];
+    const nombres: string[] = Array.from(
+      new Set<string>(
+        rawNombres
+          .filter((n: unknown): n is string => typeof n === 'string' && n.trim().length >= 2)
+          .map((n: string) => n.trim())
+      )
+    ).slice(0, 30);
+
+    const imagenes: Record<string, string | null> = {};
+    const concurrency = 5;
+    for (let i = 0; i < nombres.length; i += concurrency) {
+      const batch = nombres.slice(i, i + concurrency);
+      const results = await Promise.all(
+        batch.map(async (nombre) => ({ nombre, img: await resolverImagenProducto(nombre) }))
+      );
+      for (const r of results) {
+        imagenes[r.nombre] = r.img;
+      }
+    }
+
+    res.json({ imagenes });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Error resolviendo imágenes' });
+  }
+});
+
+// Endpoint para buscar productos e imágenes en vivo desde supermercadosrd.com, catálogo Bravo y catálogos abiertos
 app.get('/api/supermercados/buscar', async (req, res) => {
   try {
     const query = ((req.query.q as string) || '').trim();
@@ -240,32 +685,36 @@ app.get('/api/supermercados/buscar', async (req, res) => {
       return res.json({ productos: [] });
     }
 
-    // Cargar catálogo de Bravo local (con cache en memoria) si existe
-    let catalogoBravo: any[] = [];
-    try {
-      const rutaCatalogo = path.resolve(__dirname, 'src/data/bravoProductos.json');
-      if (fs.existsSync(rutaCatalogo)) {
-        catalogoBravo = JSON.parse(fs.readFileSync(rutaCatalogo, 'utf-8'));
-      }
-    } catch {}
-
+    const catalogoBravo = await getBravoCatalog();
     const productos: any[] = [];
     const vistos = new Set<string>();
     const agregarProducto = (item: any) => {
-      const clave = String(item?.nombre || '').trim().toLowerCase();
-      if (!clave || vistos.has(clave) || !item?.imagenUrl) return;
+      const clave = normalizarTextoSimple(item?.nombre || '');
+      if (!clave || vistos.has(clave)) return;
       vistos.add(clave);
       productos.push(item);
+    };
+
+    const buscarPrecioBravo = (nombreProd: string): BravoCatalogItem | null => {
+      const n = normalizarTextoSimple(nombreProd);
+      const exacto = catalogoBravo.find((p) => normalizarTextoSimple(p.nombre) === n);
+      if (exacto) return exacto;
+      const palabras = n.split(' ').filter((w) => w.length > 2);
+      if (palabras.length === 0) return null;
+      return catalogoBravo.find((p) => {
+        const pn = normalizarTextoSimple(p.nombre);
+        return palabras.every((w) => pn.includes(w));
+      }) || null;
     };
 
     // 1. Consulta en vivo a supermercadosrd.com (si no está bloqueado)
     try {
       const url = `https://supermercadosrd.com/api/list/search-suggestions?value=${encodeURIComponent(query)}&limit=15`;
       const response = await fetch(url, {
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(3500),
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': 'application/json',
+          Accept: 'application/json',
         },
       });
       if (response.ok && (response.headers.get('content-type') || '').includes('json')) {
@@ -274,38 +723,52 @@ app.get('/api/supermercados/buscar', async (req, res) => {
           .filter((d: any) => d.kind === 'product' && d.image)
           .forEach((d: any) => {
             const nombreLimpio = String(d.phrase || '').trim();
-            const norm = nombreLimpio.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-            const matchExacto = catalogoBravo.find((p: any) => p.id === d.productId || p.nombre.toLowerCase() === nombreLimpio.toLowerCase());
-            const matchAprox = !matchExacto ? catalogoBravo.find((p: any) => {
-              const pNorm = (p.nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-              const words = norm.split(' ').filter((w: string) => w.length > 2);
-              return words.length > 0 && words.every((w: string) => pNorm.includes(w));
-            }) : null;
-            const info = matchExacto || matchAprox;
+            const infoBravo = buscarPrecioBravo(nombreLimpio);
             agregarProducto({
               id: d.productId,
               nombre: nombreLimpio,
               imagenUrl: d.image,
-              tienda: d.image.includes('superbravo') ? 'Supermercados Bravo' : 'Supermercados RD',
+              tienda: 'Supermercados Bravo',
               fuente: 'https://supermercadosrd.com/',
-              precio: info?.precio || 0,
+              precio: infoBravo?.precio || 0,
               moneda: 'DOP',
-              unidad: info?.unidad || 'unidad',
-              categoria: info?.categoria || 'Despensa',
+              unidad: infoBravo?.unidad || 'unidad',
+              categoria: infoBravo?.categoria || inferirCategoriaBravo(nombreLimpio),
             });
           });
       }
     } catch {}
 
-    // 2. Consulta en vivo a La Sirena RD (VTEX catalog API: productos reales RD con imagen y precio)
+    // 2. Coincidencias directas del catálogo oficial de Supermercados Bravo con imagen resuelta
+    if (productos.length === 0) {
+      const words = normalizarTextoSimple(query).split(' ').filter((w) => w.length > 1);
+      const bravoMatches = catalogoBravo
+        .filter((p) => {
+          const pn = normalizarTextoSimple(p.nombre);
+          return words.length > 0 && words.every((w) => pn.includes(w));
+        })
+        .slice(0, 8);
+
+      const imgs = await Promise.all(bravoMatches.map((b) => resolverImagenProducto(b.nombre)));
+      bravoMatches.forEach((b, idx) => {
+        if (imgs[idx]) {
+          agregarProducto({
+            ...b,
+            imagenUrl: imgs[idx],
+          });
+        }
+      });
+    }
+
+    // 3. Consulta en vivo a La Sirena RD para foto + precio Bravo si coincide
     if (productos.length === 0) {
       try {
-        const sirenaUrl = `https://www.sirena.do/api/catalog_system/pub/products/search/${encodeURIComponent(query)}?_from=0&_to=11`;
+        const sirenaUrl = `https://www.sirena.do/api/catalog_system/pub/products/search/${encodeURIComponent(query)}?_from=0&_to=8`;
         const respSirena = await fetch(sirenaUrl, {
-          signal: AbortSignal.timeout(6000),
+          signal: AbortSignal.timeout(5000),
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Accept': 'application/json',
+            Accept: 'application/json',
           },
         });
         if (respSirena.ok) {
@@ -314,18 +777,20 @@ app.get('/api/supermercados/buscar', async (req, res) => {
             for (const prod of items) {
               const firstSku = prod?.items?.[0];
               const imgUrl = firstSku?.images?.[0]?.imageUrl;
-              const price = Number(firstSku?.sellers?.[0]?.commertialOffer?.Price || 0);
+              const fallbackPrice = Number(firstSku?.sellers?.[0]?.commertialOffer?.Price || 0);
               if (prod?.productName && imgUrl) {
+                const nombreProd = String(prod.productName).trim();
+                const infoBravo = buscarPrecioBravo(nombreProd);
                 agregarProducto({
                   id: prod.productId || firstSku?.itemId,
-                  nombre: String(prod.productName).trim(),
+                  nombre: nombreProd,
                   imagenUrl: imgUrl,
-                  tienda: 'La Sirena RD',
-                  fuente: prod.link || 'https://www.sirena.do/',
-                  precio: Number.isFinite(price) ? price : 0,
+                  tienda: infoBravo ? 'Supermercados Bravo' : 'Referencia RD',
+                  fuente: infoBravo ? infoBravo.fuente : (prod.link || 'https://www.sirena.do/'),
+                  precio: infoBravo?.precio || (Number.isFinite(fallbackPrice) ? fallbackPrice : 0),
                   moneda: 'DOP',
-                  unidad: 'unidad',
-                  categoria: 'Despensa',
+                  unidad: infoBravo?.unidad || 'unidad',
+                  categoria: infoBravo?.categoria || inferirCategoriaBravo(nombreProd),
                 });
               }
             }
@@ -334,12 +799,12 @@ app.get('/api/supermercados/buscar', async (req, res) => {
       } catch {}
     }
 
-    // 3. Respaldo internacional OpenFoodFacts (.net) si aún no hay resultados
+    // 4. Respaldo internacional OpenFoodFacts (.net) si aún no hay resultados
     if (productos.length === 0) {
       try {
-        const offUrl = `https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=8`;
+        const offUrl = `https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=6`;
         const respOff = await fetch(offUrl, {
-          signal: AbortSignal.timeout(6000),
+          signal: AbortSignal.timeout(5000),
           headers: { 'User-Agent': 'SmartFinance/1.0' },
         });
         if (respOff.ok) {
@@ -348,16 +813,17 @@ app.get('/api/supermercados/buscar', async (req, res) => {
             const img = p?.image_front_small_url || p?.image_front_url || p?.image_url;
             const nombre = p?.product_name_es || p?.product_name || p?.generic_name;
             if (nombre && img) {
+              const infoBravo = buscarPrecioBravo(String(nombre));
               agregarProducto({
                 id: p.code || nombre,
                 nombre: String(nombre).trim(),
                 imagenUrl: img,
-                tienda: 'OpenFoodFacts',
-                fuente: 'https://world.openfoodfacts.net/',
-                precio: 0,
+                tienda: infoBravo ? 'Supermercados Bravo' : 'OpenFoodFacts',
+                fuente: infoBravo ? infoBravo.fuente : 'https://world.openfoodfacts.net/',
+                precio: infoBravo?.precio || 0,
                 moneda: 'DOP',
-                unidad: 'unidad',
-                categoria: 'Despensa',
+                unidad: infoBravo?.unidad || 'unidad',
+                categoria: infoBravo?.categoria || inferirCategoriaBravo(String(nombre)),
               });
             }
           }
@@ -1428,6 +1894,13 @@ async function startServer() {
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
+    // Precarga y actualización automática periódica (al menos semanal) del catálogo Bravo
+    setTimeout(() => {
+      getBravoCatalog(false).catch(() => {});
+    }, 3000);
+    setInterval(() => {
+      getBravoCatalog(true).catch(() => {});
+    }, Math.min(BRAVO_WEEKLY_INTERVAL_MS, 24 * 60 * 60 * 1000));
   });
 }
 

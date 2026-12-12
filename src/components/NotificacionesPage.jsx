@@ -134,6 +134,7 @@ export default function NotificacionesPage({
   isOwner = false,
   checklistTodos,
   saludControles = [],
+  bravoSyncConfig = null,
 }) {
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [leidas, setLeidas] = useState(() => {
@@ -171,6 +172,7 @@ export default function NotificacionesPage({
     isOwner,
     checklistTodos,
     saludControles,
+    bravoSyncConfig,
   });
 
   const codigoEmpleado = (fuentesIngreso || []).find((f) => f.estado === "Activo" && f.codigoEmpleado)?.codigoEmpleado || "";
