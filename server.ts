@@ -325,6 +325,25 @@ async function getBravoCatalog(forceRefresh = false): Promise<BravoCatalogItem[]
 
   const items: BravoCatalogItem[] = [];
   const vistos = new Set<string>();
+  let localItems: any[] = [];
+
+  try {
+    const rutaCatalogo = path.resolve(__dirname, 'src/data/bravoProductos.json');
+    if (fs.existsSync(rutaCatalogo)) {
+      const parsed = JSON.parse(fs.readFileSync(rutaCatalogo, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        localItems = parsed;
+        for (const p of localItems) {
+          const clave = normalizarTextoSimple(p?.nombreOriginal || p?.nombre || '');
+          const claveDisp = normalizarTextoSimple(p?.nombre || '');
+          if (p?.imagenUrl) {
+            if (clave && !productImageCache.has(clave)) productImageCache.set(clave, p.imagenUrl);
+            if (claveDisp && !productImageCache.has(claveDisp)) productImageCache.set(claveDisp, p.imagenUrl);
+          }
+        }
+      }
+    }
+  } catch {}
 
   // 1. Catálogo oficial de Supermercados Bravo (superbravo.com.do/productosalcosto)
   try {
@@ -352,6 +371,7 @@ async function getBravoCatalog(forceRefresh = false): Promise<BravoCatalogItem[]
           if (Number.isFinite(price) && price > 0 && clave && !vistos.has(clave)) {
             vistos.add(clave);
             const displayName = formatearNombreBravo(rawName);
+            const claveDisp = normalizarTextoSimple(displayName);
             items.push({
               id: `bravo-${items.length + 1}`,
               nombre: displayName,
@@ -362,7 +382,7 @@ async function getBravoCatalog(forceRefresh = false): Promise<BravoCatalogItem[]
               categoria: inferirCategoriaBravo(rawName),
               tienda: 'Supermercados Bravo',
               fuente: 'https://superbravo.com.do/productosalcosto/',
-              imagenUrl: productImageCache.get(clave) || null,
+              imagenUrl: productImageCache.get(clave) || productImageCache.get(claveDisp) || null,
             });
           }
           i++;
@@ -373,33 +393,25 @@ async function getBravoCatalog(forceRefresh = false): Promise<BravoCatalogItem[]
     console.warn('Error cargando catálogo Bravo:', (err as any)?.message || err);
   }
 
-  // 2. Fusiona cualquier catálogo local si existiera
-  try {
-    const rutaCatalogo = path.resolve(__dirname, 'src/data/bravoProductos.json');
-    if (fs.existsSync(rutaCatalogo)) {
-      const localItems = JSON.parse(fs.readFileSync(rutaCatalogo, 'utf-8'));
-      if (Array.isArray(localItems)) {
-        for (const p of localItems) {
-          const clave = normalizarTextoSimple(p?.nombre || '');
-          if (clave && !vistos.has(clave)) {
-            vistos.add(clave);
-            items.push({
-              id: String(p.id || `bravo-local-${items.length + 1}`),
-              nombre: String(p.nombre).trim(),
-              nombreOriginal: String(p.nombre).trim(),
-              precio: Number(p.precio) || 0,
-              moneda: 'DOP',
-              unidad: p.unidad || 'unidad',
-              categoria: p.categoria || inferirCategoriaBravo(p.nombre),
-              tienda: 'Supermercados Bravo',
-              fuente: 'https://supermercadosrd.com/',
-              imagenUrl: p.imagenUrl || productImageCache.get(clave) || null,
-            });
-          }
-        }
-      }
+  // 2. Fusiona cualquier catálogo local si existiera y no vino de la red
+  for (const p of localItems) {
+    const clave = normalizarTextoSimple(p?.nombreOriginal || p?.nombre || '');
+    if (clave && !vistos.has(clave)) {
+      vistos.add(clave);
+      items.push({
+        id: String(p.id || `bravo-local-${items.length + 1}`),
+        nombre: String(p.nombre).trim(),
+        nombreOriginal: String(p.nombreOriginal || p.nombre).trim(),
+        precio: Number(p.precio) || 0,
+        moneda: 'DOP',
+        unidad: p.unidad || 'unidad',
+        categoria: p.categoria || inferirCategoriaBravo(p.nombre),
+        tienda: 'Supermercados Bravo',
+        fuente: p.fuente || 'https://superbravo.com.do/productosalcosto/',
+        imagenUrl: p.imagenUrl || productImageCache.get(clave) || null,
+      });
     }
-  } catch {}
+  }
 
   if (items.length > 0) {
     if (previousBravoPriceMap.size > 0) {

@@ -131,13 +131,33 @@ async function obtenerCatalogoBravoDirecto({ refresh = false } = {}) {
     return directCatalogMemory;
   }
 
+  let localList = [];
+  try {
+    const mod = await import("../data/bravoProductos.json");
+    localList = Array.isArray(mod?.default) ? mod.default : Array.isArray(mod) ? mod : [];
+    for (const p of localList) {
+      if (p?.imagenUrl) {
+        const k1 = normalizarTexto(p.nombre);
+        const k2 = normalizarTexto(p.nombreOriginal || "");
+        if (k1 && !directImageCache.has(k1)) directImageCache.set(k1, p.imagenUrl);
+        if (k2 && !directImageCache.has(k2)) directImageCache.set(k2, p.imagenUrl);
+      }
+    }
+  } catch {}
+
   if (!refresh && typeof localStorage !== "undefined") {
     try {
       const cachedRaw = localStorage.getItem(BRAVO_DIRECT_CACHE_KEY);
       if (cachedRaw) {
         const parsed = JSON.parse(cachedRaw);
         if (Array.isArray(parsed?.items) && parsed.items.length > 0 && now - (parsed.fetchedAt || 0) < BRAVO_DIRECT_TTL_MS) {
-          directCatalogMemory = parsed;
+          directCatalogMemory = {
+            fetchedAt: parsed.fetchedAt,
+            items: parsed.items.map((it) => ({
+              ...it,
+              imagenUrl: it.imagenUrl || directImageCache.get(normalizarTexto(it.nombre)) || null,
+            })),
+          };
           return directCatalogMemory;
         }
       }
@@ -149,7 +169,11 @@ async function obtenerCatalogoBravoDirecto({ refresh = false } = {}) {
     const res = await fetch(BRAVO_WP_URL, { headers: { Accept: "application/json" } });
     if (res.ok) {
       const data = await res.json();
-      const items = parseBravoWpHtml(data?.content?.rendered || "");
+      const rawItems = parseBravoWpHtml(data?.content?.rendered || "");
+      const items = rawItems.map((it) => ({
+        ...it,
+        imagenUrl: directImageCache.get(normalizarTexto(it.nombre)) || directImageCache.get(normalizarTexto(it.nombreOriginal || "")) || null,
+      }));
       if (items.length > 0) {
         directCatalogMemory = { items, fetchedAt: now };
         if (typeof localStorage !== "undefined") {
@@ -163,14 +187,10 @@ async function obtenerCatalogoBravoDirecto({ refresh = false } = {}) {
   } catch {}
 
   // 2. Respaldo incluido con los 1,038 productos reales de Supermercados Bravo
-  try {
-    const mod = await import("../data/bravoProductos.json");
-    const list = Array.isArray(mod?.default) ? mod.default : Array.isArray(mod) ? mod : [];
-    if (list.length > 0) {
-      directCatalogMemory = { items: list, fetchedAt: now };
-      return directCatalogMemory;
-    }
-  } catch {}
+  if (localList.length > 0) {
+    directCatalogMemory = { items: localList, fetchedAt: now };
+    return directCatalogMemory;
+  }
 
   return directCatalogMemory;
 }
