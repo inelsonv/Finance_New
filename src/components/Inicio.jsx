@@ -17,7 +17,7 @@ import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
-import { calcularCompromisoPrestamosEndeudamiento } from "../lib/endeudamiento";
+import { calcularCompromisoPrestamosEndeudamiento, tituloPrestamo } from "../lib/endeudamiento";
 
 function formatDateDisplay(dateStr) {
   if (!dateStr) return "";
@@ -2746,7 +2746,7 @@ function DisponibleCuentasCard({
       for (const p of prestamos || []) {
         if (!p || p.estado === "Pagado") continue;
         if (p.cuentaDestinoId === c.id || prestamoApuntaACuenta(p, c)) {
-          vinculados.push(p.numero || "Préstamo");
+          vinculados.push(tituloPrestamo(p, { incluirPrefijo: false }));
         }
       }
       if (vinculados.length > 0) {

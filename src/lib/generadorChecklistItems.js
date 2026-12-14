@@ -6,7 +6,7 @@ import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../compon
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import { clasificarFecha } from "./quincenaConfig";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
-import { pagadoDePrestamo } from "./endeudamiento";
+import { pagadoDePrestamo, tituloPrestamo, esMicrocreditoPrestamo } from "./endeudamiento";
 import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
 import { ordenarDeudasPorMetodo, calcularDistribucionEstrategia } from "./estrategiaDistribucion";
 
@@ -343,19 +343,20 @@ export function generarPlanChecklistPeriodo({
       const diaSugerido = periodo.quincena === "Q1" ? 15 : Math.min(Number(p.fechaInicio?.slice(-2)) || 30, 28);
       list.push({
         key: `prestamo-${p.id}`,
-        nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (Presupuesto)`,
+        nombre: `${tituloPrestamo(p)} (Presupuesto)`,
         monto: montoPresupuestoOverride,
         icon: Landmark,
-        metodoDefault: p.metodoPago || "Transferencia",
+        metodoDefault: p.metodoPago || (esMicrocreditoPrestamo(p) ? "Efectivo" : "Transferencia"),
         esPrestamo: true,
+        esMicrocredito: esMicrocreditoPrestamo(p),
         prestamo: p,
         esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
         prestamoId: p.id,
-        prestamoNumero: p.numero,
+        prestamoNumero: p.numero || "",
         fechaCuota: fechaCuotaEnMes(periodo.year, periodo.month, diaSugerido),
         diaCuota: diaSugerido,
         entidadId: p.entidadId || "",
-        entidadName: p.entidadName || "",
+        entidadName: p.entidadName || p.acreedor || "",
         cuentaDestinoNumero: p.cuentaDestinoNumero || (p.numero === "PT01" ? "0002804611" : ""),
         cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || (p.numero === "PT01" ? "Julian Ochoa" : ""),
         cuentaDestinoBanco: p.cuentaDestinoBanco || (p.numero === "PT01" ? "Banco Popular" : (p.entidadName || "")),
@@ -391,20 +392,21 @@ export function generarPlanChecklistPeriodo({
         list.push({
           key: `prestamo-${p.id}-${c.fecha}`,
           nombre: overrideFecha
-            ? `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (movida desde ${c.fecha.split("-").reverse().slice(0, 2).join("/")})`
-            : `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (${c.fecha.split("-").reverse().slice(0, 2).join("/")})`,
+            ? `${tituloPrestamo(p)} (movida desde ${c.fecha.split("-").reverse().slice(0, 2).join("/")})`
+            : `${tituloPrestamo(p)} (${c.fecha.split("-").reverse().slice(0, 2).join("/")})`,
           monto: montoRow,
           icon: Landmark,
           metodoDefault: p.metodoPago || "Transferencia",
           esPrestamo: true,
+          esMicrocredito: esMicrocreditoPrestamo(p),
           prestamo: p,
           esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
           prestamoId: p.id,
-          prestamoNumero: p.numero,
+          prestamoNumero: p.numero || "",
           fechaCuota: fechaEfectiva,
           diaCuota: Number(fechaEfectiva.slice(-2)),
           entidadId: p.entidadId || "",
-          entidadName: p.entidadName || "",
+          entidadName: p.entidadName || p.acreedor || "",
           cuentaDestinoNumero: p.cuentaDestinoNumero || (p.numero === "PT01" ? "0002804611" : ""),
           cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || (p.numero === "PT01" ? "Julian Ochoa" : ""),
           cuentaDestinoBanco: p.cuentaDestinoBanco || (p.numero === "PT01" ? "Banco Popular" : (p.entidadName || "")),
@@ -418,29 +420,43 @@ export function generarPlanChecklistPeriodo({
       continue;
     }
 
-    if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite) {
-      const [cy, cm, cd] = p.fechaLimite.split("-").map(Number);
-      if (cy === periodo.year && cm === periodo.month) {
-        const q = cd && cd >= 15 ? "Q2" : "Q1";
-        if (q === periodo.quincena) {
+    if (p.frecuenciaCuota === "Fecha límite" || esMicrocreditoPrestamo(p)) {
+      if (p.fechaLimite) {
+        const esMicro = esMicrocreditoPrestamo(p);
+        let coincidePeriodo = false;
+        if (esMicro) {
+          const infoLim = clasificarFecha(p.fechaLimite, diasCobro);
+          coincidePeriodo = Boolean(
+            infoLim &&
+            infoLim.year === periodo.year &&
+            infoLim.month === periodo.month &&
+            infoLim.quincena === periodo.quincena
+          );
+        } else {
+          const [cy, cm, cd] = p.fechaLimite.split("-").map(Number);
+          const q = cd && cd >= 15 ? "Q2" : "Q1";
+          coincidePeriodo = cy === periodo.year && cm === periodo.month && q === periodo.quincena;
+        }
+        if (coincidePeriodo) {
           const pagadoLim = pagadoDePrestamo(p, movimientos);
           const montoLim = calcularSaldoPendientePrestamo(p, pagadoLim);
           if (montoLim > 0 || saldado) {
             list.push({
               key: `prestamo-${p.id}-limite`,
-              nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (vence ${p.fechaLimite.split("-").reverse().slice(0, 2).join("/")})`,
+              nombre: `${tituloPrestamo(p)} (vence ${p.fechaLimite.split("-").reverse().slice(0, 2).join("/")})`,
               monto: montoLim > 0 ? montoLim : Number(p.montoAprobado) || 0,
               icon: Landmark,
-              metodoDefault: p.metodoPago || "Transferencia",
+              metodoDefault: p.metodoPago || (esMicro ? "Efectivo" : "Transferencia"),
               esPrestamo: true,
+              esMicrocredito: esMicro,
               prestamo: p,
               esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
               prestamoId: p.id,
-              prestamoNumero: p.numero,
+              prestamoNumero: p.numero || "",
               fechaCuota: p.fechaLimite,
               diaCuota: Number(p.fechaLimite.slice(-2)),
               entidadId: p.entidadId || "",
-              entidadName: p.entidadName || "",
+              entidadName: p.entidadName || p.acreedor || "",
               cuentaDestinoNumero: p.cuentaDestinoNumero || "",
               cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
               cuentaDestinoBanco: p.cuentaDestinoBanco || (p.entidadName || ""),
@@ -478,7 +494,7 @@ export function generarPlanChecklistPeriodo({
       if (activo && !overrideEsteMes && montoQuincena > 0) {
         list.push({
           key: `prestamo-${p.id}-${periodo.quincena.toLowerCase()}`,
-          nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (${parteLabel})`,
+          nombre: `${tituloPrestamo(p)} (${parteLabel})`,
           monto: montoQuincena,
           icon: Landmark,
           metodoDefault: p.metodoPago || "Transferencia",
@@ -486,7 +502,7 @@ export function generarPlanChecklistPeriodo({
           prestamo: p,
           esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
           prestamoId: p.id,
-          prestamoNumero: p.numero,
+          prestamoNumero: p.numero || "",
           fechaCuota: fechaCuotaEnMes(periodo.year, periodo.month, diaSugerido),
           diaCuota: diaSugerido,
           entidadId: p.entidadId || "",
@@ -505,7 +521,7 @@ export function generarPlanChecklistPeriodo({
     } else if (activo && !overrideEsteMes && quincena === periodo.quincena && p.cuota) {
       list.push({
         key: `prestamo-${p.id}`,
-        nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""}`,
+        nombre: tituloPrestamo(p),
         monto: p.cuota,
         icon: Landmark,
         metodoDefault: p.metodoPago || "Transferencia",
@@ -513,7 +529,7 @@ export function generarPlanChecklistPeriodo({
         prestamo: p,
         esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
         prestamoId: p.id,
-        prestamoNumero: p.numero,
+        prestamoNumero: p.numero || "",
         fechaCuota: fechaCuotaEnMes(periodo.year, periodo.month, Number(p.fechaInicio.slice(-2))),
         diaCuota: Number(p.fechaInicio.slice(-2)),
         entidadId: p.entidadId || "",
@@ -540,7 +556,7 @@ export function generarPlanChecklistPeriodo({
         : p.cuota;
       list.push({
         key: `prestamo-${p.id}-mov-${origenKey}`,
-        nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""} (movida de ${MES_NOMBRES[origMes - 1]})`,
+        nombre: `${tituloPrestamo(p)} (movida de ${MES_NOMBRES[origMes - 1]})`,
         monto: montoMover,
         icon: Landmark,
         metodoDefault: p.metodoPago || "Transferencia",
@@ -548,7 +564,7 @@ export function generarPlanChecklistPeriodo({
         prestamo: p,
         esPrioridadDeuda: idPrioridadDeuda === `p-${p.id}`,
         prestamoId: p.id,
-        prestamoNumero: p.numero,
+        prestamoNumero: p.numero || "",
         fechaCuota: destino.fecha || fechaCuotaEnMes(destino.year, destino.month, Number(p.fechaInicio?.slice(-2))),
         diaCuota: Number(p.fechaInicio?.slice(-2)),
         entidadId: p.entidadId || "",
@@ -698,17 +714,18 @@ export function generarPlanChecklistPeriodo({
       if (p) {
         list.push({
           key: savedKey,
-          nombre: savedVal.nombre || `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""}`,
+          nombre: savedVal.nombre || tituloPrestamo(p),
           monto: montoSnap > 0 ? montoSnap : Number(p.montoAprobado) || 0,
           icon: Landmark,
-          metodoDefault: p.metodoPago || "Transferencia",
+          metodoDefault: p.metodoPago || (esMicrocreditoPrestamo(p) ? "Efectivo" : "Transferencia"),
           esPrestamo: true,
+          esMicrocredito: esMicrocreditoPrestamo(p),
           prestamo: p,
           esAsignacionEstrategia: true,
           prestamoId: p.id,
-          prestamoNumero: p.numero,
+          prestamoNumero: p.numero || "",
           entidadId: p.entidadId || "",
-          entidadName: p.entidadName || "",
+          entidadName: p.entidadName || p.acreedor || "",
           bloqueadoPagado: p.estado === "Pagado",
         });
       }
@@ -895,11 +912,12 @@ export function generarPlanChecklistPeriodo({
           if (!checklist?.items?.[synthKey]?.eliminado) {
             list.push({
               key: synthKey,
-              nombre: `Préstamo ${p.numero}${p.entidadName ? " · " + p.entidadName : ""}`,
+              nombre: tituloPrestamo(p),
               monto: alloc.montoFinalCelda,
               icon: Landmark,
-              metodoDefault: p.metodoPago || "Transferencia",
+              metodoDefault: p.metodoPago || (esMicrocreditoPrestamo(p) ? "Efectivo" : "Transferencia"),
               esPrestamo: true,
+              esMicrocredito: esMicrocreditoPrestamo(p),
               prestamo: p,
               esAsignacionEstrategia: true,
               prioridadOrden: orden,
@@ -916,9 +934,9 @@ export function generarPlanChecklistPeriodo({
               montoCubiertoEstrategia: alloc.montoCubierto,
               deficitRecursosEstrategia: alloc.deficitRecursos,
               prestamoId: p.id,
-              prestamoNumero: p.numero,
+              prestamoNumero: p.numero || "",
               entidadId: p.entidadId || "",
-              entidadName: p.entidadName || "",
+              entidadName: p.entidadName || p.acreedor || "",
               cuentaDestinoNumero: p.cuentaDestinoNumero || (p.numero === "PT01" ? "0002804611" : ""),
               cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || (p.numero === "PT01" ? "Julian Ochoa" : ""),
               cuentaDestinoBanco: p.cuentaDestinoBanco || (p.numero === "PT01" ? "Banco Popular" : (p.entidadName || "")),

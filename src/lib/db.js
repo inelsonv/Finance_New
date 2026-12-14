@@ -660,7 +660,8 @@ export async function addMovimiento({
     }
     puntosGanados = Math.round(montoParaPuntos * PORCENTAJE_PUNTOS);
     if (category === "Pago de préstamo" && prestamoId && puntosGanados > 0) {
-      await otorgarPuntos(`Pago de préstamo ${prestamoNumero || ""}`.trim(), puntosGanados, "prestamo", docRef.id);
+      const etiquetaPago = prestamoNumero ? `Pago de préstamo ${prestamoNumero}` : (description || "Pago de microcrédito");
+      await otorgarPuntos(etiquetaPago.trim(), puntosGanados, "prestamo", docRef.id);
     } else if (category === "Pago de tarjeta" && tarjetaId && puntosGanados > 0) {
       await otorgarPuntos(`Pago de tarjeta ${tarjetaNombre || ""}`.trim(), puntosGanados, "tarjeta", docRef.id);
     } else if (type === "Gasto" && puntosGanados > 0) {
@@ -704,7 +705,7 @@ export async function addMovimiento({
           if (p.frecuenciaCuota === "Personalizado") {
             const sumPers = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
             totalAPagar = sumPers > 0 ? sumPers : (Number(p.saldoActual ?? p.montoAprobado) || 0);
-          } else if (p.frecuenciaCuota === "Fecha límite") {
+          } else if (p.frecuenciaCuota === "Fecha límite" || p.esMicrocredito) {
             totalAPagar = Number(p.saldoActual ?? p.montoAprobado) || 0;
           } else {
             meses = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
@@ -732,12 +733,15 @@ export async function addMovimiento({
               mesesTranscurridos = Math.max(0, Math.min(mesesTranscurridos, meses));
               debidoHastaHoy = (Number(p.cuota) || 0) * mesesTranscurridos;
             }
+            const etiquetaPrestamo = p.esMicrocredito || !p.numero
+              ? `microcrédito "${p.concepto || p.acreedor || p.entidadName || "Pago único"}"`
+              : `préstamo ${p.numero}`;
             const totalPagadoAntes = totalPagado - montoNum;
             if (debidoHastaHoy != null && totalPagadoAntes >= debidoHastaHoy && puntosGanados > 0) {
               const bonoAdelanto = Math.round(puntosGanados * 0.2);
               if (bonoAdelanto > 0) {
                 await otorgarPuntos(
-                  `Bono por adelantar cuota de préstamo ${p.numero || ""}`.trim(),
+                  `Bono por adelantar cuota de ${etiquetaPrestamo}`.trim(),
                   bonoAdelanto,
                   "prestamoAdelanto",
                   docRef.id
@@ -747,17 +751,17 @@ export async function addMovimiento({
 
             if (totalPagado >= totalAPagar) {
               await updateDoc(doc(db, "prestamos", prestamoId), { estado: "Pagado" });
-              prestamoRecienCancelado = p.numero || "";
+              prestamoRecienCancelado = p.numero || p.concepto || p.acreedor || p.entidadName || "Microcrédito";
               const bonoCancelacion = Math.round(totalAPagar * 0.08);
               if (bonoCancelacion > 0) {
                 await otorgarPuntos(
-                  `¡Cancelaste el préstamo ${p.numero || ""}! Bono por deuda saldada`.trim(),
+                  `¡Cancelaste el ${etiquetaPrestamo}! Bono por deuda saldada`.trim(),
                   bonoCancelacion,
                   "prestamoCancelado",
                   docRef.id
                 );
               }
-              await abrirCofre(docRef.id, `Cancelaste el préstamo ${p.numero || ""}`.trim()).catch((err) =>
+              await abrirCofre(docRef.id, `Cancelaste el ${etiquetaPrestamo}`.trim()).catch((err) =>
                 console.error("No se pudo abrir el cofre de recompensa:", err)
               );
             }
@@ -2152,7 +2156,17 @@ export function watchPrestamos(onChange, onError) {
     collection(db, "prestamos"),
     (snap) => {
       const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      docs.sort((a, b) => (a.numero || "").localeCompare(b.numero || ""));
+      docs.sort((a, b) => {
+        const aMicro = Boolean(a.esMicrocredito || a.tipo === "Microcrédito" || !a.numero);
+        const bMicro = Boolean(b.esMicrocredito || b.tipo === "Microcrédito" || !b.numero);
+        if (aMicro !== bMicro) return aMicro ? 1 : -1;
+        if (aMicro && bMicro) {
+          return String(a.fechaLimite || a.fechaConsumo || a.fechaInicio || "").localeCompare(
+            String(b.fechaLimite || b.fechaConsumo || b.fechaInicio || "")
+          );
+        }
+        return (a.numero || "").localeCompare(b.numero || "");
+      });
       onChange(docs);
     },
     (err) => onError && onError(err)
@@ -2161,6 +2175,10 @@ export function watchPrestamos(onChange, onError) {
 
 export async function addPrestamo({
   numero,
+  esMicrocredito,
+  concepto,
+  acreedor,
+  fechaConsumo,
   tipo,
   entidadId,
   entidadName,
@@ -2200,39 +2218,45 @@ export async function addPrestamo({
   modoAnioDivision,
   anioDivision,
 }) {
+  const esMicro = !!esMicrocredito || tipo === "Microcrédito";
+  const numeroFinal = esMicro ? "" : (numero || "");
   const debeAcreditar = !!acreditarEnCuenta && !!cuentaDestinoId && Number(montoAprobado) > 0;
   const prestamoRef = await addDoc(collection(db, "prestamos"), {
-    numero,
-    tipo: tipo || "Otro",
+    numero: numeroFinal,
+    esMicrocredito: esMicro,
+    concepto: concepto || "",
+    acreedor: acreedor || entidadName || "",
+    fechaConsumo: fechaConsumo || fechaInicio || null,
+    tipo: esMicro ? "Microcrédito" : (tipo || "Otro"),
     entidadId: entidadId || null,
-    entidadName: entidadName || "",
+    entidadName: entidadName || acreedor || "",
     activoId: activoId || null,
     activoNombre: activoNombre || "",
-    esRevolvente: !!esRevolvente,
+    esRevolvente: esMicro ? false : !!esRevolvente,
     saldoActual: saldoActual ?? null,
     montoMinimoRetiro: montoMinimoRetiro ?? null,
     montoAprobado,
-    plazo,
-    plazoUnidad,
-    tasaInteres,
+    plazo: esMicro ? 1 : plazo,
+    plazoUnidad: esMicro ? "meses" : plazoUnidad,
+    tasaInteres: esMicro ? null : tasaInteres,
     cuota: cuota ?? null,
-    fechaInicio,
-    estado,
+    fechaInicio: fechaInicio || fechaConsumo || new Date().toISOString().slice(0, 10),
+    estado: estado || "Activo",
     notas: notas || "",
     notificarWhatsapp: !!notificarWhatsapp,
-    frecuenciaCuota: frecuenciaCuota || "Mensual",
+    frecuenciaCuota: esMicro ? "Fecha límite" : (frecuenciaCuota || "Mensual"),
     fechaLimite: fechaLimite || null,
     cuotasPersonalizadas: cuotasPersonalizadas || [],
-    dividirEnQuincenas: !!dividirEnQuincenas,
-    cuotaQ1: cuotaQ1 != null ? Number(cuotaQ1) : null,
-    cuotaQ2: cuotaQ2 != null ? Number(cuotaQ2) : null,
+    dividirEnQuincenas: esMicro ? false : !!dividirEnQuincenas,
+    cuotaQ1: !esMicro && cuotaQ1 != null ? Number(cuotaQ1) : null,
+    cuotaQ2: !esMicro && cuotaQ2 != null ? Number(cuotaQ2) : null,
     escenarioDivision: escenarioDivision || "anual",
     semestresDivision: Array.isArray(semestresDivision) ? semestresDivision : [1],
     trimestresDivision: Array.isArray(trimestresDivision) ? trimestresDivision : [1],
     mesesDivision: Array.isArray(mesesDivision) ? mesesDivision : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
     modoAnioDivision: modoAnioDivision || "todos",
     anioDivision: anioDivision != null ? Number(anioDivision) : 2027,
-    metodoPago: metodoPago || "Transferencia",
+    metodoPago: metodoPago || (esMicro ? "Efectivo" : "Transferencia"),
     cuentaDestinoModo: cuentaDestinoModo || (cuentaDestinoId ? "propia" : "tercero"),
     cuentaDestinoId: cuentaDestinoId || null,
     cuentaDestinoNombre: cuentaDestinoNombre || "",
@@ -2245,18 +2269,21 @@ export async function addPrestamo({
   });
 
   if (debeAcreditar) {
+    const descDesembolso = esMicro
+      ? `Desembolso microcrédito ${concepto || acreedor || entidadName || ""}`.trim()
+      : `Desembolso préstamo ${numeroFinal}${entidadName ? ` · ${entidadName}` : ""}`.trim();
     await addDoc(collection(db, "movimientos"), {
       type: "Desembolso",
       category: "Desembolso de préstamo",
       amount: Number(montoAprobado) || 0,
-      description: `Desembolso préstamo ${numero}${entidadName ? ` · ${entidadName}` : ""}`,
-      date: fechaInicio || new Date().toISOString().slice(0, 10),
+      description: descDesembolso,
+      date: fechaInicio || fechaConsumo || new Date().toISOString().slice(0, 10),
       clasificacion: null,
-      metodoPago: metodoPago || "Transferencia",
+      metodoPago: metodoPago || (esMicro ? "Efectivo" : "Transferencia"),
       entidadId: entidadId || null,
-      entidadName: entidadName || "",
+      entidadName: entidadName || acreedor || "",
       prestamoId: prestamoRef.id,
-      prestamoNumero: numero || "",
+      prestamoNumero: numeroFinal,
       cuentaId: cuentaDestinoId,
       cuentaNombre: cuentaDestinoNombre || cuentaDestinoBeneficiario || cuentaDestinoBanco || "",
       cuentaOrigenId: null,
@@ -2333,11 +2360,13 @@ export async function updatePrestamo(id, fields) {
           type: "Desembolso",
           category: "Desembolso de préstamo",
           amount: Number(p.montoAprobado) || 0,
-          description: `Desembolso préstamo ${p.numero || ""}${p.entidadName ? ` · ${p.entidadName}` : ""}`.trim(),
+          description: p.esMicrocredito || !p.numero
+            ? `Desembolso microcrédito ${p.concepto || p.acreedor || p.entidadName || ""}`.trim()
+            : `Desembolso préstamo ${p.numero || ""}${p.entidadName ? ` · ${p.entidadName}` : ""}`.trim(),
           date: p.fechaInicio || new Date().toISOString().slice(0, 10),
-          metodoPago: p.metodoPago || "Transferencia",
+          metodoPago: p.metodoPago || (p.esMicrocredito ? "Efectivo" : "Transferencia"),
           entidadId: p.entidadId || null,
-          entidadName: p.entidadName || "",
+          entidadName: p.entidadName || p.acreedor || "",
           prestamoId: id,
           prestamoNumero: p.numero || "",
           cuentaId: p.cuentaDestinoId,

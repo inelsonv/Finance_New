@@ -6,7 +6,7 @@ import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
 import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
-import { pagadoDePrestamo, resolverCuotasPersonalizadasPendientes } from "../lib/endeudamiento";
+import { esMicrocreditoPrestamo, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularResumenFuenteIngreso } from "../lib/presupuestoIngreso";
 
 const TIPOS = [
@@ -453,13 +453,15 @@ export default function Calendario({
     const sinteticos = [];
     for (const p of prestamos || []) {
       if (p.estado !== "Activo" && p.estado !== "En mora") continue;
+      const esMicro = esMicrocreditoPrestamo(p);
+      const etiqueta = tituloPrestamo(p, { incluirPrefijo: false });
       if (p.frecuenciaCuota === "Personalizado") {
         const pagado = pagadoDePrestamo(p, movimientos);
         const pendientes = resolverCuotasPersonalizadasPendientes(p, pagado);
         for (const c of pendientes) {
           sinteticos.push({
             id: `prestamo-cuota-${p.id}-${c.fecha}`,
-            titulo: `Cuota ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
+            titulo: `Cuota ${etiqueta}`,
             tipo: "Préstamo",
             fecha: c.fecha,
             estado: "Pendiente",
@@ -470,11 +472,13 @@ export default function Calendario({
       } else if (p.fechaLimite) {
         sinteticos.push({
           id: `prestamo-lim-${p.id}`,
-          titulo: `Vence ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
+          titulo: esMicro ? `Microcrédito: ${etiqueta}` : `Vence ${etiqueta}`,
           tipo: "Préstamo",
           fecha: p.fechaLimite,
           estado: "Pendiente",
-          notas: "Fecha límite de pago — gestiónalo en Préstamos",
+          notas: esMicro
+            ? `Pago único (${formatMoney(Number(p.montoAprobado) || 0)}) — gestiónalo en Préstamos`
+            : "Fecha límite de pago — gestiónalo en Préstamos",
           esPrestamoSintetico: true,
         });
       }

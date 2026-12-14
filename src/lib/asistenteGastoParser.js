@@ -8,6 +8,7 @@
 // - Gastos de cualquier categoría (gasolina, alimentación, servicios, salud, etc.)
 
 import { GASTO_CATS_VARIABLE, GASTO_CATS_FIJO } from "./categorias.js";
+import { esMicrocreditoPrestamo, tituloPrestamo } from "./endeudamiento";
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -194,11 +195,15 @@ export function analizarIntencionAccion(texto, { prestamos = [], tarjetas = [], 
     });
   }
 
-  // Si no encontró por código PT pero menciona "prestamo" o "deuda" y la entidad bancaria
-  if (!prestamoEncontrado && (n.includes("prestamo") || n.includes("deuda"))) {
+  // Si no encontró por código PT pero menciona "prestamo", "microcredito", "fiado" o "deuda" y la entidad/concepto/acreedor
+  if (!prestamoEncontrado && (n.includes("prestamo") || n.includes("deuda") || n.includes("microcredito") || n.includes("fiado"))) {
     for (const p of prestamos || []) {
-      const eNorm = normalizar(p.entidadName || p.entidad || "");
-      if (eNorm && eNorm.length > 3 && n.includes(eNorm)) {
+      const candidatos = [p.entidadName, p.entidad, p.acreedor, p.concepto].filter(Boolean);
+      const coincide = candidatos.some((c) => {
+        const cNorm = normalizar(c);
+        return cNorm && cNorm.length > 3 && n.includes(cNorm);
+      });
+      if (coincide) {
         prestamoEncontrado = p;
         break;
       }
@@ -229,11 +234,14 @@ export function analizarIntencionAccion(texto, { prestamos = [], tarjetas = [], 
     const saldoPendiente = prestamoEncontrado.saldoPendienteNumero != null
       ? prestamoEncontrado.saldoPendienteNumero
       : Number(prestamoEncontrado.saldoActual ?? prestamoEncontrado.montoAprobado) || 0;
+    const etiqueta = tituloPrestamo(prestamoEncontrado);
     return {
       tipoAccion: "consulta_prestamo",
       prestamo: prestamoEncontrado,
       saldoPendiente,
-      respuestaDirecta: `Para saldar el préstamo **${prestamoEncontrado.numero}** (${prestamoEncontrado.entidadName || "Préstamo"}), te faltan **RD$ ${saldoPendiente.toLocaleString("es", { minimumFractionDigits: 2 })}**. Tu cuota mensual es de **RD$ ${(Number(prestamoEncontrado.cuota || prestamoEncontrado.cuotaMensual) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}** con una tasa de ${prestamoEncontrado.tasaInteres || 0}%.`,
+      respuestaDirecta: esMicrocreditoPrestamo(prestamoEncontrado)
+        ? `Para saldar **${etiqueta}**, te faltan **RD$ ${saldoPendiente.toLocaleString("es", { minimumFractionDigits: 2 })}** (pago único).`
+        : `Para saldar **${etiqueta}**, te faltan **RD$ ${saldoPendiente.toLocaleString("es", { minimumFractionDigits: 2 })}**. Tu cuota mensual es de **RD$ ${(Number(prestamoEncontrado.cuota || prestamoEncontrado.cuotaMensual) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}** con una tasa de ${prestamoEncontrado.tasaInteres || 0}%.`,
     };
   }
 
@@ -266,18 +274,19 @@ export function analizarIntencionAccion(texto, { prestamos = [], tarjetas = [], 
       monto = cuotaMensual > 0 ? cuotaMensual : null;
     }
 
+    const etiqueta = tituloPrestamo(prestamoEncontrado);
     return {
       tipoAccion: "pago_prestamo",
       prestamoId: prestamoEncontrado.id,
-      prestamoNumero: prestamoEncontrado.numero,
-      entidadName: prestamoEncontrado.entidadName || "",
+      prestamoNumero: prestamoEncontrado.numero || "",
+      entidadName: prestamoEncontrado.entidadName || prestamoEncontrado.acreedor || "",
       entidadId: prestamoEncontrado.entidadId || null,
       monto: monto ? Math.round(monto * 100) / 100 : (saldoPendiente > 0 ? saldoPendiente : null),
       saldoPendiente,
       esTotal: esTotal || (monto && saldoPendiente > 0 && monto >= saldoPendiente),
       metodoPago: n.includes("transferencia") ? "Transferencia" : n.includes("tarjeta") ? "Tarjeta de crédito" : "Efectivo",
       fecha: hoyStr(),
-      descripcion: `Pago ${esTotal ? "total de liquidación" : "a"} préstamo ${prestamoEncontrado.numero}`,
+      descripcion: `Pago ${esTotal ? "total de liquidación" : "a"} ${etiqueta}`,
       autoRegistrar: true,
     };
   }

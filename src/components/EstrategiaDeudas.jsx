@@ -43,6 +43,7 @@ import {
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { evaluarCuentasParaPago, calcularSaldosCuentas, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
+import { esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { construirEventosExtraordinariosAnual } from "../lib/presupuestoIngreso";
 import {
   ordenarDeudasPorMetodo,
@@ -465,7 +466,7 @@ export default function EstrategiaDeudas({
     setCuentaId("");
     setDescripcionPago(
       deuda.tipo === "prestamo"
-        ? `Liquidación total Préstamo ${deuda.prestamoObj?.numero || ""}`
+        ? `Liquidación total ${tituloPrestamo(deuda.prestamoObj)}`
         : `Pago total de saldo ${deuda.nombre}`
     );
     setErrorPago(null);
@@ -483,8 +484,8 @@ export default function EstrategiaDeudas({
       setDescripcionPago(
         d.tipo === "prestamo"
           ? (tipoPagoModo === "completo"
-              ? `Liquidación total Préstamo ${d.prestamoObj?.numero || ""}`
-              : `Abono a Préstamo ${d.prestamoObj?.numero || ""}`)
+              ? `Liquidación total ${tituloPrestamo(d.prestamoObj)}`
+              : `Abono a ${tituloPrestamo(d.prestamoObj)}`)
           : (tipoPagoModo === "completo"
               ? `Pago total de saldo ${d.nombre}`
               : `Abono a saldo ${d.nombre}`)
@@ -501,13 +502,13 @@ export default function EstrategiaDeudas({
         setMontoPago(String(montoTotal));
         setDescripcionPago(
           d.tipo === "prestamo"
-            ? `Liquidación total Préstamo ${d.prestamoObj?.numero || ""}`
+            ? `Liquidación total ${tituloPrestamo(d.prestamoObj)}`
             : `Pago total de saldo ${d.nombre}`
         );
       } else {
         setDescripcionPago(
           d.tipo === "prestamo"
-            ? `Abono a Préstamo ${d.prestamoObj?.numero || ""}`
+            ? `Abono a ${tituloPrestamo(d.prestamoObj)}`
             : `Abono a saldo ${d.nombre}`
         );
       }
@@ -571,11 +572,12 @@ export default function EstrategiaDeudas({
     try {
       if (d.tipo === "prestamo") {
         const prestamo = d.prestamoObj;
+        const etiquetaPrestamo = tituloPrestamo(prestamo);
         const desc =
           descripcionPago.trim() ||
           (esCompleto
-            ? `Liquidación total Préstamo ${prestamo.numero || ""}`
-            : `Pago de préstamo ${prestamo.numero || ""}`);
+            ? `Liquidación total ${etiquetaPrestamo}`
+            : `Pago de ${etiquetaPrestamo}`);
 
         // 1. Registrar movimiento en la colección de movimientos
         const nuevoMovRef = await addMovimiento({
@@ -599,10 +601,12 @@ export default function EstrategiaDeudas({
         }
 
         setAlertaExito({
-          titulo: esCompleto ? "¡Préstamo liquidado por completo!" : "Pago de préstamo registrado",
+          titulo: esCompleto
+            ? (esMicrocreditoPrestamo(prestamo) ? "¡Microcrédito liquidado por completo!" : "¡Préstamo liquidado por completo!")
+            : "Pago de préstamo registrado",
           detalle: esCompleto
-            ? `Se registró el pago de ${formatMoney(montoNum)} en tus movimientos y el Préstamo ${prestamo.numero} cambió de estado a PAGADO.`
-            : `Se registró el abono de ${formatMoney(montoNum)} al Préstamo ${prestamo.numero} en tus movimientos.`,
+            ? `Se registró el pago de ${formatMoney(montoNum)} en tus movimientos y ${etiquetaPrestamo} cambió de estado a PAGADO.`
+            : `Se registró el abono de ${formatMoney(montoNum)} a ${etiquetaPrestamo} en tus movimientos.`,
         });
       } else if (d.tipo === "tarjeta") {
         const tarjeta = d.tarjetaObj;
@@ -2290,7 +2294,9 @@ export default function EstrategiaDeudas({
                         deudaActivaParaModal.tipo === "prestamo" ? "var(--sage)" : "var(--blue)",
                     }}
                   >
-                    {deudaActivaParaModal.tipo === "prestamo" ? "Préstamo" : "Tarjeta de Crédito"}
+                    {deudaActivaParaModal.tipo === "prestamo"
+                      ? (esMicrocreditoPrestamo(deudaActivaParaModal.prestamoObj) ? "Microcrédito" : "Préstamo")
+                      : "Tarjeta de Crédito"}
                   </span>
                 </div>
                 <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--stamp)" }}>
@@ -2562,7 +2568,7 @@ export default function EstrategiaDeudas({
                   {tipoPagoModo === "completo" ||
                   parseFloat(montoPago) >= deudaActivaParaModal.saldo ? (
                     <>
-                      {" "}Y el estado del <strong>Préstamo {deudaActivaParaModal.prestamoObj?.numero}</strong> pasará
+                      {" "}Y el estado de <strong>{tituloPrestamo(deudaActivaParaModal.prestamoObj)}</strong> pasará
                       a <strong>PAGADO</strong>, liberándote de esta obligación.
                     </>
                   ) : (

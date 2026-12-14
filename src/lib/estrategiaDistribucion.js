@@ -2,7 +2,7 @@ import { calcularResumenQuincena } from "./quincenaResumen";
 import { periodoActualConfigurado } from "./quincenaConfig";
 import { ingresoMensualNeto } from "./deduccionesLey";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
-import { pagadoDePrestamo } from "./endeudamiento";
+import { pagadoDePrestamo, tituloPrestamo, esMicrocreditoPrestamo } from "./endeudamiento";
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import {
   calcularPresupuestoIngresosAnual,
@@ -54,8 +54,10 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
       tipo: "prestamo",
       prestamoId: p.id,
       prestamoObj: p,
-      nombre: `Préstamo ${p.numero}`,
-      subtitulo: p.entidadName || "Sin entidad",
+      nombre: tituloPrestamo(p),
+      subtitulo: esMicrocreditoPrestamo(p)
+        ? (p.acreedor || p.entidadName || "Pago único")
+        : (p.entidadName || "Sin entidad"),
       saldo,
       tasaInteres: p.tasaInteres ?? null,
       cuotaMinima: p.cuota ?? null,
@@ -123,11 +125,13 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
 function calcularCuotaAutomaticaPrestamo(prestamo, year, month, quincena, movimientos = []) {
   if (!prestamo || (prestamo.estado !== "Activo" && prestamo.estado !== "En mora")) return 0;
 
-  if (prestamo.frecuenciaCuota === "Fecha límite" && prestamo.fechaLimite) {
-    const [fy, fm, fd] = String(prestamo.fechaLimite).split("-").map(Number);
-    if (fy === year && fm === month && (fd >= 15 ? "Q2" : "Q1") === quincena) {
-      const pagado = pagadoDePrestamo(prestamo, movimientos);
-      return calcularSaldoPendientePrestamo(prestamo, pagado);
+  if (prestamo.frecuenciaCuota === "Fecha límite" || esMicrocreditoPrestamo(prestamo)) {
+    if (prestamo.fechaLimite) {
+      const [fy, fm, fd] = String(prestamo.fechaLimite).split("-").map(Number);
+      if (fy === year && fm === month && (fd >= 15 ? "Q2" : "Q1") === quincena) {
+        const pagado = pagadoDePrestamo(prestamo, movimientos);
+        return calcularSaldoPendientePrestamo(prestamo, pagado);
+      }
     }
     return 0;
   }

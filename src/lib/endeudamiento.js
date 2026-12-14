@@ -25,6 +25,30 @@ function diffDiasLocal(fechaStr, hoy = new Date()) {
   return Math.round((target - base) / 86400000);
 }
 
+export function esMicrocreditoPrestamo(p) {
+  return Boolean(p && (p.esMicrocredito || p.tipo === "Microcrédito"));
+}
+
+export function nombreCortoPrestamo(p) {
+  if (!p) return "Préstamo";
+  if (!esMicrocreditoPrestamo(p) && p.numero) return p.numero;
+  return String(p.concepto || p.acreedor || p.entidadName || p.numero || "Microcrédito").trim();
+}
+
+export function tituloPrestamo(p, { incluirPrefijo = true } = {}) {
+  if (!p) return incluirPrefijo ? "Préstamo" : "";
+  if (!esMicrocreditoPrestamo(p) && p.numero) {
+    return incluirPrefijo
+      ? `Préstamo ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`
+      : `${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`;
+  }
+  const concepto = String(p.concepto || "").trim();
+  const acreedor = String(p.acreedor || p.entidadName || "").trim();
+  const base = concepto || acreedor || "Microcrédito";
+  const extra = concepto && acreedor && concepto.toLowerCase() !== acreedor.toLowerCase() ? ` · ${acreedor}` : "";
+  return incluirPrefijo ? `Microcrédito · ${base}${extra}` : `${base}${extra}`;
+}
+
 export function sumarPagosPorPrestamo(movimientos = []) {
   const map = {};
   for (const m of movimientos || []) {
@@ -245,7 +269,7 @@ export function evaluarCompromisoMensualPrestamo(prestamo, pagado = 0, hoy = new
     const dias = fechaLim ? diffDiasLocal(fechaLim, hoy) : 0;
 
     if (!fechaLim || dias == null || dias <= 45) {
-      let etiqueta = "Sin cuota fija (saldo pendiente)";
+      let etiqueta = esMicrocreditoPrestamo(prestamo) ? "Pago único (pendiente)" : "Sin cuota fija (saldo pendiente)";
       if (fechaLim) {
         if (dias === 0) etiqueta = `Vence hoy (${formatDM(fechaLim)})`;
         else if (dias < 0) etiqueta = `Vencido (${formatDM(fechaLim)})`;

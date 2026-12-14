@@ -35,7 +35,7 @@ import {
   resumirAsignacionesEvento,
   categoriaSegmentoDeDestino,
 } from "../lib/presupuestoIngreso";
-import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
+import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { esCuotaDivididaEnMes } from "../lib/prestamoDivision";
 import { confirm } from "../lib/confirm";
@@ -555,9 +555,7 @@ export default function SegmentadorExtraordinario({
         return;
       }
       finalDestinoId = prestamoSeleccionado.id;
-      finalDestinoNombre = `${prestamoSeleccionado.entidadName || prestamoSeleccionado.tipo || "Préstamo"}${
-        prestamoSeleccionado.numero ? ` #${prestamoSeleccionado.numero}` : ""
-      }`;
+      finalDestinoNombre = tituloPrestamo(prestamoSeleccionado, { incluirPrefijo: false });
       finalEntidadId = prestamoSeleccionado.entidadId || null;
       finalEntidadName = prestamoSeleccionado.entidadName || "";
     } else if (destinoTipo === "ahorro") {
@@ -1208,7 +1206,7 @@ export default function SegmentadorExtraordinario({
                         const pend = calcularSaldoPendientePrestamo(p, pagadoDePrestamo(p, movimientos));
                         return (
                           <option key={p.id} value={p.id}>
-                            {p.entidadName || p.tipo || "Préstamo"} {p.numero ? `#${p.numero}` : ""} · Pendiente {formatMoney(pend)}
+                            {tituloPrestamo(p, { incluirPrefijo: false })} · Pendiente {formatMoney(pend)}
                           </option>
                         );
                       })
@@ -1442,7 +1440,7 @@ export default function SegmentadorExtraordinario({
                       <strong style={{ color: "var(--ink)" }}>
                         {destinoTipo === "tarjeta"
                           ? `${tarjetaSeleccionada?.nombre || "Tarjeta"}${moneda === "USD" ? " (USD)" : ""}`
-                          : `Préstamo ${prestamoSeleccionado?.numero || ""}`}
+                          : tituloPrestamo(prestamoSeleccionado)}
                       </strong>{" "}
                       ({eventoActual.quincena}):{" "}
                       <strong className="despensa-mono" style={{ color: "var(--ink)" }}>
@@ -1481,7 +1479,7 @@ export default function SegmentadorExtraordinario({
                       <strong>
                         {destinoTipo === "tarjeta"
                           ? `${tarjetaSeleccionada?.nombre || "Tarjeta"}${moneda === "USD" ? " (USD)" : ""}`
-                          : `Préstamo ${prestamoSeleccionado?.numero || ""}`}
+                          : tituloPrestamo(prestamoSeleccionado)}
                       </strong>{" "}
                       en el Presupuesto Anual
                     </span>

@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { Banknote, CreditCard, Ticket, Zap, ArrowRight, AlertTriangle, Target } from "lucide-react";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
-import { calcularCompromisoPrestamosEndeudamiento } from "../lib/endeudamiento";
+import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 
 function formatMoney(n) {
   const v = Number.isFinite(n) ? n : 0;
@@ -63,11 +63,20 @@ export default function PagosFijos({ prestamos, tarjetas, membresias, contratos,
         <ResumenBloque
           titulo="Préstamos"
           icon={Banknote}
-          items={prestamosActivos.map((p) => ({
-            id: p.id,
-            nombre: `${p.numero} · ${p.entidadName || ""}`,
-            detalle: p.cuota ? `Cuota: ${formatMoney(p.cuota)}` : "Sin cuota fija",
-          }))}
+          items={prestamosActivos.map((p) => {
+            const esMicro = esMicrocreditoPrestamo(p);
+            return {
+              id: p.id,
+              nombre: tituloPrestamo(p, { incluirPrefijo: false }),
+              detalle: esMicro
+                ? p.fechaLimite
+                  ? `Pago único · ${p.fechaLimite.split("-").reverse().join("/")}`
+                  : "Pago único"
+                : p.cuota
+                ? `Cuota: ${formatMoney(p.cuota)}`
+                : "Sin cuota fija",
+            };
+          })}
           onNavigate={() => onNavigate("prestamos")}
         />
         <ResumenBloque

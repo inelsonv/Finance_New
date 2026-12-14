@@ -40,7 +40,7 @@ import {
   Flame,
   Zap,
 } from "lucide-react";
-import { addMovimiento } from "../lib/db";
+import { addMovimiento, addPrestamo } from "../lib/db";
 import { GASTO_CATS_VARIABLE, GASTO_CATS_FIJO } from "../lib/categorias";
 import { calcularFechaPagoTarjeta, categoriaPermitidaEnTarjeta } from "../lib/tarjetaCiclos";
 import { quincenaDeFecha, consumoPresupuestoConTarjeta } from "../lib/presupuestoConsumo";
@@ -91,7 +91,22 @@ const ICONOS_CATEGORIA = {
 const METODOS = ["Efectivo", "Transferencia", "Tarjeta de crédito", "Débito", "Otro"];
 
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function offsetDateStr(dias = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function lastFridayStr() {
+  const d = new Date();
+  const dow = d.getDay();
+  const diff = dow === 5 ? 7 : ((dow + 2) % 7);
+  d.setDate(d.getDate() - diff);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function formatMoney(n) {
@@ -104,13 +119,18 @@ function formatDateDisplay(dateStr) {
   return `${d}/${m}/${y}`;
 }
 
-export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas = [], prestamos = [], movimientos, presupuesto, presupuestoYear, diasCobro }) {
+export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas = [], prestamos = [], movimientos, presupuesto, presupuestoYear, diasCobro, initialModo = "gasto" }) {
+  const [modo, setModo] = useState(initialModo === "microcredito" ? "microcredito" : "gasto"); // "gasto" | "microcredito"
   const [categoria, setCategoria] = useState("");
   const [monto, setMonto] = useState("");
   const [metodoPago, setMetodoPago] = useState("Efectivo");
   const [tarjetaId, setTarjetaId] = useState("");
   const [cuentaOrigenId, setCuentaOrigenId] = useState("");
   const [nota, setNota] = useState("");
+  const [microConcepto, setMicroConcepto] = useState("");
+  const [microAcreedor, setMicroAcreedor] = useState("");
+  const [microFechaConsumo, setMicroFechaConsumo] = useState(() => todayStr());
+  const [microFechaLimite, setMicroFechaLimite] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [guardado, setGuardado] = useState(false);
@@ -148,6 +168,53 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
 
   const categoriasPropias = (categoriasGasto || []).map((c) => c.nombre);
   const opciones = categoriasPropias.length > 0 ? categoriasPropias : [...GASTO_CATS_VARIABLE, ...GASTO_CATS_FIJO];
+
+  const handleGuardarMicro = async () => {
+    const concepto = microConcepto.trim();
+    const acreedor = microAcreedor.trim();
+    const amount = parseFloat(monto);
+    if (!concepto && !acreedor) {
+      setError("Indica qué fue (ej. Desayuno) o a quién le debes (ej. Mi madre)");
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Ingresa un monto válido");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await addPrestamo({
+        numero: "",
+        esMicrocredito: true,
+        concepto: concepto || (acreedor ? `Préstamo de ${acreedor}` : "Microcrédito"),
+        acreedor,
+        fechaConsumo: microFechaConsumo || todayStr(),
+        tipo: "Microcrédito",
+        entidadId: null,
+        entidadName: acreedor,
+        montoAprobado: amount,
+        plazo: 1,
+        plazoUnidad: "meses",
+        tasaInteres: null,
+        cuota: null,
+        fechaInicio: microFechaConsumo || todayStr(),
+        estado: "Activo",
+        notas: nota.trim(),
+        notificarWhatsapp: false,
+        frecuenciaCuota: "Fecha límite",
+        fechaLimite: microFechaLimite || null,
+        metodoPago: "Efectivo",
+        acreditarEnCuenta: false,
+      });
+      setGuardado(true);
+      setTimeout(() => onClose(), 900);
+    } catch (err) {
+      setError(err.message || String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleGuardar = async () => {
     if (!categoria) {
@@ -263,9 +330,13 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 10 }}>
           <div style={{ width: 36, height: 4, borderRadius: 4, background: "var(--line)" }} />
         </div>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
           <span className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, display: "flex", alignItems: "center", gap: 7 }}>
-            <TrendingDown size={17} style={{ color: "var(--stamp)" }} /> Registrar gasto
+            {modo === "microcredito" ? (
+              <><Zap size={17} style={{ color: "var(--amber)" }} /> Microcrédito (pago único)</>
+            ) : (
+              <><TrendingDown size={17} style={{ color: "var(--stamp)" }} /> Registrar gasto</>
+            )}
           </span>
           <button
             onClick={onClose}
@@ -275,11 +346,176 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
           </button>
         </div>
 
+        {!guardado && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 14, background: "var(--paper)", padding: 4, borderRadius: 10, border: "1px solid var(--line)" }}>
+            <button
+              type="button"
+              onClick={() => { setModo("gasto"); setError(null); }}
+              style={{
+                padding: "7px 10px",
+                borderRadius: 7,
+                border: "none",
+                fontSize: 12.5,
+                fontWeight: modo === "gasto" ? 700 : 500,
+                background: modo === "gasto" ? "var(--card)" : "transparent",
+                color: modo === "gasto" ? "var(--ink)" : "var(--ink-soft)",
+                cursor: "pointer",
+              }}
+            >
+              Gasto inmediato
+            </button>
+            <button
+              type="button"
+              onClick={() => { setModo("microcredito"); setError(null); }}
+              style={{
+                padding: "7px 10px",
+                borderRadius: 7,
+                border: "none",
+                fontSize: 12.5,
+                fontWeight: modo === "microcredito" ? 700 : 500,
+                background: modo === "microcredito" ? "rgba(245, 158, 11, 0.16)" : "transparent",
+                color: modo === "microcredito" ? "var(--amber)" : "var(--ink-soft)",
+                cursor: "pointer",
+              }}
+            >
+              Microcrédito (fiado)
+            </button>
+          </div>
+        )}
+
         {guardado ? (
           <div style={{ textAlign: "center", padding: "1.5rem 0", color: "var(--sage)" }}>
             <Check size={28} style={{ marginBottom: 8 }} />
-            <div style={{ fontSize: 14, fontWeight: 500 }}>Gasto registrado</div>
+            <div style={{ fontSize: 14, fontWeight: 500 }}>
+              {modo === "microcredito" ? "Microcrédito registrado (sin código PT)" : "Gasto registrado"}
+            </div>
           </div>
+        ) : modo === "microcredito" ? (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
+              <div>
+                <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", marginBottom: 4 }}>
+                  ¿Qué fue?
+                </div>
+                <input
+                  placeholder="Ej. Desayuno, préstamo"
+                  value={microConcepto}
+                  onChange={(e) => setMicroConcepto(e.target.value)}
+                  style={{ width: "100%", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 9, fontSize: 13 }}
+                />
+              </div>
+              <div>
+                <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", marginBottom: 4 }}>
+                  ¿A quién le debes?
+                </div>
+                <input
+                  placeholder="Ej. Mi madre, colmado"
+                  value={microAcreedor}
+                  onChange={(e) => setMicroAcreedor(e.target.value)}
+                  style={{ width: "100%", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 9, fontSize: 13 }}
+                />
+              </div>
+            </div>
+
+            <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", marginBottom: 4 }}>
+              Monto (pago único)
+            </div>
+            <input
+              className="despensa-mono"
+              type="number"
+              step="0.01"
+              min="0"
+              inputMode="decimal"
+              placeholder="0.00"
+              value={monto}
+              onChange={(e) => setMonto(e.target.value)}
+              style={{ width: "100%", padding: "11px 14px", border: "1.5px solid var(--amber)", borderRadius: 10, fontSize: 20, fontWeight: 600, marginBottom: 10, background: "var(--paper)" }}
+            />
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
+              <div>
+                <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>¿Cuándo ocurrió?</div>
+                <input
+                  type="date"
+                  value={microFechaConsumo}
+                  onChange={(e) => setMicroFechaConsumo(e.target.value)}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12.5, marginBottom: 4 }}
+                />
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                  {[
+                    { label: "Hoy", val: todayStr() },
+                    { label: "Ayer", val: offsetDateStr(-1) },
+                    { label: "Viernes", val: lastFridayStr() },
+                  ].map((op) => (
+                    <button
+                      key={op.label}
+                      type="button"
+                      onClick={() => setMicroFechaConsumo(op.val)}
+                      style={{ fontSize: 10, padding: "2px 7px", borderRadius: 6, border: "1px solid var(--line)", background: microFechaConsumo === op.val ? "rgba(245, 158, 11, 0.16)" : "var(--paper)", color: microFechaConsumo === op.val ? "var(--amber)" : "var(--ink-soft)", cursor: "pointer", fontWeight: 600 }}
+                    >
+                      {op.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>¿Cuándo pagar? (opc.)</div>
+                <input
+                  type="date"
+                  value={microFechaLimite}
+                  onChange={(e) => setMicroFechaLimite(e.target.value)}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12.5, marginBottom: 4 }}
+                />
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                  {[
+                    { label: "Mañana", val: offsetDateStr(1) },
+                    { label: "Hoy", val: todayStr() },
+                    { label: "Sin fecha", val: "" },
+                  ].map((op) => (
+                    <button
+                      key={op.label}
+                      type="button"
+                      onClick={() => setMicroFechaLimite(op.val)}
+                      style={{ fontSize: 10, padding: "2px 7px", borderRadius: 6, border: "1px solid var(--line)", background: microFechaLimite === op.val ? "var(--sage-bg)" : "var(--paper)", color: microFechaLimite === op.val ? "var(--sage)" : "var(--ink-soft)", cursor: "pointer", fontWeight: 600 }}
+                    >
+                      {op.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <input
+              placeholder="Nota (opcional)"
+              value={nota}
+              onChange={(e) => setNota(e.target.value)}
+              style={{ width: "100%", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 12 }}
+            />
+
+            <button
+              type="button"
+              onClick={handleGuardarMicro}
+              disabled={saving}
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 7,
+                padding: "13px 16px",
+                fontSize: 14,
+                fontWeight: 600,
+                background: "var(--amber)",
+                color: "#fff",
+                border: "none",
+                borderRadius: 10,
+                cursor: saving ? "not-allowed" : "pointer",
+              }}
+            >
+              <Check size={16} /> {saving ? "Guardando…" : "Guardar microcrédito"}
+            </button>
+            {error && <div style={{ marginTop: 10, fontSize: 12, color: "var(--stamp)", textAlign: "center" }}>{error}</div>}
+          </>
         ) : (
           <>
             <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 8 }}>

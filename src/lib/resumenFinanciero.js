@@ -3,6 +3,7 @@
 // barato, más rápido, y evita exponer más datos de los necesarios).
 import { calcularResumenQuincena } from "./quincenaResumen";
 import { periodoActualConfigurado, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
+import { tituloPrestamo } from "./endeudamiento";
 
 function formatMoney(n) {
   return Math.round(Number(n) || 0);
@@ -137,7 +138,9 @@ export function construirResumenFinanciero({
       id: p.id,
       numero: p.numero || "",
       codigo: p.numero || "",
-      entidad: p.entidadName || "Préstamo",
+      esMicrocredito: Boolean(p.esMicrocredito || p.tipo === "Microcrédito"),
+      concepto: p.concepto || "",
+      entidad: p.entidadName || p.acreedor || (p.esMicrocredito ? "Microcrédito" : "Préstamo"),
       tipo: p.tipo || "Personal",
       montoAprobado: formatMoney(montoAprobado),
       montoAprobadoNumero: montoAprobado,
@@ -181,10 +184,10 @@ export function construirResumenFinanciero({
 
   const todasDeudasActivas = [
     ...deudas.map((p) => ({
-      tipo: "Préstamo",
+      tipo: p.esMicrocredito ? "Microcrédito" : "Préstamo",
       id: p.id,
       numero: p.numero || "",
-      nombre: p.numero ? `Préstamo ${p.numero} (${p.entidad})` : p.entidad,
+      nombre: p.numero ? `Préstamo ${p.numero} (${p.entidad})` : `${p.concepto || "Microcrédito"} (${p.entidad})`,
       saldo: p.saldoPendienteNumero,
       tasaInteres: Number(parseFloat(p.tasaInteres) || 0),
       cuota: p.cuotaMensualNumero,
@@ -367,7 +370,7 @@ export function construirResumenFinanciero({
     }
     const prestamo = (prestamos || []).find((p) => key.startsWith(`prestamo-${p.id}`));
     if (prestamo) {
-      return { concepto: `Préstamo ${prestamo.numero}${prestamo.entidadName ? ` · ${prestamo.entidadName}` : ""}`, pagado: Boolean(estado?.pagado), tipo: "Deuda" };
+      return { concepto: tituloPrestamo(prestamo), pagado: Boolean(estado?.pagado), tipo: "Deuda" };
     }
     const tarjeta = (tarjetas || []).find((t) => key.startsWith(`tarjeta-${t.id}-`));
     if (tarjeta) {

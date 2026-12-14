@@ -15,7 +15,7 @@ import { consumoPresupuesto } from "../lib/presupuestoConsumo";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { evaluarCuentasParaPago, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
-import { pagadoDePrestamo } from "../lib/endeudamiento";
+import { pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { construirEventosExtraordinariosAnual, resumirAsignacionesEvento } from "../lib/presupuestoIngreso";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -1151,7 +1151,7 @@ export default function ChecklistPagos({
 
       // Notificación vía WhatsApp si está activada en la entidad (módulo Entidades)
       if (whatsappConfig?.activo !== false) {
-        const prestamo = (prestamos || []).find((p) => p.id === it.prestamoId || p.numero === it.prestamoNumero);
+        const prestamo = (prestamos || []).find((p) => p.id === it.prestamoId || (it.prestamoNumero && p.numero === it.prestamoNumero));
         const entidadId = it.entidadId || prestamo?.entidadId;
         const entidad = (entidades || []).find(
           (e) => (entidadId && e.docId === entidadId) ||
@@ -1160,13 +1160,16 @@ export default function ChecklistPagos({
         );
         const entidadNotificaWs = entidad ? (entidad.notificarWhatsapp !== false) : true;
         const telefono = (entidad?.phone || prestamo?.telefono || "").trim();
+        const etiquetaPrestamo = prestamo
+          ? tituloPrestamo(prestamo, { incluirPrefijo: false })
+          : (it.prestamoNumero || it.nombre || "Préstamo");
 
         if (entidadNotificaWs) {
           if (telefono) {
             const res = abrirNotificacionWhatsapp({
               telefono,
               entidadNombre: entidad?.name || it.entidadName || "Entidad",
-              prestamoNumero: prestamo?.numero || it.prestamoNumero || it.nombre,
+              prestamoNumero: etiquetaPrestamo,
               monto: it.monto,
               fecha: todayStr(),
               metodoPago,
@@ -1174,7 +1177,7 @@ export default function ChecklistPagos({
             setWhatsappToast({
               tipo: "exito",
               entidadNombre: entidad?.name || it.entidadName || "Entidad",
-              prestamoNumero: prestamo?.numero || it.prestamoNumero || "Préstamo",
+              prestamoNumero: etiquetaPrestamo,
               telefono,
               url: res.url,
               abierto: res.abierto,
@@ -1183,7 +1186,7 @@ export default function ChecklistPagos({
             setWhatsappToast({
               tipo: "sin_telefono",
               entidadNombre: entidad?.name || it.entidadName || "la entidad",
-              prestamoNumero: prestamo?.numero || it.prestamoNumero || "Préstamo",
+              prestamoNumero: etiquetaPrestamo,
             });
           }
         }

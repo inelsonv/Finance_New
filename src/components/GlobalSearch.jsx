@@ -19,6 +19,7 @@ import {
   Stethoscope,
   BookUser,
 } from "lucide-react";
+import { esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 
 // Módulos/secciones navegables de la app, para que buscar "préstamo" también
 // ofrezca ir directo al módulo de Préstamos, no solo a registros existentes.
@@ -121,7 +122,17 @@ export default function GlobalSearch({
     }
     for (const e of entidades || []) items.push({ id: e.docId, tipo: "Entidad", icon: Landmark, nombre: e.name, subtitulo: e.type, tab: "entidades" });
     for (const c of contactos || []) items.push({ id: c.id, tipo: "Contacto", icon: BookUser, nombre: c.nombre, subtitulo: [c.especialidad, c.organizacion, c.telefono].filter(Boolean).join(" · "), tab: "contactos" });
-    for (const p of prestamos || []) items.push({ id: p.id, tipo: "Préstamo", icon: Banknote, nombre: `${p.numero} · ${p.entidadName || ""}`, subtitulo: p.tipo, tab: "prestamos" });
+    for (const p of prestamos || []) {
+      const esMicro = esMicrocreditoPrestamo(p);
+      items.push({
+        id: p.id,
+        tipo: esMicro ? "Microcrédito" : "Préstamo",
+        icon: Banknote,
+        nombre: tituloPrestamo(p, { incluirPrefijo: false }),
+        subtitulo: esMicro ? (p.montoAprobado ? `Pago único · RD$${Number(p.montoAprobado).toLocaleString("es")}` : "Pago único") : p.tipo,
+        tab: "prestamos",
+      });
+    }
     for (const t of tarjetas || []) items.push({ id: t.id, tipo: "Tarjeta", icon: CreditCard, nombre: t.nombre, subtitulo: t.entidadName, tab: "tarjetas" });
     for (const m of membresias || []) items.push({ id: m.id, tipo: "Membresía", icon: Ticket, nombre: m.nombre, subtitulo: m.entidadName, tab: "membresias" });
     for (const c of contratos || []) items.push({ id: c.id, tipo: "Contrato", icon: Zap, nombre: c.nombre, subtitulo: c.tipo, tab: "contratos" });

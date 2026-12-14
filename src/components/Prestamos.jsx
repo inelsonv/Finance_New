@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault } from "lucide-react";
+import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User } from "lucide-react";
 import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addMovimiento } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularProyeccionPago } from "../lib/proyeccionPrestamo";
@@ -17,7 +17,7 @@ import {
 } from "../lib/prestamoDivision";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
-import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
+import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo, esMicrocreditoPrestamo, tituloPrestamo, nombreCortoPrestamo } from "../lib/endeudamiento";
 import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 
 const PLAZO_UNIDADES = ["meses", "años"];
@@ -32,7 +32,45 @@ function formatMoney(n) {
 }
 
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function fechaOffsetStr(offsetDias = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDias);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function ultimoViernesStr() {
+  const d = new Date();
+  const dow = d.getDay(); // 0=Dom .. 5=Vie .. 6=Sab
+  const diff = dow === 5 ? 7 : ((dow + 2) % 7);
+  d.setDate(d.getDate() - diff);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function describirFechaLimiteMicro(dateStr) {
+  if (!dateStr) return null;
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const target = new Date(dateStr + "T00:00:00");
+  if (Number.isNaN(target.getTime())) return null;
+  const diff = Math.round((target - hoy) / 86400000);
+  if (diff < 0) return { texto: `Vencido hace ${Math.abs(diff)} ${Math.abs(diff) === 1 ? "día" : "días"}`, color: "var(--stamp)", bg: "var(--stamp-bg)" };
+  if (diff === 0) return { texto: "Pagar hoy", color: "var(--stamp)", bg: "var(--stamp-bg)" };
+  if (diff === 1) return { texto: "Pagar mañana", color: "var(--amber)", bg: "rgba(245, 158, 11, 0.14)" };
+  if (diff <= 5) return { texto: `En ${diff} días`, color: "var(--amber)", bg: "rgba(245, 158, 11, 0.12)" };
+  return { texto: `En ${diff} días`, color: "var(--ink-soft)", bg: "var(--paper)" };
 }
 
 function formatDateDisplay(dateStr) {
@@ -1127,6 +1165,19 @@ const emptyForm = (numero, cuentas = []) => {
   };
 };
 
+const emptyMicroForm = () => ({
+  concepto: "",
+  acreedor: "",
+  entidadId: "",
+  monto: "",
+  fechaConsumo: todayStr(),
+  fechaLimite: "",
+  metodoPago: "Efectivo",
+  notas: "",
+  acreditarEnCuenta: false,
+  cuentaDestinoId: "",
+});
+
 export default function Prestamos({ prestamos, entidades, movimientos, activos, cuentas = [], asignacionesExtraordinarias = [], focusPrestamoId, soloCuotasEndeudamiento = false, onClearFiltroEndeudamiento }) {
   const isMobile = useIsMobile();
   const asignacionesPorPrestamo = useMemo(
@@ -1134,6 +1185,10 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
     [asignacionesExtraordinarias]
   );
   const [showForm, setShowForm] = useState(false);
+  const [showMicroForm, setShowMicroForm] = useState(false);
+  const [microForm, setMicroForm] = useState(() => emptyMicroForm());
+  const [microError, setMicroError] = useState(null);
+  const [microSaving, setMicroSaving] = useState(false);
   const [vistaModo, setVistaModo] = useState(() => {
     try {
       const saved = localStorage.getItem("smart-finance-prestamos-vista");
@@ -1303,15 +1358,106 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   const openForm = () => {
     setForm(emptyForm(nextNumero(prestamos), cuentas));
     setFormError(null);
+    setShowMicroForm(false);
     setShowForm(true);
+  };
+
+  const openMicroForm = () => {
+    setMicroForm(emptyMicroForm());
+    setMicroError(null);
+    setShowForm(false);
+    setShowMicroForm(true);
+  };
+
+  const handleAddMicro = async () => {
+    const concepto = microForm.concepto.trim();
+    const acreedor = microForm.acreedor.trim();
+    const monto = parseFloat(microForm.monto);
+    if (!concepto && !acreedor) {
+      setMicroError("Indica qué fue (ej. Desayuno) o a quién le debes (ej. Mi madre).");
+      return;
+    }
+    if (!Number.isFinite(monto) || monto <= 0) {
+      setMicroError("Ingresa un monto válido mayor a 0.");
+      return;
+    }
+    if (microForm.acreditarEnCuenta && !microForm.cuentaDestinoId) {
+      setMicroError("Selecciona la cuenta donde recibiste el dinero.");
+      return;
+    }
+
+    setMicroSaving(true);
+    setMicroError(null);
+    try {
+      const entidadMatch = microForm.entidadId
+        ? entidades.find((e) => e.docId === microForm.entidadId)
+        : entidades.find((e) => e.name && acreedor && e.name.trim().toLowerCase() === acreedor.toLowerCase());
+      const cuentaSel = microForm.acreditarEnCuenta
+        ? cuentas.find((c) => c.id === microForm.cuentaDestinoId)
+        : null;
+      const acreedorFinal = acreedor || entidadMatch?.name || "";
+      const fechaConsumoFinal = microForm.fechaConsumo || todayStr();
+
+      await addPrestamo({
+        numero: "",
+        esMicrocredito: true,
+        concepto: concepto || (acreedorFinal ? `Préstamo de ${acreedorFinal}` : "Microcrédito"),
+        acreedor: acreedorFinal,
+        fechaConsumo: fechaConsumoFinal,
+        tipo: "Microcrédito",
+        entidadId: entidadMatch?.docId || null,
+        entidadName: acreedorFinal,
+        montoAprobado: monto,
+        plazo: 1,
+        plazoUnidad: "meses",
+        tasaInteres: null,
+        cuota: null,
+        fechaInicio: fechaConsumoFinal,
+        estado: "Activo",
+        notas: microForm.notas.trim(),
+        notificarWhatsapp: false,
+        frecuenciaCuota: "Fecha límite",
+        fechaLimite: microForm.fechaLimite || null,
+        metodoPago: microForm.metodoPago || "Efectivo",
+        cuentaDestinoModo: cuentaSel ? "propia" : "tercero",
+        cuentaDestinoId: cuentaSel ? cuentaSel.id : null,
+        cuentaDestinoNombre: cuentaSel ? cuentaSel.nombre : "",
+        cuentaDestinoBanco: cuentaSel ? (cuentaSel.entidadName || "") : "",
+        cuentaDestinoNumero: cuentaSel ? (cuentaSel.numeroCuenta || "") : "",
+        cuentaDestinoBeneficiario: cuentaSel ? (cuentaSel.nombre || "") : "",
+        cuentaDestinoTipo: cuentaSel ? `Cuenta de ${cuentaSel.tipo}` : "",
+        acreditarEnCuenta: !!cuentaSel,
+      });
+      setShowMicroForm(false);
+    } catch (err) {
+      setMicroError(err.message || String(err));
+    } finally {
+      setMicroSaving(false);
+    }
   };
 
   const startEdit = (p) => {
     setEditingId(p.id);
     setEditError(null);
+    if (esMicrocreditoPrestamo(p)) {
+      setEditForm({
+        esMicrocredito: true,
+        concepto: p.concepto || "",
+        acreedor: p.acreedor || p.entidadName || "",
+        entidadId: p.entidadId || "",
+        montoAprobado: p.montoAprobado != null ? String(p.montoAprobado) : "",
+        fechaConsumo: p.fechaConsumo || p.fechaInicio || todayStr(),
+        fechaLimite: p.fechaLimite || "",
+        estado: p.estado || "Activo",
+        metodoPago: p.metodoPago || "Efectivo",
+        notas: p.notas || "",
+      });
+      return;
+    }
     const fechasOverride = p.cuotasPersonalizadasOverrides || {};
     const esPT01 = p.numero === "PT01";
     setEditForm({
+      esMicrocredito: false,
       tipo: p.tipo || TIPOS_PRESTAMO[0],
       entidadId: p.entidadId || "",
       activoId: p.activoId || "",
@@ -1367,6 +1513,54 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   };
 
   const saveEdit = async () => {
+    if (editForm?.esMicrocredito) {
+      const concepto = (editForm.concepto || "").trim();
+      const acreedor = (editForm.acreedor || "").trim();
+      const monto = parseFloat(editForm.montoAprobado);
+      if (!concepto && !acreedor) {
+        setEditError("Indica un concepto o a quién le debes.");
+        return;
+      }
+      if (!Number.isFinite(monto) || monto <= 0) {
+        setEditError("Ingresa un monto válido mayor a 0.");
+        return;
+      }
+      setEditSaving(true);
+      setEditError(null);
+      try {
+        const entidadMatch = entidades.find((e) => e.name && acreedor && e.name.trim().toLowerCase() === acreedor.toLowerCase());
+        await updatePrestamo(editingId, {
+          numero: "",
+          esMicrocredito: true,
+          tipo: "Microcrédito",
+          concepto: concepto || (acreedor ? `Préstamo de ${acreedor}` : "Microcrédito"),
+          acreedor,
+          entidadId: entidadMatch?.docId || null,
+          entidadName: acreedor,
+          montoAprobado: monto,
+          fechaConsumo: editForm.fechaConsumo || todayStr(),
+          fechaInicio: editForm.fechaConsumo || todayStr(),
+          fechaLimite: editForm.fechaLimite || null,
+          estado: editForm.estado || "Activo",
+          metodoPago: editForm.metodoPago || "Efectivo",
+          notas: (editForm.notas || "").trim(),
+          frecuenciaCuota: "Fecha límite",
+        });
+        if (editForm.estado === "Pagado") {
+          setShowHistorico(true);
+          try {
+            localStorage.setItem("smart-finance-prestamos-historico-open", "1");
+          } catch {}
+        }
+        cancelEdit();
+      } catch (err) {
+        setEditError(err.message || String(err));
+      } finally {
+        setEditSaving(false);
+      }
+      return;
+    }
+
     const monto = parseFloat(editForm.montoAprobado);
     if (!editForm.entidadId) {
       setEditError("Selecciona la entidad prestamista");
@@ -1580,15 +1774,18 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
 
     setModalPago((prev) => ({ ...prev, guardando: true, error: null }));
     try {
+      const esMicro = esMicrocreditoPrestamo(p);
       await addMovimiento({
         type: "Gasto",
         category: "Pago de préstamo",
         amount: monto,
-        description: modalPago.nota.trim() || `Pago préstamo ${p.numero}`,
+        description:
+          modalPago.nota.trim() ||
+          (esMicro ? `Pago ${tituloPrestamo(p, { incluirPrefijo: false })}` : `Pago préstamo ${p.numero}`),
         date: modalPago.fecha || todayStr(),
-        metodoPago: modalPago.metodoPago || "Transferencia",
+        metodoPago: modalPago.metodoPago || (esMicro ? "Efectivo" : "Transferencia"),
         entidadId: p.entidadId || null,
-        entidadName: p.entidadName || "",
+        entidadName: p.entidadName || p.acreedor || "",
         prestamoId: p.id,
         prestamoNumero: p.numero || "",
         cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
@@ -1601,10 +1798,11 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         const entidadPrestamo = entidades.find((e) => e.docId === p.entidadId);
         const telefono = entidadPrestamo?.phone?.replace(/\D/g, "");
         if (telefono) {
-          const mensaje = `Pago registrado: préstamo ${p.numero} (${p.entidadName || "sin entidad"}), monto ${formatMoney(monto)}, fecha ${modalPago.fecha || todayStr()}.`;
+          const etiquetaRef = nombreCortoPrestamo(p);
+          const mensaje = `Pago registrado: ${esMicro ? `microcrédito ${etiquetaRef}` : `préstamo ${p.numero}`} (${p.entidadName || p.acreedor || "sin entidad"}), monto ${formatMoney(monto)}, fecha ${modalPago.fecha || todayStr()}.`;
           setWhatsappAviso({
-            entidadNombre: p.entidadName || "Entidad",
-            prestamoNumero: p.numero,
+            entidadNombre: p.entidadName || p.acreedor || "Entidad",
+            prestamoNumero: etiquetaRef,
             url: `https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`,
           });
         }
@@ -1722,6 +1920,106 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       localStorage.setItem("smart-finance-prestamos-vista", modo);
     } catch {}
   };
+
+  const renderEditMicroForm = (p) => (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+        <span className="despensa-tab-font" style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 8px", borderRadius: 12, background: "rgba(245, 158, 11, 0.14)", color: "var(--amber)" }}>
+          Microcrédito · Pago único
+        </span>
+        <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>Sin número de préstamo</span>
+      </div>
+      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 8, marginBottom: 8 }}>
+        <input
+          placeholder="¿Qué fue? (ej. Desayuno, préstamo...)"
+          value={editForm.concepto || ""}
+          onChange={(e) => setEditForm({ ...editForm, concepto: e.target.value })}
+          style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+        />
+        <input
+          placeholder="¿A quién? (ej. Mi madre, colmado)"
+          value={editForm.acreedor || ""}
+          onChange={(e) => setEditForm({ ...editForm, acreedor: e.target.value })}
+          style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+        />
+      </div>
+      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
+        <div>
+          <label style={{ display: "block", fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 2 }}>Monto</label>
+          <input
+            className="despensa-mono"
+            type="number"
+            step="0.01"
+            min="0"
+            value={editForm.montoAprobado}
+            onChange={(e) => setEditForm({ ...editForm, montoAprobado: e.target.value })}
+            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+          />
+        </div>
+        <div>
+          <label style={{ display: "block", fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 2 }}>Fecha consumo / préstamo</label>
+          <input
+            type="date"
+            value={editForm.fechaConsumo || ""}
+            onChange={(e) => setEditForm({ ...editForm, fechaConsumo: e.target.value })}
+            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+          />
+        </div>
+        <div>
+          <label style={{ display: "block", fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 2 }}>¿Cuándo pagarlo?</label>
+          <input
+            type="date"
+            value={editForm.fechaLimite || ""}
+            onChange={(e) => setEditForm({ ...editForm, fechaLimite: e.target.value })}
+            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+          />
+        </div>
+      </div>
+      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.4fr", gap: 8, marginBottom: 10 }}>
+        <select
+          value={editForm.metodoPago || "Efectivo"}
+          onChange={(e) => setEditForm({ ...editForm, metodoPago: e.target.value })}
+          style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+        >
+          {METODOS_PAGO_PRESTAMO.map((m) => (
+            <option key={m} value={m}>{m}</option>
+          ))}
+        </select>
+        <select
+          value={editForm.estado}
+          onChange={(e) => setEditForm({ ...editForm, estado: e.target.value })}
+          disabled={p.estado === "Pagado"}
+          style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: p.estado === "Pagado" ? "var(--line-soft)" : "var(--card)" }}
+        >
+          {ESTADOS.map((e) => (
+            <option key={e} value={e}>{e}</option>
+          ))}
+        </select>
+        <input
+          placeholder="Notas (opcional)"
+          value={editForm.notas || ""}
+          onChange={(e) => setEditForm({ ...editForm, notas: e.target.value })}
+          style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+        />
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button
+          onClick={saveEdit}
+          disabled={editSaving}
+          style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", fontSize: 13, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 8, cursor: editSaving ? "not-allowed" : "pointer" }}
+        >
+          <Check size={14} /> {editSaving ? "Guardando…" : "Guardar cambios"}
+        </button>
+        <button
+          onClick={cancelEdit}
+          style={{ padding: "7px 14px", fontSize: 13, fontWeight: 500, background: "var(--card)", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer" }}
+        >
+          Cancelar
+        </button>
+      </div>
+      {editError && <div style={{ marginTop: 8, fontSize: 12, color: "var(--stamp)" }}>{editError}</div>}
+    </div>
+  );
 
   const renderEditForm = (p) => (
     <div>
@@ -2314,11 +2612,28 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
     );
   };
 
+  const microcreditosActivos = useMemo(
+    () => prestamosVisibles.filter((p) => esMicrocreditoPrestamo(p)),
+    [prestamosVisibles]
+  );
+  const prestamosFormalesVisibles = useMemo(
+    () => prestamosVisibles.filter((p) => !esMicrocreditoPrestamo(p)),
+    [prestamosVisibles]
+  );
+
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginBottom: 18 }}>
-        <SummaryCard label="Préstamos" value={totals.total} mono={false} />
+        <SummaryCard label="Préstamos" value={prestamos.filter((p) => !esMicrocreditoPrestamo(p)).length} mono={false} />
         <SummaryCard label="Activos" value={totals.activos} mono={false} />
+        {microcreditosActivos.length > 0 && (
+          <SummaryCard
+            label="Microcréditos activos"
+            value={`${microcreditosActivos.length} (${formatMoney(microcreditosActivos.reduce((s, m) => s + calcularSaldoPendientePrestamo(m, pagadoPorPrestamo[m.id] || 0), 0))})`}
+            mono
+            color="var(--amber)"
+          />
+        )}
         <SummaryCard label="Monto aprobado total" value={formatMoney(totals.aprobado)} mono />
         <SummaryCard label="Total pagado" value={formatMoney(totalesGenerales.pagado)} mono color="var(--sage)" />
         <SummaryCard label="Falta por pagar" value={formatMoney(totalesGenerales.pendiente)} mono color={totalesGenerales.pendiente > 0 ? "var(--stamp)" : "var(--sage)"} />
@@ -2333,33 +2648,262 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-        <button
-          onClick={() => (showForm ? setShowForm(false) : openForm())}
-          disabled={!showForm && entidades.length === 0}
-          title={entidades.length === 0 ? "Primero registra una entidad en la sección Entidades" : undefined}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 13,
-            fontWeight: 500,
-            background: !showForm && entidades.length === 0 ? "var(--line)" : "var(--ink)",
-            color: "var(--paper)",
-            border: "none",
-            borderRadius: 8,
-            cursor: !showForm && entidades.length === 0 ? "not-allowed" : "pointer",
-          }}
-        >
-          {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? "Cancelar" : "Agregar préstamo"}
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            onClick={() => (showForm ? setShowForm(false) : openForm())}
+            disabled={!showForm && entidades.length === 0}
+            title={entidades.length === 0 ? "Primero registra una entidad en la sección Entidades" : undefined}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 13,
+              fontWeight: 500,
+              background: !showForm && entidades.length === 0 ? "var(--line)" : "var(--ink)",
+              color: "var(--paper)",
+              border: "none",
+              borderRadius: 8,
+              cursor: !showForm && entidades.length === 0 ? "not-allowed" : "pointer",
+            }}
+          >
+            {showForm ? <X size={14} /> : <Plus size={14} />}
+            {showForm ? "Cancelar" : "Agregar préstamo"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (showMicroForm ? setShowMicroForm(false) : openMicroForm())}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 13,
+              fontWeight: 600,
+              background: showMicroForm ? "var(--amber)" : "rgba(245, 158, 11, 0.14)",
+              color: showMicroForm ? "#fff" : "var(--amber)",
+              border: "1px solid rgba(245, 158, 11, 0.4)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            {showMicroForm ? <X size={14} /> : <Zap size={14} />}
+            {showMicroForm ? "Cancelar microcrédito" : "+ Microcrédito (pago único)"}
+          </button>
+        </div>
         <CrudViewToggle mode={vistaModo} onChange={cambiarVistaModo} />
       </div>
 
-      {entidades.length === 0 && !showForm && (
+      {entidades.length === 0 && !showForm && !showMicroForm && (
         <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 12 }}>
-          Primero registra al menos una entidad (banco, financiera, etc.) en la sección Entidades.
+          Para préstamos bancarios registra una entidad en Entidades; los microcréditos puedes registrarlos directo aquí sin entidad previa.
+        </div>
+      )}
+
+      {showMicroForm && (
+        <div style={{ background: "var(--card)", border: "1.5px solid rgba(245, 158, 11, 0.45)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <Zap size={15} style={{ color: "var(--amber)" }} />
+              <span style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)" }}>
+                Registrar microcrédito o deuda rápida
+              </span>
+            </div>
+            <span className="despensa-tab-font" style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: "rgba(245, 158, 11, 0.14)", color: "var(--amber)" }}>
+              Pago único · No genera código PT
+            </span>
+          </div>
+
+          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 0.8fr", gap: 8, marginBottom: 10 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>
+                ¿Qué fue? / Concepto *
+              </label>
+              <input
+                placeholder="Ej. Desayuno fiado, dinero prestado..."
+                value={microForm.concepto}
+                onChange={(e) => setMicroForm({ ...microForm, concepto: e.target.value })}
+                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+              />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>
+                ¿A quién le debes? (opcional)
+              </label>
+              <input
+                list="micro-acreedores-sugeridos"
+                placeholder="Ej. Mi madre, Cafetería, Juan"
+                value={microForm.acreedor}
+                onChange={(e) => setMicroForm({ ...microForm, acreedor: e.target.value })}
+                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+              />
+              <datalist id="micro-acreedores-sugeridos">
+                {entidades.map((e) => (
+                  <option key={e.docId} value={e.name} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>
+                Monto (RD$) *
+              </label>
+              <input
+                className="despensa-mono"
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="500"
+                value={microForm.monto}
+                onChange={(e) => setMicroForm({ ...microForm, monto: e.target.value })}
+                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, fontWeight: 700 }}
+              />
+            </div>
+          </div>
+
+          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px" }}>
+              <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 4 }}>
+                Fecha en que lo consumiste / te lo prestaron
+              </label>
+              <input
+                type="date"
+                value={microForm.fechaConsumo}
+                onChange={(e) => setMicroForm({ ...microForm, fechaConsumo: e.target.value })}
+                style={{ width: "100%", padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 13, background: "var(--card)", marginBottom: 6 }}
+              />
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                {[
+                  { label: "Hoy", val: fechaOffsetStr(0) },
+                  { label: "Ayer", val: fechaOffsetStr(-1) },
+                  { label: "Viernes pasado", val: ultimoViernesStr() },
+                ].map((op) => (
+                  <button
+                    key={op.label}
+                    type="button"
+                    onClick={() => setMicroForm((prev) => ({ ...prev, fechaConsumo: op.val }))}
+                    style={{
+                      fontSize: 10.5,
+                      padding: "2px 8px",
+                      borderRadius: 6,
+                      border: `1px solid ${microForm.fechaConsumo === op.val ? "var(--amber)" : "var(--line)"}`,
+                      background: microForm.fechaConsumo === op.val ? "rgba(245, 158, 11, 0.14)" : "var(--card)",
+                      color: microForm.fechaConsumo === op.val ? "var(--amber)" : "var(--ink-soft)",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {op.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px" }}>
+              <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 4 }}>
+                ¿Cuándo lo vas a pagar? (opcional)
+              </label>
+              <input
+                type="date"
+                value={microForm.fechaLimite}
+                onChange={(e) => setMicroForm({ ...microForm, fechaLimite: e.target.value })}
+                style={{ width: "100%", padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 13, background: "var(--card)", marginBottom: 6 }}
+              />
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                {[
+                  { label: "Hoy", val: fechaOffsetStr(0) },
+                  { label: "Mañana", val: fechaOffsetStr(1) },
+                  { label: "En 7 días", val: fechaOffsetStr(7) },
+                  { label: "Sin fecha", val: "" },
+                ].map((op) => (
+                  <button
+                    key={op.label}
+                    type="button"
+                    onClick={() => setMicroForm((prev) => ({ ...prev, fechaLimite: op.val }))}
+                    style={{
+                      fontSize: 10.5,
+                      padding: "2px 8px",
+                      borderRadius: 6,
+                      border: `1px solid ${microForm.fechaLimite === op.val ? "var(--sage)" : "var(--line)"}`,
+                      background: microForm.fechaLimite === op.val ? "var(--sage-bg)" : "var(--card)",
+                      color: microForm.fechaLimite === op.val ? "var(--sage)" : "var(--ink-soft)",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {op.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "0.9fr 1.6fr", gap: 8, marginBottom: 10 }}>
+            <select
+              value={microForm.metodoPago}
+              onChange={(e) => setMicroForm({ ...microForm, metodoPago: e.target.value })}
+              style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+            >
+              {METODOS_PAGO_PRESTAMO.map((m) => (
+                <option key={m} value={m}>Pago esperado: {m}</option>
+              ))}
+            </select>
+            <input
+              placeholder="Nota adicional (opcional)"
+              value={microForm.notas}
+              onChange={(e) => setMicroForm({ ...microForm, notas: e.target.value })}
+              style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+          </div>
+
+          {(cuentas || []).length > 0 && (
+            <div style={{ marginBottom: 10 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--ink-soft)", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={!!microForm.acreditarEnCuenta}
+                  onChange={(e) => setMicroForm((prev) => ({ ...prev, acreditarEnCuenta: e.target.checked }))}
+                />
+                Me depositaron este dinero en una de mis cuentas bancarias
+              </label>
+              {microForm.acreditarEnCuenta && (
+                <select
+                  value={microForm.cuentaDestinoId}
+                  onChange={(e) => setMicroForm((prev) => ({ ...prev, cuentaDestinoId: e.target.value }))}
+                  style={{ width: "100%", marginTop: 6, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12.5, background: "var(--card)" }}
+                >
+                  <option value="">Selecciona la cuenta donde entró el dinero…</option>
+                  {cuentas.map((c) => (
+                    <option key={c.id} value={c.id}>{c.nombre} · {c.entidadName || "Cuenta"}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleAddMicro}
+            disabled={microSaving}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 16px",
+              fontSize: 13,
+              fontWeight: 600,
+              background: "var(--amber)",
+              color: "#fff",
+              border: "none",
+              borderRadius: 8,
+              cursor: microSaving ? "not-allowed" : "pointer",
+            }}
+          >
+            <Check size={14} /> {microSaving ? "Guardando…" : "Guardar microcrédito"}
+          </button>
+          {microError && (
+            <div style={{ marginTop: 8, fontSize: 12, color: "var(--stamp)" }}>{microError}</div>
+          )}
         </div>
       )}
 
@@ -2741,8 +3285,8 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                       textAlign: "left",
                     }}
                   >
-                    <strong className="despensa-mono" style={{ color: "var(--stamp)" }}>{p.numero}</strong>
-                    <span style={{ overflowWrap: "anywhere" }}>{p.entidadName || p.tipo || "Préstamo"}</span>
+                    <strong className="despensa-mono" style={{ color: "var(--stamp)" }}>{p.numero || "Pago único"}</strong>
+                    <span style={{ overflowWrap: "anywhere" }}>{esMicrocreditoPrestamo(p) ? tituloPrestamo(p, { incluirPrefijo: false }) : (p.entidadName || p.tipo || "Préstamo")}</span>
                     {comp.etiqueta && comp.tipoCompromiso !== "mensual" && (
                       <span style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>({comp.etiqueta})</span>
                     )}
@@ -2755,17 +3299,192 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         </div>
       )}
 
+      {microcreditosActivos.length > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
+              <Zap size={14} style={{ color: "var(--amber)" }} />
+              <span>Microcréditos y deudas de pago único ({microcreditosActivos.length})</span>
+            </div>
+            <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>Sin código de préstamo</span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 10 }}>
+            {microcreditosActivos.map((p) => {
+              const pagado = pagadoPorPrestamo[p.id] || 0;
+              const pendiente = calcularSaldoPendientePrestamo(p, pagado);
+              const fechaCons = p.fechaConsumo || p.fechaInicio;
+              const badgeVenc = describirFechaLimiteMicro(p.fechaLimite);
+              const acreedorText = p.acreedor || p.entidadName || "";
+              const conceptoText = p.concepto || acreedorText || "Microcrédito";
+
+              return (
+                <div
+                  key={p.id}
+                  data-record-id={p.id}
+                  style={{
+                    background: "var(--card)",
+                    border: "1px solid var(--line)",
+                    borderLeft: "3.5px solid var(--amber)",
+                    borderRadius: 10,
+                    padding: "11px 13px",
+                  }}
+                >
+                  {editingId === p.id ? (
+                    renderEditMicroForm(p)
+                  ) : (
+                    <>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 3 }}>
+                            <span className="despensa-tab-font" style={{ fontSize: 10, fontWeight: 700, padding: "1px 7px", borderRadius: 10, background: "rgba(245, 158, 11, 0.14)", color: "var(--amber)" }}>
+                              Pago único
+                            </span>
+                            {badgeVenc && (
+                              <span style={{ fontSize: 10, fontWeight: 700, padding: "1px 7px", borderRadius: 10, background: badgeVenc.bg, color: badgeVenc.color }}>
+                                {badgeVenc.texto}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", overflowWrap: "anywhere" }}>
+                            {conceptoText}
+                          </div>
+                          {acreedorText && acreedorText.toLowerCase() !== conceptoText.toLowerCase() && (
+                            <div style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 4, marginTop: 1 }}>
+                              <User size={11} /> {acreedorText}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ textAlign: "right", flexShrink: 0 }}>
+                          <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>
+                            {formatMoney(pendiente)}
+                          </div>
+                          {pagado > 0 && (
+                            <div style={{ fontSize: 10, color: "var(--sage)" }}>
+                              Pagado: {formatMoney(pagado)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 11, color: "var(--ink-soft)", marginBottom: 8 }}>
+                        {fechaCons && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                            <Calendar size={11} /> Tomado: {formatDateDisplay(fechaCons)}
+                          </span>
+                        )}
+                        {p.fechaLimite ? (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 600, color: "var(--ink)" }}>
+                            <Clock size={11} /> Pagar: {formatDateDisplay(p.fechaLimite)}
+                          </span>
+                        ) : (
+                          <span>Sin fecha límite</span>
+                        )}
+                        <span>· {p.metodoPago || "Efectivo"}</span>
+                      </div>
+
+                      {p.notas && (
+                        <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 8, fontStyle: "italic" }}>
+                          {p.notas}
+                        </div>
+                      )}
+
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, paddingTop: 6, borderTop: "1px solid var(--line-soft)" }}>
+                        <EstadoBadge
+                          estado={p.estado}
+                          onChange={async (estado) => {
+                            if (estado === "Pagado") {
+                              setShowHistorico(true);
+                              try {
+                                localStorage.setItem("smart-finance-prestamos-historico-open", "1");
+                              } catch {}
+                            }
+                            await updatePrestamoEstado(p.id, estado);
+                          }}
+                        />
+                        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                          {p.estado !== "Pagado" && (
+                            <button
+                              type="button"
+                              onClick={() => abrirModalPago(p)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "4px 10px",
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                borderRadius: 6,
+                                border: "none",
+                                background: "var(--sage)",
+                                color: "#fff",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <Wallet size={11} /> Pagar
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => startEdit(p)}
+                            title="Editar microcrédito"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              width: 26,
+                              height: 26,
+                              background: "transparent",
+                              color: "var(--ink-soft)",
+                              border: "1px solid var(--line)",
+                              borderRadius: 6,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (await confirm("¿Eliminar este microcrédito?")) deletePrestamo(p.id);
+                            }}
+                            title="Eliminar microcrédito"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              width: 26,
+                              height: 26,
+                              background: "transparent",
+                              color: "var(--stamp)",
+                              border: "none",
+                              borderRadius: 6,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {prestamosVisibles.length === 0 ? (
         <div style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
           {soloCuotasEndeudamiento
             ? "No tienes préstamos activos con compromiso mensual en Nivel de endeudamiento."
             : prestamos.length === 0
-            ? "Todavía no registraste ningún préstamo."
+            ? "Todavía no registraste ningún préstamo ni microcrédito."
             : "No tienes préstamos activos — revisa el histórico abajo."}
         </div>
-      ) : !isMobile && vistaModo === "tabla" ? (
+      ) : prestamosFormalesVisibles.length === 0 ? null : !isMobile && vistaModo === "tabla" ? (
         <CrudTable
-          rows={prestamosVisibles}
+          rows={prestamosFormalesVisibles}
           columns={[
             {
               key: "numero",
@@ -2958,7 +3677,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {prestamosVisibles.map((p) => (
+          {prestamosFormalesVisibles.map((p) => (
             <div key={p.id} data-record-id={p.id} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>
               {editingId === p.id ? (
                 renderEditForm(p)
@@ -3258,15 +3977,21 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                     key: "numero",
                     label: "No.",
                     mono: true,
-                    render: (p) => <span style={{ fontWeight: 700, color: "var(--ink-soft)" }}>{p.numero}</span>,
+                    render: (p) => (
+                      <span style={{ fontWeight: 700, color: esMicrocreditoPrestamo(p) ? "var(--amber)" : "var(--ink-soft)" }}>
+                        {esMicrocreditoPrestamo(p) ? "Pago único" : p.numero}
+                      </span>
+                    ),
                   },
                   {
                     key: "entidad",
-                    label: "Entidad / Tipo",
+                    label: "Entidad / Concepto",
                     wrap: true,
                     render: (p) => (
                       <div>
-                        <div style={{ fontWeight: 600 }}>{p.entidadName || "Sin entidad"}</div>
+                        <div style={{ fontWeight: 600 }}>
+                          {esMicrocreditoPrestamo(p) ? tituloPrestamo(p, { incluirPrefijo: false }) : (p.entidadName || "Sin entidad")}
+                        </div>
                         <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{p.tipo || "Préstamo"}</div>
                       </div>
                     ),
@@ -3349,8 +4074,12 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                           <Check size={12} />
                         </div>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 13, fontWeight: 500 }}>{p.numero}</div>
-                          <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{p.entidadName || "Sin entidad"}</div>
+                          <div style={{ fontSize: 13, fontWeight: 500 }}>
+                            {esMicrocreditoPrestamo(p) ? tituloPrestamo(p, { incluirPrefijo: false }) : p.numero}
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                            {esMicrocreditoPrestamo(p) ? "Microcrédito · Pago único" : (p.entidadName || "Sin entidad")}
+                          </div>
                           {(() => {
                             const info = obtenerInfoCuotasPrestamo(p, movimientos);
                             if (!info.totalCuotas) return null;
@@ -3543,10 +4272,10 @@ function ModalPagarPrestamo({ modalPago, setModalPago, cuentas, movimientos, pre
             </div>
             <div>
               <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>
-                Pagar préstamo {p.numero}
+                {esMicrocreditoPrestamo(p) ? "Pagar microcrédito" : `Pagar préstamo ${p.numero}`}
               </h3>
               <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-                {p.entidadName || p.tipo} · Falta por pagar: <strong className="despensa-mono">{formatMoney(pendiente)}</strong>
+                {esMicrocreditoPrestamo(p) ? tituloPrestamo(p, { incluirPrefijo: false }) : (p.entidadName || p.tipo)} · Falta por pagar: <strong className="despensa-mono">{formatMoney(pendiente)}</strong>
               </div>
             </div>
           </div>
@@ -3720,7 +4449,7 @@ function ModalPagarPrestamo({ modalPago, setModalPago, cuentas, movimientos, pre
               Nota (opcional)
             </label>
             <input
-              placeholder={`Ej. Cuota préstamo ${p.numero}`}
+              placeholder={esMicrocreditoPrestamo(p) ? `Ej. Pago ${nombreCortoPrestamo(p)}` : `Ej. Cuota préstamo ${p.numero}`}
               value={modalPago.nota}
               onChange={(e) => setModalPago((prev) => ({ ...prev, nota: e.target.value }))}
               style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12.5 }}
@@ -4038,7 +4767,7 @@ function HistorialCuotasPagadas({ prestamo, movimientos }) {
   const pagos = useMemo(() => {
     // Obtenemos los pagos ordenados cronológicamente (más antiguo primero) para numerar las cuotas
     const pagosCronologicos = (movimientos || [])
-      .filter((m) => m.category === "Pago de préstamo" && (m.prestamoId === prestamo.id || (m.prestamoNumero && m.prestamoNumero === prestamo.numero)))
+      .filter((m) => m.category === "Pago de préstamo" && (m.prestamoId === prestamo.id || (m.prestamoNumero && prestamo.numero && m.prestamoNumero === prestamo.numero)))
       .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
 
     // Asignamos el número de cuota ordinal a cada pago

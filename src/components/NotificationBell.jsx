@@ -12,7 +12,7 @@ import { obtenerConsejoDelDia } from "../lib/consejosFinancieros";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { fetchInflacionRD } from "../lib/inflacionRD";
 import { diasRestantesProducto, unidadesRestantesProducto, formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
-import { calcularCompromisoPrestamosEndeudamiento, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes } from "../lib/endeudamiento";
+import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 
 const UMBRAL_DIAS = 7;
@@ -239,6 +239,8 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
 
     for (const p of prestamos) {
       if (p.estado !== "Activo" && p.estado !== "En mora") continue;
+      const esMicro = esMicrocreditoPrestamo(p);
+      const etiquetaPrestamo = tituloPrestamo(p, { incluirPrefijo: false });
       if (p.frecuenciaCuota === "Personalizado") {
         const pagado = pagadoDePrestamo(p, movimientos);
         const pendientes = resolverCuotasPersonalizadasPendientes(p, pagado);
@@ -248,7 +250,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             list.push({
               id: `p-${p.id}-${c.fecha}`,
               icon: Landmark,
-              titulo: `Cuota préstamo ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
+              titulo: esMicro ? `Microcrédito · ${etiquetaPrestamo}` : `Cuota préstamo ${etiquetaPrestamo}`,
               subtitulo: `Vence ${c.fecha.split("-").reverse().join("/")} · RD$ ${Number(c.monto || 0).toLocaleString("es", { minimumFractionDigits: 2 })}`,
               dias,
               tab: "prestamos",
@@ -257,7 +259,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         }
         continue;
       }
-      if (p.frecuenciaCuota === "Fecha límite" || p.fechaLimite) {
+      if (p.frecuenciaCuota === "Fecha límite" || p.fechaLimite || esMicro) {
         const fechaLim = p.fechaLimite;
         if (fechaLim) {
           const dias = diasHastaFecha(fechaLim);
@@ -265,14 +267,14 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             list.push({
               id: `p-${p.id}-lim`,
               icon: Landmark,
-              titulo: `Vence préstamo ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}`,
-              subtitulo: `Fecha límite ${fechaLim.split("-").reverse().join("/")}`,
+              titulo: esMicro ? `Vence microcrédito · ${etiquetaPrestamo}` : `Vence préstamo ${etiquetaPrestamo}`,
+              subtitulo: `Fecha límite ${fechaLim.split("-").reverse().join("/")}${p.montoAprobado ? ` · ${formatMoneyNotif(Number(p.montoAprobado))}` : ""}`,
               dias,
               tab: "prestamos",
             });
           }
-          continue;
         }
+        if (esMicro || p.frecuenciaCuota === "Fecha límite") continue;
       }
       if (!p.fechaInicio) continue;
       const diaPago = parseInt(p.fechaInicio.split("-")[2], 10);

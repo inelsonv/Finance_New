@@ -11,7 +11,7 @@ import {
   ChevronRight,
   Route,
   HeartPulse,
-  Stethoscope,
+  Zap,
 } from "lucide-react";
 import QuickGasto from "./QuickGasto.jsx";
 import { useNotificaciones } from "./NotificationBell.jsx";
@@ -64,7 +64,7 @@ export default function BottomNav({
   saludControles = [],
   bravoSyncConfig = null,
 }) {
-  const [showGasto, setShowGasto] = useState(false);
+  const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
 
   const notificaciones = useNotificaciones({
@@ -315,7 +315,7 @@ export default function BottomNav({
                 type="button"
                 onClick={() => {
                   setShowOpciones(false);
-                  setShowGasto(true);
+                  setQuickGastoModo("gasto");
                 }}
                 style={{
                   display: "flex",
@@ -524,12 +524,12 @@ export default function BottomNav({
                 <ChevronRight size={18} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
               </button>
 
-              {/* Opción 5: Salud y Chequeos */}
+              {/* Opción 5: Registrar microcrédito (fiado) */}
               <button
                 type="button"
                 onClick={() => {
                   setShowOpciones(false);
-                  setTab("salud");
+                  setQuickGastoModo("microcredito");
                 }}
                 style={{
                   display: "flex",
@@ -537,7 +537,7 @@ export default function BottomNav({
                   gap: 14,
                   padding: "14px 14px",
                   borderRadius: 14,
-                  border: "1px solid var(--line)",
+                  border: "1.5px solid rgba(245, 158, 11, 0.35)",
                   background: "var(--paper)",
                   color: "var(--ink)",
                   textAlign: "left",
@@ -550,22 +550,35 @@ export default function BottomNav({
                     width: 44,
                     height: 44,
                     borderRadius: 12,
-                    background: "var(--sage-bg)",
-                    color: "var(--sage)",
+                    background: "rgba(245, 158, 11, 0.14)",
+                    color: "var(--amber, #f59e0b)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     flexShrink: 0,
                   }}
                 >
-                  <Stethoscope size={22} />
+                  <Zap size={22} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--ink)", marginBottom: 2 }}>
-                    Salud y Chequeos
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--ink)", marginBottom: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span>Registrar microcrédito (fiado)</span>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: "1px 6px",
+                        borderRadius: 6,
+                        background: "rgba(245, 158, 11, 0.14)",
+                        color: "var(--amber, #f59e0b)",
+                        border: "1px solid rgba(245, 158, 11, 0.3)",
+                      }}
+                    >
+                      Pago único
+                    </span>
                   </div>
                   <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.35 }}>
-                    Estudios, analíticas, salud bucal, indicadores y médicos
+                    Préstamos personales o consumos fiados sin código PT
                   </div>
                 </div>
                 <ChevronRight size={18} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
@@ -595,10 +608,11 @@ export default function BottomNav({
         </div>
       )}
 
-      {showGasto && (
+      {quickGastoModo && (
         <QuickGasto
           categoriasGasto={categoriasGasto}
-          onClose={() => setShowGasto(false)}
+          initialModo={quickGastoModo}
+          onClose={() => setQuickGastoModo(null)}
           tarjetas={tarjetas}
           cuentas={cuentas}
           prestamos={prestamos}

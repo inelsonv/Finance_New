@@ -14,6 +14,7 @@ import { calcularFechaPagoTarjeta, categoriaPermitidaEnTarjeta } from "../lib/ta
 import { confirm } from "../lib/confirm";
 import { inferirCategoriaSuperior } from "../lib/categoriaSuperior";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 
 const INGRESO_CATS = ["Salario", "Negocio propio", "Otro ingreso"];
 const CUENTA_MOVIMIENTO_TIPOS = CUENTA_TIPOS.filter((t) => t !== "Otro");
@@ -197,7 +198,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         String(a.date || "").localeCompare(String(b.date || "")) ||
         String(a.createdAt || "").localeCompare(String(b.createdAt || ""))
       );
-      const prestamoObj = (prestamos || []).find((p) => p.id === key || p.numero === key);
+      const prestamoObj = (prestamos || []).find((p) => p.id === key || (p.numero && p.numero === key));
       const totalCuotasPlan = prestamoObj?.frecuenciaCuota === "Personalizado"
         ? (prestamoObj.cuotasPersonalizadas || []).length
         : prestamoObj?.plazo
@@ -661,7 +662,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         const entidadPrestamo = entidades.find((e) => e.docId === prestamo.entidadId);
         const telefono = entidadPrestamo?.phone?.replace(/\D/g, "");
         if (telefono) {
-          const mensaje = `Pago registrado: préstamo ${prestamo.numero} (${prestamo.entidadName || "sin entidad"}), monto ${formatMoney(amount)}, fecha ${form.date}.`;
+          const mensaje = `Pago registrado: ${tituloPrestamo(prestamo)}, monto ${formatMoney(amount)}, fecha ${form.date}.`;
           window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, "_blank");
         }
       }
@@ -913,7 +914,9 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                     <option value="">Selecciona el préstamo…</option>
                     {prestamosActivos.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.numero} · {p.entidadName} · {formatMoney(p.montoAprobado)}
+                        {esMicrocreditoPrestamo(p)
+                          ? `Microcrédito · ${tituloPrestamo(p, { incluirPrefijo: false })} · ${formatMoney(p.montoAprobado)}`
+                          : `${p.numero} · ${p.entidadName} · ${formatMoney(p.montoAprobado)}`}
                       </option>
                     ))}
                   </select>
