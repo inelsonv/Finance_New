@@ -7,7 +7,7 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoPT10_20261211, watchBravoSyncConfig, saveBravoSyncConfig, batchUpdateBravoPrices, watchNotifConfig } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchBravoSyncConfig, saveBravoSyncConfig, batchUpdateBravoPrices, watchNotifConfig } from "./lib/db";
 import { sincronizarCatalogoBravo, dispararNotificacionNavegadorBravo, enviarCorreoActualizacionBravo, BRAVO_SYNC_INTERVAL_DAYS } from "./lib/supermercadosRd";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
@@ -1053,7 +1053,7 @@ export default function App() {
       sincronizarResumenProductosBancoPopular().then(() => sincronizarTarjeta6011Dic2026()),
       sincronizarPrestamoBHDAbogados20261211(),
       sincronizarPrestamoPT12_20261211(),
-      sincronizarPrestamoPT10_20261211(),
+      sincronizarPrestamoVana_20261214(),
     ]).then((results) => {
       for (const r of results) {
         if (r.status === "rejected") {

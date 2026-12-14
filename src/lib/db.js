@@ -3107,7 +3107,7 @@ async function sincronizarSaldoPrestamoPorCodigo({ codigo, numeroRegex, montoObj
 
   if (!prestamoMatch) {
     const porTexto = prestamosList.filter((p) => {
-      const combinado = [p.numero, p.tipo, p.notas, p.cuentaDestinoNombre].filter(Boolean).join(" ");
+      const combinado = [p.numero, p.entidadName, p.tipo, p.notas, p.cuentaDestinoNombre].filter(Boolean).join(" ");
       return numeroRegex.test(combinado);
     });
     prestamoMatch = porTexto.find((p) => p.estado !== "Pagado") || porTexto[0] || null;
@@ -3188,6 +3188,18 @@ export async function sincronizarPrestamoPT10_20261211() {
     flagDocId: "prestamoPT10_20261211_v1",
     syncTag: "2026-12-11-pt10-v1",
     tagField: "syncPrestamoPT10Tag",
+  });
+}
+
+// Actualiza a RD$ 31,423.00 el monto/saldo pendiente del préstamo de Vana (PT10 / Vana Credito).
+export async function sincronizarPrestamoVana_20261214() {
+  return sincronizarSaldoPrestamoPorCodigo({
+    codigo: "PT10",
+    numeroRegex: /\b(?:vana(?:\s*credito)?|pt[\s-]?10)\b/i,
+    montoObjetivo: 31423.0,
+    flagDocId: "prestamoVana_20261214_v1",
+    syncTag: "2026-12-14-vana-v1",
+    tagField: "syncPrestamoVanaTag",
   });
 }
 
