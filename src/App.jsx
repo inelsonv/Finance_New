@@ -293,6 +293,7 @@ export default function App() {
   const bravoSyncEnCursoRef = useRef(false);
   const productsRef = useRef([]);
   const mainRef = useRef(null);
+  const [mobileHeaderScrolled, setMobileHeaderScrolled] = useState(false);
 
   useEffect(() => {
     productsRef.current = products || [];
@@ -592,6 +593,27 @@ export default function App() {
   }, []);
 
   const authorized = Boolean(authUser);
+
+  useEffect(() => {
+    if (!authorized || loading) {
+      setMobileHeaderScrolled(false);
+      return undefined;
+    }
+    const actualizarScrollHeader = () => {
+      const yWindow = window.scrollY || document.documentElement?.scrollTop || document.body?.scrollTop || 0;
+      const yMain = mainRef.current?.scrollTop || 0;
+      const scrolled = Math.max(yWindow, yMain) > 8;
+      setMobileHeaderScrolled((prev) => (prev === scrolled ? prev : scrolled));
+    };
+    actualizarScrollHeader();
+    window.addEventListener("scroll", actualizarScrollHeader, { passive: true });
+    const mainEl = mainRef.current;
+    mainEl?.addEventListener("scroll", actualizarScrollHeader, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", actualizarScrollHeader);
+      mainEl?.removeEventListener("scroll", actualizarScrollHeader);
+    };
+  }, [authorized, loading, tab]);
 
   const fechaHoy = (() => {
     const d = new Date();
@@ -1194,7 +1216,7 @@ export default function App() {
       />
       <PullToRefresh disabled={tab === "asistente"} />
       <main ref={mainRef} className={`despensa-main${tab === "asistente" ? " despensa-main--assistant" : ""}`}>
-        <div className="despensa-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, flexWrap: "nowrap", gap: 8, minWidth: 0 }}>
+        <div className={`despensa-header${mobileHeaderScrolled ? " despensa-header--scrolled" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, flexWrap: "nowrap", gap: 8, minWidth: 0 }}>
           <div className={`despensa-header-left${searchOpen ? " despensa-header-left--search-open" : ""}`} style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, overflow: "hidden" }}>
             <button
               onClick={() => setShowMobileMenu(true)}
