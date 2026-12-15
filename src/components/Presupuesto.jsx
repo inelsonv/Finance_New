@@ -87,9 +87,16 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
   const gastosPorCategoria = useMemo(() => {
     const map = {};
     for (const m of movimientos) {
-      if (m.type !== "Gasto") continue;
+      const esEgresoPago =
+        m.type === "Gasto" ||
+        m.type === "Pago de préstamo" ||
+        m.type === "Pago de tarjeta" ||
+        m.type === "Pago de membresía" ||
+        m.type === "Pago de servicio";
+      if (!esEgresoPago) continue;
       const amt = Number(m.amount) || 0;
-      map[m.category] = (map[m.category] || 0) + amt;
+      const cat = m.category || (m.type !== "Gasto" ? m.type : "Otro");
+      map[cat] = (map[cat] || 0) + amt;
     }
     return Object.entries(map)
       .map(([category, amount]) => ({ category, amount }))

@@ -581,7 +581,7 @@ export default function EstrategiaDeudas({
 
         // 1. Registrar movimiento en la colección de movimientos
         const nuevoMovRef = await addMovimiento({
-          type: "Pago de préstamo",
+          type: "Gasto",
           category: "Pago de préstamo",
           amount: montoNum,
           description: desc,
@@ -619,7 +619,7 @@ export default function EstrategiaDeudas({
 
         // 1. Registrar movimiento en la colección de movimientos
         const nuevoMovRef = await addMovimiento({
-          type: "Pago de tarjeta",
+          type: "Gasto",
           category: "Pago de tarjeta",
           amount: montoNum,
           description: desc,

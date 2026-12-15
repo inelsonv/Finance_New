@@ -238,9 +238,32 @@ function SelectorAnio({ year, setYear, anioActual }) {
   );
 }
 
+const CUENTA_TIPOS_MOVIMIENTO = new Set(["Ahorro", "Corriente", "Inversión", "Corretaje"]);
+
+function esMovimientoGastoInicio(m) {
+  if (!m || !m.date) return false;
+  if (m.type === "Ingreso" || m.type === "Desembolso" || m.category === "Desembolso de préstamo") {
+    return false;
+  }
+  if (CUENTA_TIPOS_MOVIMIENTO.has(m.category) && m.cuentaId) {
+    return false;
+  }
+  return (
+    m.type === "Gasto" ||
+    m.type === "Pago de préstamo" ||
+    m.type === "Pago de tarjeta" ||
+    m.type === "Pago de membresía" ||
+    m.type === "Pago de servicio" ||
+    m.category === "Pago de préstamo" ||
+    m.category === "Pago de tarjeta"
+  );
+}
+
 function GastosPorMesChart({ movimientos, year, setYear }) {
   const [activeMonth, setActiveMonth] = useState(null);
   const [tooltipMonth, setTooltipMonth] = useState(null);
+  const [chartSize, setChartSize] = useState({ width: 640, height: 260 });
+  const chartContainerRef = useRef(null);
   const hoverTimerRef = useRef(null);
   useEffect(() => () => clearTimeout(hoverTimerRef.current), []);
   const anioActual = new Date().getFullYear();
@@ -249,11 +272,11 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
 
   const { series, maxVal } = useMemo(() => {
     const byCategory = {};
-    for (const m of movimientos) {
-      if (m.type !== "Gasto" || !m.date) continue;
-      const [y, mo] = m.date.split("-").map(Number);
-      if (y !== year || mo > currentMonth) continue;
-      const cat = m.category || "Otro";
+    for (const m of movimientos || []) {
+      if (!esMovimientoGastoInicio(m)) continue;
+      const [y, mo] = String(m.date).slice(0, 10).split("-").map(Number);
+      if (!y || !mo || y !== year || mo > currentMonth) continue;
+      const cat = m.category || (m.type !== "Gasto" ? m.type : "Otro");
       if (!byCategory[cat]) byCategory[cat] = Array(currentMonth).fill(0);
       byCategory[cat][mo - 1] += Number(m.amount) || 0;
     }
@@ -265,6 +288,30 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
     return { series: list, maxVal: max || 1 };
   }, [movimientos, year, currentMonth]);
 
+  useEffect(() => {
+    const el = chartContainerRef.current;
+    if (!el) return;
+    const actualizar = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setChartSize((prev) => {
+          const w = Math.max(Math.round(rect.width), 300);
+          const h = Math.max(Math.round(rect.height), 240);
+          if (Math.abs(prev.width - w) < 2 && Math.abs(prev.height - h) < 2) return prev;
+          return { width: w, height: h };
+        });
+      }
+    };
+    actualizar();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(actualizar);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", actualizar);
+    return () => window.removeEventListener("resize", actualizar);
+  }, [series.length]);
+
   if (series.length === 0) {
     return (
       <div style={{ textAlign: "center", padding: "2rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
@@ -273,14 +320,15 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
     );
   }
 
-  const width = 640;
-  const height = 260;
-  const padL = 50;
-  const padR = 16;
-  const padT = 16;
+  const maxLabelChars = Math.round(maxVal).toLocaleString("es").length;
+  const width = chartSize.width;
+  const height = chartSize.height;
+  const padL = Math.max(52, Math.ceil(maxLabelChars * 6.4 + 14));
+  const padR = 22;
+  const padT = 18;
   const padB = 30;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
+  const plotW = Math.max(width - padL - padR, 120);
+  const plotH = Math.max(height - padT - padB, 140);
 
   const xFor = (i) => padL + (i / Math.max(currentMonth - 1, 1)) * plotW;
   const yFor = (v) => padT + plotH - (v / maxVal) * plotH;
@@ -324,11 +372,32 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
 
 
   return (
-    <div className="despensa-chart-hover-area" onMouseLeave={limpiarTooltipMes}>
-      <div style={{ overflowX: "auto" }}>
+    <div
+      className="despensa-chart-hover-area"
+      onMouseLeave={limpiarTooltipMes}
+      style={{ display: "flex", flexDirection: "column", flex: 1, height: "100%", minHeight: 0, width: "100%" }}
+    >
+      <div
+        ref={chartContainerRef}
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 240,
+          width: "100%",
+          overflowX: chartSize.width <= 300 ? "auto" : "hidden",
+          overflowY: "hidden",
+        }}
+      >
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        style={{ width: "100%", minWidth: 300, display: "block" }}
+        style={{
+          position: chartSize.width <= 300 ? "static" : "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          minWidth: 300,
+          display: "block",
+        }}
       >
         {[0, 0.25, 0.5, 0.75, 1].map((f) => (
           <line
@@ -347,11 +416,11 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
             x={padL - 6}
             y={padT + plotH * (1 - f) + 3}
             textAnchor="end"
-            fontSize="9"
+            fontSize="10"
             fill="var(--ink-soft)"
             fontFamily="IBM Plex Mono, monospace"
           >
-            {Math.round(maxVal * f)}
+            {Math.round(maxVal * f).toLocaleString("es")}
           </text>
         ))}
         {Array.from({ length: currentMonth }).map((_, i) => (
@@ -456,7 +525,7 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
           </div>
         </div>
       )}
-      <div className="despensa-scroll-x" style={{ display: "flex", flexWrap: "nowrap", gap: "6px 14px", marginTop: 10, justifyContent: "flex-start", overflowX: "auto", overflowY: "hidden", paddingBottom: 7, whiteSpace: "nowrap" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 10, justifyContent: "flex-start", maxHeight: 68, overflowY: "auto", paddingBottom: 2 }}>
         {series.map((s, si) => (
           <span key={s.category} style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "var(--ink-soft)", flex: "0 0 auto" }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: LINE_COLORS[si % LINE_COLORS.length], flexShrink: 0 }} />
@@ -478,8 +547,8 @@ function GastosPorCategoriaMesActual({ movimientos, onNavigate }) {
   const { slices, total } = useMemo(() => {
     const byCategory = {};
     for (const m of movimientos || []) {
-      if (m.type !== "Gasto" || !(m.date || "").startsWith(prefix)) continue;
-      const cat = m.category || "Otro";
+      if (!esMovimientoGastoInicio(m) || !String(m.date || "").startsWith(prefix)) continue;
+      const cat = m.category || (m.type !== "Gasto" ? m.type : "Otro");
       byCategory[cat] = (byCategory[cat] || 0) + (Number(m.amount) || 0);
     }
     const list = Object.entries(byCategory)
@@ -4793,9 +4862,9 @@ export default function Inicio({
     const year = now.getFullYear();
     const currentMonth = now.getMonth() + 1;
     let total = 0;
-    for (const m of movimientos) {
-      if (m.type !== "Gasto" || !m.date) continue;
-      const [y] = m.date.split("-").map(Number);
+    for (const m of movimientos || []) {
+      if (!esMovimientoGastoInicio(m)) continue;
+      const [y] = String(m.date).slice(0, 10).split("-").map(Number);
       if (y !== year) continue;
       total += Number(m.amount) || 0;
     }
@@ -5026,14 +5095,14 @@ export default function Inicio({
 
   const gastoMesContent = (
     <div className="despensa-dashboard-card" style={{ padding: "1.35rem", minWidth: 0, height: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <TrendingUp size={16} style={{ color: "var(--ink-soft)" }} />
           <span className="despensa-tab-font" style={{ fontSize: 13.5, fontWeight: 600 }}>Gasto x Mes</span>
         </div>
         <SelectorAnio year={gastosPorMesYear} setYear={setGastosPorMesYear} anioActual={new Date().getFullYear()} />
       </div>
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         <GastosPorMesChart movimientos={movimientos} year={gastosPorMesYear} setYear={setGastosPorMesYear} />
       </div>
     </div>
@@ -5251,6 +5320,7 @@ export default function Inicio({
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fill, minmax(min(300px, 100%), 1fr))",
+                gridAutoFlow: "dense",
                 gap: 16,
                 alignItems: "stretch",
               }}

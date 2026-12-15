@@ -44,9 +44,16 @@ export function construirResumenFinanciero({
     const periodo = `${year}-${String(month).padStart(2, "0")}`;
     const resumen = historialPorPeriodo[periodo] ||= { gastos: 0, ingresos: 0, gastosPorCategoria: {}, ingresosPorCategoria: {} };
     const amount = Number(m.amount) || 0;
-    if (m.type === "Gasto") {
+    const esEgresoPago =
+      m.type === "Gasto" ||
+      m.type === "Pago de préstamo" ||
+      m.type === "Pago de tarjeta" ||
+      m.type === "Pago de membresía" ||
+      m.type === "Pago de servicio";
+    if (esEgresoPago) {
       resumen.gastos += amount;
-      resumen.gastosPorCategoria[m.category || "Sin categoría"] = (resumen.gastosPorCategoria[m.category || "Sin categoría"] || 0) + amount;
+      const cat = m.category || (m.type !== "Gasto" ? m.type : "Sin categoría");
+      resumen.gastosPorCategoria[cat] = (resumen.gastosPorCategoria[cat] || 0) + amount;
     } else if (m.type === "Ingreso") {
       resumen.ingresos += amount;
       resumen.ingresosPorCategoria[m.category || "Sin categoría"] = (resumen.ingresosPorCategoria[m.category || "Sin categoría"] || 0) + amount;
@@ -91,8 +98,15 @@ export function construirResumenFinanciero({
     if (!m.date) continue;
     const [y, mo] = m.date.split("-").map(Number);
     if (y !== yearActual || mo !== mesActual) continue;
-    if (m.type === "Gasto") {
-      gastosPorCategoria[m.category] = (gastosPorCategoria[m.category] || 0) + (Number(m.amount) || 0);
+    const esEgresoPago =
+      m.type === "Gasto" ||
+      m.type === "Pago de préstamo" ||
+      m.type === "Pago de tarjeta" ||
+      m.type === "Pago de membresía" ||
+      m.type === "Pago de servicio";
+    if (esEgresoPago) {
+      const cat = m.category || (m.type !== "Gasto" ? m.type : "Sin categoría");
+      gastosPorCategoria[cat] = (gastosPorCategoria[cat] || 0) + (Number(m.amount) || 0);
       totalGastadoMes += Number(m.amount) || 0;
     } else if (m.type === "Ingreso") {
       totalIngresoMes += Number(m.amount) || 0;
@@ -348,8 +362,15 @@ export function construirResumenFinanciero({
   });
   const gastosPorCategoriaQuincena = {};
   for (const m of movimientos || []) {
-    if (m.type !== "Gasto" || !m.date || m.date < rangoActual.fechaInicio || m.date > rangoActual.fechaFin) continue;
-    gastosPorCategoriaQuincena[m.category] = (gastosPorCategoriaQuincena[m.category] || 0) + (Number(m.amount) || 0);
+    const esEgresoPago =
+      m.type === "Gasto" ||
+      m.type === "Pago de préstamo" ||
+      m.type === "Pago de tarjeta" ||
+      m.type === "Pago de membresía" ||
+      m.type === "Pago de servicio";
+    if (!esEgresoPago || !m.date || m.date < rangoActual.fechaInicio || m.date > rangoActual.fechaFin) continue;
+    const cat = m.category || (m.type !== "Gasto" ? m.type : "Sin categoría");
+    gastosPorCategoriaQuincena[cat] = (gastosPorCategoriaQuincena[cat] || 0) + (Number(m.amount) || 0);
   }
   const prioridadesChecklist = (categoriasGasto || [])
     .filter((c) => c.clasificacion === "Fijo" || /^(combustible|gasolina)$/i.test(c.nombre?.trim() || ""))

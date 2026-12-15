@@ -176,7 +176,13 @@ export function calcularResumenQuincena({ year, month, quincena, presupuesto, ca
 
   let gastado = 0;
   for (const m of movimientos || []) {
-    if (m.type !== "Gasto") continue;
+    const esEgresoPago =
+      m.type === "Gasto" ||
+      m.type === "Pago de préstamo" ||
+      m.type === "Pago de tarjeta" ||
+      m.type === "Pago de membresía" ||
+      m.type === "Pago de servicio";
+    if (!esEgresoPago) continue;
     if (!m.date || m.date < fechaInicio || m.date > fechaFin) continue;
     gastado += Number(m.amount) || 0;
   }

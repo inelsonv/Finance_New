@@ -1006,7 +1006,7 @@ export default function ChecklistPagos({
       lanzarCoheteHaciaPuntos(undefined, undefined, { puntos: Math.round((Number(it.monto) || 0) * 0.05) });
 
       await addMovimiento({
-        type: "Pago de préstamo",
+        type: "Gasto",
         category: "Pago de préstamo",
         amount: it.monto,
         description: it.nombre,
@@ -1067,7 +1067,7 @@ export default function ChecklistPagos({
       lanzarCoheteHaciaPuntos(undefined, undefined, { puntos: Math.round((Number(it.monto) || 0) * 0.05) });
 
       await addMovimiento({
-        type: "Pago de tarjeta",
+        type: "Gasto",
         category: "Pago de tarjeta",
         amount: it.monto,
         description: it.nombre,
