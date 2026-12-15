@@ -1425,6 +1425,8 @@ export default function App() {
                 setConsultaEndeudamientoAsistente({
                   id: Date.now(),
                   enfoque: opts?.enfoque || "nivel",
+                  indicador: opts?.indicador || "endeudamiento",
+                  metaObjetivo: opts?.metaObjetivo || 30,
                 });
                 const esMovil = typeof window !== "undefined" && window.innerWidth <= 640;
                 if (esMovil || !asistenteFlotanteActivo) {

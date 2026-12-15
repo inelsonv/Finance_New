@@ -4933,15 +4933,44 @@ export default function Inicio({
                   {pct.toFixed(1)}%
                 </span>
               </div>
-              <span
-                className="despensa-tab-font"
-                style={{ fontSize: 12, fontWeight: 600, padding: "3px 10px", borderRadius: 20, background: clasificacion.bg, color: clasificacion.color }}
-              >
-                {clasificacion.label}
-              </span>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap" }}>
+                <span
+                  className="despensa-tab-font"
+                  style={{ fontSize: 12, fontWeight: 600, padding: "3px 10px", borderRadius: 20, background: clasificacion.bg, color: clasificacion.color }}
+                >
+                  {clasificacion.label}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--ink-soft)", fontWeight: 600 }}>
+                  Óptimo ≤ 30%
+                </span>
+              </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 20, paddingTop: 16, textAlign: "left" }}>
+            {onNavigate && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => onNavigate("asistente-endeudamiento", { enfoque: "optimizar", indicador: "endeudamiento", metaObjetivo: 30 })}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 11px",
+                    borderRadius: 9,
+                    border: "1px solid rgba(16, 185, 129, 0.35)",
+                    background: pct > 30 ? "var(--sage)" : "var(--paper)",
+                    color: pct > 30 ? "#fff" : "var(--sage)",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Sparkles size={12} /> {pct > 30 ? "Llevar al 30% con Gemini" : "Optimizar con Gemini"}
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 14, paddingTop: 14, textAlign: "left" }}>
               <MiniStat
                 icon={Briefcase}
                 label="Ingreso"
@@ -5025,8 +5054,31 @@ export default function Inicio({
             >
               {clasificacionFondo.label}
             </span>
+            {onNavigate && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => onNavigate("asistente-endeudamiento", { enfoque: "optimizar", indicador: "fondo", metaObjetivo: 3 })}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 11px",
+                    borderRadius: 9,
+                    border: "1px solid rgba(16, 185, 129, 0.35)",
+                    background: "var(--paper)",
+                    color: "var(--sage)",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Sparkles size={12} /> Optimizar con Gemini
+                </button>
+              </div>
+            )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 20, paddingTop: 16, textAlign: "left" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 14, paddingTop: 14, textAlign: "left" }}>
               <MiniStat icon={PiggyBank} label="En ahorro" value={formatMoney(ahorroTotal)} color="var(--sage)" compact />
               <MiniStat icon={Banknote} label="Gasto mensual" value={formatMoney(gastoMensualPromedio)} color="var(--stamp)" compact />
             </div>
@@ -5065,8 +5117,31 @@ export default function Inicio({
             >
               {clasificacionAhorro.label}
             </span>
+            {onNavigate && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => onNavigate("asistente-endeudamiento", { enfoque: "optimizar", indicador: "ahorro", metaObjetivo: 20 })}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 11px",
+                    borderRadius: 9,
+                    border: "1px solid rgba(16, 185, 129, 0.35)",
+                    background: "var(--paper)",
+                    color: "var(--sage)",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Sparkles size={12} /> Optimizar al 20% con Gemini
+                </button>
+              </div>
+            )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 20, paddingTop: 16, textAlign: "left" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 14, paddingTop: 14, textAlign: "left" }}>
               <MiniStat icon={PiggyBank} label="Remanente" value={formatMoney(ahorroPotencialMensual)} color={ahorroPotencialMensual >= 0 ? "var(--sage)" : "var(--stamp)"} compact />
               <MiniStat icon={Briefcase} label="Ingreso" value={formatMoney(ingresoMensual)} color="var(--sage)" compact />
               <MiniStat icon={TrendingUp} label="Meta (20%)" value={formatMoney(ingresoMensual * 0.2)} color="var(--ink-soft)" compact />

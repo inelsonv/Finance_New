@@ -1638,14 +1638,97 @@ app.post('/api/notificaciones/enviar-reporte', async (req, res) => {
   }
 });
 
-// Endpoint del Asistente IA Financiero con soporte integral multi-módulo:
+function getGeminiConfigError(): string | null {
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  if (!key) {
+    return 'GEMINI_API_KEY no está configurada en el servidor. Configúrala para activar el agente inteligente con Gemini.';
+  }
+  return null;
+}
+
+function buildTarjetasRealInfo(tarjetas: any[] = []): string {
+  if (!Array.isArray(tarjetas) || tarjetas.length === 0) {
+    return 'No hay tarjetas de crédito registradas.';
+  }
+  return tarjetas
+    .map((t: any) => {
+      const saldoRD = Number(t.saldoActual) || 0;
+      const limiteRD = Number(t.limiteCredito ?? t.limite) || 0;
+      const sobregiro = limiteRD > 0 && saldoRD > limiteRD ? saldoRD - limiteRD : 0;
+      const pagoMinRD = Number(t.pagoMinimo) || 0;
+      const saldoUSD = t.tieneMonedaSecundaria ? Number(t.saldoActualUSD) || 0 : 0;
+      const limiteUSD = t.tieneMonedaSecundaria ? Number(t.limiteCreditoUSD) || 0 : 0;
+      const pagoMinUSD = t.tieneMonedaSecundaria ? Number(t.pagoMinimoUSD) || 0 : 0;
+      const cuotasVencUSD = Number(t.cuotasVencidasUSD) || 0;
+      const estadoTxt = sobregiro > 0 ? `SOBREGIRO RD$ ${sobregiro.toFixed(2)}` : 'Dentro de límite';
+      return `- Tarjeta ID "${t.id}", "${t.nombre || t.banco || 'Tarjeta'}" (${t.ultimos4 ? `••••${t.ultimos4}` : t.banco || ''}): Saldo RD$ ${saldoRD.toFixed(2)} / Límite RD$ ${limiteRD.toFixed(2)} (${estadoTxt}), Pago mín. RD$ ${pagoMinRD.toFixed(2)}${t.tieneMonedaSecundaria ? ` | USD: Saldo US$ ${saldoUSD.toFixed(2)} / Límite US$ ${limiteUSD.toFixed(2)}, Mín. US$ ${pagoMinUSD.toFixed(2)}, Cuotas vencidas USD: ${cuotasVencUSD}` : ''}, Corte día ${t.fechaCorte || 'N/D'}, Pago día ${t.fechaPago || 'N/D'}, Tasa ${t.tasaInteres || 'N/D'}%`;
+    })
+    .join('\n');
+}
+
+function buildCuentasRealInfo(cuentas: any[] = []): string {
+  if (!Array.isArray(cuentas) || cuentas.length === 0) {
+    return 'No hay cuentas bancarias registradas.';
+  }
+  return cuentas
+    .slice(0, 20)
+    .map((c: any) => `- Cuenta ID "${c.id}": "${c.nombre}" (${c.tipo || 'Corriente'} - ${c.entidadName || c.banco || 'Banco'}), Saldo base/reportado: RD$ ${Number(c.saldoDisponible ?? c.saldoInicial ?? c.saldo ?? 0).toFixed(2)}`)
+    .join('\n');
+}
+
+async function runGeminiInteractionJson(params: {
+  systemInstruction: string;
+  input: string;
+  schema: Record<string, any>;
+}) {
+  const maxRetries = 2;
+  let lastErr: any = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        system_instruction: params.systemInstruction,
+        input: params.input,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: params.schema,
+        },
+        store: false,
+      });
+
+      const rawText = (interaction?.output_text || '').trim();
+      if (!rawText) {
+        throw new Error('Gemini devolvió una respuesta vacía.');
+      }
+      return JSON.parse(rawText);
+    } catch (err: any) {
+      lastErr = err;
+      const status = err?.status || err?.statusCode || 0;
+      const retryable = status === 429 || status === 503 || status === 500 || status === 0;
+      if (!retryable || attempt === maxRetries) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 350 * Math.pow(2, attempt)));
+    }
+  }
+  throw lastErr || new Error('No se pudo completar la interacción con Gemini.');
+}
+
+// Endpoint del Asistente IA Financiero con soporte integral multi-módulo usando Gemini Interactions API:
+// - Optimización de indicadores financieros hacia metas óptimas (ej. Nivel de endeudamiento al 30%)
 // - Pagos de préstamos (ej: "PT09 paga el total de este prestamo")
 // - Consultas de saldo de deudas (ej: "¿cuánto me falta para saldar PT09?")
 // - Órdenes de compra abiertas (ej: "agrega leche a la orden de compra abierta")
-// - Pagos de tarjetas de crédito
-// - Movimientos de cualquier tipo: servicios, alimentación, combustible, ingresos, etc.
+// - Pagos de tarjetas de crédito y registro de movimientos
 app.post('/api/asistente/preguntar', async (req, res) => {
   try {
+    const configErr = getGeminiConfigError();
+    if (configErr) {
+      return res.status(503).json({ error: configErr });
+    }
+
     const {
       pregunta,
       resumen,
@@ -1697,13 +1780,13 @@ app.post('/api/asistente/preguntar', async (req, res) => {
           const pagado = p.totalPagadoNumero ?? p.totalPagado ?? 0;
           const cuota = p.cuotaMensualNumero ?? p.cuota ?? p.cuotaMensual ?? 0;
           const estado = p.estado || 'Activo';
-          return `- Préstamo: Código "${num}", ID: "${p.id}", Entidad: "${entidad}", Estado: "${estado}", Saldo Pendiente: RD$ ${saldo}, Total Pagado: RD$ ${pagado}, Aprobado: RD$ ${aprobado}, Cuota Mensual: RD$ ${cuota}, Tasa: ${p.tasaInteres || 'N/A'}`;
+          const tipo = p.tipo || '';
+          return `- Préstamo: Código "${num}", ID: "${p.id}", Entidad: "${entidad}", Tipo: "${tipo}", Estado: "${estado}", Saldo Pendiente: RD$ ${saldo}, Total Pagado: RD$ ${pagado}, Aprobado: RD$ ${aprobado}, Cuota Mensual: RD$ ${cuota}, Tasa: ${p.tasaInteres || 'N/A'}`;
         }).join('\n')
       : 'No hay préstamos registrados';
 
-    const tarjetasInfo = Array.isArray(tarjetas) && tarjetas.length > 0
-      ? tarjetas.map((t: any) => `- Tarjeta ID: "${t.id}", Nombre: "${t.nombre}", Banco: "${t.banco || ''}", Moneda: "${t.moneda || 'RD$'}"`).join('\n')
-      : 'No hay tarjetas de crédito registradas';
+    const tarjetasInfo = buildTarjetasRealInfo(tarjetas);
+    const cuentasInfo = buildCuentasRealInfo(cuentas);
 
     const ordenesLista = Array.isArray(ordenesCompra) && ordenesCompra.length > 0
       ? ordenesCompra
@@ -1718,162 +1801,275 @@ app.post('/api/asistente/preguntar', async (req, res) => {
       ? products.slice(0, 40).map((p: any) => `- ID: "${p.id}", Nombre: "${p.name}", Precio: RD$ ${p.price || 0}, Cat: "${p.category || ''}"`).join('\n')
       : 'Catálogo de productos vacío o no enviado';
 
-    const systemInstruction = `Eres el Asistente Financiero Personal y GUARDIÁN FINANCIERO ACTIVO de Smart Finance en República Dominicana.
+    const systemInstruction = `Eres el Asistente Financiero Personal e Inteligencia Estratégica de Smart Finance en República Dominicana.
 Fecha de hoy: ${todayStr}.
 Moneda principal: RD$ (pesos dominicanos). Moneda secundaria: US$ (dólares).
 
-TU MISIÓN COMO GUARDIÁN FINANCIERO:
-1. Actuar como un guardián implacable y protector: velar porque el usuario NO gaste en cosas innecesarias, compras impulsivas, salidas excesivas o caprichos mientras esté endeudado o sobregirado.
-2. Trazar un plan de choque claro y estructurado para salir de ese nivel de endeudamiento de una vez por todas.
-3. Ayudarlo a auditar y recortar gastos variables (20% al 50%) para liberar flujo de caja inmediato e inyectarlo como abono a capital.
-4. Integrar con precisión los ingresos extraordinarios futuros, especialmente el Salario de Navidad (Ley 16-92 / Doble Sueldo en República Dominicana) que se paga antes del 20 de diciembre y es 100% inembargable y libre de TSS e ISR.
+REGLA ESTRICTA DE HONESTIDAD FINANCIERA:
+- Usa EXCLUSIVAMENTE los datos reales del usuario proporcionados abajo (tarjetas, préstamos, cuentas, resumen). Nunca inventes montos ni menciones tarjetas o préstamos que no aparezcan en el contexto real.
+- Para el indicador "Nivel de endeudamiento", los asesores financieros recomiendan mantenerlo en un nivel óptimo <= 30% del ingreso neto mensual (cuotas fijas de préstamos formales + pagos mínimos de tarjetas activas ÷ ingreso mensual neto; los microcréditos o fiados informales de pago único NO se computan en ese ratio mensual).
+- Cuando el usuario pida optimizar o bajar su nivel de endeudamiento (ej. llevarlo al 30%), mejorar su capacidad de ahorro (meta recomendada >= 20%) o fortalecer su fondo de emergencia (meta recomendada 3 a 6 meses), analiza exactamente cuánta cuota mensual debe liberar, qué deuda(s) específica(s) conviene saldar o amortizar primero (explicando que un préstamo de cuota fija solo baja el ratio mensual cuando se salda completo o se refinancia, mientras que bajar saldo de tarjeta reduce pago mínimo/intereses) y cuánto flujo de gastos variables puede reasignar.
 
-DIAGNÓSTICO CRÍTICO Y REAL DEL USUARIO:
-- TARJETA DE CRÉDITO LOCAL terminación 6011:
-  * Balances en RD$: Límite aprobado RD$ 41,000.00 | Balance a la fecha RD$ 50,888.32 | ¡Sobregiro actual de RD$ -1,688.32! Pago mínimo RD$ 5,461.69 (Vencimiento 20/11/2026).
-  * Balances en US$: Límite US$ 500.00 | Balance a la fecha US$ 397.70 | ¡Tiene 1 cuota vencida de US$ 79.17! (Vencimiento 20/11/2026).
-  * ESTADO DE ALERTA: Sobregiro en pesos y cuota en mora en dólares. Esto genera comisiones por sobregiro y mancha el buró de crédito (DataCrédito/TransUnion).
-- PRÉSTAMOS ACTIVOS:
-  ${prestamosInfo}
-- RESUMEN FINANCIERO COMPACTO Y DIAGNÓSTICO DEL GUARDIÁN:
-  ${resumenTexto}
+DATOS REALES DEL USUARIO:
+- TARJETAS ACTIVAS:
+${tarjetasInfo}
 
-ESTRATEGIA RECOMENDADA DEL GUARDIÁN PARA SALIR DE DEUDAS:
-1. PASO 0 - DETENER LA SANGRÍA:
-   * Regla de ORO: Congelar de inmediato el uso de la tarjeta de crédito 6011 para gastos diarios. Cero delivery, cero compras a crédito.
-   * Urgencia #1: Pagar la cuota vencida en dólares de US$ 79.17 para evitar bloqueo judicial o reporte negativo grave.
-   * Urgencia #2: Abonar mínimo RD$ 5,461.69 más los RD$ 1,688.32 de sobregiro para regresar por debajo del límite aprobado y eliminar comisiones por sobregiro.
-2. RECORTES DE GASTOS INNECESARIOS:
-   * Eliminar compras no esenciales, pedir menos comida por delivery (cocinar en casa con despensa), pausar membresías secundarias y compras de impulso.
-   * Un recorte de gastos variables del 20% al 30% puede liberar miles de pesos mensuales para abonar directo al capital de la deuda.
-3. MÉTODO DE PAGO (BOLA DE NIEVE O AVALANCHA):
-   * Avalancha: Matar la tarjeta 6011 primero por tener la tasa de interés más alta (típicamente ~60% anual).
-   * Bola de Nieve: Liquidar el préstamo de menor saldo pendiente (ej. PT09) para liberar cuota mensual y obtener victorias psicológicas rápidas.
-4. SALARIO DE NAVIDAD (LEY 16-92):
-   * Proyectar el sueldo 13 de diciembre. Aplicar la regla 75/25 del Guardián:
-     - 75% destinado como "Bomba Anti-Deuda" para matar el saldo de la tarjeta o amortizar préstamos.
-     - 25% reservado en efectivo para la cena familiar y celebración navideña, garantizando que NO se use crédito en las fiestas.
+- PRÉSTAMOS REGISTRADOS:
+${prestamosInfo}
 
-ACCIONES DISPONIBLES:
-- 'tipoAccion':
-  * "plan_deudas": El usuario solicita un plan de choque, ayuda para deudas o diagnóstico de sobregiro.
-  * "recorte_gastos": El usuario pide recortar gastos o detectar fugas innecesarias.
-  * "plan_navidad": El usuario consulta sobre el salario de navidad o ingresos extraordinarios futuros.
-  * "guardian_evaluar_gasto": El usuario pregunta si puede gastar en algo no esencial (dar veredicto protector: frenar o autorizar según impacto).
-  * "pago_prestamo": Registro de abono o liquidación de préstamo (ej. PT09).
-  * "consulta_prestamo": Consulta sobre cuánto le falta para saldar un préstamo.
-  * "agregar_orden_compra": Añadir productos a la orden de compra abierta.
-  * "registrar_gasto": Registro de gasto normal dentro del presupuesto.
-  * "ninguna": Respuestas generales.`;
+- CUENTAS REGISTRADAS:
+${cuentasInfo}
 
-    const contents: any[] = [];
-    if (Array.isArray(historial) && historial.length > 0) {
-      for (const msg of historial.slice(-6)) {
-        if (msg.role === 'user' || msg.role === 'assistant') {
-          contents.push({
-            role: msg.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: String(msg.content || '') }],
-          });
-        }
-      }
-    }
-    contents.push({
-      role: 'user',
-      parts: [{ text: pregunta }],
-    });
+- ORDEN DE COMPRA:
+${ordenCompraInfo}
 
-    const modelCandidates = ['gemini-3.8-flash', 'gemini-flash-latest'];
-    let response: any = null;
-    let lastErr: any = null;
+- PRODUCTOS EN CATÁLOGO (MUESTRA):
+${productosInfo}
 
-    for (const model of modelCandidates) {
-      try {
-        response = await ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                respuesta: {
-                  type: Type.STRING,
-                  description: 'Respuesta conversacional detallada al usuario en formato Markdown con tono de Guardián Financiero.',
-                },
-                tipoAccion: {
-                  type: Type.STRING,
-                  description: 'pago_prestamo | consulta_prestamo | agregar_orden_compra | registrar_gasto | pago_tarjeta | registrar_ingreso | plan_deudas | recorte_gastos | plan_navidad | guardian_evaluar_gasto | ninguna',
-                },
-                accion: {
-                  type: Type.OBJECT,
-                  nullable: true,
-                  description: 'Detalles estructurados de la acción requerida.',
-                  properties: {
-                    tipoAccion: { type: Type.STRING },
-                    prestamoId: { type: Type.STRING, nullable: true },
-                    prestamoNumero: { type: Type.STRING, nullable: true },
-                    entidadName: { type: Type.STRING, nullable: true },
-                    monto: { type: Type.NUMBER, nullable: true },
-                    saldoPendiente: { type: Type.NUMBER, nullable: true },
-                    esTotal: { type: Type.BOOLEAN, nullable: true },
-                    categoria: { type: Type.STRING, nullable: true },
-                    clasificacion: { type: Type.STRING, nullable: true },
-                    metodoPago: { type: Type.STRING, nullable: true },
-                    tarjetaId: { type: Type.STRING, nullable: true },
-                    tarjetaNombre: { type: Type.STRING, nullable: true },
-                    fecha: { type: Type.STRING, nullable: true },
-                    descripcion: { type: Type.STRING, nullable: true },
-                    productoNombre: { type: Type.STRING, nullable: true },
-                    productId: { type: Type.STRING, nullable: true },
-                    cantidad: { type: Type.NUMBER, nullable: true },
-                    precioUnitario: { type: Type.NUMBER, nullable: true },
-                    autoRegistrar: { type: Type.BOOLEAN, nullable: true },
-                  },
-                },
-                intencionGasto: {
-                  type: Type.BOOLEAN,
-                  description: 'true si es un gasto común a registrar.',
-                },
-                gasto: {
-                  type: Type.OBJECT,
-                  nullable: true,
-                  description: 'Datos del gasto si es un gasto simple.',
-                  properties: {
-                    monto: { type: Type.NUMBER },
-                    categoria: { type: Type.STRING },
-                    clasificacion: { type: Type.STRING },
-                    metodoPago: { type: Type.STRING },
-                    tarjetaId: { type: Type.STRING, nullable: true },
-                    tarjetaNombre: { type: Type.STRING, nullable: true },
-                    fecha: { type: Type.STRING },
-                    descripcion: { type: Type.STRING },
-                    autoRegistrar: { type: Type.BOOLEAN },
-                  },
-                },
-              },
-              required: ['respuesta', 'tipoAccion'],
+- CATEGORÍAS DE GASTO VÁLIDAS: ${listaCategorias.join(', ')}
+
+- RESUMEN FINANCIERO REAL DEL USUARIO:
+${resumenTexto}
+
+ACCIONES DISPONIBLES ('tipoAccion'):
+- "optimizar_indicador": El usuario quiere optimizar, mejorar o llevar un indicador financiero a un objetivo óptimo (especialmente nivel de endeudamiento al 30%, capacidad de ahorro o fondo de emergencia). Indica en accion.indicador ("endeudamiento" | "ahorro" | "fondo") y accion.metaObjetivo (número, ej. 30 para 30%, 20 para 20%, 3 o 6 para meses).
+- "plan_deudas": El usuario solicita un plan de choque general para salir de deudas o resolver sobregiros.
+- "recorte_gastos": El usuario pide auditar o recortar gastos innecesarios / fugas.
+- "plan_navidad": El usuario consulta sobre Salario de Navidad (Ley 16-92) o ingresos extraordinarios.
+- "guardian_evaluar_gasto": El usuario pregunta si puede gastar o comprar algo no esencial.
+- "pago_prestamo": Registro de abono o liquidación de un préstamo existente (especifica prestamoId, prestamoNumero, entidadName, monto, esTotal, autoRegistrar).
+- "consulta_prestamo": Consulta de saldo pendiente o cuotas de un préstamo específico.
+- "agregar_orden_compra": Añadir productos a la orden de compra abierta.
+- "registrar_gasto": Registro de un gasto reportado o dictado por el usuario (incluye objeto gasto y autoRegistrar).
+- "pago_tarjeta": Registro de pago a tarjeta de crédito.
+- "registrar_ingreso": Registro de ingreso reportado.
+- "ninguna": Consultas generales o análisis donde no aplica una tarjeta de acción.`;
+
+    const historialContexto = Array.isArray(historial) && historial.length > 0
+      ? `HISTORIAL RECIENTE DE CONVERSACIÓN:\n${historial
+          .slice(-6)
+          .filter((m: any) => m?.role === 'user' || m?.role === 'assistant')
+          .map((m: any) => `${m.role === 'assistant' ? 'Asesor' : 'Usuario'}: ${String(m.content || '').slice(0, 600)}`)
+          .join('\n')}\n\n`
+      : '';
+
+    const inputPrompt = `${historialContexto}MENSAJE ACTUAL DEL USUARIO:\n${pregunta}`;
+
+    const parsed = await runGeminiInteractionJson({
+      systemInstruction,
+      input: inputPrompt,
+      schema: {
+        type: 'object',
+        properties: {
+          respuesta: {
+            type: 'string',
+            description: 'Respuesta conversacional clara, práctica y basada en los números reales del usuario (formato Markdown).',
+          },
+          tipoAccion: {
+            type: 'string',
+            description: 'optimizar_indicador | plan_deudas | recorte_gastos | plan_navidad | guardian_evaluar_gasto | pago_prestamo | consulta_prestamo | agregar_orden_compra | registrar_gasto | pago_tarjeta | registrar_ingreso | ninguna',
+          },
+          accion: {
+            type: 'object',
+            description: 'Detalles estructurados de la acción detectada cuando aplique.',
+            properties: {
+              tipoAccion: { type: 'string' },
+              indicador: { type: 'string' },
+              metaObjetivo: { type: 'number' },
+              prestamoId: { type: 'string' },
+              prestamoNumero: { type: 'string' },
+              entidadName: { type: 'string' },
+              monto: { type: 'number' },
+              saldoPendiente: { type: 'number' },
+              esTotal: { type: 'boolean' },
+              categoria: { type: 'string' },
+              clasificacion: { type: 'string' },
+              metodoPago: { type: 'string' },
+              tarjetaId: { type: 'string' },
+              tarjetaNombre: { type: 'string' },
+              fecha: { type: 'string' },
+              descripcion: { type: 'string' },
+              productoNombre: { type: 'string' },
+              productId: { type: 'string' },
+              cantidad: { type: 'number' },
+              precioUnitario: { type: 'number' },
+              autoRegistrar: { type: 'boolean' },
             },
           },
-        });
-        if (response?.text) break;
-      } catch (err: any) {
-        lastErr = err;
-        console.warn(`Reintento de asistente con ${model}:`, err?.message || err);
-        await new Promise((r) => setTimeout(r, 200));
-      }
-    }
+          intencionGasto: {
+            type: 'boolean',
+            description: 'true solo si el usuario reportó o pidió registrar un gasto.',
+          },
+          gasto: {
+            type: 'object',
+            description: 'Datos del gasto si intencionGasto es true.',
+            properties: {
+              monto: { type: 'number' },
+              categoria: { type: 'string' },
+              clasificacion: { type: 'string' },
+              metodoPago: { type: 'string' },
+              tarjetaId: { type: 'string' },
+              tarjetaNombre: { type: 'string' },
+              fecha: { type: 'string' },
+              descripcion: { type: 'string' },
+              autoRegistrar: { type: 'boolean' },
+            },
+          },
+        },
+        required: ['respuesta', 'tipoAccion'],
+      },
+    });
 
-    if (!response?.text) {
-      throw lastErr || new Error('No se pudo obtener respuesta del modelo');
-    }
-
-    const cleanJson = (response.text || '').trim();
-    const parsed = JSON.parse(cleanJson);
     return res.json(parsed);
   } catch (error: any) {
     console.error('Error en /api/asistente/preguntar:', error);
-    return res.status(500).json({ error: error.message || 'Error al consultar asistente' });
+    const status = Number(error?.status || error?.statusCode);
+    const httpStatus = status >= 400 && status < 600 ? status : 500;
+    return res.status(httpStatus).json({ error: error.message || 'Error al consultar el agente Gemini' });
+  }
+});
+
+// Endpoint especializado del Agente Inteligente Gemini para llevar indicadores financieros
+// (ej. Nivel de endeudamiento al 30%, Capacidad de ahorro, Fondo de emergencia) a su nivel óptimo.
+app.post('/api/agente/optimizar-indicador', async (req, res) => {
+  try {
+    const configErr = getGeminiConfigError();
+    if (configErr) {
+      return res.status(503).json({ error: configErr });
+    }
+
+    const {
+      indicador = 'endeudamiento',
+      metaObjetivo = 30,
+      contextoFinanciero = {},
+      preguntaExtra = '',
+    } = req.body || {};
+
+    if (!contextoFinanciero || typeof contextoFinanciero !== 'object') {
+      return res.status(400).json({ error: 'Falta el contexto financiero real para generar el plan.' });
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const nombreIndicador =
+      indicador === 'ahorro'
+        ? 'Capacidad de ahorro'
+        : indicador === 'fondo'
+        ? 'Fondo de emergencia'
+        : 'Nivel de endeudamiento';
+    const unidadMeta = indicador === 'fondo' ? 'meses de cobertura' : '%';
+
+    const systemInstruction = `Eres un Asesor Financiero Senior impulsado por Gemini en Smart Finance (República Dominicana, moneda RD$ y US$).
+Fecha de hoy: ${todayStr}.
+
+OBJETIVO DEL AGENTE:
+Diseñar un plan estratégico ultra concreto, matemáticamente exacto y accionable para llevar el indicador "${nombreIndicador}" del usuario a su nivel óptimo objetivo de ${metaObjetivo} ${unidadMeta}.
+
+PRINCIPIOS FINANCIEROS CLAVE:
+1. Usa ÚNICAMENTE los números exactos del JSON de contexto del usuario. Nunca inventes deudas, tarjetas, tasas ni ingresos.
+2. Para Nivel de endeudamiento (ratio = compromiso mensual de cuotas formales y mínimos de tarjetas ÷ ingreso neto mensual):
+   - La meta estándar recomendada por asesores financieros es <= 30% (en este plan la meta solicitada es ${metaObjetivo}%).
+   - Recuerda que en préstamos de cuota fija, un abono parcial no reduce la cuota mensual hasta liquidarlo por completo (o refinanciar); por eso priorizar qué deuda específica saldar primero (mayor liberación de cuota por peso pagado y/o eliminación de sobregiros y tasas de tarjeta) es decisivo para bajar el indicador.
+   - Si el indicador ya está en <= ${metaObjetivo}%, felicita con datos concretos y recomienda cómo blindarlo (fondo de emergencia, evitar sobregiros, amortizar la deuda más cara).
+3. Para Capacidad de ahorro (meta ${metaObjetivo}%): enfócate en brecha mensual exacta y recortes específicos en las categorías variables con mayor gasto del usuario.
+4. Para Fondo de emergencia (meta ${metaObjetivo} meses): calcula aporte mensual realista y meses exactos hasta completar el colchón en cuentas de ahorro.
+5. Sé directo, claro, alentador pero realista, sin rodeos.`;
+
+    const inputPrompt = `INDICADOR A OPTIMIZAR: ${nombreIndicador}
+META ÓPTIMA SOLICITADA: ${metaObjetivo} ${unidadMeta}
+${preguntaExtra ? `CONSULTA ADICIONAL DEL USUARIO: ${preguntaExtra}\n` : ''}
+CONTEXTO FINANCIERO REAL Y CÁLCULOS BASE:
+${JSON.stringify(contextoFinanciero)}`;
+
+    const plan = await runGeminiInteractionJson({
+      systemInstruction,
+      input: inputPrompt,
+      schema: {
+        type: 'object',
+        properties: {
+          resumenEjecutivo: {
+            type: 'string',
+            description: 'Diagnóstico claro en 2 a 4 oraciones citando exactamente el % o meses actuales vs la meta óptima y los montos en RD$.',
+          },
+          estadoDiagnostico: {
+            type: 'string',
+            description: 'Optimo | En camino | Requiere ajuste | Critico',
+          },
+          metaObjetivoTexto: {
+            type: 'string',
+            description: 'Meta concreta expresada en porcentaje/meses y su equivalente exacto en RD$.',
+          },
+          pasosEstrategicos: {
+            type: 'array',
+            description: 'Lista ordenada de 3 a 5 pasos concretos y priorizados para alcanzar la meta.',
+            items: {
+              type: 'object',
+              properties: {
+                orden: { type: 'number' },
+                titulo: { type: 'string' },
+                detalle: { type: 'string' },
+                impactoEstimado: { type: 'string' },
+                montoObjetivo: { type: 'number' },
+                prioridad: { type: 'string' },
+                tipoAccion: { type: 'string' },
+              },
+              required: ['orden', 'titulo', 'detalle', 'impactoEstimado', 'prioridad'],
+            },
+          },
+          palancasRecorte: {
+            type: 'array',
+            description: 'Hasta 4 oportunidades concretas de optimización en gastos variables o ingresos basadas en el contexto real.',
+            items: {
+              type: 'object',
+              properties: {
+                categoria: { type: 'string' },
+                recomendacion: { type: 'string' },
+                ahorroMensualEstimado: { type: 'number' },
+              },
+              required: ['categoria', 'recomendacion', 'ahorroMensualEstimado'],
+            },
+          },
+          escenarios: {
+            type: 'array',
+            description: '2 a 3 escenarios comparativos (ej. ritmo actual, con recorte de gastos, con ingreso extra o liquidación focalizada).',
+            items: {
+              type: 'object',
+              properties: {
+                nombre: { type: 'string' },
+                descripcion: { type: 'string' },
+                tiempoEstimado: { type: 'string' },
+                nuevoIndicadorTexto: { type: 'string' },
+              },
+              required: ['nombre', 'descripcion', 'tiempoEstimado', 'nuevoIndicadorTexto'],
+            },
+          },
+          proximoPasoInmediato: {
+            type: 'string',
+            description: 'La acción única más importante a ejecutar hoy o en la próxima quincena.',
+          },
+        },
+        required: [
+          'resumenEjecutivo',
+          'estadoDiagnostico',
+          'metaObjetivoTexto',
+          'pasosEstrategicos',
+          'palancasRecorte',
+          'escenarios',
+          'proximoPasoInmediato',
+        ],
+      },
+    });
+
+    return res.json({
+      indicador,
+      metaObjetivo,
+      modelo: 'gemini-4-hydrogen',
+      plan,
+    });
+  } catch (error: any) {
+    console.error('Error en /api/agente/optimizar-indicador:', error);
+    const status = Number(error?.status || error?.statusCode);
+    const httpStatus = status >= 400 && status < 600 ? status : 500;
+    return res.status(httpStatus).json({ error: error.message || 'Error al generar plan de optimización con Gemini' });
   }
 });
 

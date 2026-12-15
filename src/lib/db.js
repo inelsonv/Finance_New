@@ -252,8 +252,8 @@ export async function buscarYExtraerProducto(nombreProducto) {
 // actual y el historial corto para dar contexto de seguimiento. Detecta y extrae
 // gastos a registrar (por ejemplo combustible / gasolina) de forma estructurada.
 export async function preguntarAsistente(pregunta, resumen, historial, opciones = {}) {
-  // 1. Intenta vía endpoint local / servidor (Gemini 3.8 Flash con respuesta estructurada de gastos)
   let errorServidor = null;
+  let statusServidor = 0;
   try {
     const resServer = await fetch("/api/asistente/preguntar", {
       method: "POST",
@@ -270,6 +270,7 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
         products: opciones.products || [],
       }),
     });
+    statusServidor = resServer.status;
     if (resServer.ok) {
       const data = await resServer.json();
       return data;
@@ -281,7 +282,13 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
     errorServidor = err?.message || String(err);
   }
 
-  // 2. Fallback a la Cloud Function de Firebase
+  // Si el backend local respondió explícitamente con error de Gemini/configuración (ej. 503/4xx/500),
+  // no enmascararlo con respuestas simuladas. Solo intentar Cloud Function si la ruta /api no existe (404).
+  if (statusServidor && statusServidor !== 404) {
+    throw new Error(errorServidor || `Error del asistente (${statusServidor})`);
+  }
+
+  // Fallback a Cloud Function solo cuando /api no está disponible (ej. hosting estático)
   try {
     const fn = httpsCallable(functions, "preguntarAsistente");
     const res = await fn({ pregunta, resumen, historial });
@@ -294,6 +301,31 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
         : "No se pudo obtener respuesta del asistente financiero."
     );
   }
+}
+
+// Consulta al agente inteligente Gemini para diseñar un plan estratégico que lleve
+// un indicador financiero (ej. nivel de endeudamiento al 30%) a su meta óptima.
+export async function optimizarIndicadorConGemini({
+  indicador = "endeudamiento",
+  metaObjetivo = 30,
+  contextoFinanciero = {},
+  preguntaExtra = "",
+} = {}) {
+  const res = await fetch("/api/agente/optimizar-indicador", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      indicador,
+      metaObjetivo,
+      contextoFinanciero,
+      preguntaExtra,
+    }),
+  });
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(payload?.error || `Error del agente Gemini (${res.status})`);
+  }
+  return payload;
 }
 
 // Lee una factura de supermercado mediante IA (Gemini / Anthropic / Cloud Functions).

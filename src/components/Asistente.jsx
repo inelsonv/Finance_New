@@ -26,16 +26,20 @@ import {
   Mic,
   MicOff,
   Shield,
+  ShieldAlert,
   Scissors,
   Gift,
   TrendingDown,
   Sparkles,
   AlertTriangle,
+  Target,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   crearAsistenteChat,
   guardarAsistenteChat,
   preguntarAsistente,
+  optimizarIndicadorConGemini,
   watchAsistenteChat,
   watchAsistenteChats,
   watchPresupuestosHistoricos,
@@ -53,8 +57,10 @@ import AgenteAvatar from "./AgenteAvatar.jsx";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
+import { construirContextoOptimizacion, simularEscenarioEndeudamiento } from "../lib/optimizacionIndicadores";
 
 const SUGERENCIAS = [
+  "🎯 Lleva mi nivel de endeudamiento al 30% óptimo con Gemini",
   "🚨 ¿Cuál es mi plan de choque para salir de deudas y sobregiro?",
   "✂️ Ayúdame a recortar gastos innecesarios este mes",
   "🎄 ¿Cómo uso mi Salario de Navidad para liquidar deudas?",
@@ -63,7 +69,6 @@ const SUGERENCIAS = [
   "📊 ¿Cuánto me falta para saldar mi préstamo PT09?",
   "🛒 Agrega leche a la orden de compra abierta",
   "⛽ Registra 2,000 en gasolina",
-  "💡 Registra pago de luz de 2,500 en servicios",
   "📷 ¿Cómo escaneo una factura para registrar gastos y catálogo?",
 ];
 
@@ -1411,10 +1416,13 @@ function TarjetaOrdenCompraChat({
   );
 }
 
-function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, onNavigate, onClose }) {
+function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, onOptimizarIndicador, onNavigate, onClose }) {
   const [colapsado, setColapsado] = useState(() => (typeof window !== "undefined" ? window.innerWidth <= 640 : false));
 
-  const tarjetasAlerta = (tarjetas || []).filter((t) => {
+  const tarjetasActivasCredito = (tarjetas || []).filter(
+    (t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") === "Crédito"
+  );
+  const tarjetasAlerta = tarjetasActivasCredito.filter((t) => {
     const sRD = Number(t.saldoActual) || 0;
     const lRD = Number(t.limiteCredito ?? t.limite) || 0;
     const sUSD = Number(t.saldoActualUSD) || 0;
@@ -1423,7 +1431,7 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
   });
 
   const haySobregiro = tarjetasAlerta.length > 0;
-  const tarjeta6011 = (tarjetas || []).find((t) => (t.ultimos4 || "").includes("6011") || (t.nombre || "").includes("6011")) || tarjetasAlerta[0];
+  const tarjetaDestacada = tarjetasAlerta[0] || tarjetasActivasCredito[0] || null;
 
   return (
     <div
@@ -1446,8 +1454,8 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <AgenteAvatar tarjetas={tarjetas} prestamos={prestamos} size={34} showBadge={false} />
           <div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6 }}>
-              <span>Guardián Financiero Activo</span>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span>Guardián Financiero Gemini</span>
               <span
                 style={{
                   fontSize: 10,
@@ -1458,13 +1466,13 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
                   color: "#fff",
                 }}
               >
-                {haySobregiro ? "🚨 SOBREGIRO DETECTADO" : "🛡️ PROTECCIÓN ACTIVA"}
+                {haySobregiro ? "🚨 SOBREGIRO DETECTADO" : "✨ AGENTE IA ACTIVO"}
               </span>
             </div>
             <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
               {haySobregiro
-                ? "Sobregiro en tarjeta detectado. Modo choque anti-deuda encendido."
-                : "Vigilando gastos innecesarios y guiando tu libertad financiera."}
+                ? "Sobregiro en tarjeta detectado. Optimiza tu endeudamiento y flujo mensual."
+                : "Analizando tus indicadores reales para optimizar tu salud financiera."}
             </div>
           </div>
         </div>
@@ -1488,11 +1496,11 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
 
       {!colapsado && (
         <>
-          {tarjeta6011 && (
+          {tarjetaDestacada && (
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "1fr 1fr",
+                gridTemplateColumns: tarjetaDestacada.tieneMonedaSecundaria ? "1fr 1fr" : "1fr",
                 gap: 6,
                 padding: "8px 10px",
                 borderRadius: 10,
@@ -1502,49 +1510,76 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
               }}
             >
               <div>
-                <span style={{ color: "var(--ink-soft)", display: "block", fontSize: 10.5 }}>Tarjeta Local 6011 (RD$)</span>
-                <strong style={{ color: Number(tarjeta6011.saldoActual) > Number(tarjeta6011.limiteCredito) ? "#dc2626" : "var(--ink)", fontFamily: "monospace", fontSize: 12 }}>
-                  RD$ {(Number(tarjeta6011.saldoActual) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}
+                <span style={{ color: "var(--ink-soft)", display: "block", fontSize: 10.5 }}>
+                  {tarjetaDestacada.nombre || "Tarjeta"} {tarjetaDestacada.ultimos4 ? `••••${tarjetaDestacada.ultimos4}` : ""} (RD$)
+                </span>
+                <strong style={{ color: Number(tarjetaDestacada.saldoActual) > Number(tarjetaDestacada.limiteCredito ?? tarjetaDestacada.limite) && Number(tarjetaDestacada.limiteCredito ?? tarjetaDestacada.limite) > 0 ? "#dc2626" : "var(--ink)", fontFamily: "monospace", fontSize: 12 }}>
+                  RD$ {(Number(tarjetaDestacada.saldoActual) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}
                 </strong>
                 {(() => {
-                  const lim = Number(tarjeta6011.limiteCredito) || 0;
-                  const sal = Number(tarjeta6011.saldoActual) || 0;
+                  const lim = Number(tarjetaDestacada.limiteCredito ?? tarjetaDestacada.limite) || 0;
+                  const sal = Number(tarjetaDestacada.saldoActual) || 0;
                   const sob = lim > 0 && sal > lim ? sal - lim : 0;
                   return (
                     <div style={{ fontSize: 10, color: sob > 0 ? "#dc2626" : "var(--sage)", fontWeight: 700 }}>
                       {sob > 0
                         ? `Límite RD$ ${lim.toLocaleString("es")} (Sobregiro: -RD$ ${sob.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
-                        : `Límite RD$ ${lim.toLocaleString("es")} (Al día)`}
+                        : lim > 0
+                        ? `Límite RD$ ${lim.toLocaleString("es")} · Mín: RD$ ${(Number(tarjetaDestacada.pagoMinimo) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}`
+                        : `Mín: RD$ ${(Number(tarjetaDestacada.pagoMinimo) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}`}
                     </div>
                   );
                 })()}
               </div>
-              <div style={{ textAlign: "right" }}>
-                <span style={{ color: "var(--ink-soft)", display: "block", fontSize: 10.5 }}>Balance USD (6011)</span>
-                <strong style={{ color: Number(tarjeta6011.cuotasVencidasUSD) > 0 ? "#dc2626" : "var(--ink)", fontFamily: "monospace", fontSize: 12 }}>
-                  US$ {(Number(tarjeta6011.saldoActualUSD) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}
-                </strong>
-                <div style={{ fontSize: 10, color: Number(tarjeta6011.cuotasVencidasUSD) > 0 ? "#dc2626" : "var(--sage)", fontWeight: 700 }}>
-                  {Number(tarjeta6011.cuotasVencidasUSD) > 0
-                    ? `${Number(tarjeta6011.cuotasVencidasUSD)} cuota vencida: US$ ${(Number(tarjeta6011.pagoMinimoUSD) || 0).toFixed(2)}`
-                    : `Al día (${Number(tarjeta6011.cuotasVencidasUSD || 0)} vencidas) · Mín: US$ ${(Number(tarjeta6011.pagoMinimoUSD) || 0).toFixed(2)}`}
+              {tarjetaDestacada.tieneMonedaSecundaria && (
+                <div style={{ textAlign: "right" }}>
+                  <span style={{ color: "var(--ink-soft)", display: "block", fontSize: 10.5 }}>Balance USD</span>
+                  <strong style={{ color: Number(tarjetaDestacada.cuotasVencidasUSD) > 0 ? "#dc2626" : "var(--ink)", fontFamily: "monospace", fontSize: 12 }}>
+                    US$ {(Number(tarjetaDestacada.saldoActualUSD) || 0).toLocaleString("es", { minimumFractionDigits: 2 })}
+                  </strong>
+                  <div style={{ fontSize: 10, color: Number(tarjetaDestacada.cuotasVencidasUSD) > 0 ? "#dc2626" : "var(--sage)", fontWeight: 700 }}>
+                    {Number(tarjetaDestacada.cuotasVencidasUSD) > 0
+                      ? `${Number(tarjetaDestacada.cuotasVencidasUSD)} cuota vencida: US$ ${(Number(tarjetaDestacada.pagoMinimoUSD) || 0).toFixed(2)}`
+                      : `Al día · Mín: US$ ${(Number(tarjetaDestacada.pagoMinimoUSD) || 0).toFixed(2)}`}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap", paddingTop: 2 }}>
+            {onOptimizarIndicador && (
+              <button
+                type="button"
+                onClick={() => onOptimizarIndicador("endeudamiento", 30)}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: "5px 9px",
+                  borderRadius: 7,
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <Target size={12} /> Optimizar al 30% (Gemini)
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onPreguntar?.("¿Cuál es mi plan de choque para salir de deudas y sobregiro?")}
+              onClick={() => onPreguntar?.("¿Cuál es mi plan de choque para salir de deudas y optimizar mi nivel de endeudamiento?")}
               style={{
                 fontSize: 11,
                 fontWeight: 700,
                 padding: "5px 9px",
                 borderRadius: 7,
-                background: "#dc2626",
-                color: "#fff",
-                border: "none",
+                background: haySobregiro ? "#dc2626" : "var(--card)",
+                color: haySobregiro ? "#fff" : "var(--ink)",
+                border: haySobregiro ? "none" : "1px solid var(--line)",
                 cursor: "pointer",
                 display: "flex",
                 alignItems: "center",
@@ -1641,8 +1676,25 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
   );
 }
 
-function TarjetaPlanDeudasChat({ tarjetas = [], prestamos = [], onNavigate, onClose, onEnviarMensaje }) {
-  const tarjeta6011 = (tarjetas || []).find((t) => (t.ultimos4 || "").includes("6011") || (t.nombre || "").includes("6011"));
+function TarjetaPlanDeudasChat({ tarjetas = [], onNavigate, onClose, onEnviarMensaje, onOptimizarIndicador }) {
+  const tarjetasActivas = (tarjetas || []).filter(
+    (t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") === "Crédito"
+  );
+  const tarjetaPrincipal =
+    tarjetasActivas.find((t) => {
+      const sRD = Number(t.saldoActual) || 0;
+      const lRD = Number(t.limiteCredito ?? t.limite) || 0;
+      return (lRD > 0 && sRD > lRD) || Number(t.cuotasVencidasUSD) > 0;
+    }) || tarjetasActivas[0] || null;
+
+  const saldoRD = Number(tarjetaPrincipal?.saldoActual) || 0;
+  const limiteRD = Number(tarjetaPrincipal?.limiteCredito ?? tarjetaPrincipal?.limite) || 0;
+  const sobregiroRD = limiteRD > 0 && saldoRD > limiteRD ? saldoRD - limiteRD : 0;
+  const pagoMinRD = Number(tarjetaPrincipal?.pagoMinimo) || 0;
+  const saldoUSD = Number(tarjetaPrincipal?.saldoActualUSD) || 0;
+  const limiteUSD = Number(tarjetaPrincipal?.limiteCreditoUSD) || 0;
+  const pagoMinUSD = Number(tarjetaPrincipal?.pagoMinimoUSD) || 0;
+  const cuotasVencUSD = Number(tarjetaPrincipal?.cuotasVencidasUSD) || 0;
 
   return (
     <div
@@ -1662,71 +1714,81 @@ function TarjetaPlanDeudasChat({ tarjetas = [], prestamos = [], onNavigate, onCl
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(239, 68, 68, 0.2)", paddingBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, color: "#dc2626", fontWeight: 800, fontSize: 13.5 }}>
           <ShieldAlert size={18} />
-          <span>Plan de Choque Anti-Deuda del Guardián</span>
+          <span>Plan de Choque Anti-Deuda</span>
         </div>
         <span style={{ fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: "rgba(239, 68, 68, 0.15)", color: "#dc2626" }}>
-          🚨 Nivel Crítico
+          {sobregiroRD > 0 || cuotasVencUSD > 0 ? "🚨 Prioridad Alta" : "🛡️ Control Activo"}
         </span>
       </div>
 
-      {/* Tarjeta 6011 Detalle */}
-      <div style={{ background: "var(--card)", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--line-soft)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 700, fontSize: 12 }}>
-          <span style={{ color: "var(--ink)" }}>Tarjeta Local ************6011</span>
-          <span style={{ color: "#dc2626", fontFamily: "monospace" }}>Corte: {tarjeta6011?.fechaCorte ?? 25}/12 | Pago: {tarjeta6011?.fechaPago ?? 20}/12</span>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 11.5 }}>
-          <div style={{ background: "rgba(239, 68, 68, 0.05)", padding: "6px 8px", borderRadius: 7 }}>
-            <span style={{ color: "var(--ink-soft)", display: "block" }}>Pesos Dominicanos</span>
-            <strong style={{ color: "#dc2626", fontSize: 12.5 }}>
-              RD$ {(Number(tarjeta6011?.saldoActual ?? 48436.90)).toLocaleString("es", { minimumFractionDigits: 2 })}
-            </strong>
-            <div style={{ fontSize: 10.5, color: "#dc2626" }}>
-              Límite RD$ {(Number(tarjeta6011?.limiteCredito ?? 41000)).toLocaleString("es")} · Disp. c/sobregiro RD$ {(Number(tarjeta6011?.disponibleConSobregiro ?? 763.10)).toLocaleString("es", { minimumFractionDigits: 2 })}
-            </div>
-            <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
-              Pago Mínimo: RD$ {(Number(tarjeta6011?.pagoMinimo ?? 4272.13)).toLocaleString("es", { minimumFractionDigits: 2 })}
-            </div>
+      {tarjetaPrincipal ? (
+        <div style={{ background: "var(--card)", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--line-soft)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontWeight: 700, fontSize: 12, flexWrap: "wrap", gap: 4 }}>
+            <span style={{ color: "var(--ink)" }}>
+              {tarjetaPrincipal.nombre || tarjetaPrincipal.banco || "Tarjeta"} {tarjetaPrincipal.ultimos4 ? `••••${tarjetaPrincipal.ultimos4}` : ""}
+            </span>
+            <span style={{ color: "#dc2626", fontFamily: "monospace" }}>
+              Corte: día {tarjetaPrincipal.fechaCorte ?? "N/D"} | Pago: día {tarjetaPrincipal.fechaPago ?? "N/D"}
+            </span>
           </div>
-          <div style={{ background: "rgba(16, 185, 129, 0.06)", padding: "6px 8px", borderRadius: 7 }}>
-            <span style={{ color: "var(--ink-soft)", display: "block" }}>Dólares Americanos</span>
-            <strong style={{ color: "var(--ink)", fontSize: 12.5 }}>
-              US$ {(Number(tarjeta6011?.saldoActualUSD ?? 336.49)).toLocaleString("es", { minimumFractionDigits: 2 })}
-            </strong>
-            <div style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 700 }}>
-              NORM · Al día ({Number(tarjeta6011?.cuotasVencidasUSD ?? 0)} cuotas vencidas)
+          <div style={{ display: "grid", gridTemplateColumns: tarjetaPrincipal.tieneMonedaSecundaria ? "1fr 1fr" : "1fr", gap: 8, fontSize: 11.5 }}>
+            <div style={{ background: "rgba(239, 68, 68, 0.05)", padding: "6px 8px", borderRadius: 7 }}>
+              <span style={{ color: "var(--ink-soft)", display: "block" }}>Pesos Dominicanos</span>
+              <strong style={{ color: sobregiroRD > 0 ? "#dc2626" : "var(--ink)", fontSize: 12.5 }}>
+                RD$ {saldoRD.toLocaleString("es", { minimumFractionDigits: 2 })}
+              </strong>
+              <div style={{ fontSize: 10.5, color: sobregiroRD > 0 ? "#dc2626" : "var(--ink-soft)" }}>
+                {limiteRD > 0 ? `Límite RD$ ${limiteRD.toLocaleString("es")}` : "Sin límite definido"}
+                {sobregiroRD > 0 ? ` · Sobregiro RD$ ${sobregiroRD.toLocaleString("es", { minimumFractionDigits: 2 })}` : ""}
+              </div>
+              <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
+                Pago Mínimo: RD$ {pagoMinRD.toLocaleString("es", { minimumFractionDigits: 2 })}
+              </div>
             </div>
-            <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
-              Pago Mínimo: US$ {(Number(tarjeta6011?.pagoMinimoUSD ?? 25.22)).toFixed(2)} (Límite: US$ {(Number(tarjeta6011?.limiteCreditoUSD ?? 500)).toLocaleString("es")})
-            </div>
+            {tarjetaPrincipal.tieneMonedaSecundaria && (
+              <div style={{ background: "rgba(16, 185, 129, 0.06)", padding: "6px 8px", borderRadius: 7 }}>
+                <span style={{ color: "var(--ink-soft)", display: "block" }}>Dólares Americanos</span>
+                <strong style={{ color: cuotasVencUSD > 0 ? "#dc2626" : "var(--ink)", fontSize: 12.5 }}>
+                  US$ {saldoUSD.toLocaleString("es", { minimumFractionDigits: 2 })}
+                </strong>
+                <div style={{ fontSize: 10.5, color: cuotasVencUSD > 0 ? "#dc2626" : "var(--sage)", fontWeight: 700 }}>
+                  {cuotasVencUSD > 0 ? `${cuotasVencUSD} cuota(s) vencida(s)` : "Al día (0 vencidas)"}
+                </div>
+                <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
+                  Pago Mínimo: US$ {pagoMinUSD.toFixed(2)}{limiteUSD > 0 ? ` (Límite: US$ ${limiteUSD.toLocaleString("es")})` : ""}
+                </div>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      ) : (
+        <div style={{ fontSize: 12, color: "var(--ink-soft)", background: "var(--card)", padding: "8px 10px", borderRadius: 9 }}>
+          No tienes tarjetas de crédito activas con deuda registrada; enfoca el plan en tus préstamos vigentes.
+        </div>
+      )}
 
-      {/* Pasos del Guardián */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-          <div style={{ minWidth: 20, height: 20, borderRadius: "50%", background: "#dc2626", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 800 }}>1</div>
-          <div style={{ color: "var(--ink)" }}>
-            <strong>Urgencia Inmediata:</strong> Bajar el balance en pesos (<strong>RD$ {(Number(tarjeta6011?.saldoActual ?? 48436.90)).toLocaleString("es", { minimumFractionDigits: 2 })}</strong>, sobre límite de RD$ {(Number(tarjeta6011?.limiteCredito ?? 41000)).toLocaleString("es")}) y amortizar el balance en USD (<strong>US$ {(Number(tarjeta6011?.saldoActualUSD ?? 336.49)).toFixed(2)}</strong>) para frenar intereses.
-          </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-          <div style={{ minWidth: 20, height: 20, borderRadius: "50%", background: "#f59e0b", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 800 }}>2</div>
-          <div style={{ color: "var(--ink)" }}>
-            <strong>Congelar Tarjetas:</strong> No realizar consumos nuevos con la tarjeta de crédito. Usar solo efectivo o débito estrictamente dentro de presupuesto.
-          </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-          <div style={{ minWidth: 20, height: 20, borderRadius: "50%", background: "#10b981", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 800 }}>3</div>
-          <div style={{ color: "var(--ink)" }}>
-            <strong>Método Avalancha:</strong> Tras cubrir mínimos de tus préstamos, inyectar cada recorte a la Tarjeta 6011 (tasa del ~60% anual) para parar la sangría financiera.
-          </div>
-        </div>
-      </div>
-
-      {/* Botones de acción rápida */}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderTop: "1px solid rgba(239, 68, 68, 0.2)", paddingTop: 8 }}>
+        {onOptimizarIndicador && (
+          <button
+            type="button"
+            onClick={() => onOptimizarIndicador("endeudamiento", 30)}
+            style={{
+              padding: "6px 11px",
+              borderRadius: 8,
+              background: "var(--sage)",
+              color: "#fff",
+              border: "none",
+              fontSize: 11.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+            }}
+          >
+            <Target size={12} /> Llevar Endeudamiento al 30%
+          </button>
+        )}
         {onNavigate && (
           <button
             type="button"
@@ -2020,67 +2082,723 @@ function TarjetaDetalleEndeudamientoChat({ data, onNavigate, onClose }) {
         </div>
       )}
 
-      {onNavigate && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
+        {data.onOptimizar && (
           <button
             type="button"
-            onClick={() => {
-              onNavigate("prestamos", { soloCuotasEndeudamiento: true });
-              onClose?.();
-            }}
+            onClick={() => data.onOptimizar("endeudamiento", 30)}
             style={{
-              padding: "6px 10px",
-              borderRadius: 8,
-              background: "var(--card)",
-              border: "1px solid var(--line)",
-              color: "var(--ink)",
-              fontSize: 11.5,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Ver préstamos de cuotas
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate("tarjetas");
-              onClose?.();
-            }}
-            style={{
-              padding: "6px 10px",
-              borderRadius: 8,
-              background: "var(--card)",
-              border: "1px solid var(--line)",
-              color: "var(--ink)",
-              fontSize: 11.5,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Ver tarjetas
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate("estrategia-deudas");
-              onClose?.();
-            }}
-            style={{
-              padding: "6px 10px",
+              padding: "6px 11px",
               borderRadius: 8,
               background: "var(--sage)",
               border: "none",
               color: "#fff",
               fontSize: 11.5,
-              fontWeight: 600,
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+            }}
+          >
+            <Target size={12} /> Optimizar al 30% con Gemini
+          </button>
+        )}
+        {onNavigate && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate("prestamos", { soloCuotasEndeudamiento: true });
+                onClose?.();
+              }}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                color: "var(--ink)",
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Ver préstamos de cuotas
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate("tarjetas");
+                onClose?.();
+              }}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                color: "var(--ink)",
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Ver tarjetas
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate("estrategia-deudas");
+                onClose?.();
+              }}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                color: "var(--ink)",
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Estrategia de deudas
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TarjetaOptimizadorIndicadorChat({
+  data,
+  prestamos = [],
+  tarjetas = [],
+  fuentesIngreso = [],
+  movimientos = [],
+  cuentas = [],
+  presupuesto = null,
+  tipoCambio = null,
+  onNavigate,
+  onClose,
+  onEnviarMensaje,
+}) {
+  const [indicador, setIndicador] = useState(data?.indicador || "endeudamiento");
+  const [metaObjetivo, setMetaObjetivo] = useState(() => {
+    if (Number(data?.metaObjetivo) > 0) return Number(data.metaObjetivo);
+    return data?.indicador === "ahorro" ? 20 : data?.indicador === "fondo" ? 3 : 30;
+  });
+  const [recorteVarPct, setRecorteVarPct] = useState(25);
+  const [planGemini, setPlanGemini] = useState(data?.planInicial || null);
+  const [cargandoPlan, setCargandoPlan] = useState(false);
+  const [errorPlan, setErrorPlan] = useState(null);
+
+  const contexto = construirContextoOptimizacion({
+    indicador,
+    metaObjetivo,
+    prestamos,
+    tarjetas,
+    fuentesIngreso,
+    movimientos,
+    cuentas,
+    presupuesto,
+    tipoCambio,
+  });
+
+  const [deudasSeleccionadas, setDeudasSeleccionadas] = useState(() =>
+    (contexto.rutaOptimaDeudas || []).map((d) => d.id)
+  );
+
+  // Sincronizar deudas sugeridas al cambiar indicador o meta
+  useEffect(() => {
+    setDeudasSeleccionadas((contexto.rutaOptimaDeudas || []).map((d) => d.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indicador, metaObjetivo, prestamos?.length, tarjetas?.length]);
+
+  const solicitarPlanGemini = async (indTarget = indicador, metaTarget = metaObjetivo, preguntaExtra = "") => {
+    const ctxActual = construirContextoOptimizacion({
+      indicador: indTarget,
+      metaObjetivo: metaTarget,
+      prestamos,
+      tarjetas,
+      fuentesIngreso,
+      movimientos,
+      cuentas,
+      presupuesto,
+      tipoCambio,
+    });
+    setCargandoPlan(true);
+    setErrorPlan(null);
+    try {
+      const res = await optimizarIndicadorConGemini({
+        indicador: indTarget,
+        metaObjetivo: metaTarget,
+        contextoFinanciero: ctxActual,
+        preguntaExtra,
+      });
+      setPlanGemini(res?.plan || null);
+    } catch (err) {
+      setErrorPlan(err?.message || "No se pudo generar el plan con Gemini.");
+    } finally {
+      setCargandoPlan(false);
+    }
+  };
+
+  useEffect(() => {
+    const esReciente = !data?.requestNonce || Date.now() - Number(data.requestNonce) < 30000;
+    if (data?.autoGenerarGemini && esReciente && !planGemini && !cargandoPlan && !errorPlan) {
+      solicitarPlanGemini(indicador, metaObjetivo, data?.preguntaExtra || "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.requestNonce]);
+
+  const fmt = (n) =>
+    `RD$ ${Number(n || 0).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const simulacion =
+    indicador === "endeudamiento"
+      ? simularEscenarioEndeudamiento(contexto, deudasSeleccionadas, recorteVarPct)
+      : null;
+
+  const valorActual =
+    indicador === "ahorro"
+      ? contexto.pctCapacidadAhorro
+      : indicador === "fondo"
+      ? contexto.mesesCobertura
+      : contexto.pctEndeudamiento;
+
+  const valorProyectado =
+    indicador === "endeudamiento" && simulacion ? simulacion.pctProyectado : valorActual;
+
+  const yaCumpleActual =
+    indicador === "endeudamiento"
+      ? valorActual <= metaObjetivo + 0.05
+      : valorActual >= metaObjetivo - 0.05;
+
+  const presetsMeta =
+    indicador === "endeudamiento"
+      ? [
+          { val: 20, label: "20% Ideal" },
+          { val: 25, label: "25% Seguro" },
+          { val: 30, label: "30% Óptimo ⭐" },
+          { val: 35, label: "35% Límite" },
+        ]
+      : indicador === "ahorro"
+      ? [
+          { val: 15, label: "15% Base" },
+          { val: 20, label: "20% Óptimo ⭐" },
+          { val: 25, label: "25% Alto" },
+          { val: 30, label: "30% Acelerado" },
+        ]
+      : [
+          { val: 3, label: "3 meses ⭐" },
+          { val: 6, label: "6 meses Óptimo" },
+          { val: 9, label: "9 meses Blindado" },
+        ];
+
+  const cambiarIndicador = (nuevoInd) => {
+    const nuevaMeta = nuevoInd === "ahorro" ? 20 : nuevoInd === "fondo" ? 3 : 30;
+    setIndicador(nuevoInd);
+    setMetaObjetivo(nuevaMeta);
+    setPlanGemini(null);
+    setErrorPlan(null);
+    solicitarPlanGemini(nuevoInd, nuevaMeta);
+  };
+
+  const toggleDeuda = (id) => {
+    setDeudasSeleccionadas((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  return (
+    <div
+      style={{
+        marginTop: 8,
+        padding: "12px 14px",
+        borderRadius: 14,
+        background: "linear-gradient(135deg, rgba(16, 185, 129, 0.07), rgba(59, 130, 246, 0.05))",
+        border: "1.5px solid rgba(16, 185, 129, 0.35)",
+        boxShadow: "0 4px 18px rgba(0,0,0,0.06)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        maxWidth: "100%",
+      }}
+    >
+      {/* Cabecera */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", borderBottom: "1px solid rgba(16, 185, 129, 0.22)", paddingBottom: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--sage)", fontWeight: 800, fontSize: 13.5 }}>
+          <Sparkles size={17} />
+          <span>Agente Optimizador con Gemini</span>
+        </div>
+        <span
+          style={{
+            fontSize: 10.5,
+            fontWeight: 800,
+            padding: "2px 8px",
+            borderRadius: 999,
+            background: yaCumpleActual ? "rgba(16, 185, 129, 0.18)" : "rgba(245, 158, 11, 0.18)",
+            color: yaCumpleActual ? "#047857" : "#b45309",
+          }}
+        >
+          {yaCumpleActual ? "En rango óptimo" : `Meta: ${metaObjetivo}${indicador === "fondo" ? " meses" : "%"}`}
+        </span>
+      </div>
+
+      {/* Selector de Indicador */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
+        {[
+          { id: "endeudamiento", label: "Endeudamiento" },
+          { id: "ahorro", label: "Cap. de Ahorro" },
+          { id: "fondo", label: "Fondo Emergencia" },
+        ].map((tabInd) => (
+          <button
+            key={tabInd.id}
+            type="button"
+            onClick={() => cambiarIndicador(tabInd.id)}
+            style={{
+              padding: "6px 6px",
+              borderRadius: 8,
+              border: indicador === tabInd.id ? "1.5px solid var(--sage)" : "1px solid var(--line)",
+              background: indicador === tabInd.id ? "var(--sage)" : "var(--card)",
+              color: indicador === tabInd.id ? "#fff" : "var(--ink)",
+              fontSize: 11,
+              fontWeight: 700,
               cursor: "pointer",
             }}
           >
-            Estrategia de deudas
+            {tabInd.label}
           </button>
+        ))}
+      </div>
+
+      {/* Selector de Meta Óptima */}
+      <div style={{ background: "var(--card)", borderRadius: 10, padding: "9px 11px", border: "1px solid var(--line-soft)", display: "flex", flexDirection: "column", gap: 7 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink)" }}>
+            Meta óptima deseada ({indicador === "fondo" ? "meses" : "%"}):
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <input
+              type="number"
+              min={indicador === "fondo" ? 1 : 5}
+              max={indicador === "fondo" ? 24 : 80}
+              value={metaObjetivo}
+              onChange={(e) => {
+                const v = Math.max(1, Math.min(80, Number(e.target.value) || 30));
+                setMetaObjetivo(v);
+              }}
+              style={{
+                width: 58,
+                padding: "3px 6px",
+                borderRadius: 6,
+                border: "1px solid var(--line)",
+                fontSize: 12,
+                fontWeight: 700,
+                fontFamily: "monospace",
+                textAlign: "center",
+              }}
+            />
+            <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>{indicador === "fondo" ? "meses" : "%"}</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+          {presetsMeta.map((p) => (
+            <button
+              key={p.val}
+              type="button"
+              onClick={() => {
+                setMetaObjetivo(p.val);
+                solicitarPlanGemini(indicador, p.val);
+              }}
+              style={{
+                padding: "4px 8px",
+                borderRadius: 7,
+                border: metaObjetivo === p.val ? "1.5px solid var(--sage)" : "1px solid var(--line)",
+                background: metaObjetivo === p.val ? "rgba(16, 185, 129, 0.14)" : "var(--paper)",
+                color: metaObjetivo === p.val ? "#047857" : "var(--ink-soft)",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Resumen numérico real */}
+      {indicador === "endeudamiento" && (
+        <div style={{ background: "var(--card)", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--line-soft)", display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, textAlign: "center" }}>
+            <div style={{ padding: "6px 4px", borderRadius: 8, background: "var(--paper)" }}>
+              <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>Actual</div>
+              <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 800, color: yaCumpleActual ? "var(--sage)" : "var(--stamp)" }}>
+                {contexto.pctEndeudamiento.toFixed(1)}%
+              </div>
+              <div style={{ fontSize: 9.5, color: "var(--ink-soft)" }}>{fmt(contexto.compromisoMensual)}/m</div>
+            </div>
+            <div style={{ padding: "6px 4px", borderRadius: 8, background: "rgba(16, 185, 129, 0.09)" }}>
+              <div style={{ fontSize: 10, color: "#047857", fontWeight: 700 }}>Meta Óptima</div>
+              <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 800, color: "#047857" }}>
+                {metaObjetivo.toFixed(0)}%
+              </div>
+              <div style={{ fontSize: 9.5, color: "#047857" }}>Máx. {fmt(contexto.compromisoObjetivo)}/m</div>
+            </div>
+            <div style={{ padding: "6px 4px", borderRadius: 8, background: simulacion?.cumpleMeta ? "rgba(16, 185, 129, 0.14)" : "rgba(245, 158, 11, 0.1)" }}>
+              <div style={{ fontSize: 10, color: "var(--ink-soft)", fontWeight: 700 }}>Simulado</div>
+              <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 800, color: simulacion?.cumpleMeta ? "#047857" : "#b45309" }}>
+                {valorProyectado.toFixed(1)}%
+              </div>
+              <div style={{ fontSize: 9.5, color: "var(--ink-soft)" }}>
+                {contexto.excesoMensual > 0 ? `Exceso: ${fmt(contexto.excesoMensual)}` : "Sin exceso"}
+              </div>
+            </div>
+          </div>
+
+          {contexto.deudasFormales.length > 0 && (
+            <div style={{ borderTop: "1px dashed var(--line-soft)", paddingTop: 7 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 5 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink)", display: "flex", alignItems: "center", gap: 4 }}>
+                  <SlidersHorizontal size={12} /> Simulador: deudas a saldar para bajar al {metaObjetivo}%
+                </span>
+                {simulacion?.capitalParaLiquidar > 0 && (
+                  <span className="despensa-mono" style={{ fontSize: 10.5, fontWeight: 700, color: "var(--sage)" }}>
+                    Capital: {fmt(simulacion.capitalParaLiquidar)}
+                  </span>
+                )}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 165, overflowY: "auto" }}>
+                {contexto.deudasFormales.map((d) => {
+                  const checked = deudasSeleccionadas.includes(d.id);
+                  return (
+                    <label
+                      key={d.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        padding: "6px 8px",
+                        borderRadius: 8,
+                        background: checked ? "rgba(16, 185, 129, 0.1)" : "var(--paper)",
+                        border: checked ? "1px solid rgba(16, 185, 129, 0.4)" : "1px solid var(--line-soft)",
+                        cursor: "pointer",
+                        fontSize: 11,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDeuda(d.id)}
+                          style={{ accentColor: "var(--sage)" }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {d.nombre}
+                          </div>
+                          <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
+                            Saldo: <span className="despensa-mono">{fmt(d.saldoPendiente)}</span>
+                            {d.tasaInteres ? ` · Tasa ${d.tasaInteres}%` : ""}
+                            {d.enSobregiro ? " · Sobregiro" : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <div className="despensa-mono" style={{ fontWeight: 700, color: "var(--stamp)" }}>
+                          -{fmt(d.cuotaMensual)}/m
+                        </div>
+                        <div style={{ fontSize: 9.5, color: "var(--ink-soft)" }}>libera cuota</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {/* Recorte variable para acelerar */}
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 11 }}>
+                <span style={{ color: "var(--ink-soft)" }}>
+                  Recorte en gastos variables (<strong>{recorteVarPct}%</strong> = {fmt(simulacion?.ahorroPorRecorte || 0)}/m):
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={50}
+                  step={5}
+                  value={recorteVarPct}
+                  onChange={(e) => setRecorteVarPct(Number(e.target.value) || 0)}
+                  style={{ width: 110, accentColor: "var(--sage)" }}
+                />
+              </div>
+
+              {simulacion && (
+                <div style={{ marginTop: 6, padding: "6px 8px", borderRadius: 7, background: "var(--paper)", fontSize: 11, color: "var(--ink)" }}>
+                  {simulacion.cumpleMeta
+                    ? `✅ Con esta selección tu endeudamiento baja de ${contexto.pctEndeudamiento.toFixed(1)}% a ${simulacion.pctProyectado.toFixed(1)}%`
+                    : `Falta liberar ${fmt(simulacion.faltaParaMetaMensual)}/mes para alcanzar <= ${metaObjetivo}%`}
+                  {simulacion.mesesParaMeta
+                    ? ` · Tiempo estimado con tu flujo + recorte: ~${simulacion.mesesParaMeta} mes${simulacion.mesesParaMeta === 1 ? "" : "es"}.`
+                    : ""}
+                  {contexto.ingresoNecesarioSoloIngresos > 0 && (
+                    <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 2 }}>
+                      Alternativa por ingresos: generar +{fmt(contexto.ingresoNecesarioSoloIngresos)}/mes también llevaría tu ratio al {metaObjetivo}%.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
+
+      {indicador === "ahorro" && (
+        <div style={{ background: "var(--card)", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--line-soft)", fontSize: 11.5, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div>
+            <span style={{ color: "var(--ink-soft)", display: "block" }}>Capacidad actual</span>
+            <strong className="despensa-mono" style={{ fontSize: 15, color: yaCumpleActual ? "var(--sage)" : "var(--stamp)" }}>
+              {contexto.pctCapacidadAhorro.toFixed(1)}% ({fmt(contexto.ahorroPotencialMensual)}/mes)
+            </strong>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <span style={{ color: "var(--ink-soft)", display: "block" }}>Meta {metaObjetivo}%</span>
+            <strong className="despensa-mono" style={{ fontSize: 14, color: "#047857" }}>
+              {fmt(contexto.ahorroObjetivoMensual)}/mes
+            </strong>
+            {contexto.brechaAhorroMensual > 0 && (
+              <div style={{ fontSize: 10, color: "var(--stamp)" }}>Brecha: {fmt(contexto.brechaAhorroMensual)}/mes</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {indicador === "fondo" && (
+        <div style={{ background: "var(--card)", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--line-soft)", fontSize: 11.5, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div>
+            <span style={{ color: "var(--ink-soft)", display: "block" }}>Cobertura actual</span>
+            <strong className="despensa-mono" style={{ fontSize: 15, color: yaCumpleActual ? "var(--sage)" : "var(--stamp)" }}>
+              {contexto.mesesCobertura.toFixed(1)} meses ({fmt(contexto.ahorroTotal)})
+            </strong>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <span style={{ color: "var(--ink-soft)", display: "block" }}>Meta {metaObjetivo} meses</span>
+            <strong className="despensa-mono" style={{ fontSize: 14, color: "#047857" }}>
+              {fmt(contexto.fondoObjetivoMonto)}
+            </strong>
+            {contexto.brechaFondoMonto > 0 && (
+              <div style={{ fontSize: 10, color: "var(--stamp)" }}>Faltan: {fmt(contexto.brechaFondoMonto)}</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Sección del Plan Gemini */}
+      <div style={{ background: "var(--card)", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--line-soft)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 800, color: "var(--ink)" }}>
+            <Bot size={15} style={{ color: "var(--sage)" }} />
+            <span>Plan Estratégico Gemini</span>
+          </div>
+          <button
+            type="button"
+            disabled={cargandoPlan}
+            onClick={() => solicitarPlanGemini(indicador, metaObjetivo)}
+            style={{
+              padding: "5px 10px",
+              borderRadius: 8,
+              border: "none",
+              background: "var(--sage)",
+              color: "#fff",
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: cargandoPlan ? "not-allowed" : "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+            }}
+          >
+            {cargandoPlan ? <Loader2 size={12} className="despensa-spin" /> : <Sparkles size={12} />}
+            {cargandoPlan ? "Analizando con Gemini…" : planGemini ? "Recalcular plan" : "Generar plan con Gemini"}
+          </button>
+        </div>
+
+        {cargandoPlan && (
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", padding: "6px 0" }}>
+            Gemini está analizando tus préstamos, tarjetas, ingresos y gastos para trazar la ruta más rápida hacia tu meta…
+          </div>
+        )}
+
+        {errorPlan && !cargandoPlan && (
+          <div style={{ fontSize: 11.5, color: "#dc2626", background: "rgba(239, 68, 68, 0.08)", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(239, 68, 68, 0.25)" }}>
+            <strong>No se pudo generar el plan con Gemini:</strong> {errorPlan}
+          </div>
+        )}
+
+        {planGemini && !cargandoPlan && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 11.5 }}>
+            <div style={{ color: "var(--ink)", lineHeight: 1.45, background: "var(--paper)", padding: "8px 10px", borderRadius: 8 }}>
+              {planGemini.resumenEjecutivo}
+            </div>
+
+            {Array.isArray(planGemini.pasosEstrategicos) && planGemini.pasosEstrategicos.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                <div style={{ fontWeight: 700, fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase" }}>
+                  Pasos priorizados
+                </div>
+                {planGemini.pasosEstrategicos.map((paso, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 7,
+                      padding: "7px 9px",
+                      borderRadius: 8,
+                      border: "1px solid var(--line-soft)",
+                      background: "var(--paper)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        minWidth: 20,
+                        height: 20,
+                        borderRadius: "50%",
+                        background: idx === 0 ? "var(--sage)" : "var(--ink-soft)",
+                        color: "#fff",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                      }}
+                    >
+                      {paso.orden || idx + 1}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, color: "var(--ink)" }}>{paso.titulo}</div>
+                      <div style={{ color: "var(--ink-soft)", marginTop: 2, lineHeight: 1.38 }}>{paso.detalle}</div>
+                      {paso.impactoEstimado && (
+                        <div style={{ color: "#047857", fontWeight: 700, fontSize: 10.5, marginTop: 3 }}>
+                          Impacto: {paso.impactoEstimado}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {Array.isArray(planGemini.escenarios) && planGemini.escenarios.length > 0 && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 6 }}>
+                {planGemini.escenarios.map((esc, idx) => (
+                  <div key={idx} style={{ padding: "7px 9px", borderRadius: 8, background: "var(--paper)", border: "1px solid var(--line-soft)" }}>
+                    <div style={{ fontWeight: 700, color: "var(--ink)", fontSize: 11 }}>{esc.nombre}</div>
+                    <div style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 700 }}>{esc.tiempoEstimado} · {esc.nuevoIndicadorTexto}</div>
+                    <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2 }}>{esc.descripcion}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {planGemini.proximoPasoInmediato && (
+              <div style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(16, 185, 129, 0.12)", color: "#065f46", fontWeight: 600 }}>
+                ⚡ <strong>Acción inmediata:</strong> {planGemini.proximoPasoInmediato}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Acciones */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {onNavigate && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate("estrategia-deudas");
+                onClose?.();
+              }}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                background: "var(--sage)",
+                border: "none",
+                color: "#fff",
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              Estrategia de deudas
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate("prestamos");
+                onClose?.();
+              }}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                color: "var(--ink)",
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Ir a Préstamos
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate("tarjetas");
+                onClose?.();
+              }}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 8,
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                color: "var(--ink)",
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Ir a Tarjetas
+            </button>
+          </>
+        )}
+        {onEnviarMensaje && (
+          <button
+            type="button"
+            onClick={() =>
+              onEnviarMensaje(
+                `Con mi meta de ${metaObjetivo}${indicador === "fondo" ? " meses" : "%"} en ${
+                  indicador === "ahorro" ? "capacidad de ahorro" : indicador === "fondo" ? "fondo de emergencia" : "nivel de endeudamiento"
+                }, ¿qué pago exacto me recomiendas hacer en mi próxima quincena?`
+              )
+            }
+            style={{
+              padding: "6px 10px",
+              borderRadius: 8,
+              background: "var(--card)",
+              border: "1px solid var(--line)",
+              color: "var(--sage)",
+              fontSize: 11.5,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Preguntar siguiente paso
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -2100,8 +2818,6 @@ function TarjetaRecorteGastosChat({ data, movimientos = [], onEnviarMensaje, onN
       totalVar += Number(m.amount) || 0;
     }
   }
-  if (totalVar === 0) totalVar = 28500; // Estimación base quincenal/mensual representativa
-
   const ahorroMensual = Math.round(totalVar * (nivelRecorte / 100));
 
   return (
@@ -2170,7 +2886,9 @@ function TarjetaRecorteGastosChat({ data, movimientos = [], onEnviarMensaje, onN
           </strong>
         </div>
         <div style={{ fontSize: 11.5, color: "var(--ink)", borderTop: "1px dashed var(--line-soft)", paddingTop: 6 }}>
-          🚀 <strong>Impacto directo en tus deudas:</strong> Con este recorte de {nivelRecorte}%, bajas el excedente sobre tu límite en pesos de la Tarjeta 6011 en menos de una quincena y aceleras tu libertad financiera en meses.
+          🚀 <strong>Impacto directo en tus deudas:</strong> {totalVar > 0
+            ? `Con este recorte de ${nivelRecorte}% sobre tus gastos variables del mes (RD$ ${totalVar.toLocaleString("es", { minimumFractionDigits: 2 })}), liberas RD$ ${ahorroMensual.toLocaleString("es")} mensuales para amortizar deudas.`
+            : "Registra tus gastos variables del mes para calcular exactamente cuánto puedes liberar para abonar a capital."}
         </div>
       </div>
 
@@ -2183,7 +2901,7 @@ function TarjetaRecorteGastosChat({ data, movimientos = [], onEnviarMensaje, onN
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderTop: "1px solid rgba(245, 158, 11, 0.25)", paddingTop: 8 }}>
         <button
           type="button"
-          onClick={() => onEnviarMensaje?.(`Quiero aplicar un recorte de gastos de RD$ ${ahorroMensual.toLocaleString("es")} directo a amortizar mi tarjeta 6011`)}
+          onClick={() => onEnviarMensaje?.(`Quiero aplicar un recorte de gastos de RD$ ${ahorroMensual.toLocaleString("es")} directo a amortizar mis deudas y acercar mi nivel de endeudamiento al 30%`)}
           style={{
             padding: "6px 11px",
             borderRadius: 8,
@@ -2274,7 +2992,7 @@ function TarjetaPlanNavidadChat({ data, fuentesIngreso = [], tarjetas = [], onEn
               RD$ {bombaAntiDeuda.toLocaleString("es")}
             </strong>
             <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 4 }}>
-              Liquida por completo el sobregiro de la Tarjeta 6011 y amortiza masivo a préstamos con intereses altos.
+              Liquida sobregiros o saldos con intereses altos en tarjetas y préstamos prioritarios para bajar tu endeudamiento.
             </div>
           </div>
           <div style={{ background: "rgba(16, 185, 129, 0.08)", padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(16, 185, 129, 0.25)" }}>
@@ -2292,7 +3010,7 @@ function TarjetaPlanNavidadChat({ data, fuentesIngreso = [], tarjetas = [], onEn
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderTop: "1px solid rgba(16, 185, 129, 0.2)", paddingTop: 8 }}>
         <button
           type="button"
-          onClick={() => onEnviarMensaje?.(`¿Cuánto me ahorro de intereses si aplico los RD$ ${bombaAntiDeuda.toLocaleString("es")} del Salario de Navidad a la Tarjeta 6011?`)}
+          onClick={() => onEnviarMensaje?.(`¿Cómo impacto mi nivel de endeudamiento si aplico RD$ ${bombaAntiDeuda.toLocaleString("es")} de ingresos extraordinarios a mis deudas prioritarias?`)}
           style={{
             padding: "6px 11px",
             borderRadius: 8,
@@ -2332,8 +3050,14 @@ function TarjetaPlanNavidadChat({ data, fuentesIngreso = [], tarjetas = [], onEn
   );
 }
 
-function TarjetaEvaluadorGastoChat({ data, onEnviarMensaje }) {
+function TarjetaEvaluadorGastoChat({ data, tarjetas = [], onEnviarMensaje }) {
   const [montoTest, setMontoTest] = useState(data?.monto || 3000);
+  const tarjetaPrincipal = (tarjetas || []).find(
+    (t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") === "Crédito" && ((Number(t.saldoActual) || 0) > 0 || (Number(t.saldoActualUSD) || 0) > 0)
+  );
+  const nombreTarjeta = tarjetaPrincipal
+    ? `${tarjetaPrincipal.nombre || tarjetaPrincipal.banco || "Tarjeta"}${tarjetaPrincipal.ultimos4 ? ` ••••${tarjetaPrincipal.ultimos4}` : ""}`
+    : "tus compromisos actuales";
 
   return (
     <div
@@ -2356,7 +3080,7 @@ function TarjetaEvaluadorGastoChat({ data, onEnviarMensaje }) {
           <span>Veredicto del Guardián: ¿Puedo hacer este gasto?</span>
         </div>
         <span style={{ fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: "#dc2626", color: "#fff" }}>
-          🛑 DENEGADO
+          ⚠️ PRECAUCIÓN
         </span>
       </div>
 
@@ -2383,18 +3107,18 @@ function TarjetaEvaluadorGastoChat({ data, onEnviarMensaje }) {
         </div>
 
         <div style={{ fontSize: 12, color: "#dc2626", lineHeight: 1.4, fontWeight: 600 }}>
-          ⚠️ <strong>Alerta:</strong> Con saldo activo en tu Tarjeta 6011 (balance en USD de <strong>US$ 336.49</strong>, pago mínimo <strong>US$ 25.22</strong> y <strong>RD$ 4,272.13</strong>), gastar RD$ {Number(montoTest).toLocaleString("es")} en compras o salidas no esenciales atrasará tu recuperación y te sumará intereses anuales.
+          ⚠️ <strong>Impacto en tu plan:</strong> Con compromisos pendientes en {nombreTarjeta}, destinar RD$ {Number(montoTest).toLocaleString("es")} a un consumo no esencial reduce tu capacidad de amortización y retrasa tu meta de endeudamiento óptimo.
         </div>
       </div>
 
       <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-        💡 <strong>Recomendación del Guardián:</strong> Suspende este consumo. Si depositas estos RD$ {Number(montoTest).toLocaleString("es")} a la tarjeta hoy mismo, ¡eliminas el sobregiro de inmediato y respiras con alivio!
+        💡 <strong>Recomendación:</strong> Si aplicas estos RD$ {Number(montoTest).toLocaleString("es")} directamente a reducir saldo de deuda o fortalecer tu ahorro, aceleras tu plan financiero.
       </div>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderTop: "1px solid rgba(239, 68, 68, 0.2)", paddingTop: 8 }}>
         <button
           type="button"
-          onClick={() => onEnviarMensaje?.(`Prefiero abonar RD$ ${Number(montoTest).toLocaleString("es")} a la tarjeta 6011 para eliminar el sobregiro`)}
+          onClick={() => onEnviarMensaje?.(`Prefiero destinar RD$ ${Number(montoTest).toLocaleString("es")} a reducir mis deudas y acercar mi nivel de endeudamiento al 30%`)}
           style={{
             padding: "6px 11px",
             borderRadius: 8,
@@ -2406,7 +3130,7 @@ function TarjetaEvaluadorGastoChat({ data, onEnviarMensaje }) {
             cursor: "pointer",
           }}
         >
-          ✅ Destinar a pagar la tarjeta
+          ✅ Destinar a reducir deuda
         </button>
       </div>
     </div>
@@ -2552,12 +3276,59 @@ export default function Asistente({
     });
   }, [mensajes, enviando, transcripcionParcial, cargandoMensajes, chatId]);
 
+  const abrirOptimizadorIndicador = async (indicador = "endeudamiento", metaObjetivo = 30) => {
+    const labelInd =
+      indicador === "ahorro"
+        ? "Capacidad de ahorro"
+        : indicador === "fondo"
+        ? "Fondo de emergencia"
+        : "Nivel de endeudamiento";
+    const unidad = indicador === "fondo" ? " meses" : "%";
+    const preguntaUsuario = `Quiero optimizar mi ${labelInd} y llevarlo al nivel óptimo de ${metaObjetivo}${unidad} con Gemini.`;
+    const optimizadorData = {
+      indicador,
+      metaObjetivo,
+      autoGenerarGemini: true,
+      requestNonce: Date.now(),
+    };
+    const nuevosMensajes = [
+      ...mensajes,
+      { role: "user", content: preguntaUsuario },
+      {
+        role: "assistant",
+        content: `He preparado el panel interactivo de optimización para llevar tu **${labelInd}** a la meta de **${metaObjetivo}${unidad}** basado en tus datos reales y análisis con Gemini.`,
+        optimizadorData,
+      },
+    ];
+    setMensajes(nuevosMensajes);
+
+    try {
+      if (!chatId) {
+        const nuevoId = await crearAsistenteChat(`Optimizar ${labelInd}`, nuevosMensajes);
+        chatCreadoPendiente.current = nuevoId;
+        setChatId(nuevoId);
+      } else {
+        const tituloGuardado = chats.find((chat) => chat.id === chatId)?.titulo || `Optimizar ${labelInd}`;
+        await guardarAsistenteChat(chatId, tituloGuardado, nuevosMensajes);
+      }
+    } catch (err) {
+      console.error("No se pudo guardar la optimización en el historial:", err);
+    }
+  };
+
   useEffect(() => {
     if (!consultaEndeudamientoPendiente || cargandoChats || cargandoMensajes) return;
     if (chats.length > 0 && !chatId) return;
     if (consultaEndeudamientoProcesadaRef.current === consultaEndeudamientoPendiente.id) return;
     consultaEndeudamientoProcesadaRef.current = consultaEndeudamientoPendiente.id;
     onConsumirConsultaEndeudamiento?.();
+
+    if (consultaEndeudamientoPendiente.enfoque === "optimizar") {
+      const ind = consultaEndeudamientoPendiente.indicador || "endeudamiento";
+      const meta = Number(consultaEndeudamientoPendiente.metaObjetivo) || (ind === "ahorro" ? 20 : ind === "fondo" ? 3 : 30);
+      abrirOptimizadorIndicador(ind, meta);
+      return;
+    }
 
     const detalle = construirDetalleEndeudamiento({
       prestamos,
@@ -3030,18 +3801,50 @@ export default function Asistente({
       }
 
       let planDeudasCardData = null;
+      let optimizadorCardData = null;
       let recorteGastosCardData = null;
       let planNavidadCardData = null;
       let evaluadorGastoCardData = null;
 
       const actResp = resAsistente?.tipoAccion || analisisLocal?.tipoAccion;
       const lowerPreg = pregunta.toLowerCase();
+      const quiereOptimizarIndicador =
+        actResp === "optimizar_indicador" ||
+        lowerPreg.includes("nivel de endeudamiento") ||
+        lowerPreg.includes("nivel optimo") ||
+        lowerPreg.includes("nivel óptimo") ||
+        lowerPreg.includes("optimizar") ||
+        lowerPreg.includes("30%") ||
+        lowerPreg.includes("30 %") ||
+        lowerPreg.includes("capacidad de ahorro") ||
+        lowerPreg.includes("fondo de emergencia");
 
-      if (
+      if (quiereOptimizarIndicador) {
+        const indDetectado =
+          accionFinal?.indicador ||
+          (lowerPreg.includes("ahorro") ? "ahorro" : lowerPreg.includes("fondo") ? "fondo" : "endeudamiento");
+        const matchMetaNum = lowerPreg.match(/(\d+(?:[.,]\d+)?)\s*%/);
+        const metaDetectada =
+          Number(accionFinal?.metaObjetivo) > 0
+            ? Number(accionFinal.metaObjetivo)
+            : matchMetaNum
+            ? Number(matchMetaNum[1].replace(",", "."))
+            : indDetectado === "ahorro"
+            ? 20
+            : indDetectado === "fondo"
+            ? 3
+            : 30;
+        optimizadorCardData = {
+          indicador: indDetectado,
+          metaObjetivo: metaDetectada,
+          autoGenerarGemini: true,
+          requestNonce: Date.now(),
+          preguntaExtra: pregunta,
+        };
+      } else if (
         actResp === "plan_deudas" ||
         lowerPreg.includes("plan de choque") ||
         lowerPreg.includes("salir de deudas") ||
-        lowerPreg.includes("endeudamiento") ||
         lowerPreg.includes("sobregiro")
       ) {
         planDeudasCardData = {
@@ -3091,6 +3894,7 @@ export default function Asistente({
         ...(prestamoCardData ? { prestamoData: prestamoCardData } : {}),
         ...(ordenCompraCardData ? { ordenCompraData: ordenCompraCardData } : {}),
         ...(gastoCardData ? { gastoData: gastoCardData } : {}),
+        ...(optimizadorCardData ? { optimizadorData: optimizadorCardData } : {}),
         ...(planDeudasCardData ? { planDeudasData: planDeudasCardData } : {}),
         ...(recorteGastosCardData ? { recorteGastosData: recorteGastosCardData } : {}),
         ...(planNavidadCardData ? { planNavidadData: planNavidadCardData } : {}),
@@ -3520,6 +4324,7 @@ export default function Asistente({
         tarjetas={tarjetas}
         prestamos={prestamos}
         onPreguntar={enviarPregunta}
+        onOptimizarIndicador={abrirOptimizadorIndicador}
         onNavigate={onNavigate}
         onClose={onClose}
       />
@@ -3648,7 +4453,7 @@ export default function Asistente({
             key={i}
             style={{
               alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-              maxWidth: m.facturaData || m.gastoData || m.prestamoData || m.ordenCompraData || m.planDeudasData || m.recorteGastosData || m.planNavidadData || m.evaluadorGastoData || m.endeudamientoData ? "96%" : "82%",
+              maxWidth: m.facturaData || m.gastoData || m.prestamoData || m.ordenCompraData || m.planDeudasData || m.recorteGastosData || m.planNavidadData || m.evaluadorGastoData || m.endeudamientoData || m.optimizadorData ? "96%" : "82%",
               padding: "9px 13px",
               borderRadius: 14,
               fontSize: 13.5,
@@ -3764,12 +4569,29 @@ export default function Asistente({
                 onNavigate={onNavigate}
                 onClose={onClose}
                 onEnviarMensaje={enviarPregunta}
+                onOptimizarIndicador={abrirOptimizadorIndicador}
+              />
+            )}
+
+            {m.optimizadorData && (
+              <TarjetaOptimizadorIndicadorChat
+                data={m.optimizadorData}
+                prestamos={prestamos}
+                tarjetas={tarjetas}
+                fuentesIngreso={fuentesIngreso}
+                movimientos={movimientos}
+                cuentas={cuentas}
+                presupuesto={presupuesto}
+                tipoCambio={tipoCambio}
+                onNavigate={onNavigate}
+                onClose={onClose}
+                onEnviarMensaje={enviarPregunta}
               />
             )}
 
             {m.endeudamientoData && (
               <TarjetaDetalleEndeudamientoChat
-                data={m.endeudamientoData}
+                data={{ ...m.endeudamientoData, onOptimizar: abrirOptimizadorIndicador }}
                 onNavigate={onNavigate}
                 onClose={onClose}
               />
@@ -3799,6 +4621,7 @@ export default function Asistente({
             {m.evaluadorGastoData && (
               <TarjetaEvaluadorGastoChat
                 data={m.evaluadorGastoData}
+                tarjetas={tarjetas}
                 onEnviarMensaje={enviarPregunta}
               />
             )}
