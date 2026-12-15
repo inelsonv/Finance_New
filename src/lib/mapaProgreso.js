@@ -1,5 +1,5 @@
 import { calcularRacha } from "./racha";
-import { calcularCompromisoPrestamosEndeudamiento } from "./endeudamiento";
+import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo } from "./endeudamiento";
 import { ingresoMensualNeto } from "./deduccionesLey";
 
 // Define los 6 "mundos" del mapa de progreso y sus niveles — cada nivel es
@@ -34,7 +34,7 @@ export function calcularMapaProgreso(datos) {
   const nivelEndeudamiento = ingresoAprox > 0 ? cuotasMensuales / ingresoAprox : 0;
 
   const deudaTotalPendiente =
-    prestamos.filter((p) => p.estado === "Activo").length +
+    prestamos.filter((p) => p.estado === "Activo" && !esMicrocreditoPrestamo(p)).length +
     tarjetas.filter((t) => t.estado === "Activa" && t.saldoActual > 0).length;
 
   const mejorProgresoAhorro = metasAhorro.reduce((max, m) => {
@@ -47,7 +47,7 @@ export function calcularMapaProgreso(datos) {
 
   const totalActivos = cuentas.reduce((s, c) => s + (Number(c.saldoActual) || 0), 0) + activos.reduce((s, a) => s + (Number(a.valorEstimado) || 0), 0);
   const totalDeuda =
-    prestamos.filter((p) => p.estado === "Activo").reduce((s, p) => s + (Number(p.montoAprobado) || 0), 0) +
+    prestamos.filter((p) => p.estado === "Activo" && !esMicrocreditoPrestamo(p)).reduce((s, p) => s + (Number(p.montoAprobado) || 0), 0) +
     tarjetas.filter((t) => t.estado === "Activa").reduce((s, t) => s + (Number(t.saldoActual) || 0), 0);
   const patrimonioNeto = totalActivos - totalDeuda;
 

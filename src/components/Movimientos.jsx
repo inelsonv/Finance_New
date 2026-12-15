@@ -359,7 +359,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
     }
   };
 
-  const prestamosActivos = prestamos.filter((p) => p.estado === "Activo");
+  const prestamosActivos = prestamos.filter((p) => p.estado === "Activo" && !esMicrocreditoPrestamo(p));
   const tarjetasActivas = tarjetas.filter((t) => t.estado === "Activa");
   const membresiasActivas = membresias.filter((m) => m.estado === "Activa");
   const fuentesIngresoActivas = fuentesIngreso.filter((f) => f.estado === "Activo");

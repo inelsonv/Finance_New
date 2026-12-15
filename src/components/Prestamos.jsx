@@ -1657,11 +1657,14 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   const totals = useMemo(() => {
     let aprobado = 0;
     let activos = 0;
+    let total = 0;
     for (const p of prestamos) {
+      if (esMicrocreditoPrestamo(p)) continue;
+      total += 1;
       aprobado += Number(p.montoAprobado) || 0;
       if (p.estado === "Activo") activos += 1;
     }
-    return { aprobado, activos, total: prestamos.length };
+    return { aprobado, activos, total };
   }, [prestamos]);
 
   const pagadoPorPrestamo = useMemo(() => {
@@ -1683,6 +1686,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
     let pagado = 0;
     let pendiente = 0;
     for (const p of prestamos) {
+      if (esMicrocreditoPrestamo(p)) continue;
       const pg = pagadoPorPrestamo[p.id] || 0;
       pagado += pg;
       pendiente += calcularSaldoPendientePrestamo(p, pg);
@@ -1695,6 +1699,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
     let pendientes = 0;
     let totalPlan = 0;
     for (const p of prestamosActivos) {
+      if (esMicrocreditoPrestamo(p)) continue;
       const info = obtenerInfoCuotasPrestamo(p, movimientos);
       if (info.totalCuotas != null && info.totalCuotas > 0) {
         pagadas += info.cuotasPagadas;

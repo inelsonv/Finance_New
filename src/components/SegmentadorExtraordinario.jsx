@@ -35,7 +35,7 @@ import {
   resumirAsignacionesEvento,
   categoriaSegmentoDeDestino,
 } from "../lib/presupuestoIngreso";
-import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
+import { evaluarCompromisoMensualPrestamo, esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { esCuotaDivididaEnMes } from "../lib/prestamoDivision";
 import { confirm } from "../lib/confirm";
@@ -204,7 +204,7 @@ export default function SegmentadorExtraordinario({
   );
 
   const prestamosActivos = useMemo(
-    () => (prestamos || []).filter((p) => p.estado === "Activo" || p.estado === "En mora"),
+    () => (prestamos || []).filter((p) => (p.estado === "Activo" || p.estado === "En mora") && !esMicrocreditoPrestamo(p)),
     [prestamos]
   );
 

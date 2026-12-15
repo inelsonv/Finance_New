@@ -215,7 +215,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       }
       const candidatas = [];
       for (const p of prestamos) {
-        if (p.estado !== "Activo") continue;
+        if (p.estado !== "Activo" || esMicrocreditoPrestamo(p)) continue;
         const saldo = calcularSaldoPendientePrestamo(p, pagadoPorPrestamoLocal[p.id] || 0);
         if (saldo <= 0) continue;
         candidatas.push({ id: `p-${p.id}`, saldo, tasaInteres: p.tasaInteres ?? null });

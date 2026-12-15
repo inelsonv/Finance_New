@@ -27,7 +27,9 @@ export default function PagosFijos({ prestamos, tarjetas, membresias, contratos,
     return map;
   }, [movimientos]);
 
-  const prestamosActivos = (prestamos || []).filter((p) => p.estado === "Activo" || p.estado === "En mora");
+  const prestamosActivos = (prestamos || []).filter(
+    (p) => (p.estado === "Activo" || p.estado === "En mora") && !esMicrocreditoPrestamo(p)
+  );
   const cuotaPrestamos = calcularCompromisoPrestamosEndeudamiento(prestamos, movimientos).total;
   const pendientePrestamos = prestamosActivos.reduce((s, p) => {
     const pagado = pagadoPorPrestamo[p.id] || 0;

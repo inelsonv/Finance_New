@@ -4,7 +4,7 @@
 import { rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
-import { pagadoDePrestamo } from "./endeudamiento";
+import { esMicrocreditoPrestamo, pagadoDePrestamo } from "./endeudamiento";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 
 export function rangoFechasQuincena(year, month, quincena, diasCobro) {
@@ -26,6 +26,7 @@ export function calcularResumenQuincena({ year, month, quincena, presupuesto, ca
     }
   }
   for (const p of prestamos || []) {
+    if (esMicrocreditoPrestamo(p)) continue;
     if (p.estado !== "Activo") continue;
     const ovKey = `${year}-${month}-${quincena}`;
     if (p.presupuestoOverrides && Object.prototype.hasOwnProperty.call(p.presupuestoOverrides, ovKey)) {

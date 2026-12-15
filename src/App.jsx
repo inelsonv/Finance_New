@@ -16,6 +16,7 @@ import { cicloVencidoParaTarjeta } from "./lib/tarjetaCiclos";
 import { periodoActualConfigurado, periodoAdyacenteConfigurado } from "./lib/quincenaConfig";
 import { periodoKey } from "./lib/racha";
 import { calcularResumenQuincena, rangoFechasQuincena } from "./lib/quincenaResumen";
+import { esMicrocreditoPrestamo } from "./lib/endeudamiento";
 import { LoginScreen, AccessDeniedScreen } from "./components/Login.jsx";
 import FirebaseErrorScreen from "./components/FirebaseErrorScreen.jsx";
 import AccountMenu from "./components/AccountMenu.jsx";
@@ -1154,7 +1155,7 @@ export default function App() {
         tab={tab}
         setTab={seleccionarTab}
         listCount={(ordenesCompra.find((o) => o.estado === "Borrador")?.items || []).length}
-        prestamosActivosCount={prestamos.filter((p) => p.estado === "Activo").length}
+        prestamosActivosCount={prestamos.filter((p) => p.estado === "Activo" && !esMicrocreditoPrestamo(p)).length}
         theme={theme}
         onToggleTheme={toggleTheme}
         collapsed={sidebarCollapsed}

@@ -45,6 +45,7 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
   const factorCambio = Number(tipoCambio) > 0 ? Number(tipoCambio) : 60.3;
 
   for (const p of prestamos || []) {
+    if (esMicrocreditoPrestamo(p)) continue;
     if (p.estado !== "Activo" && p.estado !== "En mora") continue;
     const pagado = pagadoPorPrestamo[p.id] || 0;
     const saldo = calcularSaldoPendientePrestamo(p, pagado);
@@ -123,9 +124,9 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
 }
 
 function calcularCuotaAutomaticaPrestamo(prestamo, year, month, quincena, movimientos = []) {
-  if (!prestamo || (prestamo.estado !== "Activo" && prestamo.estado !== "En mora")) return 0;
+  if (!prestamo || esMicrocreditoPrestamo(prestamo) || (prestamo.estado !== "Activo" && prestamo.estado !== "En mora")) return 0;
 
-  if (prestamo.frecuenciaCuota === "Fecha límite" || esMicrocreditoPrestamo(prestamo)) {
+  if (prestamo.frecuenciaCuota === "Fecha límite") {
     if (prestamo.fechaLimite) {
       const [fy, fm, fd] = String(prestamo.fechaLimite).split("-").map(Number);
       if (fy === year && fm === month && (fd >= 15 ? "Q2" : "Q1") === quincena) {

@@ -124,8 +124,10 @@ export function construirResumenFinanciero({
     }
   }
 
-  // Lista de TODOS los préstamos con balances exactos calculados
-  const todosLosPrestamos = (prestamos || []).map((p) => {
+  // Lista de préstamos formales con balances exactos calculados (los microcréditos de pago único no se consideran préstamos activos)
+  const todosLosPrestamos = (prestamos || [])
+    .filter((p) => !p?.esMicrocredito && p?.tipo !== "Microcrédito")
+    .map((p) => {
     const numNorm = String(p.numero || "").trim().toUpperCase();
     const pagado = (pagadoPorPrestamo[p.id] || 0) + (numNorm ? (pagadoPorPrestamo[numNorm] || 0) : 0);
     const montoAprobado = Number(p.montoAprobado) || 0;

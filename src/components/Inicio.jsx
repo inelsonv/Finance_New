@@ -17,7 +17,7 @@ import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
-import { calcularCompromisoPrestamosEndeudamiento, tituloPrestamo } from "../lib/endeudamiento";
+import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 
 function formatDateDisplay(dateStr) {
   if (!dateStr) return "";
@@ -2744,7 +2744,7 @@ function DisponibleCuentasCard({
     for (const c of cuentasOrdenadas) {
       const vinculados = [];
       for (const p of prestamos || []) {
-        if (!p || p.estado === "Pagado") continue;
+        if (!p || p.estado === "Pagado" || esMicrocreditoPrestamo(p)) continue;
         if (p.cuentaDestinoId === c.id || prestamoApuntaACuenta(p, c)) {
           vinculados.push(tituloPrestamo(p, { incluirPrefijo: false }));
         }

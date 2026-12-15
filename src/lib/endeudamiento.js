@@ -157,7 +157,7 @@ export function evaluarCompromisoMensualPrestamo(prestamo, pagado = 0, hoy = new
     pendiente: 0,
   };
 
-  if (!prestamo || (prestamo.estado !== "Activo" && prestamo.estado !== "En mora")) {
+  if (!prestamo || esMicrocreditoPrestamo(prestamo) || (prestamo.estado !== "Activo" && prestamo.estado !== "En mora")) {
     return empty;
   }
 

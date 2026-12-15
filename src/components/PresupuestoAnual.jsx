@@ -34,7 +34,7 @@ import { esCuotaDivididaEnMes, describirEscenarioDivision } from "../lib/prestam
 import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { IconoSuperior } from "./CategoriaGasto.jsx";
-import { calcularCompromisoPrestamosEndeudamiento, pagadoDePrestamo } from "../lib/endeudamiento";
+import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -951,6 +951,7 @@ export default function PresupuestoAnual({
   const prestamosActivos = useMemo(
     () =>
       (prestamos || []).filter((p) => {
+        if (esMicrocreditoPrestamo(p)) return false;
         if (p.estado !== "Activo" && p.estado !== "En mora") return false;
         if (p.frecuenciaCuota === "Personalizado") return (p.cuotasPersonalizadas || []).length > 0;
         if (p.frecuenciaCuota === "Fecha límite") return !!p.fechaLimite;
