@@ -1,7 +1,9 @@
-import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench } from "lucide-react";
+import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark } from "lucide-react";
 import { consumoPresupuesto } from "./presupuestoConsumo";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 import { clasificarFecha } from "./quincenaConfig";
+import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
+import { esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "./endeudamiento";
 
 export function esCategoriaConsumoGradual(categoriaOItem) {
   if (!categoriaOItem) return false;
@@ -397,6 +399,108 @@ export function generarPlanChecklistPeriodo({
     }
   }
 
+  // Préstamos formales abonados o saldados durante esta quincena (sincronizado desde Firestore en todos los dispositivos)
+  for (const p of prestamos || []) {
+    if (!p || esMicrocreditoPrestamo(p)) continue;
+
+    let montoAbonadoEnPeriodo = 0;
+    let ultimaFechaMov = "";
+    let ultimoMetodoMov = "";
+
+    for (const m of movimientos || []) {
+      if (!m || (m.category !== "Pago de préstamo" && m.type !== "Pago de préstamo")) continue;
+      const coincidePrestamo =
+        m.prestamoId === p.id ||
+        (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero);
+      if (!coincidePrestamo) continue;
+
+      const fechaMov = String(m.date || "").slice(0, 10);
+      const infoMov = fechaMov ? clasificarFecha(fechaMov, diasCobro) : null;
+      if (
+        !infoMov ||
+        infoMov.year !== periodo.year ||
+        infoMov.month !== periodo.month ||
+        infoMov.quincena !== periodo.quincena
+      ) {
+        continue;
+      }
+
+      const am = Number(m.amount) || 0;
+      if (am > 0) {
+        montoAbonadoEnPeriodo += am;
+        if (!ultimaFechaMov || fechaMov >= ultimaFechaMov) {
+          ultimaFechaMov = fechaMov;
+          if (m.metodoPago) ultimoMetodoMov = m.metodoPago;
+        }
+      }
+    }
+
+    const fechaSaldadoStr = p.estado === "Pagado" && p.fechaSaldado
+      ? String(p.fechaSaldado).slice(0, 10)
+      : "";
+    const infoSaldado = fechaSaldadoStr ? clasificarFecha(fechaSaldadoStr, diasCobro) : null;
+    const saldadoEnPeriodo = Boolean(
+      infoSaldado &&
+      infoSaldado.year === periodo.year &&
+      infoSaldado.month === periodo.month &&
+      infoSaldado.quincena === periodo.quincena
+    );
+
+    let matchedSavedKey = null;
+    let matchedSavedVal = null;
+    for (const [k, v] of Object.entries(checklist?.items || {})) {
+      if ((k === `prestamo-${p.id}` || k.startsWith(`prestamo-${p.id}-`)) && v?.pagado === true && !v?.eliminado) {
+        matchedSavedKey = k;
+        matchedSavedVal = v;
+        break;
+      }
+    }
+
+    if (montoAbonadoEnPeriodo <= 0 && !saldadoEnPeriodo && !matchedSavedKey) {
+      continue;
+    }
+
+    const loanKey = matchedSavedKey || `prestamo-${p.id}`;
+    if (checklist?.items?.[loanKey]?.eliminado === true) continue;
+
+    const pagadoTotal = pagadoDePrestamo(p, movimientos);
+    const saldoPendiente = Math.max(calcularSaldoPendientePrestamo(p, pagadoTotal), 0);
+    const esSaldado = p.estado === "Pagado" || saldoPendiente <= 0.01;
+    const montoItem =
+      montoAbonadoEnPeriodo > 0
+        ? montoAbonadoEnPeriodo
+        : Number(matchedSavedVal?.montoPagado) > 0
+          ? Number(matchedSavedVal.montoPagado)
+          : Number(p.cuota) > 0
+            ? Number(p.cuota)
+            : Number(p.montoAprobado) || 0;
+
+    list.push({
+      key: loanKey,
+      nombre: tituloPrestamo(p),
+      monto: Math.round(montoItem * 100) / 100,
+      icon: Landmark,
+      metodoDefault: ultimoMetodoMov || matchedSavedVal?.metodoPago || p.metodoPago || "Transferencia",
+      esPrestamo: true,
+      prestamo: p,
+      prestamoId: p.id,
+      prestamoNumero: p.numero || "",
+      entidadId: p.entidadId || null,
+      entidadName: p.entidadName || "",
+      clasificacion: "Fijo",
+      pagadoPorMovimiento: montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo,
+      bloqueadoPagado: true,
+      esSaldado,
+      esAbonadoPrestamo: !esSaldado,
+      montoAbonadoEnPeriodo: Math.round(montoAbonadoEnPeriodo * 100) / 100,
+      saldoPendiente: Math.round(saldoPendiente * 100) / 100,
+      fechaUltimoPago: ultimaFechaMov || (saldadoEnPeriodo ? fechaSaldadoStr : null),
+      cuentaDestinoBanco: p.cuentaDestinoBanco || "",
+      cuentaDestinoNumero: p.cuentaDestinoNumero || "",
+      cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
+    });
+  }
+
   const estaItemEliminado = (it) => {
     if (checklist?.items?.[it.key]?.eliminado) return true;
     if (it.nombre && checklist?.items?.[it.nombre]?.eliminado) return true;
@@ -407,7 +511,9 @@ export function generarPlanChecklistPeriodo({
   for (const it of list) {
     it.montoPresupuestado = it.monto;
     const override = checklist?.items?.[it.key]?.montoOverride;
-    if (override != null) it.monto = Number(override) || 0;
+    if (override != null && !(it.esPrestamo && it.pagadoPorMovimiento && it.montoAbonadoEnPeriodo > 0)) {
+      it.monto = Number(override) || 0;
+    }
   }
 
   const esGastoPrioritario = (item) =>

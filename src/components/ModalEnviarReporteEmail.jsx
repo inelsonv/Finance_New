@@ -146,7 +146,7 @@ export default function ModalEnviarReporteEmail({
     let pagado = 0;
     for (const it of itemsCalculados) {
       total += it.monto || 0;
-      if (it.bloqueadoPagado || checklistPeriodo?.items?.[it.key]?.pagado) {
+      if (it.bloqueadoPagado || it.pagadoPorMovimiento || checklistPeriodo?.items?.[it.key]?.pagado) {
         pagado += it.monto || 0;
       }
     }
@@ -156,7 +156,7 @@ export default function ModalEnviarReporteEmail({
   const resumenPorMetodoCalculado = useMemo(() => {
     const map = {};
     for (const it of itemsCalculados) {
-      if (it.bloqueadoPagado) continue;
+      if (it.bloqueadoPagado || it.pagadoPorMovimiento) continue;
       const estado = checklistPeriodo?.items?.[it.key] || {};
       if (estado.pagado) continue;
       const metodo = estado.metodoPago || it.metodoDefault || "Sin definir";

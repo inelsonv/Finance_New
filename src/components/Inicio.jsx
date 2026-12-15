@@ -2687,6 +2687,7 @@ function DisponibleCuentasCard({
       const saved = checklistPeriodo?.items?.[it.key];
       const pagado =
         it.bloqueadoPagado ||
+        it.pagadoPorMovimiento ||
         (saved?.pagado !== undefined ? Boolean(saved.pagado) : Boolean(it.completadoEnCalendario));
       if (pagado) continue;
 

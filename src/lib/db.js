@@ -750,7 +750,10 @@ export async function addMovimiento({
             }
 
             if (totalPagado >= totalAPagar) {
-              await updateDoc(doc(db, "prestamos", prestamoId), { estado: "Pagado" });
+              await updateDoc(doc(db, "prestamos", prestamoId), {
+                estado: "Pagado",
+                fechaSaldado: date || hoyStr,
+              });
               prestamoRecienCancelado = p.numero || p.concepto || p.acreedor || p.entidadName || "Microcrédito";
               const bonoCancelacion = Math.round(totalAPagar * 0.08);
               if (bonoCancelacion > 0) {

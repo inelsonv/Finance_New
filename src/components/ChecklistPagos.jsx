@@ -237,17 +237,27 @@ export default function ChecklistPagos({
       ingresosPuntuales,
       vacaciones,
       asignacionesExtraordinarias,
-      checklist,
+      checklist: {},
       overridesLocales,
       diasCobro,
-    });
-  }, [periodo, otraQuincena, categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, checklist, overridesLocales]);
+    }).filter((it) => !it.bloqueadoPagado && !it.pagadoPorMovimiento);
+  }, [periodo, otraQuincena, categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, overridesLocales]);
 
   const esItemPagado = (it) => {
-    if (it.bloqueadoPagado) return true;
+    if (it.bloqueadoPagado || it.pagadoPorMovimiento) return true;
     const saved = checklist?.items?.[it.key]?.pagado;
     return saved !== undefined ? Boolean(saved) : Boolean(it.completadoEnCalendario);
   };
+
+  const { itemsPendientes, itemsPagados } = useMemo(() => {
+    const pendientes = [];
+    const pagados = [];
+    for (const it of items) {
+      if (esItemPagado(it)) pagados.push(it);
+      else pendientes.push(it);
+    }
+    return { itemsPendientes: pendientes, itemsPagados: pagados };
+  }, [items, checklist]);
 
   const totales = useMemo(() => {
     let total = 0;
@@ -262,7 +272,7 @@ export default function ChecklistPagos({
   const resumenPorMetodo = useMemo(() => {
     const map = {};
     for (const it of items) {
-      if (it.bloqueadoPagado) continue;
+      if (it.bloqueadoPagado || it.pagadoPorMovimiento) continue;
       const estado = checklist?.items?.[it.key] || {};
       if (esItemPagado(it)) continue;
       const metodo = estado.metodoPago || it.metodoDefault || "Sin definir";
@@ -1611,16 +1621,15 @@ export default function ChecklistPagos({
 
       {items.length === 0 ? (
         <div style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
-          No hay montos presupuestados para esta quincena. Ve a{" "}
+          No hay montos presupuestados ni pagos registrados para esta quincena. Ve a{" "}
           <strong style={{ color: "var(--ink)" }}>Presupuesto → Presupuesto mensual</strong> para llenar los
           montos de cada categoría.
         </div>
-      ) : (
-        <div className="checklist-items-grid">
-          {items.map((it) => {
-            const estadoBase = checklist?.items?.[it.key] || {};
-            const estado = { ...estadoBase, pagado: esItemPagado(it) };
-            const Icon = it.icon;
+      ) : (() => {
+        const renderChecklistItem = (it) => {
+          const estadoBase = checklist?.items?.[it.key] || {};
+          const estado = { ...estadoBase, pagado: esItemPagado(it) };
+          const Icon = it.icon;
 
             if (it.esConsumoGradual) {
               const pct = it.monto > 0 ? Math.min((it.gastadoReal / it.monto) * 100, 100) : 0;
@@ -1767,7 +1776,9 @@ export default function ChecklistPagos({
                     disabled={confirmandoKey === it.key || it.bloqueadoPagado || confirmandoLote || (modoSeleccion && estado.pagado)}
                     title={
                       it.bloqueadoPagado
-                        ? "Préstamo saldado — ya no se puede modificar"
+                        ? it.esAbonadoPrestamo
+                          ? "Abono registrado en Movimientos / Préstamos"
+                          : "Préstamo saldado — pago completado"
                         : modoSeleccion
                           ? seleccionados.has(it.key)
                             ? "Quitar de la selección"
@@ -1888,8 +1899,22 @@ export default function ChecklistPagos({
                       </span>
                     )}
                     {it.bloqueadoPagado && (
-                      <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 600, padding: "1px 6px", borderRadius: 10, background: "var(--sage-bg)", color: "var(--sage)", textDecoration: "none", display: "inline-block", verticalAlign: "middle" }}>
-                        Saldado
+                      <span
+                        className="despensa-mono"
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: 700,
+                          padding: "1px 7px",
+                          borderRadius: 10,
+                          background: it.esAbonadoPrestamo ? "rgba(59, 130, 246, 0.14)" : "var(--sage-bg)",
+                          color: it.esAbonadoPrestamo ? "var(--blue, #3b82f6)" : "var(--sage)",
+                          border: it.esAbonadoPrestamo ? "1px solid rgba(59, 130, 246, 0.35)" : "1px solid rgba(16, 185, 129, 0.35)",
+                          textDecoration: "none",
+                          display: "inline-block",
+                          verticalAlign: "middle",
+                        }}
+                      >
+                        {it.esAbonadoPrestamo ? "Abonado" : "Saldado"}
                       </span>
                     )}
                     {it.prioridadOrden != null && !estado.pagado && (
@@ -2106,7 +2131,9 @@ export default function ChecklistPagos({
                         disabled={it.bloqueadoPagado}
                         title={
                           it.bloqueadoPagado
-                            ? "Préstamo saldado — ya no se puede modificar"
+                            ? it.esAbonadoPrestamo
+                              ? "Abono registrado en Movimientos / Préstamos"
+                              : "Préstamo saldado — pago completado"
                             : it.esTarjeta
                             ? "Tocar para editar (usa 'm' para mínimo o 't' para total)"
                             : it.esPrestamo
@@ -2188,6 +2215,25 @@ export default function ChecklistPagos({
                     {it.esPrestamo && it.fechaCuota && (
                       <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
                         Vence: <strong>{formatoFechaCuota(it.fechaCuota)}</strong>
+                      </div>
+                    )}
+
+                    {it.esPrestamo && it.pagadoPorMovimiento && (
+                      <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        {it.fechaUltimoPago && (
+                          <span>
+                            Fecha pago: <strong style={{ color: "var(--ink)" }}>{formatoFechaCuota(it.fechaUltimoPago)}</strong>
+                          </span>
+                        )}
+                        {it.esAbonadoPrestamo && it.saldoPendiente > 0 ? (
+                          <span>
+                            Saldo restante: <strong className="despensa-mono" style={{ color: "var(--amber)" }}>{formatMoney(it.saldoPendiente)}</strong>
+                          </span>
+                        ) : it.esSaldado ? (
+                          <span style={{ color: "var(--sage)", fontWeight: 600 }}>
+                            Préstamo saldado al 100%
+                          </span>
+                        ) : null}
                       </div>
                     )}
 
@@ -2515,10 +2561,150 @@ export default function ChecklistPagos({
                   </select>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+          );
+        };
+
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            {/* Sub-sección 1: Pagos pendientes */}
+            <section aria-label="Pagos pendientes">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  padding: "8px 12px",
+                  marginBottom: 10,
+                  borderRadius: 9,
+                  background: "var(--paper)",
+                  border: "1px solid var(--line)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <Clock size={15} style={{ color: itemsPendientes.length > 0 ? "var(--amber)" : "var(--sage)", flexShrink: 0 }} />
+                  <span className="despensa-tab-font" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>
+                    Pendientes
+                  </span>
+                  <span
+                    className="despensa-mono"
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: "1px 7px",
+                      borderRadius: 6,
+                      background: itemsPendientes.length > 0 ? "var(--amber-bg)" : "var(--sage-bg)",
+                      color: itemsPendientes.length > 0 ? "var(--amber)" : "var(--sage)",
+                    }}
+                  >
+                    {itemsPendientes.length}
+                  </span>
+                </div>
+                <span
+                  className="despensa-mono"
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: totales.pendiente > 0 ? "var(--stamp)" : "var(--sage)",
+                  }}
+                >
+                  {formatMoney(totales.pendiente)}
+                </span>
+              </div>
+
+              {itemsPendientes.length > 0 ? (
+                <div className="checklist-items-grid">
+                  {itemsPendientes.map(renderChecklistItem)}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: 10,
+                    border: "1px dashed rgba(16, 185, 129, 0.45)",
+                    background: "rgba(16, 185, 129, 0.07)",
+                    color: "var(--sage)",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    textAlign: "center",
+                  }}
+                >
+                  No tienes pagos pendientes en esta quincena.
+                </div>
+              )}
+            </section>
+
+            {/* Sub-sección 2: Ya pagados (incluye préstamos abonados o saldados) */}
+            <section aria-label="Pagos realizados">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  padding: "8px 12px",
+                  marginBottom: 10,
+                  borderRadius: 9,
+                  background: "rgba(16, 185, 129, 0.08)",
+                  border: "1px solid rgba(16, 185, 129, 0.35)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <Check size={15} style={{ color: "#10b981", flexShrink: 0 }} />
+                  <span className="despensa-tab-font" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>
+                    Ya pagados
+                  </span>
+                  <span
+                    className="despensa-mono"
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: "1px 7px",
+                      borderRadius: 6,
+                      background: "rgba(16, 185, 129, 0.16)",
+                      color: "#10b981",
+                    }}
+                  >
+                    {itemsPagados.length}
+                  </span>
+                </div>
+                <span
+                  className="despensa-mono"
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: "#10b981",
+                  }}
+                >
+                  {formatMoney(totales.pagado)}
+                </span>
+              </div>
+
+              {itemsPagados.length > 0 ? (
+                <div className="checklist-items-grid">
+                  {itemsPagados.map(renderChecklistItem)}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: "14px 16px",
+                    borderRadius: 10,
+                    border: "1px dashed var(--line)",
+                    background: "var(--paper)",
+                    color: "var(--ink-soft)",
+                    fontSize: 12,
+                    textAlign: "center",
+                  }}
+                >
+                  Aún no hay pagos, abonos ni préstamos saldados registrados en esta quincena.
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
 
       {(transferenciasDesdePeriodo.length > 0 || itemsEliminados.length > 0) && (
         <div className="checklist-secondary-grid">
