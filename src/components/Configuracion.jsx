@@ -3,6 +3,7 @@ import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins,
 import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, updateEntidad, updatePrestamo } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
+import { esCategoriaNoEsencial } from "../lib/noEsenciales";
 import Switch from "./Switch.jsx";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
@@ -307,6 +308,10 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   };
 
   const toggleCategoriaPuntos = async (nombre) => {
+    const catObj = (categoriasGasto || []).find((c) => c.nombre === nombre);
+    if (!categoriasPuntos.includes(nombre) && esCategoriaNoEsencial(catObj, nombre)) {
+      return;
+    }
     setSavingCategoriasPuntos(true);
     try {
       const nuevaLista = categoriasPuntos.includes(nombre)
@@ -991,19 +996,30 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {categoriasGasto.map((c) => (
-              <label
-                key={c.id}
-                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "7px 2px", cursor: "pointer" }}
-              >
-                <span style={{ fontSize: 13 }}>{c.nombre}</span>
-                <Switch
-                  checked={categoriasPuntos.includes(c.nombre)}
-                  onChange={() => toggleCategoriaPuntos(c.nombre)}
-                  disabled={savingCategoriasPuntos}
-                />
-              </label>
-            ))}
+            {categoriasGasto.map((c) => {
+              const noEsencial = esCategoriaNoEsencial(c, c.nombre);
+              const activo = categoriasPuntos.includes(c.nombre);
+              return (
+                <label
+                  key={c.id}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "7px 2px", cursor: noEsencial && !activo ? "not-allowed" : "pointer", opacity: noEsencial && !activo ? 0.6 : 1 }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <span style={{ fontSize: 13 }}>{c.nombre}</span>
+                    {noEsencial && (
+                      <span style={{ fontSize: 10.5, color: "var(--stamp)" }}>
+                        No esencial (solo consume puntos, no los genera)
+                      </span>
+                    )}
+                  </div>
+                  <Switch
+                    checked={activo}
+                    onChange={() => toggleCategoriaPuntos(c.nombre)}
+                    disabled={savingCategoriasPuntos || (noEsencial && !activo)}
+                  />
+                </label>
+              );
+            })}
           </div>
         )}
       </Section>

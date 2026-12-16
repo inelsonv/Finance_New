@@ -3,6 +3,7 @@ import { Plus, X, Trash2, Landmark, Lock, Unlock, Search, CreditCard, Banknote, 
 import { addCategoriaGasto, deleteCategoriaGasto, updateCategoriaGasto } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior, CATEGORIAS_SUPERIORES_PREDEFINIDAS } from "../lib/categoriaSuperior";
+import { esCategoriaNoEsencial, esNombreDeseoNoEsencial } from "../lib/noEsenciales";
 
 const FLOW_COLORS = [
   "#a23e2e", "#b8892b", "#5b7a5b", "#4a6a8a", "#8a5b8a", "#6a8a5b", "#8a6a4a",
@@ -494,6 +495,8 @@ export default function CategoriaGasto({
   const [categoriaSuperior, setCategoriaSuperior] = useState("Vehículo");
   const [superiorModificadaManualmente, setSuperiorModificadaManualmente] = useState(false);
   const [clasificacion, setClasificacion] = useState("Variable");
+  const [esNoEsencial, setEsNoEsencial] = useState(false);
+  const [noEsencialModificadoManual, setNoEsencialModificadoManual] = useState(false);
   const [tipoGastoChecklist, setTipoGastoChecklist] = useState("pago_unico");
   const [metodoPagoDefault, setMetodoPagoDefault] = useState("Efectivo");
   const [color, setColor] = useState(FLOW_COLORS[0]);
@@ -536,6 +539,7 @@ export default function CategoriaGasto({
       if (!nombreNorm) continue;
       vistas.add(nombreNorm.toLowerCase());
       const spent = gastosPorCategoriaMap[nombreNorm] || 0;
+      const noEsencialFlag = esCategoriaNoEsencial(c, nombreNorm);
       lista.push({
         id: c.id,
         nombre: nombreNorm,
@@ -544,7 +548,8 @@ export default function CategoriaGasto({
         metodoPagoDefault: c.metodoPagoDefault || "Efectivo",
         color: c.color || FLOW_COLORS[lista.length % FLOW_COLORS.length],
         agruparConCompromisos: !!c.agruparConCompromisos,
-        soloAsignablePorPuntos: !!c.soloAsignablePorPuntos,
+        soloAsignablePorPuntos: noEsencialFlag,
+        esNoEsencial: noEsencialFlag,
         categoriaSuperior: c.categoriaSuperior ? c.categoriaSuperior.trim() : inferirCategoriaSuperior(nombreNorm, null),
         amount: spent,
         esPersonalizada: true,
@@ -555,15 +560,17 @@ export default function CategoriaGasto({
     for (const [catName, spent] of Object.entries(gastosPorCategoriaMap)) {
       if (!catName || vistas.has(catName.toLowerCase())) continue;
       vistas.add(catName.toLowerCase());
+      const noEsencialInf = esCategoriaNoEsencial(null, catName);
       lista.push({
         id: null,
         nombre: catName,
-        clasificacion: "Variable",
+        clasificacion: noEsencialInf ? "Deseo" : "Variable",
         tipoGastoChecklist: "pago_unico",
         metodoPagoDefault: "Efectivo",
         color: FLOW_COLORS[lista.length % FLOW_COLORS.length],
         agruparConCompromisos: false,
-        soloAsignablePorPuntos: false,
+        soloAsignablePorPuntos: noEsencialInf,
+        esNoEsencial: noEsencialInf,
         categoriaSuperior: inferirCategoriaSuperior(catName, null),
         amount: spent,
         esPersonalizada: false,
@@ -617,16 +624,20 @@ export default function CategoriaGasto({
       const superiorFinal = (categoriaSuperior || "").trim() || inferirCategoriaSuperior(nombreTrim, "");
       await addCategoriaGasto({
         nombre: nombreTrim,
-        clasificacion,
+        clasificacion: esNoEsencial ? "Deseo" : clasificacion,
         metodoPagoDefault,
         color,
         tipoGastoChecklist,
         categoriaSuperior: superiorFinal,
+        soloAsignablePorPuntos: esNoEsencial,
+        esNoEsencial,
       });
       setNombre("");
       setCategoriaSuperior("Vehículo");
       setSuperiorModificadaManualmente(false);
       setClasificacion("Variable");
+      setEsNoEsencial(false);
+      setNoEsencialModificadoManual(false);
       setTipoGastoChecklist("pago_unico");
       setMetodoPagoDefault("Efectivo");
       setColor(FLOW_COLORS[0]);
@@ -747,9 +758,31 @@ export default function CategoriaGasto({
   };
 
   const handleTogglePuntos = async (cat) => {
-    if (!cat.id) return;
+    const nuevoEstado = !cat.soloAsignablePorPuntos;
     try {
-      await updateCategoriaGasto(cat.id, { soloAsignablePorPuntos: !cat.soloAsignablePorPuntos });
+      if (cat.id) {
+        const patch = {
+          soloAsignablePorPuntos: nuevoEstado,
+          esNoEsencial: nuevoEstado,
+        };
+        if (nuevoEstado && cat.clasificacion === "Fijo") {
+          patch.clasificacion = "Deseo";
+        } else if (!nuevoEstado && cat.clasificacion === "Deseo") {
+          patch.clasificacion = "Variable";
+        }
+        await updateCategoriaGasto(cat.id, patch);
+      } else {
+        await addCategoriaGasto({
+          nombre: cat.nombre,
+          clasificacion: nuevoEstado ? "Deseo" : (cat.clasificacion === "Deseo" ? "Variable" : (cat.clasificacion || "Variable")),
+          metodoPagoDefault: cat.metodoPagoDefault || "Efectivo",
+          color: cat.color || FLOW_COLORS[0],
+          tipoGastoChecklist: cat.tipoGastoChecklist || "pago_unico",
+          categoriaSuperior: cat.categoriaSuperior || inferirCategoriaSuperior(cat.nombre, null),
+          soloAsignablePorPuntos: nuevoEstado,
+          esNoEsencial: nuevoEstado,
+        });
+      }
     } catch (e) {
       console.error("Error al alternar bloqueo por puntos:", e);
     }
@@ -808,17 +841,25 @@ export default function CategoriaGasto({
               autoFocus
               placeholder="Nombre, ej. Combustible"
               value={nombre}
-              onChange={(e) => {
-                const val = e.target.value;
-                setNombre(val);
-                if (/combustible|gasolina|gasoil|diesel|supermercado|alimento|comida|despensa|mercado/i.test(val)) {
-                  setTipoGastoChecklist("consumo_gradual");
-                  setClasificacion("Variable");
-                } else if (/mantenimiento|reparaci|taller|repuesto|mec[aá]nic/i.test(val)) {
-                  setTipoGastoChecklist("pago_unico");
-                  setClasificacion("Variable");
-                }
-              }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNombre(val);
+                  if (/combustible|gasolina|gasoil|diesel|supermercado|alimento|comida|despensa|mercado/i.test(val)) {
+                    setTipoGastoChecklist("consumo_gradual");
+                    setClasificacion("Variable");
+                    if (!noEsencialModificadoManual) setEsNoEsencial(false);
+                  } else if (/mantenimiento|reparaci|taller|repuesto|mec[aá]nic/i.test(val)) {
+                    setTipoGastoChecklist("pago_unico");
+                    setClasificacion("Variable");
+                    if (!noEsencialModificadoManual) setEsNoEsencial(false);
+                  } else if (esNombreDeseoNoEsencial(val)) {
+                    setTipoGastoChecklist("pago_unico");
+                    setClasificacion("Variable");
+                    if (!noEsencialModificadoManual) setEsNoEsencial(true);
+                  } else if (!noEsencialModificadoManual) {
+                    setEsNoEsencial(false);
+                  }
+                }}
               onKeyDown={(e) => e.key === "Enter" && handleAdd()}
               style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
             />
@@ -829,7 +870,10 @@ export default function CategoriaGasto({
                   type="button"
                   onClick={() => {
                     setClasificacion(c);
-                    if (c === "Fijo") setTipoGastoChecklist("pago_unico");
+                    if (c === "Fijo") {
+                      setTipoGastoChecklist("pago_unico");
+                      if (!noEsencialModificadoManual) setEsNoEsencial(false);
+                    }
                   }}
                   style={{
                     flex: 1,
@@ -846,6 +890,58 @@ export default function CategoriaGasto({
                   {c}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Esencial vs No esencial / Deseo (solo con puntos) */}
+          <div style={{ marginBottom: 10, background: "var(--paper)", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)" }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink)", marginBottom: 5 }}>
+              Uso y requisito de puntos:
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setEsNoEsencial(false);
+                  setNoEsencialModificadoManual(true);
+                }}
+                style={{
+                  padding: "7px 9px",
+                  textAlign: "left",
+                  borderRadius: 8,
+                  border: `1px solid ${!esNoEsencial ? "var(--sage)" : "var(--line)"}`,
+                  background: !esNoEsencial ? "var(--sage-bg)" : "var(--card)",
+                  color: !esNoEsencial ? "var(--sage)" : "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                <div style={{ fontSize: 11.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
+                  <Unlock size={12} /> Esencial / Normal
+                </div>
+                <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1 }}>Se puede presupuestar y gastar libremente</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEsNoEsencial(true);
+                  setNoEsencialModificadoManual(true);
+                  setClasificacion("Variable");
+                }}
+                style={{
+                  padding: "7px 9px",
+                  textAlign: "left",
+                  borderRadius: 8,
+                  border: `1px solid ${esNoEsencial ? "var(--stamp)" : "var(--line)"}`,
+                  background: esNoEsencial ? "var(--stamp-bg)" : "var(--card)",
+                  color: esNoEsencial ? "var(--stamp)" : "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                <div style={{ fontSize: 11.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
+                  <Lock size={12} /> No esencial (Deseo · solo puntos)
+                </div>
+                <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1 }}>Obliga a usar puntos generados (ej. ropa, salidas)</div>
+              </button>
             </div>
           </div>
 
@@ -1182,33 +1278,34 @@ export default function CategoriaGasto({
                       </button>
                     )}
 
-                    {/* Bloqueo para asignación exclusiva por puntos */}
-                    {c.id && (
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePuntos(c)}
-                        title={
-                          c.soloAsignablePorPuntos
-                            ? "Asignación exclusiva por puntos (clic para desbloquear)"
-                            : "Clic para bloquear asignación manual (solo por puntos)"
-                        }
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: 20,
-                          height: 20,
-                          background: c.soloAsignablePorPuntos ? "var(--stamp-bg)" : "transparent",
-                          color: c.soloAsignablePorPuntos ? "var(--stamp)" : "var(--ink-soft)",
-                          border: "1px solid var(--line)",
-                          borderRadius: 5,
-                          cursor: "pointer",
-                          padding: 0,
-                        }}
-                      >
-                        {c.soloAsignablePorPuntos ? <Lock size={11} /> : <Unlock size={11} />}
-                      </button>
-                    )}
+                    {/* Bloqueo obligatorio por puntos (No esencial / Deseo) */}
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePuntos(c)}
+                      title={
+                        c.soloAsignablePorPuntos
+                          ? "Categoría no esencial (Deseo): obligatoriamente requiere puntos generados. Clic para marcar como esencial."
+                          : "Categoría esencial. Clic para exigir puntos generados al usarla."
+                      }
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        height: 22,
+                        padding: "0 7px",
+                        fontSize: 10,
+                        fontWeight: 600,
+                        whiteSpace: "nowrap",
+                        background: c.soloAsignablePorPuntos ? "var(--stamp-bg)" : "transparent",
+                        color: c.soloAsignablePorPuntos ? "var(--stamp)" : "var(--ink-soft)",
+                        border: `1px solid ${c.soloAsignablePorPuntos ? "var(--stamp)" : "var(--line)"}`,
+                        borderRadius: 6,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {c.soloAsignablePorPuntos ? <Lock size={10} /> : <Unlock size={10} />}
+                      {c.soloAsignablePorPuntos ? "Solo puntos" : "Esencial"}
+                    </button>
                   </div>
 
                   {/* Bloque derecho: Asignación de Método de Pago en la misma fila + Monto consumido + Eliminar */}

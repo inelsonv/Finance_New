@@ -23,6 +23,8 @@ import { deleteUser, reauthenticateWithPopup, signOut } from "firebase/auth";
 import { db, storage, functions, auth, isOwnerUser, OWNER_EMAIL, googleProvider } from "../firebase";
 import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
+import { esCategoriaNoEsencial } from "./noEsenciales";
+import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
@@ -142,7 +144,6 @@ const ref = (storageInstance, path) => {
   }
   return fsRef(storageInstance, `users/${current.uid}/${path}`);
 };
-import { rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { unidadesRestantesProducto, todayStr } from "./inventario";
 import { httpsCallable } from "firebase/functions";
 
@@ -718,6 +719,90 @@ export function watchMovimientos(onChange, onError) {
   );
 }
 
+async function verificarYPrepararPuntosNoEsencial({ category, amount, date, monedaTarjeta }) {
+  const catName = (category || "").trim();
+  if (!catName) return { esNoEsencial: false };
+  if (["Pago de préstamo", "Pago de tarjeta", "Pago de membresía", "Pago de servicio", "Desembolso de préstamo"].includes(catName)) {
+    return { esNoEsencial: false };
+  }
+
+  let cats = [];
+  let pilares = {};
+  try {
+    const [catsSnap, metSnap] = await Promise.all([
+      getDocs(collection(db, "categoriasGasto")),
+      getDoc(doc(db, "config", "metodologiaPresupuesto")),
+    ]);
+    cats = catsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (metSnap.exists()) pilares = metSnap.data()?.pilares || {};
+  } catch (err) {
+    console.warn("No se pudieron consultar categorías para validar gasto no esencial:", err);
+  }
+
+  if (!esCategoriaNoEsencial(cats, catName, pilares)) {
+    return { esNoEsencial: false };
+  }
+
+  let montoParaPuntos = Math.max(Number(amount) || 0, 0);
+  if (monedaTarjeta === "USD") {
+    try {
+      const tipoCambioSnap = await getDoc(doc(db, "config", "tipoCambioCache"));
+      const tasaUSD = tipoCambioSnap.exists() ? tipoCambioSnap.data()?.rates?.USD : null;
+      if (tasaUSD) montoParaPuntos = montoParaPuntos * tasaUSD;
+    } catch {}
+  }
+
+  const diasCobroSnap = await getDoc(doc(db, "config", "diasCobro")).catch(() => null);
+  const diasCobroConfig = diasCobroSnap?.exists() ? diasCobroSnap.data() : null;
+  const fechaEfectiva = date || new Date().toISOString().slice(0, 10);
+  const q = clasificarFecha(fechaEfectiva, diasCobroConfig);
+  const normCat = catName.toLowerCase();
+
+  const [histSnap, movsSnap] = await Promise.all([
+    getDocs(query(collection(db, "puntosHistorial"), where("tipo", "in", ["canje", "usoNoEsencial"]))),
+    getDocs(query(collection(db, "movimientos"), where("category", "==", catName))),
+  ]);
+
+  let cupoCanjeadoTotal = 0;
+  for (const d of histSnap.docs) {
+    const h = d.data();
+    if (!h || h.revertido) continue;
+    if ((h.categoria || "").trim().toLowerCase() !== normCat) continue;
+    if (Number(h.year) !== q.year || Number(h.month) !== q.month || h.quincena !== q.quincena) continue;
+    cupoCanjeadoTotal += Math.abs(Number(h.monto ?? h.puntos) || 0);
+  }
+
+  let gastadoPrevio = 0;
+  for (const d of movsSnap.docs) {
+    const m = d.data();
+    if (!m || m.type !== "Gasto" || !m.date) continue;
+    const mq = clasificarFecha(m.date, diasCobroConfig);
+    if (mq.year !== q.year || mq.month !== q.month || mq.quincena !== q.quincena) continue;
+    gastadoPrevio += Number(m.amount) || 0;
+  }
+
+  const cupoDisponible = Math.max(cupoCanjeadoTotal - gastadoPrevio, 0);
+  const puntosNecesarios = Math.max(Math.round(montoParaPuntos - cupoDisponible), 0);
+
+  if (puntosNecesarios > 0) {
+    const puntosSnap = await getDoc(doc(db, "config", "puntos"));
+    const puntosDisponibles = Math.max(Math.round(Number(puntosSnap.exists() ? puntosSnap.data().total : 0) || 0), 0);
+    if (puntosDisponibles < puntosNecesarios) {
+      throw new Error(
+        `La categoría "${catName}" es no esencial (Deseo) y exige usar puntos generados. Necesitas ${puntosNecesarios.toLocaleString("es")} pts disponibles (tienes ${puntosDisponibles.toLocaleString("es")} pts). Gana puntos pagando préstamos, tarjetas, gastos fijos o aportando a tus metas de ahorro.`
+      );
+    }
+  }
+
+  return {
+    esNoEsencial: true,
+    puntosNecesarios,
+    cupoUsado: Math.min(montoParaPuntos, cupoDisponible),
+    q,
+    montoParaPuntos,
+  };
+}
+
 export async function addMovimiento({
   type,
   category,
@@ -747,6 +832,11 @@ export async function addMovimiento({
   origen,
   origenChecklist,
 }) {
+  const infoNoEsencial =
+    type === "Gasto"
+      ? await verificarYPrepararPuntosNoEsencial({ category, amount, date, monedaTarjeta })
+      : { esNoEsencial: false, puntosNecesarios: 0 };
+
   const docRef = await addDoc(collection(db, "movimientos"), {
     type,
     category,
@@ -775,11 +865,47 @@ export async function addMovimiento({
     contratoId: contratoId || null,
     contratoNombre: contratoNombre || "",
     origenChecklist: origenChecklist || null,
+    esNoEsencial: Boolean(infoNoEsencial.esNoEsencial),
+    puntosUsados: infoNoEsencial.puntosNecesarios || 0,
     createdAt: serverTimestamp(),
   });
 
+  // Si es gasto no esencial y consumió puntos directos (fuera de un canje previo),
+  // descuenta los puntos y libera el cupo en el presupuesto de esa quincena.
+  if (infoNoEsencial.esNoEsencial && infoNoEsencial.puntosNecesarios > 0) {
+    try {
+      const { puntosNecesarios, q, montoParaPuntos } = infoNoEsencial;
+      await setDoc(doc(db, "config", "puntos"), { total: increment(-puntosNecesarios) }, { merge: true });
+      await addDoc(collection(db, "puntosHistorial"), {
+        motivo: `Uso en gasto no esencial: "${category}" (${formatMoneyErr(montoParaPuntos)})`,
+        puntos: -puntosNecesarios,
+        tipo: "usoNoEsencial",
+        movimientoId: docRef.id,
+        categoria: category,
+        year: q.year,
+        month: q.month,
+        quincena: q.quincena,
+        monto: puntosNecesarios,
+        presupuestoAumentado: puntosNecesarios,
+        revertido: false,
+        fecha: date || new Date().toISOString().slice(0, 10),
+        createdAt: serverTimestamp(),
+      });
+      const presRef = doc(db, "presupuestos", String(q.year));
+      const presSnap = await getDoc(presRef);
+      const valActual = presSnap.exists() ? Number(presSnap.data()?.[category]?.[String(q.month)]?.[q.quincena] || 0) : 0;
+      await setDoc(
+        presRef,
+        { [category]: { [String(q.month)]: { [q.quincena]: valActual + puntosNecesarios } } },
+        { merge: true }
+      );
+    } catch (err) {
+      console.error("No se pudieron descontar los puntos del gasto no esencial:", err);
+    }
+  }
+
   // Otorga puntos automáticamente según el tipo de movimiento registrado
-  // (cumplir una obligación rígida genera puntos).
+  // (cumplir una obligación rígida genera puntos; los deseos/no esenciales no generan puntos).
   const PORCENTAJE_PUNTOS = 0.05;
   let montoNum = 0;
   let puntosGanados = 0;
@@ -794,29 +920,31 @@ export async function addMovimiento({
       if (tasaUSD) montoParaPuntos = montoNum * tasaUSD;
     }
     puntosGanados = Math.round(montoParaPuntos * PORCENTAJE_PUNTOS);
-    if (category === "Pago de préstamo" && prestamoId && puntosGanados > 0) {
-      const etiquetaPago = prestamoNumero ? `Pago de préstamo ${prestamoNumero}` : (description || "Pago de microcrédito");
-      await otorgarPuntos(etiquetaPago.trim(), puntosGanados, "prestamo", docRef.id);
-    } else if (category === "Pago de tarjeta" && tarjetaId && puntosGanados > 0) {
-      await otorgarPuntos(`Pago de tarjeta ${tarjetaNombre || ""}`.trim(), puntosGanados, "tarjeta", docRef.id);
-    } else if (type === "Gasto" && puntosGanados > 0) {
-      const categoriasPuntosSnap = await getDoc(doc(db, "config", "categoriasPuntos"));
-      const categoriasQueGeneranPuntos = categoriasPuntosSnap.exists() ? categoriasPuntosSnap.data().nombres || [] : [];
-      if (categoriasQueGeneranPuntos.includes(category)) {
-        await otorgarPuntos(`Pago de "${category}"`, puntosGanados, "gastoFijo", docRef.id);
+    if (!infoNoEsencial.esNoEsencial) {
+      if (category === "Pago de préstamo" && prestamoId && puntosGanados > 0) {
+        const etiquetaPago = prestamoNumero ? `Pago de préstamo ${prestamoNumero}` : (description || "Pago de microcrédito");
+        await otorgarPuntos(etiquetaPago.trim(), puntosGanados, "prestamo", docRef.id);
+      } else if (category === "Pago de tarjeta" && tarjetaId && puntosGanados > 0) {
+        await otorgarPuntos(`Pago de tarjeta ${tarjetaNombre || ""}`.trim(), puntosGanados, "tarjeta", docRef.id);
+      } else if (type === "Gasto" && puntosGanados > 0) {
+        const categoriasPuntosSnap = await getDoc(doc(db, "config", "categoriasPuntos"));
+        const categoriasQueGeneranPuntos = categoriasPuntosSnap.exists() ? categoriasPuntosSnap.data().nombres || [] : [];
+        if (categoriasQueGeneranPuntos.includes(category)) {
+          await otorgarPuntos(`Pago de "${category}"`, puntosGanados, "gastoFijo", docRef.id);
+        }
+      } else if (cuentaId && montoNum > 0 && puntosGanados > 0) {
+        const metasSnap = await getDocs(
+          query(collection(db, "metasAhorro"), where("cuentaId", "==", cuentaId), where("estado", "==", "Activa"))
+        );
+        if (!metasSnap.empty) {
+          await otorgarPuntos("Aporte a meta de ahorro", puntosGanados, "metaAhorro", docRef.id);
+        }
       }
-    } else if (cuentaId && montoNum > 0 && puntosGanados > 0) {
-      const metasSnap = await getDocs(
-        query(collection(db, "metasAhorro"), where("cuentaId", "==", cuentaId), where("estado", "==", "Activa"))
-      );
-      if (!metasSnap.empty) {
-        await otorgarPuntos("Aporte a meta de ahorro", puntosGanados, "metaAhorro", docRef.id);
-      }
-    }
 
-    if (type !== "Ingreso" && type !== "Desembolso") {
-      const puntosRegistro = origen === "rapido" ? 5 : 10;
-      await otorgarPuntos("Registraste un movimiento", puntosRegistro, "registro", docRef.id);
+      if (type !== "Ingreso" && type !== "Desembolso") {
+        const puntosRegistro = origen === "rapido" ? 5 : 10;
+        await otorgarPuntos("Registraste un movimiento", puntosRegistro, "registro", docRef.id);
+      }
     }
   } catch (err) {
     console.error("No se pudieron otorgar puntos:", err);
@@ -935,6 +1063,8 @@ export async function addMovimiento({
   }
 
   docRef.prestamoRecienCancelado = prestamoRecienCancelado;
+  docRef.esNoEsencial = Boolean(infoNoEsencial.esNoEsencial);
+  docRef.puntosUsados = infoNoEsencial.puntosNecesarios || 0;
   return docRef;
 }
 
@@ -2065,7 +2195,52 @@ export async function updateMovimientoMonto(id, nuevoMonto, motivo, montoAnterio
   if (!motivoLimpio) throw new Error("Debes justificar el cambio de monto");
   const montoNum = Number(nuevoMonto);
   if (!Number.isFinite(montoNum) || montoNum <= 0) throw new Error("El monto debe ser un número mayor a 0");
-  await updateDoc(doc(db, "movimientos", id), {
+
+  const movRef = doc(db, "movimientos", id);
+  const movSnap = await getDoc(movRef);
+  if (movSnap.exists()) {
+    const mov = movSnap.data();
+    if (mov.type === "Gasto" && mov.category) {
+      const prevAmt = Number(mov.amount) || 0;
+      const diff = montoNum - prevAmt;
+      if (diff > 0) {
+        const check = await verificarYPrepararPuntosNoEsencial({
+          category: mov.category,
+          amount: diff,
+          date: mov.date,
+          monedaTarjeta: mov.monedaTarjeta,
+        });
+        if (check.esNoEsencial && check.puntosNecesarios > 0) {
+          await setDoc(doc(db, "config", "puntos"), { total: increment(-check.puntosNecesarios) }, { merge: true });
+          await addDoc(collection(db, "puntosHistorial"), {
+            motivo: `Ajuste de gasto no esencial: "${mov.category}" (+${formatMoneyErr(diff)})`,
+            puntos: -check.puntosNecesarios,
+            tipo: "usoNoEsencial",
+            movimientoId: id,
+            categoria: mov.category,
+            year: check.q.year,
+            month: check.q.month,
+            quincena: check.q.quincena,
+            monto: check.puntosNecesarios,
+            presupuestoAumentado: check.puntosNecesarios,
+            revertido: false,
+            fecha: mov.date || new Date().toISOString().slice(0, 10),
+            createdAt: serverTimestamp(),
+          });
+          const presRef = doc(db, "presupuestos", String(check.q.year));
+          const presSnap = await getDoc(presRef);
+          const valActual = presSnap.exists() ? Number(presSnap.data()?.[mov.category]?.[String(check.q.month)]?.[check.q.quincena] || 0) : 0;
+          await setDoc(
+            presRef,
+            { [mov.category]: { [String(check.q.month)]: { [check.q.quincena]: valActual + check.puntosNecesarios } } },
+            { merge: true }
+          );
+        }
+      }
+    }
+  }
+
+  await updateDoc(movRef, {
     amount: montoNum,
     historialCambiosMonto: arrayUnion({
       montoAnterior: montoAnterior != null ? Number(montoAnterior) : null,
@@ -2103,14 +2278,28 @@ export async function deleteMovimiento(id, motivo) {
     console.error("No se pudo guardar el registro de auditoría de eliminación:", err);
   }
 
-  // Si este movimiento había generado puntos, los revierte antes de eliminarlo
-  // (no debe romper el borrado si algo falla aquí).
+  // Si este movimiento había generado o consumido puntos, los revierte antes
+  // de eliminarlo (incluyendo el cupo liberado en presupuesto si fue gasto no esencial).
   try {
     const puntosSnap = await getDocs(query(collection(db, "puntosHistorial"), where("movimientoId", "==", id)));
     for (const d of puntosSnap.docs) {
-      const puntosOtorgados = d.data().puntos || 0;
+      const h = d.data();
+      const puntosOtorgados = h.puntos || 0;
       if (puntosOtorgados !== 0) {
         await setDoc(doc(db, "config", "puntos"), { total: increment(-puntosOtorgados) }, { merge: true });
+      }
+      if (h.presupuestoAumentado > 0 && h.year && h.month && h.quincena && h.categoria) {
+        const presRef = doc(db, "presupuestos", String(h.year));
+        const presSnap = await getDoc(presRef);
+        if (presSnap.exists()) {
+          const valActual = Number(presSnap.data()?.[h.categoria]?.[String(h.month)]?.[h.quincena] || 0);
+          const nuevoVal = Math.max(0, valActual - Number(h.presupuestoAumentado));
+          await setDoc(
+            presRef,
+            { [h.categoria]: { [String(h.month)]: { [h.quincena]: nuevoVal } } },
+            { merge: true }
+          );
+        }
       }
       await deleteDoc(d.ref);
     }
@@ -3807,7 +3996,8 @@ export function watchCategoriasGasto(onChange, onError) {
   );
 }
 
-export async function addCategoriaGasto({ nombre, clasificacion, metodoPagoDefault, color, tipoGastoChecklist, categoriaSuperior }) {
+export async function addCategoriaGasto({ nombre, clasificacion, metodoPagoDefault, color, tipoGastoChecklist, categoriaSuperior, soloAsignablePorPuntos, esNoEsencial }) {
+  const esNoEsencialFinal = esNoEsencial !== undefined ? Boolean(esNoEsencial) : Boolean(soloAsignablePorPuntos);
   await addDoc(collection(db, "categoriasGasto"), {
     nombre,
     clasificacion,
@@ -3815,6 +4005,8 @@ export async function addCategoriaGasto({ nombre, clasificacion, metodoPagoDefau
     color: color || null,
     tipoGastoChecklist: tipoGastoChecklist || null,
     categoriaSuperior: categoriaSuperior || null,
+    soloAsignablePorPuntos: Boolean(soloAsignablePorPuntos ?? esNoEsencialFinal),
+    esNoEsencial: esNoEsencialFinal,
     createdAt: serverTimestamp(),
   });
 }
@@ -5063,8 +5255,8 @@ export async function inicializarEspacioUsuarioNuevo(user) {
         { nombre: "Transporte y Combustible", clasificacion: "Necesario", metodoPagoDefault: "Efectivo" },
         { nombre: "Salud y Medicamentos", clasificacion: "Necesario", metodoPagoDefault: "Efectivo" },
         { nombre: "Educación y Capacitación", clasificacion: "Necesario", metodoPagoDefault: "Transferencia" },
-        { nombre: "Entretenimiento y Ocio", clasificacion: "Deseo", metodoPagoDefault: "Efectivo" },
-        { nombre: "Ropa y Cuidado Personal", clasificacion: "Deseo", metodoPagoDefault: "Efectivo" },
+        { nombre: "Entretenimiento y Ocio", clasificacion: "Deseo", metodoPagoDefault: "Efectivo", soloAsignablePorPuntos: true, esNoEsencial: true },
+        { nombre: "Ropa y Cuidado Personal", clasificacion: "Deseo", metodoPagoDefault: "Efectivo", soloAsignablePorPuntos: true, esNoEsencial: true },
         { nombre: "Otros Gastos", clasificacion: "Otros", metodoPagoDefault: "Efectivo" },
       ];
       for (const cat of categoriasBase) {

@@ -60,6 +60,8 @@ export default function BottomNav({
   habitos,
   habitosRegistro,
   cuentas = [],
+  puntos = 0,
+  puntosHistorial = [],
   checklistTodos,
   saludControles = [],
   bravoSyncConfig = null,
@@ -620,6 +622,8 @@ export default function BottomNav({
           presupuesto={presupuesto}
           presupuestoYear={presupuestoYear}
           diasCobro={diasCobro}
+          puntos={puntos}
+          puntosHistorial={puntosHistorial}
         />
       )}
     </>

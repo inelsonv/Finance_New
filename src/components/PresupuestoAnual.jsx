@@ -19,6 +19,7 @@ import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "./Contratos.jsx";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { consumoPresupuesto } from "../lib/presupuestoConsumo";
+import { esCategoriaNoEsencial } from "../lib/noEsenciales";
 import { formatearOrdenPrioridad } from "../lib/flujoPrioridad";
 import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, clasificarFecha } from "../lib/quincenaConfig";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
@@ -886,7 +887,7 @@ export default function PresupuestoAnual({
       clasificacion: c.clasificacion,
       agruparConCompromisos: !!c.agruparConCompromisos,
       color: c.color || null,
-      soloAsignablePorPuntos: !!c.soloAsignablePorPuntos,
+      soloAsignablePorPuntos: esCategoriaNoEsencial(c, c.nombre),
       categoriaSuperior: inferirCategoriaSuperior(c.nombre, c.categoriaSuperior),
     }));
     return [...list].sort((a, b) => (a.agruparConCompromisos ? 1 : 0) - (b.agruparConCompromisos ? 1 : 0));
@@ -2165,7 +2166,7 @@ export default function PresupuestoAnual({
     // a dispararse el evento — el input ya es de solo lectura, esto es un
     // respaldo por si acaso.
     const catInfo = categorias.find((c) => c.nombre === categoria);
-    if (catInfo?.soloAsignablePorPuntos) return;
+    if (catInfo?.soloAsignablePorPuntos || esCategoriaNoEsencial(categorias, categoria)) return;
 
     const key = `${categoria}-${mes}-${quincena}`;
     const cleanStr = String(value ?? "").replace(/,/g, "").trim();
@@ -3783,7 +3784,7 @@ export default function PresupuestoAnual({
                               const nota = notasPorCelda[key];
                               const bloqueada = cat.soloAsignablePorPuntos;
                               const tooltipTexto = bloqueada
-                                ? "Esta categoría solo se puede asignar canjeando puntos, en el módulo de Puntos"
+                                ? "Categoría no esencial (Deseo): solo se puede habilitar usando puntos generados en Puntos o al registrar el gasto."
                                 : [
                                     montoEvento > 0
                                       ? `Presupuesto base: ${val != null ? formatMoney(val) : "—"} · Agendado en Calendario: ${formatMoney(montoEvento)} (Total quincena: ${formatMoney((val || 0) + montoEvento)})`

@@ -140,8 +140,12 @@ const REGLAS_CATEGORIAS = [
     ],
   },
   {
+    categoria: "Ropa",
+    terminos: ["ropa", "zapatos", "tenis", "calzado", "camisa", "pantalon", "vestido", "vestimenta"],
+  },
+  {
     categoria: "Compras",
-    terminos: ["ropa", "zapatos", "tienda", "mall", "shopping", "compra", "amazon"],
+    terminos: ["tienda", "mall", "shopping", "compra", "amazon"],
   },
   {
     categoria: "Servicios",

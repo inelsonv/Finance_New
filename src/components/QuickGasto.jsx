@@ -39,9 +39,11 @@ import {
   Fan,
   Flame,
   Zap,
+  Lock,
 } from "lucide-react";
 import { addMovimiento, addPrestamo } from "../lib/db";
 import { GASTO_CATS_VARIABLE, GASTO_CATS_FIJO } from "../lib/categorias";
+import { esCategoriaNoEsencial, evaluarCoberturaPuntosNoEsencial } from "../lib/noEsenciales";
 import { calcularFechaPagoTarjeta, categoriaPermitidaEnTarjeta } from "../lib/tarjetaCiclos";
 import { quincenaDeFecha, consumoPresupuestoConTarjeta } from "../lib/presupuestoConsumo";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
@@ -119,7 +121,7 @@ function formatDateDisplay(dateStr) {
   return `${d}/${m}/${y}`;
 }
 
-export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas = [], prestamos = [], movimientos, presupuesto, presupuestoYear, diasCobro, initialModo = "gasto" }) {
+export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas = [], prestamos = [], movimientos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], initialModo = "gasto" }) {
   const [modo, setModo] = useState(initialModo === "microcredito" ? "microcredito" : "gasto"); // "gasto" | "microcredito"
   const [categoria, setCategoria] = useState("");
   const [monto, setMonto] = useState("");
@@ -167,7 +169,28 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
   }, [evaluacionCuentas.cuentas, cuentaOrigenId]);
 
   const categoriasPropias = (categoriasGasto || []).map((c) => c.nombre);
-  const opciones = categoriasPropias.length > 0 ? categoriasPropias : [...GASTO_CATS_VARIABLE, ...GASTO_CATS_FIJO];
+  const opciones = useMemo(() => {
+    const base = categoriasPropias.length > 0 ? categoriasPropias : [...GASTO_CATS_VARIABLE, ...GASTO_CATS_FIJO];
+    return Array.from(new Set([...base, ...(GASTO_CATS_VARIABLE || [])]));
+  }, [categoriasPropias]);
+
+  const esNoEsencialSel = useMemo(
+    () => (categoria ? esCategoriaNoEsencial(categoriasGasto, categoria) : false),
+    [categoriasGasto, categoria]
+  );
+
+  const coberturaPuntosSel = useMemo(() => {
+    if (!esNoEsencialSel) return null;
+    return evaluarCoberturaPuntosNoEsencial({
+      categoria,
+      monto: parseFloat(monto) || 0,
+      fecha: todayStr(),
+      puntosDisponibles: puntos,
+      puntosHistorial,
+      movimientos,
+      diasCobro,
+    });
+  }, [esNoEsencialSel, categoria, monto, puntos, puntosHistorial, movimientos, diasCobro]);
 
   const handleGuardarMicro = async () => {
     const concepto = microConcepto.trim();
@@ -224,6 +247,12 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
     const amount = parseFloat(monto);
     if (!Number.isFinite(amount) || amount <= 0) {
       setError("Ingresa un monto válido");
+      return;
+    }
+    if (esNoEsencialSel && coberturaPuntosSel && !coberturaPuntosSel.cubre) {
+      setError(
+        `Categoría no esencial (Deseo): necesitas ${coberturaPuntosSel.puntosNecesarios.toLocaleString("es")} pts generados para cubrir "${categoria}" y tienes ${coberturaPuntosSel.puntosDisponibles.toLocaleString("es")} pts disponibles.`
+      );
       return;
     }
     if (metodoPago === "Tarjeta de crédito" && !tarjetaId) {
@@ -525,11 +554,13 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
               {opciones.map((c) => {
                 const Icon = ICONOS_CATEGORIA[iconoParaCategoria(c)] || Receipt;
                 const seleccionada = categoria === c;
+                const noEsencial = esCategoriaNoEsencial(categoriasGasto, c);
                 return (
                   <button
                     key={c}
                     type="button"
                     onClick={() => handleSelectCategoria(c)}
+                    title={noEsencial ? `${c} · No esencial (requiere puntos generados)` : c}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -538,9 +569,9 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
                       fontSize: 12.5,
                       fontWeight: seleccionada ? 700 : 500,
                       borderRadius: 20,
-                      border: `1.5px solid ${seleccionada ? "var(--sage)" : "var(--line)"}`,
-                      background: seleccionada ? "var(--sage-bg)" : "var(--paper)",
-                      color: seleccionada ? "var(--sage)" : "var(--ink)",
+                      border: `1.5px solid ${seleccionada ? (noEsencial ? "var(--stamp)" : "var(--sage)") : "var(--line)"}`,
+                      background: seleccionada ? (noEsencial ? "var(--stamp-bg)" : "var(--sage-bg)") : "var(--paper)",
+                      color: seleccionada ? (noEsencial ? "var(--stamp)" : "var(--sage)") : "var(--ink)",
                       cursor: "pointer",
                       transition: "all 0.15s ease",
                       transform: seleccionada ? "scale(1.04)" : "scale(1)",
@@ -548,10 +579,43 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
                   >
                     <Icon size={13} />
                     {c}
+                    {noEsencial && <Lock size={11} style={{ color: seleccionada ? "var(--stamp)" : "var(--amber)", flexShrink: 0 }} />}
                   </button>
                 );
               })}
             </div>
+
+            {esNoEsencialSel && coberturaPuntosSel && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: "9px 12px",
+                  borderRadius: 9,
+                  background: coberturaPuntosSel.cubre ? "var(--amber-bg)" : "var(--stamp-bg)",
+                  border: `1px solid ${coberturaPuntosSel.cubre ? "var(--amber)" : "var(--stamp)"}`,
+                  fontSize: 11.5,
+                  color: "var(--ink)",
+                }}
+              >
+                <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6, color: coberturaPuntosSel.cubre ? "var(--amber)" : "var(--stamp)", marginBottom: 3 }}>
+                  <Lock size={12} /> Categoría no esencial (Deseo) · Solo con puntos
+                </div>
+                <div style={{ color: "var(--ink-soft)", lineHeight: 1.45 }}>
+                  Puntos disponibles: <strong className="despensa-mono">{coberturaPuntosSel.puntosDisponibles.toLocaleString("es")} pts</strong>
+                  {coberturaPuntosSel.cupoCanjeadoDisponible > 0 && (
+                    <> · Cupo ya canjeado: <strong className="despensa-mono">{formatMoney(coberturaPuntosSel.cupoCanjeadoDisponible)}</strong></>
+                  )}
+                  {(parseFloat(monto) || 0) > 0 && (
+                    <> · Requiere: <strong className="despensa-mono">{coberturaPuntosSel.puntosNecesarios.toLocaleString("es")} pts</strong></>
+                  )}
+                </div>
+                {!coberturaPuntosSel.cubre && (
+                  <div style={{ marginTop: 4, fontWeight: 600, color: "var(--stamp)" }}>
+                    Te faltan {coberturaPuntosSel.deficitPuntos.toLocaleString("es")} pts para poder usar "{categoria}".
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <span>Monto</span>
@@ -690,7 +754,7 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
 
             <button
               onClick={handleGuardar}
-              disabled={saving}
+              disabled={saving || Boolean(esNoEsencialSel && coberturaPuntosSel && !coberturaPuntosSel.cubre)}
               style={{
                 width: "100%",
                 display: "flex",
@@ -704,7 +768,8 @@ export default function QuickGasto({ categoriasGasto, onClose, tarjetas, cuentas
                 color: "#fff",
                 border: "none",
                 borderRadius: 10,
-                cursor: saving ? "not-allowed" : "pointer",
+                cursor: saving || (esNoEsencialSel && coberturaPuntosSel && !coberturaPuntosSel.cubre) ? "not-allowed" : "pointer",
+                opacity: saving || (esNoEsencialSel && coberturaPuntosSel && !coberturaPuntosSel.cubre) ? 0.55 : 1,
               }}
             >
               <Check size={16} /> {saving ? "Guardando…" : "Guardar gasto"}

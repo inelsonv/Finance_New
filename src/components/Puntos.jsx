@@ -5,6 +5,8 @@ import { calcularIngresoQuincenal } from "../lib/quincenaResumen";
 import { confirm } from "../lib/confirm";
 import Pagination from "./Pagination.jsx";
 import { calcularRacha, historialRachaVisual } from "../lib/racha";
+import { GASTO_CATS_VARIABLE } from "../lib/categorias";
+import { esCategoriaNoEsencial } from "../lib/noEsenciales";
 import {
   estanSonidosHabilitados,
   setSonidosHabilitados,
@@ -107,13 +109,29 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
   // donde la misma vía da y recibe puntos.
   const ingresoQuincenalFijo = useMemo(() => calcularIngresoQuincenal(fuentesIngreso), [fuentesIngreso]);
 
-  const categoriasVariables = useMemo(
-    () =>
-      (categoriasGasto || []).filter(
-        (c) => c.clasificacion === "Variable" && !(categoriasPuntos || []).includes(c.nombre)
-      ),
-    [categoriasGasto, categoriasPuntos]
-  );
+  const categoriasVariables = useMemo(() => {
+    const mapa = new Map();
+    for (const c of categoriasGasto || []) {
+      const noEsencial = esCategoriaNoEsencial(c, c.nombre);
+      if ((c.clasificacion === "Variable" || c.clasificacion === "Deseo" || noEsencial) && !(categoriasPuntos || []).includes(c.nombre)) {
+        mapa.set(c.nombre.toLowerCase(), {
+          id: c.id || c.nombre,
+          nombre: c.nombre,
+          esNoEsencial: noEsencial,
+        });
+      }
+    }
+    for (const nombreVar of GASTO_CATS_VARIABLE) {
+      const key = nombreVar.toLowerCase();
+      if (!mapa.has(key) && !(categoriasPuntos || []).includes(nombreVar)) {
+        const noEsencial = esCategoriaNoEsencial(null, nombreVar);
+        if (noEsencial) {
+          mapa.set(key, { id: nombreVar, nombre: nombreVar, esNoEsencial: true });
+        }
+      }
+    }
+    return Array.from(mapa.values()).sort((a, b) => Number(b.esNoEsencial) - Number(a.esNoEsencial) || a.nombre.localeCompare(b.nombre, "es"));
+  }, [categoriasGasto, categoriasPuntos]);
 
   const handleRevertirCanje = async (h) => {
     const ok = await confirm(
@@ -390,14 +408,14 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
           <span className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 700 }}>Canjear puntos</span>
         </div>
         <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 14 }}>
-          Libera dinero extra en una categoría de gasto variable (compras, entretenimiento, etc.) para el periodo que
-          elijas abajo — se suma al presupuesto que ya tengas ahí.
+          Libera dinero para categorías no esenciales / deseos (ej. ropa, entretenimiento) o gastos variables en el
+          periodo que elijas abajo — las categorías no esenciales exigen puntos obligatoriamente para usarse.
         </div>
 
         {categoriasVariables.length === 0 ? (
           <div style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>
-            Todavía no tienes categorías de gasto marcadas como "Variable". Ve a Presupuesto → Categoría de gasto para
-            crear o marcar una (ej. Compras, Entretenimiento).
+            Todavía no tienes categorías de gasto marcadas como "Variable" o "No esencial". Ve a Presupuesto → Categoría de gasto para
+            crear o marcar una (ej. Ropa, Entretenimiento).
           </div>
         ) : puntos <= 0 ? (
           <div style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>
@@ -411,9 +429,11 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
                 onChange={(e) => setCategoria(e.target.value)}
                 style={{ padding: "9px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
               >
-                <option value="">Categoría variable…</option>
+                <option value="">Categoría (deseo o variable)…</option>
                 {categoriasVariables.map((c) => (
-                  <option key={c.id} value={c.nombre}>{c.nombre}</option>
+                  <option key={c.id} value={c.nombre}>
+                    {c.esNoEsencial ? `${c.nombre} (No esencial · solo puntos)` : c.nombre}
+                  </option>
                 ))}
               </select>
               <select

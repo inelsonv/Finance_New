@@ -1249,6 +1249,7 @@ export default function App() {
     cuentas,
     fuentesIngreso,
     puntos,
+    puntosHistorial,
     diasCobro,
     categoriasGasto,
     checklistTodos,
@@ -1323,6 +1324,8 @@ export default function App() {
         presupuestoYear={presupuestoYear}
         seguros={seguros}
         cuentas={cuentas}
+        puntos={puntos}
+        puntosHistorial={puntosHistorial}
         checklistTodos={checklistTodos}
         saludControles={saludControles}
         bravoSyncConfig={bravoSyncConfig}
@@ -1708,6 +1711,8 @@ export default function App() {
             presupuesto={presupuestoAnual}
             presupuestoYear={presupuestoYear}
             diasCobro={diasCobro}
+            puntos={puntos}
+            puntosHistorial={puntosHistorial}
           />
         )}
         {tab === "prestamos" && (
@@ -1950,6 +1955,10 @@ export default function App() {
             movimientos={movimientos}
             prestamos={prestamos}
             tarjetas={tarjetas}
+            categoriasGasto={categoriasGasto}
+            puntos={puntos}
+            puntosHistorial={puntosHistorial}
+            diasCobro={diasCobro}
           />
         )}
         </div>

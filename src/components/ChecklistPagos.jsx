@@ -992,15 +992,16 @@ export default function ChecklistPagos({
     const actual = checklist?.items?.[it.key] || {};
     const metodoBase = actual.metodoPago || it.metodoDefault || (cuentaOrigen ? "Transferencia" : "Efectivo");
     const metodoPago = cuentaOrigen && metodoBase === "Efectivo" ? "Transferencia" : metodoBase;
-    await setChecklistItem(periodoKey, it.key, {
-      ...actual,
-      pagado: true,
-      metodoPago,
-      montoPagado: Number(it.monto) || 0,
-      nombre: it.nombre || actual.nombre || "",
-      cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
-      cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
-    });
+    const marcarPagadoChecklist = () =>
+      setChecklistItem(periodoKey, it.key, {
+        ...actual,
+        pagado: true,
+        metodoPago,
+        montoPagado: Number(it.monto) || 0,
+        nombre: it.nombre || actual.nombre || "",
+        cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+        cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+      });
 
     if (it.esPrestamo) {
       lanzarCoheteHaciaPuntos(undefined, undefined, { puntos: Math.round((Number(it.monto) || 0) * 0.05) });
@@ -1020,6 +1021,7 @@ export default function ChecklistPagos({
         cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
         origenChecklist: { periodoKey, itemKey: it.key },
       });
+      await marcarPagadoChecklist();
 
       // Notificación vía WhatsApp si está activada en la entidad (módulo Entidades)
       if (whatsappConfig?.activo !== false) {
@@ -1079,6 +1081,7 @@ export default function ChecklistPagos({
         cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
         origenChecklist: { periodoKey, itemKey: it.key },
       });
+      await marcarPagadoChecklist();
     } else {
       await addMovimiento({
         type: "Gasto",
@@ -1096,6 +1099,7 @@ export default function ChecklistPagos({
         cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
         origenChecklist: { periodoKey, itemKey: it.key },
       });
+      await marcarPagadoChecklist();
 
       if (it.esEvento && it.eventoId) {
         await updateEventoEstado(it.eventoId, "Completado");

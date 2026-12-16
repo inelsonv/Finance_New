@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Trash2, X, TrendingUp, TrendingDown, Landmark, PiggyBank, CreditCard, Ticket, Briefcase, Zap, Fuel, SquareParking, UtensilsCrossed, Coffee, ShoppingBag, Check, AlertTriangle, Pencil, History, Download, Calendar } from "lucide-react";
+import { Plus, Trash2, X, TrendingUp, TrendingDown, Landmark, PiggyBank, CreditCard, Ticket, Briefcase, Zap, Fuel, SquareParking, UtensilsCrossed, Coffee, ShoppingBag, Check, AlertTriangle, Pencil, History, Download, Calendar, Lock } from "lucide-react";
 import { addMovimiento, deleteMovimiento, updateMovimientoFecha, updateMovimientoMonto, marcarConsumosComoPagados } from "../lib/db";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 import SwipeableRow from "./SwipeableRow.jsx";
@@ -15,6 +15,7 @@ import { confirm } from "../lib/confirm";
 import { inferirCategoriaSuperior } from "../lib/categoriaSuperior";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
+import { esCategoriaNoEsencial, evaluarCoberturaPuntosNoEsencial } from "../lib/noEsenciales";
 
 const INGRESO_CATS = ["Salario", "Negocio propio", "Otro ingreso"];
 const CUENTA_MOVIMIENTO_TIPOS = CUENTA_TIPOS.filter((t) => t !== "Otro");
@@ -63,7 +64,7 @@ const emptyForm = () => ({
   monedaTarjeta: "RDS",
 });
 
-export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro }) {
+export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [] }) {
   const isMobile = useIsMobile();
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -316,10 +317,34 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
     return evaluacionCuentasExpres.cuentas.find((c) => c.id === expresCuentaOrigenId) || null;
   }, [evaluacionCuentasExpres.cuentas, expresCuentaOrigenId]);
 
+  const esExpresNoEsencial = useMemo(
+    () => (expresCategory ? esCategoriaNoEsencial(categoriasGasto, expresCategory) : false),
+    [categoriasGasto, expresCategory]
+  );
+
+  const coberturaPuntosExpres = useMemo(() => {
+    if (!esExpresNoEsencial || !expresCategory) return null;
+    return evaluarCoberturaPuntosNoEsencial({
+      categoria: expresCategory,
+      monto: parseFloat(expresAmount) || 0,
+      fecha: todayStr(),
+      puntosDisponibles: puntos,
+      puntosHistorial,
+      movimientos,
+      diasCobro,
+    });
+  }, [esExpresNoEsencial, expresCategory, expresAmount, puntos, puntosHistorial, movimientos, diasCobro]);
+
   const saveExpres = async () => {
     const amount = parseFloat(expresAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
       setExpresError("Ingresa un monto válido");
+      return;
+    }
+    if (esExpresNoEsencial && coberturaPuntosExpres && !coberturaPuntosExpres.cubre) {
+      setExpresError(
+        `La categoría "${expresCategory}" es no esencial y requiere puntos generados. Necesitas ${coberturaPuntosExpres.puntosNecesarios.toLocaleString("es")} pts (tienes ${coberturaPuntosExpres.puntosDisponibles.toLocaleString("es")} pts).`
+      );
       return;
     }
     if (cuentas.length > 0 && !expresCuentaOrigenId) {
@@ -354,6 +379,8 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
       });
       checkPresupuesto(expresCategory, todayStr(), amount);
       cancelExpres();
+    } catch (err) {
+      setExpresError(err.message || String(err));
     } finally {
       setExpresSaving(false);
     }
@@ -480,10 +507,34 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
     });
   };
 
+  const esFormGastoNoEsencial = useMemo(
+    () => form.tipo === "Gasto" && esCategoriaNoEsencial(categoriasGasto, form.category),
+    [form.tipo, form.category, categoriasGasto]
+  );
+
+  const coberturaPuntosForm = useMemo(() => {
+    if (!esFormGastoNoEsencial) return null;
+    return evaluarCoberturaPuntosNoEsencial({
+      categoria: form.category,
+      monto: parseFloat(form.amount) || 0,
+      fecha: form.date,
+      puntosDisponibles: puntos,
+      puntosHistorial,
+      movimientos,
+      diasCobro,
+    });
+  }, [esFormGastoNoEsencial, form.category, form.amount, form.date, puntos, puntosHistorial, movimientos, diasCobro]);
+
   const handleAdd = async () => {
     const amount = parseFloat(form.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       setFormError("Ingresa un monto válido, mayor a 0");
+      return;
+    }
+    if (esFormGastoNoEsencial && coberturaPuntosForm && !coberturaPuntosForm.cubre) {
+      setFormError(
+        `La categoría "${form.category}" es no esencial (Deseo) y exige puntos generados. Necesitas ${coberturaPuntosForm.puntosNecesarios.toLocaleString("es")} pts disponibles (tienes ${coberturaPuntosForm.puntosDisponibles.toLocaleString("es")} pts).`
+      );
       return;
     }
     if (form.tipo === "Pago de préstamo" && !form.prestamoId) {
@@ -816,6 +867,15 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                 <X size={14} />
               </button>
             </div>
+            {esExpresNoEsencial && coberturaPuntosExpres && (
+              <div style={{ fontSize: 11, fontWeight: 600, color: coberturaPuntosExpres.cubre ? "var(--amber)" : "var(--stamp)", display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                <Lock size={11} />
+                <span>Categoría no esencial (solo puntos) · Disp: {coberturaPuntosExpres.puntosDisponibles.toLocaleString("es")} pts</span>
+                {(parseFloat(expresAmount) || 0) > 0 && (
+                  <span>· Usa: {coberturaPuntosExpres.puntosNecesarios.toLocaleString("es")} pts</span>
+                )}
+              </div>
+            )}
             {cuentaOrigenExpresSel && (
               <div style={{ fontSize: 11, fontWeight: 500, color: cuentaOrigenExpresSel.suficiente ? "var(--sage)" : "var(--stamp)" }}>
                 {cuentaOrigenExpresSel.suficiente
@@ -1264,7 +1324,13 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                     (() => {
                       const rawList = Array.from(new Set([
                         ...(form.clasificacion === "Fijo" ? GASTO_CATS_FIJO : GASTO_CATS_VARIABLE),
-                        ...categoriasGasto.filter((c) => c.clasificacion === form.clasificacion).map((c) => c.nombre),
+                        ...categoriasGasto
+                          .filter((c) =>
+                            form.clasificacion === "Fijo"
+                              ? c.clasificacion === "Fijo"
+                              : c.clasificacion !== "Fijo"
+                          )
+                          .map((c) => c.nombre),
                       ]));
 
                       const grupos = {};
@@ -1277,9 +1343,14 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
 
                       return Object.entries(grupos).map(([sup, cats]) => (
                         <optgroup key={sup} label={sup}>
-                          {cats.map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
+                          {cats.map((c) => {
+                            const noEsencial = esCategoriaNoEsencial(categoriasGasto, c);
+                            return (
+                              <option key={c} value={c}>
+                                {noEsencial ? `${c} (Solo puntos)` : c}
+                              </option>
+                            );
+                          })}
                         </optgroup>
                       ));
                     })()
@@ -1296,6 +1367,36 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                   ))}
                 </select>
               </div>
+              {esFormGastoNoEsencial && coberturaPuntosForm && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "9px 11px",
+                    borderRadius: 8,
+                    background: coberturaPuntosForm.cubre ? "var(--amber-bg)" : "var(--stamp-bg)",
+                    border: `1px solid ${coberturaPuntosForm.cubre ? "var(--amber)" : "var(--stamp)"}`,
+                    fontSize: 11.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6, color: coberturaPuntosForm.cubre ? "var(--amber)" : "var(--stamp)", marginBottom: 3 }}>
+                    <Lock size={12} /> Categoría no esencial (Deseo) · Requiere puntos generados
+                  </div>
+                  <div style={{ color: "var(--ink-soft)", lineHeight: 1.45 }}>
+                    Puntos disponibles: <strong className="despensa-mono">{coberturaPuntosForm.puntosDisponibles.toLocaleString("es")} pts</strong>
+                    {coberturaPuntosForm.cupoCanjeadoDisponible > 0 && (
+                      <> · Cupo ya canjeado en quincena: <strong className="despensa-mono">{formatMoney(coberturaPuntosForm.cupoCanjeadoDisponible)}</strong></>
+                    )}
+                    {(parseFloat(form.amount) || 0) > 0 && (
+                      <> · Consumirá al guardar: <strong className="despensa-mono">{coberturaPuntosForm.puntosNecesarios.toLocaleString("es")} pts</strong></>
+                    )}
+                  </div>
+                  {!coberturaPuntosForm.cubre && (
+                    <div style={{ marginTop: 4, fontWeight: 600, color: "var(--stamp)" }}>
+                      Puntos insuficientes (faltan {coberturaPuntosForm.deficitPuntos.toLocaleString("es")} pts). Gana puntos pagando préstamos, tarjetas, gastos fijos o aportando a tus metas de ahorro.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1369,7 +1470,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
 
           <button
             onClick={handleAdd}
-            disabled={saving}
+            disabled={saving || Boolean(esFormGastoNoEsencial && coberturaPuntosForm && !coberturaPuntosForm.cubre)}
             style={{
               padding: "7px 16px",
               fontSize: 13,
@@ -1378,7 +1479,8 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
               color: "#fff",
               border: "none",
               borderRadius: 8,
-              cursor: saving ? "not-allowed" : "pointer",
+              cursor: saving || (esFormGastoNoEsencial && coberturaPuntosForm && !coberturaPuntosForm.cubre) ? "not-allowed" : "pointer",
+              opacity: saving || (esFormGastoNoEsencial && coberturaPuntosForm && !coberturaPuntosForm.cubre) ? 0.55 : 1,
             }}
           >
             {saving ? "Guardando…" : "Guardar movimiento"}
@@ -1610,6 +1712,11 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                           {subPartes.length > 0 && (
                             <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{subPartes.join(" · ")}</div>
                           )}
+                          {(m.esNoEsencial || m.puntosUsados > 0) && (
+                            <div style={{ fontSize: 10.5, color: "var(--amber)", fontWeight: 600 }}>
+                              No esencial · {m.puntosUsados > 0 ? `Usó ${m.puntosUsados.toLocaleString("es")} pts` : "Cubierto con cupo de puntos"}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -1765,6 +1872,11 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                     {m.cuentaNombre && m.type === "Desembolso" && <> · Acreditado en {m.cuentaNombre}</>}
                     {m.cuentaNombre && m.type === "Ingreso" && <> · Cuenta: {m.cuentaNombre}</>}
                     {m.cuentaOrigenNombre && <> · Pagado desde: {m.cuentaOrigenNombre}</>}
+                    {(m.esNoEsencial || m.puntosUsados > 0) && (
+                      <span style={{ color: "var(--amber)", fontWeight: 600 }}>
+                        {" "}· {m.puntosUsados > 0 ? `Usó ${m.puntosUsados.toLocaleString("es")} pts` : "Cupo de puntos"}
+                      </span>
+                    )}
                     {m.clasificacion && (
                       <span
                         className="despensa-mono"

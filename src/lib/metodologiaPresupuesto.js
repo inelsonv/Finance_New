@@ -1,5 +1,6 @@
 // Metodologías de Presupuesto Financiero
 // 50/30/20, Base Cero, 70/20/10, 80/20, 60/20/20, Sobres y Personalizado
+import { esCategoriaNoEsencial } from "./noEsenciales";
 
 export const METODOLOGIAS = {
   "50-30-20": {
@@ -215,7 +216,7 @@ export function generarDistribucionMetodologia({
   };
 
   for (const c of categorias) {
-    if (c.soloAsignablePorPuntos) continue;
+    if (esCategoriaNoEsencial(c, c.nombre, pilaresGuardados)) continue;
     const pilar = clasificarPilarCategoria(c.nombre, pilaresGuardados);
     if (catsPorPilar[pilar]) catsPorPilar[pilar].push(c);
     else catsPorPilar.necesidad.push(c);

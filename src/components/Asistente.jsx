@@ -35,6 +35,7 @@ import {
   Target,
   SlidersHorizontal,
   Power,
+  Lock,
 } from "lucide-react";
 import {
   crearAsistenteChat,
@@ -60,6 +61,7 @@ import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 import { construirContextoOptimizacion, simularEscenarioEndeudamiento, evaluarAlertasIndicadores } from "../lib/optimizacionIndicadores";
+import { esCategoriaNoEsencial, evaluarCoberturaPuntosNoEsencial } from "../lib/noEsenciales";
 
 const SUGERENCIAS = [
   "🎯 Lleva mi nivel de endeudamiento al 30% óptimo con Gemini",
@@ -368,6 +370,9 @@ function TarjetaGastoChat({
   cuentas = [],
   movimientos = [],
   prestamos = [],
+  puntos = 0,
+  puntosHistorial = [],
+  diasCobro = null,
   onNavigate,
   onClose,
 }) {
@@ -402,11 +407,24 @@ function TarjetaGastoChat({
 
   const categoriasPropias = (categoriasGasto || []).map((c) => c.nombre);
   const opcionesCategorias = categoriasPropias.length > 0
-    ? categoriasPropias
+    ? [...new Set([...categoriasPropias, ...GASTO_CATS_VARIABLE])]
     : [...GASTO_CATS_VARIABLE, ...GASTO_CATS_FIJO];
   const opcionesCatConActual = opcionesCategorias.includes(categoria)
     ? opcionesCategorias
     : [categoria, ...opcionesCategorias];
+
+  const esNoEsencial = esCategoriaNoEsencial(categoriasGasto, categoria);
+  const coberturaPuntos = esNoEsencial
+    ? evaluarCoberturaPuntosNoEsencial({
+        categoria,
+        monto,
+        fecha,
+        puntosDisponibles: puntos,
+        puntosHistorial,
+        movimientos,
+        diasCobro,
+      })
+    : null;
 
   useEffect(() => {
     if (metodoPago === "Tarjeta de crédito" && !tarjetaId && tarjetasActivas.length > 0) {
@@ -455,6 +473,13 @@ function TarjetaGastoChat({
         setErrorLocal(`La categoría "${categoria}" no está habilitada para la tarjeta ${tarjetaElegida.nombre}.`);
         return;
       }
+    }
+
+    if (esNoEsencial && coberturaPuntos && !coberturaPuntos.cubre) {
+      setErrorLocal(
+        `Puntos insuficientes para "${categoria}". Necesitas ${coberturaPuntos.puntosNecesarios.toLocaleString("es")} pts adicionales y tienes ${coberturaPuntos.puntosDisponibles.toLocaleString("es")} pts disponibles.`
+      );
+      return;
     }
 
     setErrorLocal(null);
@@ -557,6 +582,22 @@ function TarjetaGastoChat({
               }}
             >
               {data.descripcion}
+            </span>
+          )}
+          {data.esNoEsencial && (
+            <span
+              style={{
+                padding: "3px 9px",
+                borderRadius: 999,
+                background: "rgba(217, 119, 6, 0.12)",
+                color: "#b45309",
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+              }}
+            >
+              <Lock size={11} /> No esencial · {data.puntosUsados ? `${data.puntosUsados} pts` : "Cupo de puntos"}
             </span>
           )}
         </div>
@@ -748,7 +789,7 @@ function TarjetaGastoChat({
           >
             {opcionesCatConActual.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {c}{esCategoriaNoEsencial(categoriasGasto, c) ? " (Solo puntos)" : ""}
               </option>
             ))}
           </select>
@@ -894,6 +935,33 @@ function TarjetaGastoChat({
         />
       </div>
 
+      {esNoEsencial && coberturaPuntos && (
+        <div
+          style={{
+            padding: "8px 10px",
+            borderRadius: 9,
+            border: `1px solid ${coberturaPuntos.cubre ? "rgba(217, 119, 6, 0.35)" : "rgba(220, 38, 38, 0.35)"}`,
+            background: coberturaPuntos.cubre ? "rgba(217, 119, 6, 0.08)" : "rgba(220, 38, 38, 0.08)",
+            color: coberturaPuntos.cubre ? "#92400e" : "#991b1b",
+            fontSize: 11.5,
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 6,
+            lineHeight: 1.4,
+          }}
+        >
+          <Lock size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>Categoría no esencial (solo puntos):</strong>{" "}
+            {!coberturaPuntos.cubre
+              ? `Faltan ${coberturaPuntos.deficitPuntos.toLocaleString("es")} pts (necesitas ${coberturaPuntos.puntosNecesarios.toLocaleString("es")} pts y tienes ${coberturaPuntos.puntosDisponibles.toLocaleString("es")} pts disponibles).`
+              : coberturaPuntos.puntosNecesarios > 0
+              ? `Consumirá ${coberturaPuntos.puntosNecesarios.toLocaleString("es")} pts de tus ${coberturaPuntos.puntosDisponibles.toLocaleString("es")} pts disponibles. No genera puntos.`
+              : `Cubierto con tu cupo de puntos canjeado para esta quincena. No genera puntos.`}
+          </div>
+        </div>
+      )}
+
       {errorLocal && (
         <div style={{ color: "#dc2626", fontSize: 11.5, display: "flex", alignItems: "center", gap: 5 }}>
           <AlertCircle size={14} /> {errorLocal}
@@ -903,18 +971,23 @@ function TarjetaGastoChat({
       <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
         <button
           type="button"
-          disabled={guardando}
+          disabled={guardando || (esNoEsencial && coberturaPuntos && !coberturaPuntos.cubre)}
           onClick={handleConfirmar}
           style={{
             flex: 1,
             padding: "9px 12px",
             borderRadius: 9,
-            background: esCombustible ? "#d97706" : "var(--sage)",
+            background:
+              esNoEsencial && coberturaPuntos && !coberturaPuntos.cubre
+                ? "#9ca3af"
+                : esCombustible
+                ? "#d97706"
+                : "var(--sage)",
             color: "#fff",
             border: "none",
             fontWeight: 700,
             fontSize: 12.5,
-            cursor: guardando ? "not-allowed" : "pointer",
+            cursor: guardando || (esNoEsencial && coberturaPuntos && !coberturaPuntos.cubre) ? "not-allowed" : "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -3433,6 +3506,7 @@ export default function Asistente({
   cuentas,
   fuentesIngreso,
   puntos,
+  puntosHistorial = [],
   diasCobro,
   categoriasGasto,
   checklistTodos,
@@ -4103,8 +4177,20 @@ export default function Asistente({
         let guardadoAutomatico = false;
         let idNuevoMovimiento = null;
         const requiereElegirCuenta = (cuentas || []).length > 0 && gastoDetectado?.metodoPago !== "Tarjeta de crédito";
+        const esNoEsencialGasto = esCategoriaNoEsencial(categoriasGasto, gastoDetectado?.categoria);
+        const coberturaGastoAuto = esNoEsencialGasto
+          ? evaluarCoberturaPuntosNoEsencial({
+              categoria: gastoDetectado?.categoria,
+              monto: gastoDetectado?.monto,
+              fecha: gastoDetectado?.fecha,
+              puntosDisponibles: puntos,
+              puntosHistorial,
+              movimientos,
+              diasCobro,
+            })
+          : null;
 
-        if (gastoDetectado && gastoDetectado.monto > 0 && gastoDetectado.autoRegistrar && !requiereElegirCuenta) {
+        if (gastoDetectado && gastoDetectado.monto > 0 && gastoDetectado.autoRegistrar && !requiereElegirCuenta && !esNoEsencialGasto) {
           try {
             const tarjeta = tarjetasActivas.find((t) => t.id === gastoDetectado.tarjetaId);
             const infoFechaPago =
@@ -4135,7 +4221,7 @@ export default function Asistente({
             idNuevoMovimiento = docRef.id;
             guardadoAutomatico = true;
 
-            if (typeof window !== "undefined") {
+            if (typeof window !== "undefined" && !docRef.esNoEsencial) {
               window.dispatchEvent(
                 new CustomEvent("lanzarCoheteDeuda", {
                   detail: {
@@ -4159,6 +4245,12 @@ export default function Asistente({
 
         if (guardadoAutomatico && gastoDetectado) {
           textoRespuesta = `✅ ¡Listo! Registré tu gasto de **RD$ ${Number(gastoDetectado.monto).toLocaleString("es", { minimumFractionDigits: 2 })}** en **${gastoDetectado.categoria}** (${gastoDetectado.metodoPago}${gastoDetectado.tarjetaNombre ? ` - ${gastoDetectado.tarjetaNombre}` : ""}) para la fecha ${gastoDetectado.fecha}.\n\nYa está sumado a tus movimientos y balance financiero. Si necesitas ajustar los datos o deshacerlo, puedes hacerlo abajo:`;
+        } else if (gastoDetectado && esNoEsencialGasto && coberturaGastoAuto) {
+          if (!coberturaGastoAuto.cubre) {
+            textoRespuesta = `🔒 **${gastoDetectado.categoria}** es un gasto no esencial y requiere respaldo con tus puntos generados. Para **RD$ ${Number(gastoDetectado.monto || 0).toLocaleString("es", { minimumFractionDigits: 2 })}** te faltan **${coberturaGastoAuto.deficitPuntos.toLocaleString("es")} pts** (disponibles: **${coberturaGastoAuto.puntosDisponibles.toLocaleString("es")} pts**).`;
+          } else {
+            textoRespuesta = `🔒 **${gastoDetectado.categoria}** es un gasto no esencial y solo puede pagarse usando tus puntos generados (requiere **${coberturaGastoAuto.puntosNecesarios.toLocaleString("es")} pts** de **${coberturaGastoAuto.puntosDisponibles.toLocaleString("es")} pts** disponibles). ${requiereElegirCuenta ? "Selecciona la cuenta si aplica y confirma abajo:" : "Confirma abajo para usar tus puntos y registrar el gasto:"}`;
+          }
         } else if (gastoDetectado && (!textoRespuesta || requiereElegirCuenta)) {
           textoRespuesta = requiereElegirCuenta
             ? `He preparado el registro de tu gasto en **${gastoDetectado.categoria}** por **RD$ ${Number(gastoDetectado.monto || 0).toLocaleString("es", { minimumFractionDigits: 2 })}**. Selecciona la cuenta de donde salen los fondos y confirma abajo:`
@@ -4446,7 +4538,7 @@ export default function Asistente({
         origen: "chat_ia",
       });
 
-      if (typeof window !== "undefined") {
+      if (typeof window !== "undefined" && !nuevoMov?.esNoEsencial) {
         window.dispatchEvent(
           new CustomEvent("lanzarCoheteDeuda", {
             detail: {
@@ -4466,6 +4558,8 @@ export default function Asistente({
           ...datosAjustados,
           guardado: true,
           movimientoId: nuevoMov.id,
+          esNoEsencial: Boolean(nuevoMov?.esNoEsencial),
+          puntosUsados: nuevoMov?.puntosUsados || 0,
         },
       };
       setMensajes(copia);
@@ -4940,6 +5034,9 @@ export default function Asistente({
                 cuentas={cuentas}
                 movimientos={movimientos}
                 prestamos={prestamos}
+                puntos={puntos}
+                puntosHistorial={puntosHistorial}
+                diasCobro={diasCobro}
                 onNavigate={onNavigate}
                 onClose={onClose}
               />

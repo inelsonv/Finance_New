@@ -3,6 +3,7 @@ import { createWorker } from "tesseract.js";
 import { Camera, Check, X, Loader2, AlertTriangle, Receipt } from "lucide-react";
 import { addProduct, addMovimiento, updateProductPrice, registrarCompraProducto, updateOrdenCompra, escanearFactura } from "../lib/db";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { esCategoriaNoEsencial, evaluarCoberturaPuntosNoEsencial } from "../lib/noEsenciales";
 
 const CATEGORIES = ["Limpieza", "Higiene personal", "Alimentos", "Bebidas", "Otros"];
 
@@ -67,7 +68,7 @@ function parsearLineas(textoCrudo) {
   return resultados;
 }
 
-export default function EscanearFactura({ products, ordenesCompra = [], cuentas = [], movimientos = [], prestamos = [], onNavigate }) {
+export default function EscanearFactura({ products, ordenesCompra = [], cuentas = [], movimientos = [], prestamos = [], categoriasGasto = [], puntos = 0, puntosHistorial = [], diasCobro = null, onNavigate }) {
   const fileInputRef = useRef(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [scanning, setScanning] = useState(false);
@@ -247,6 +248,23 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
       const disponible = ctaOrigen ? saldos[ctaOrigen.id]?.saldoDisponible || 0 : 0;
       if (disponible + 0.001 < totalARegistrar) {
         setScanError(`Fondos insuficientes en "${ctaOrigen?.nombre || "la cuenta"}": tienes ${formatMoney(disponible)} disponibles y el total es ${formatMoney(totalARegistrar)}.`);
+        return;
+      }
+    }
+    if (esCategoriaNoEsencial(categoriasGasto, gastoCategoria)) {
+      const cob = evaluarCoberturaPuntosNoEsencial({
+        categoria: gastoCategoria,
+        monto: totalARegistrar,
+        fecha,
+        puntosDisponibles: puntos,
+        puntosHistorial,
+        movimientos,
+        diasCobro,
+      });
+      if (!cob.cubre) {
+        setScanError(
+          `La categoría "${gastoCategoria}" es no esencial (Deseo) y requiere puntos generados. Necesitas ${cob.puntosNecesarios.toLocaleString("es")} pts (tienes ${cob.puntosDisponibles.toLocaleString("es")} pts).`
+        );
         return;
       }
     }

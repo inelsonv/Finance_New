@@ -4,6 +4,7 @@ export const GASTO_CATS_VARIABLE = [
   "Transporte",
   "Combustible",
   "Estacionamiento",
+  "Ropa",
   "Entretenimiento",
   "Salud",
   "Compras",
