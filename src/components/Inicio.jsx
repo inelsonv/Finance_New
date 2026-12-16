@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, Clock, ChefHat, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, SlidersHorizontal, Eye, EyeOff, LayoutGrid, Check, Shield, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight } from "lucide-react";
+import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, Clock, ChefHat, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, SlidersHorizontal, Eye, EyeOff, LayoutGrid, Check, Shield, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight, Columns2 } from "lucide-react";
 import { watchAcciones, addAccion, deleteAccion, watchAccionesConfig, saveAccionesConfig, watchAccionesPrecios, saveAccionesPrecios, watchCombustibleConfig, saveCombustibleConfig, watchInicioOrden, saveInicioOrden, watchTipoCambioCache, saveTipoCambioCache, addMovimiento, addHabito, toggleHabitoRegistro, watchPagoRapido } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
@@ -1920,7 +1920,7 @@ function DolarCard() {
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, alignItems: "center" }}>
-          <div style={{ background: "var(--paper)", borderRadius: 8, padding: "8px 10px", border: "1px solid var(--line-soft)" }}>
+          <div style={{ background: "var(--paper)", borderRadius: 8, padding: "10px 12px", border: "1px solid var(--line-soft)" }}>
             <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>Dólar (USD)</div>
             <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
               <span className="despensa-mono" style={{ fontSize: 22, fontWeight: 700, color: "var(--sage)" }}>
@@ -1929,7 +1929,7 @@ function DolarCard() {
               <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>DOP</span>
             </div>
           </div>
-          <div style={{ background: "var(--paper)", borderRadius: 8, padding: "8px 10px", border: "1px solid var(--line-soft)" }}>
+          <div style={{ background: "var(--paper)", borderRadius: 8, padding: "10px 12px", border: "1px solid var(--line-soft)" }}>
             <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>Euro (EUR)</div>
             <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
               <span className="despensa-mono" style={{ fontSize: 22, fontWeight: 700, color: "var(--sage)" }}>
@@ -2209,7 +2209,7 @@ function StocksCard({ cuentas = [], onNavigate }) {
   };
 
   return (
-    <div className="despensa-dashboard-card" style={{ padding: "1.35rem" }}>
+    <div className="despensa-dashboard-card" style={{ padding: "1.35rem", height: "100%" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <LineChart size={16} style={{ color: "var(--ink-soft)" }} />
@@ -3485,13 +3485,13 @@ const SECTION_IDS_DEFAULT = [
   "habitos",
   "metas",
   "clima",
-  "dolar",
   "gastoMes",
   "gastoCategoria",
+  "acciones",
+  "dolar",
   "inflacion",
   "combustible",
   "platoSugerido",
-  "acciones",
 ];
 
 export const MODULOS_INFO = {
@@ -4176,10 +4176,8 @@ function PlatoSugeridoCard({ products = [], onNavigate }) {
   );
 }
 
-function SortableCard({ id, onRemove, children }) {
+function SortableCard({ id, isTwoCols = false, canMoveLeft = false, canMoveRight = false, onMoveStep, onToggleWidth, onRemove, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  const isFullWidth = id === "acciones";
-  const isTwoCols = id === "gastoMes";
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -4191,7 +4189,6 @@ function SortableCard({ id, onRemove, children }) {
     zIndex: isDragging ? 99 : 1,
     minWidth: 0,
     height: "100%",
-    gridColumn: isFullWidth ? "1 / -1" : "auto",
   };
 
   return (
@@ -4207,40 +4204,146 @@ function SortableCard({ id, onRemove, children }) {
           userSelect: "none",
         }}
       >
-        <div style={{ width: 22 }} />
-        <div
-          {...attributes}
-          {...listeners}
-          title="Arrastrar para mover este componente"
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleWidth && onToggleWidth(id);
+          }}
+          title={isTwoCols ? "Reducir a 1 columna" : "Expandir a mitad de fila (2 columnas)"}
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: "4px 14px",
-            cursor: isDragging ? "grabbing" : "grab",
-            touchAction: "none",
-            borderRadius: 6,
-            opacity: 0.65,
-            transition: "opacity 0.2s ease, background 0.15s ease",
+            width: 22,
+            height: 22,
+            borderRadius: 5,
+            border: "none",
+            background: isTwoCols ? "var(--sage-bg)" : "transparent",
+            color: isTwoCols ? "var(--sage)" : "var(--ink-soft)",
+            cursor: "pointer",
+            opacity: isTwoCols ? 0.9 : 0.45,
+            transition: "all 0.15s ease",
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.opacity = "1";
-            e.currentTarget.style.background = "var(--line-soft)";
+            e.currentTarget.style.background = "var(--sage-bg)";
+            e.currentTarget.style.color = "var(--sage)";
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.opacity = "0.65";
-            e.currentTarget.style.background = "transparent";
+            e.currentTarget.style.opacity = isTwoCols ? "0.9" : "0.45";
+            e.currentTarget.style.background = isTwoCols ? "var(--sage-bg)" : "transparent";
+            e.currentTarget.style.color = isTwoCols ? "var(--sage)" : "var(--ink-soft)";
           }}
         >
-          <div
-            style={{
-              width: 38,
-              height: 4,
-              borderRadius: 2,
-              background: "var(--line)",
-              boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
+          <Columns2 size={12} />
+        </button>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <button
+            type="button"
+            disabled={!canMoveLeft}
+            onClick={(e) => {
+              e.stopPropagation();
+              onMoveStep && onMoveStep(id, -1);
             }}
-          />
+            title="Mover antes"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 20,
+              height: 20,
+              borderRadius: 5,
+              border: "none",
+              background: "transparent",
+              color: "var(--ink-soft)",
+              cursor: canMoveLeft ? "pointer" : "default",
+              opacity: canMoveLeft ? 0.45 : 0.15,
+              transition: "opacity 0.15s ease, background 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              if (!canMoveLeft) return;
+              e.currentTarget.style.opacity = "1";
+              e.currentTarget.style.background = "var(--line-soft)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.opacity = canMoveLeft ? "0.45" : "0.15";
+              e.currentTarget.style.background = "transparent";
+            }}
+          >
+            <ChevronLeftIcon size={12} />
+          </button>
+
+          <div
+            {...attributes}
+            {...listeners}
+            title="Arrastrar para mover este componente"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "4px 12px",
+              cursor: isDragging ? "grabbing" : "grab",
+              touchAction: "none",
+              borderRadius: 6,
+              opacity: 0.65,
+              transition: "opacity 0.2s ease, background 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.opacity = "1";
+              e.currentTarget.style.background = "var(--line-soft)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.opacity = "0.65";
+              e.currentTarget.style.background = "transparent";
+            }}
+          >
+            <div
+              style={{
+                width: 34,
+                height: 4,
+                borderRadius: 2,
+                background: "var(--line)",
+                boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={!canMoveRight}
+            onClick={(e) => {
+              e.stopPropagation();
+              onMoveStep && onMoveStep(id, 1);
+            }}
+            title="Mover después"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 20,
+              height: 20,
+              borderRadius: 5,
+              border: "none",
+              background: "transparent",
+              color: "var(--ink-soft)",
+              cursor: canMoveRight ? "pointer" : "default",
+              opacity: canMoveRight ? 0.45 : 0.15,
+              transition: "opacity 0.15s ease, background 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              if (!canMoveRight) return;
+              e.currentTarget.style.opacity = "1";
+              e.currentTarget.style.background = "var(--line-soft)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.opacity = canMoveRight ? "0.45" : "0.15";
+              e.currentTarget.style.background = "transparent";
+            }}
+          >
+            <ChevronRightIcon size={12} />
+          </button>
         </div>
 
         <button
@@ -4721,6 +4824,28 @@ export default function Inicio({
   const [orden, setOrden] = useState(() =>
     isOwner ? SECTION_IDS_DEFAULT : SECTION_IDS_DEFAULT.filter((id) => id !== "platoSugerido")
   );
+  const DEFAULT_TWO_COL_MODULES = ["gastoMes", "acciones", "dolar"];
+  const [twoColModules, setTwoColModules] = useState(() => {
+    try {
+      const saved = localStorage.getItem("smart-finance-inicio-two-cols-v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return new Set(parsed);
+      }
+    } catch {}
+    return new Set(DEFAULT_TWO_COL_MODULES);
+  });
+  const handleToggleWidth = (id) => {
+    setTwoColModules((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem("smart-finance-inicio-two-cols-v1", JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
+  };
   const [gastosPorMesYear, setGastosPorMesYear] = useState(new Date().getFullYear());
   const [modalModulosAbierto, setModalModulosAbierto] = useState(false);
 
@@ -4756,6 +4881,17 @@ export default function Inicio({
             cambio = true;
           }
         }
+        const yaMigradoDolarAcciones = localStorage.getItem("smart-finance-dolar-acciones-v1") === "1";
+        if (!yaMigradoDolarAcciones) {
+          localStorage.setItem("smart-finance-dolar-acciones-v1", "1");
+          if (Array.isArray(o) && o.length > 0 && normalizado.includes("acciones") && normalizado.includes("dolar")) {
+            const sinDolar = normalizado.filter((x) => x !== "dolar");
+            const idxAcc = sinDolar.indexOf("acciones");
+            sinDolar.splice(idxAcc + 1, 0, "dolar");
+            normalizado = sinDolar;
+            cambio = true;
+          }
+        }
       } catch {}
       if (cambio) saveInicioOrden(normalizado);
       setOrden(normalizado);
@@ -4772,6 +4908,18 @@ export default function Inicio({
       const oldIndex = items.indexOf(active.id);
       const newIndex = items.indexOf(over.id);
       const nuevo = arrayMove(items, oldIndex, newIndex);
+      saveInicioOrden(nuevo);
+      return nuevo;
+    });
+  };
+
+  const handleMoveStep = (id, delta) => {
+    setOrden((items) => {
+      const idx = items.indexOf(id);
+      if (idx < 0) return items;
+      const targetIdx = idx + delta;
+      if (targetIdx < 0 || targetIdx >= items.length) return items;
+      const nuevo = arrayMove(items, idx, targetIdx);
       saveInicioOrden(nuevo);
       return nuevo;
     });
@@ -5236,12 +5384,21 @@ export default function Inicio({
   };
 
   const hayCambiosOrden = useMemo(() => {
-    return JSON.stringify(orden) !== JSON.stringify(modulosDisponibles);
-  }, [orden, modulosDisponibles]);
+    const defaultSet = new Set(DEFAULT_TWO_COL_MODULES);
+    const cambioAncho =
+      twoColModules.size !== defaultSet.size ||
+      [...twoColModules].some((id) => !defaultSet.has(id));
+    return cambioAncho || JSON.stringify(orden) !== JSON.stringify(modulosDisponibles);
+  }, [orden, modulosDisponibles, twoColModules]);
 
   const restablecerOrden = () => {
     setOrden(modulosDisponibles);
     saveInicioOrden(modulosDisponibles);
+    const defaultSet = new Set(DEFAULT_TWO_COL_MODULES);
+    setTwoColModules(defaultSet);
+    try {
+      localStorage.setItem("smart-finance-inicio-two-cols-v1", JSON.stringify([...defaultSet]));
+    } catch {}
   };
 
   const modulosOcultosCount = modulosDisponibles.length - orden.length;
@@ -5400,8 +5557,17 @@ export default function Inicio({
                 alignItems: "stretch",
               }}
             >
-              {orden.map((id) => (
-                <SortableCard key={id} id={id} onRemove={handleQuitarModulo}>
+              {orden.map((id, idx) => (
+                <SortableCard
+                  key={id}
+                  id={id}
+                  isTwoCols={twoColModules.has(id)}
+                  canMoveLeft={idx > 0}
+                  canMoveRight={idx < orden.length - 1}
+                  onMoveStep={handleMoveStep}
+                  onToggleWidth={handleToggleWidth}
+                  onRemove={handleQuitarModulo}
+                >
                   {SECTION_CONTENT[id]}
                 </SortableCard>
               ))}
