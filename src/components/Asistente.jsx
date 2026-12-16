@@ -34,12 +34,14 @@ import {
   AlertTriangle,
   Target,
   SlidersHorizontal,
+  Power,
 } from "lucide-react";
 import {
   crearAsistenteChat,
   guardarAsistenteChat,
   preguntarAsistente,
   optimizarIndicadorConGemini,
+  generarAlertaEstrategicaConGemini,
   watchAsistenteChat,
   watchAsistenteChats,
   watchPresupuestosHistoricos,
@@ -57,7 +59,7 @@ import AgenteAvatar from "./AgenteAvatar.jsx";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
-import { construirContextoOptimizacion, simularEscenarioEndeudamiento } from "../lib/optimizacionIndicadores";
+import { construirContextoOptimizacion, simularEscenarioEndeudamiento, evaluarAlertasIndicadores } from "../lib/optimizacionIndicadores";
 
 const SUGERENCIAS = [
   "🎯 Lleva mi nivel de endeudamiento al 30% óptimo con Gemini",
@@ -1416,8 +1418,72 @@ function TarjetaOrdenCompraChat({
   );
 }
 
-function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, onOptimizarIndicador, onNavigate, onClose }) {
+function BannerGuardianFinanciero({
+  tarjetas = [],
+  prestamos = [],
+  guardianActivo = false,
+  onToggleGuardian,
+  onAnalizarAhora,
+  analizandoGuardian = false,
+  evaluacionIndicadores = null,
+  onPreguntar,
+  onOptimizarIndicador,
+  onNavigate,
+  onClose,
+}) {
   const [colapsado, setColapsado] = useState(() => (typeof window !== "undefined" ? window.innerWidth <= 640 : false));
+
+  if (!guardianActivo) {
+    return (
+      <div
+        style={{
+          flexShrink: 0,
+          padding: "9px 12px",
+          borderRadius: 12,
+          background: "var(--paper)",
+          border: "1px solid var(--line)",
+          marginBottom: 8,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+          <AgenteAvatar guardianActivo={false} size={28} showBadge={false} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
+              Guardián Financiero en pausa
+            </div>
+            <div style={{ fontSize: 10.5, color: "var(--ink-soft)", lineHeight: 1.35 }}>
+              Actívalo para monitorear indicadores fuera de rango y recibir alertas con estrategias en este chat.
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onToggleGuardian?.(true)}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "6px 11px",
+            borderRadius: 8,
+            border: "none",
+            background: "var(--sage)",
+            color: "#fff",
+            fontSize: 11.5,
+            fontWeight: 700,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <Shield size={13} /> Activar Guardián
+        </button>
+      </div>
+    );
+  }
 
   const tarjetasActivasCredito = (tarjetas || []).filter(
     (t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") === "Crédito"
@@ -1430,7 +1496,9 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
     return (lRD > 0 && sRD > lRD) || (lUSD > 0 && sUSD > lUSD) || Number(t.cuotasVencidasUSD) > 0;
   });
 
+  const alertasLista = evaluacionIndicadores?.alertas || [];
   const haySobregiro = tarjetasAlerta.length > 0;
+  const hayFueraRango = alertasLista.length > 0;
   const tarjetaDestacada = tarjetasAlerta[0] || tarjetasActivasCredito[0] || null;
 
   return (
@@ -1439,10 +1507,10 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
         flexShrink: 0,
         padding: "10px 12px",
         borderRadius: 14,
-        background: haySobregiro
+        background: haySobregiro || hayFueraRango
           ? "linear-gradient(135deg, rgba(239, 68, 68, 0.12), rgba(245, 158, 11, 0.08))"
           : "linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(59, 130, 246, 0.05))",
-        border: haySobregiro ? "1.5px solid rgba(239, 68, 68, 0.45)" : "1.5px solid rgba(16, 185, 129, 0.3)",
+        border: haySobregiro || hayFueraRango ? "1.5px solid rgba(239, 68, 68, 0.45)" : "1.5px solid rgba(16, 185, 129, 0.3)",
         boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
         marginBottom: 8,
         display: "flex",
@@ -1452,7 +1520,7 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <AgenteAvatar tarjetas={tarjetas} prestamos={prestamos} size={34} showBadge={false} />
+          <AgenteAvatar tarjetas={tarjetas} prestamos={prestamos} guardianActivo={true} size={34} showBadge={false} />
           <div>
             <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <span>Guardián Financiero Gemini</span>
@@ -1462,36 +1530,64 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
                   fontWeight: 800,
                   padding: "2px 6px",
                   borderRadius: 999,
-                  background: haySobregiro ? "#dc2626" : "#059669",
+                  background: haySobregiro ? "#dc2626" : hayFueraRango ? "#d97706" : "#059669",
                   color: "#fff",
                 }}
               >
-                {haySobregiro ? "🚨 SOBREGIRO DETECTADO" : "✨ AGENTE IA ACTIVO"}
+                {haySobregiro
+                  ? "🚨 SOBREGIRO DETECTADO"
+                  : hayFueraRango
+                  ? `⚠️ ${alertasLista.length} FUERA DE RANGO`
+                  : "✨ GUARDIÁN ACTIVO"}
               </span>
             </div>
             <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
               {haySobregiro
                 ? "Sobregiro en tarjeta detectado. Optimiza tu endeudamiento y flujo mensual."
-                : "Analizando tus indicadores reales para optimizar tu salud financiera."}
+                : hayFueraRango
+                ? `${alertasLista[0]?.titulo}: ${alertasLista[0]?.valorActualTexto} (Meta ${alertasLista[0]?.metaTexto}).`
+                : "Monitoreando tus indicadores reales para proteger tu salud financiera."}
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setColapsado(!colapsado)}
-          style={{
-            background: "none",
-            border: "none",
-            cursor: "pointer",
-            color: "var(--ink-soft)",
-            padding: "4px",
-            display: "flex",
-            alignItems: "center",
-          }}
-          title={colapsado ? "Expandir guardián" : "Minimizar"}
-        >
-          {colapsado ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <button
+            type="button"
+            onClick={() => onToggleGuardian?.(false)}
+            title="Pausar Guardián Financiero"
+            style={{
+              background: "var(--card)",
+              border: "1px solid var(--line)",
+              borderRadius: 7,
+              cursor: "pointer",
+              color: "var(--ink-soft)",
+              padding: "3px 7px",
+              fontSize: 10.5,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              gap: 3,
+            }}
+          >
+            <Power size={11} /> Pausar
+          </button>
+          <button
+            type="button"
+            onClick={() => setColapsado(!colapsado)}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "var(--ink-soft)",
+              padding: "4px",
+              display: "flex",
+              alignItems: "center",
+            }}
+            title={colapsado ? "Expandir guardián" : "Minimizar"}
+          >
+            {colapsado ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </button>
+        </div>
       </div>
 
       {!colapsado && (
@@ -1548,6 +1644,29 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
           )}
 
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap", paddingTop: 2 }}>
+            {onAnalizarAhora && (
+              <button
+                type="button"
+                disabled={analizandoGuardian}
+                onClick={onAnalizarAhora}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: "5px 9px",
+                  borderRadius: 7,
+                  background: hayFueraRango ? "#d97706" : "var(--ink)",
+                  color: "#fff",
+                  border: "none",
+                  cursor: analizandoGuardian ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                {analizandoGuardian ? <Loader2 size={12} className="despensa-spin" /> : <Sparkles size={12} />}
+                {analizandoGuardian ? "Evaluando…" : "Evaluar indicadores en chat"}
+              </button>
+            )}
             {onOptimizarIndicador && (
               <button
                 type="button"
@@ -1672,6 +1791,174 @@ function BannerGuardianFinanciero({ tarjetas = [], prestamos = [], onPreguntar, 
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function TarjetaAlertaGuardianChat({
+  data,
+  onOptimizarIndicador,
+  onEnviarMensaje,
+  onPausarGuardian,
+  onNavigate,
+  onClose,
+}) {
+  if (!data) return null;
+  const ind = data.indicadorPrioritario || "endeudamiento";
+  const meta = Number(data.metaObjetivo) || (ind === "ahorro" ? 20 : ind === "fondo" ? 3 : 30);
+  const unidad = ind === "fondo" ? " meses" : "%";
+
+  return (
+    <div
+      style={{
+        marginTop: 8,
+        padding: "12px 14px",
+        borderRadius: 14,
+        background: "linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(239, 68, 68, 0.06))",
+        border: "1.5px solid rgba(245, 158, 11, 0.45)",
+        boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 9,
+        maxWidth: "100%",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap", borderBottom: "1px solid rgba(245, 158, 11, 0.25)", paddingBottom: 7 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#b45309", fontWeight: 800, fontSize: 13 }}>
+          <ShieldAlert size={17} />
+          <span>{data.tituloAlerta || "Alerta del Guardián Financiero"}</span>
+        </div>
+        <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "rgba(245, 158, 11, 0.18)", color: "#b45309" }}>
+          Estrategia Gemini
+        </span>
+      </div>
+
+      {Array.isArray(data.alertas) && data.alertas.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+          {data.alertas.map((al, idx) => (
+            <div
+              key={al.id || idx}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                padding: "6px 9px",
+                borderRadius: 8,
+                background: "var(--card)",
+                border: al.severidad === "critica" ? "1px solid rgba(239, 68, 68, 0.4)" : "1px solid var(--line-soft)",
+                fontSize: 11,
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ fontWeight: 700, color: al.severidad === "critica" ? "#dc2626" : "var(--ink)" }}>
+                {al.titulo}
+              </span>
+              <span className="despensa-mono" style={{ fontWeight: 700, color: al.severidad === "critica" ? "#dc2626" : "#d97706" }}>
+                {al.valorActualTexto} · Meta {al.metaTexto}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {Array.isArray(data.estrategiaGasto) && data.estrategiaGasto.length > 0 && (
+        <div style={{ background: "var(--card)", borderRadius: 10, padding: "9px 11px", border: "1px solid var(--line-soft)" }}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: "var(--sage)", textTransform: "uppercase", marginBottom: 5 }}>
+            Estrategia recomendada para volver al rango óptimo
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+            {data.estrategiaGasto.map((paso, idx) => (
+              <div key={idx} style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 11.5, color: "var(--ink)", lineHeight: 1.4 }}>
+                <span style={{ fontWeight: 800, color: "var(--sage)", minWidth: 16 }}>{idx + 1}.</span>
+                <span>{paso}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
+        {onOptimizarIndicador && (
+          <button
+            type="button"
+            onClick={() => onOptimizarIndicador(ind, meta)}
+            style={{
+              padding: "6px 11px",
+              borderRadius: 8,
+              background: "var(--sage)",
+              color: "#fff",
+              border: "none",
+              fontSize: 11.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+            }}
+          >
+            <Target size={12} /> Plan óptimo ({meta}{unidad}) con Gemini
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onEnviarMensaje?.("Dame un plan de recorte de gastos para esta quincena según la alerta del Guardián")}
+          style={{
+            padding: "6px 10px",
+            borderRadius: 8,
+            background: "var(--card)",
+            border: "1px solid var(--line)",
+            color: "var(--ink)",
+            fontSize: 11.5,
+            fontWeight: 600,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          <Scissors size={12} style={{ color: "#f59e0b" }} /> Recortar gastos
+        </button>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate(ind === "endeudamiento" ? "estrategia-deudas" : "presupuesto-mensual");
+              onClose?.();
+            }}
+            style={{
+              padding: "6px 10px",
+              borderRadius: 8,
+              background: "var(--card)",
+              border: "1px solid var(--line)",
+              color: "var(--sage)",
+              fontSize: 11.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Ir al módulo →
+          </button>
+        )}
+        {onPausarGuardian && (
+          <button
+            type="button"
+            onClick={onPausarGuardian}
+            style={{
+              marginLeft: "auto",
+              padding: "6px 9px",
+              borderRadius: 8,
+              background: "none",
+              border: "1px solid var(--line-soft)",
+              color: "var(--ink-soft)",
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            Pausar Guardián
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -3166,12 +3453,17 @@ export default function Asistente({
   tipoCambio,
   consultaEndeudamientoPendiente = null,
   onConsumirConsultaEndeudamiento,
+  guardianActivo = false,
+  onToggleGuardianActivo,
+  alertaGuardianPendiente = null,
+  onConsumirAlertaGuardian,
 }) {
   const [mensajes, setMensajes] = useState([]);
   const [chats, setChats] = useState([]);
   const [chatId, setChatId] = useState(null);
   const [cargandoChats, setCargandoChats] = useState(true);
   const [cargandoMensajes, setCargandoMensajes] = useState(false);
+  const [analizandoGuardian, setAnalizandoGuardian] = useState(false);
   const [input, setInput] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [procesandoFactura, setProcesandoFactura] = useState(false);
@@ -3267,6 +3559,80 @@ export default function Asistente({
   }, [chatId]);
 
   const consultaEndeudamientoProcesadaRef = useRef(null);
+  const alertaGuardianProcesadaRef = useRef(null);
+
+  const evaluacionGuardianActual = guardianActivo
+    ? evaluarAlertasIndicadores({
+        prestamos,
+        tarjetas,
+        fuentesIngreso,
+        movimientos,
+        cuentas,
+        presupuesto,
+        tipoCambio,
+      })
+    : null;
+
+  const dispararAlertaGuardianEnChat = async (evaluacionObj, { forceEvenIfHealthy = false } = {}) => {
+    if (!evaluacionObj || analizandoGuardian) return;
+    setAnalizandoGuardian(true);
+    setError(null);
+    try {
+      let msgAlerta = null;
+      if (!evaluacionObj.tieneAlertas) {
+        if (!forceEvenIfHealthy) return;
+        const pctDeuda = Number(evaluacionObj.contexto?.pctEndeudamiento || 0).toFixed(1);
+        msgAlerta = {
+          role: "assistant",
+          content: `✅ **Guardián Financiero activo:** Todos tus indicadores principales están dentro de rango óptimo en este momento (Nivel de endeudamiento: **${pctDeuda}%**). Seguiré vigilando si algún indicador sale de meta.`,
+        };
+      } else {
+        const res = await generarAlertaEstrategicaConGemini({
+          alertas: evaluacionObj.alertas,
+          contextoFinanciero: evaluacionObj.contexto,
+          evaluacion: evaluacionObj,
+        });
+        const alerta = res?.alerta || {};
+        msgAlerta = {
+          role: "assistant",
+          content: alerta.mensajePrincipal || `⚠️ Detecté ${evaluacionObj.alertas.length} indicador(es) fuera de rango óptimo.`,
+          alertaGuardianData: {
+            ...alerta,
+            alertas: evaluacionObj.alertas,
+            modelo: res?.modelo || "gemini-4-hydrogen",
+          },
+        };
+      }
+
+      const nuevosMensajes = [...mensajes, msgAlerta];
+      setMensajes(nuevosMensajes);
+
+      if (!chatId) {
+        const nuevoId = await crearAsistenteChat("Alerta del Guardián", nuevosMensajes);
+        chatCreadoPendiente.current = nuevoId;
+        setChatId(nuevoId);
+      } else {
+        const tituloGuardado = chats.find((chat) => chat.id === chatId)?.titulo || "Alerta del Guardián";
+        await guardarAsistenteChat(chatId, tituloGuardado, nuevosMensajes);
+      }
+    } catch (err) {
+      setError(err?.message || "No se pudo evaluar el indicador con el Guardián.");
+    } finally {
+      setAnalizandoGuardian(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!guardianActivo || !alertaGuardianPendiente || cargandoChats || cargandoMensajes) return;
+    if (chats.length > 0 && !chatId) return;
+    if (alertaGuardianProcesadaRef.current === alertaGuardianPendiente.id) return;
+    alertaGuardianProcesadaRef.current = alertaGuardianPendiente.id;
+    onConsumirAlertaGuardian?.(alertaGuardianPendiente.huella);
+    if (alertaGuardianPendiente.tieneAlertas) {
+      dispararAlertaGuardianEnChat(alertaGuardianPendiente);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guardianActivo, alertaGuardianPendiente, cargandoChats, cargandoMensajes, chatId, chats]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -3274,7 +3640,7 @@ export default function Asistente({
     requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
-  }, [mensajes, enviando, transcripcionParcial, cargandoMensajes, chatId]);
+  }, [mensajes, enviando, analizandoGuardian, transcripcionParcial, cargandoMensajes, chatId]);
 
   const abrirOptimizadorIndicador = async (indicador = "endeudamiento", metaObjetivo = 30) => {
     const labelInd =
@@ -4280,14 +4646,29 @@ export default function Asistente({
           prestamos={prestamos}
           movimientos={movimientos}
           pagoDeudaDetectado={pagoDeudaDetectado}
+          guardianActivo={guardianActivo}
           size={32}
           showBadge={true}
         />
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0, flexWrap: "wrap" }}>
           <span className="despensa-tab-font" style={{ fontSize: 14.5, fontWeight: 800, color: "var(--ink)" }}>Guardián & Asesor</span>
-          <span style={{ fontSize: 9.5, padding: "2px 6px", borderRadius: 999, background: "rgba(16, 185, 129, 0.18)", color: "#059669", fontWeight: 800 }}>
-            🛡️ Activo
-          </span>
+          <button
+            type="button"
+            onClick={() => onToggleGuardianActivo?.(!guardianActivo)}
+            title={guardianActivo ? "Clic para pausar el Guardián Financiero" : "Clic para activar el Guardián Financiero"}
+            style={{
+              fontSize: 9.5,
+              padding: "2px 7px",
+              borderRadius: 999,
+              border: guardianActivo ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid var(--line)",
+              background: guardianActivo ? "rgba(16, 185, 129, 0.18)" : "var(--paper)",
+              color: guardianActivo ? "#059669" : "var(--ink-soft)",
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            {guardianActivo ? "🛡️ Guardián Activo" : "⏸️ Guardián en pausa"}
+          </button>
         </div>
         <button
           onClick={async () => {
@@ -4323,6 +4704,22 @@ export default function Asistente({
       <BannerGuardianFinanciero
         tarjetas={tarjetas}
         prestamos={prestamos}
+        guardianActivo={guardianActivo}
+        onToggleGuardian={onToggleGuardianActivo}
+        evaluacionIndicadores={evaluacionGuardianActual}
+        analizandoGuardian={analizandoGuardian}
+        onAnalizarAhora={() => {
+          const evalNow = evaluarAlertasIndicadores({
+            prestamos,
+            tarjetas,
+            fuentesIngreso,
+            movimientos,
+            cuentas,
+            presupuesto,
+            tipoCambio,
+          });
+          dispararAlertaGuardianEnChat(evalNow, { forceEvenIfHealthy: true });
+        }}
         onPreguntar={enviarPregunta}
         onOptimizarIndicador={abrirOptimizadorIndicador}
         onNavigate={onNavigate}
@@ -4453,7 +4850,7 @@ export default function Asistente({
             key={i}
             style={{
               alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-              maxWidth: m.facturaData || m.gastoData || m.prestamoData || m.ordenCompraData || m.planDeudasData || m.recorteGastosData || m.planNavidadData || m.evaluadorGastoData || m.endeudamientoData || m.optimizadorData ? "96%" : "82%",
+              maxWidth: m.facturaData || m.gastoData || m.prestamoData || m.ordenCompraData || m.planDeudasData || m.recorteGastosData || m.planNavidadData || m.evaluadorGastoData || m.endeudamientoData || m.optimizadorData || m.alertaGuardianData ? "96%" : "82%",
               padding: "9px 13px",
               borderRadius: 14,
               fontSize: 13.5,
@@ -4486,10 +4883,11 @@ export default function Asistente({
                   prestamos={prestamos}
                   movimientos={movimientos}
                   pagoDeudaDetectado={pagoDeudaDetectado}
+                  guardianActivo={guardianActivo || Boolean(m.alertaGuardianData)}
                   estado={
                     m.prestamoData?.guardado
                       ? "celebrando"
-                      : m.planDeudasData
+                      : m.planDeudasData || m.alertaGuardianData
                       ? "preocupado"
                       : m.recorteGastosData
                       ? "enfocado"
@@ -4502,6 +4900,17 @@ export default function Asistente({
               </div>
             )}
             <div>{m.content}</div>
+
+            {m.alertaGuardianData && (
+              <TarjetaAlertaGuardianChat
+                data={m.alertaGuardianData}
+                onOptimizarIndicador={abrirOptimizadorIndicador}
+                onEnviarMensaje={enviarPregunta}
+                onPausarGuardian={onToggleGuardianActivo ? () => onToggleGuardianActivo(false) : undefined}
+                onNavigate={onNavigate}
+                onClose={onClose}
+              />
+            )}
 
             {m.facturaData && (
               <TarjetaFacturaChat
@@ -4658,10 +5067,12 @@ export default function Asistente({
           </div>
         )}
 
-        {enviando && (
+        {(enviando || analizandoGuardian) && (
           <div style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 14, background: "var(--card)", border: "1px solid var(--line)" }}>
             <Loader2 size={14} className="despensa-spin" style={{ color: "var(--ink-soft)" }} />
-            <span style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>Procesando en Smart Finance…</span>
+            <span style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>
+              {analizandoGuardian ? "Guardián analizando indicadores con Gemini…" : "Procesando en Smart Finance…"}
+            </span>
           </div>
         )}
 

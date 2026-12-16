@@ -70,6 +70,7 @@ export default function AgenteAvatar({
   movimientos = [],
   pagoDeudaDetectado = null,
   estado: estadoProp = null,
+  guardianActivo = true,
   size = 40,
   showBadge = true,
   className = "",
@@ -95,17 +96,32 @@ export default function AgenteAvatar({
     };
   }, []);
 
-  const estadoCalculado = obtenerEstadoEmocionalFinanciero({
-    tarjetas,
-    prestamos,
-    movimientos,
-    pagoDeudaDetectado,
-    estadoForzado: celebrandoTemporal ? "celebrando" : estadoProp,
-  });
+  const estadoCalculado = !guardianActivo
+    ? "inactivo"
+    : obtenerEstadoEmocionalFinanciero({
+        tarjetas,
+        prestamos,
+        movimientos,
+        pagoDeudaDetectado,
+        estadoForzado: celebrandoTemporal ? "celebrando" : estadoProp,
+      });
 
-  const estado = celebrandoTemporal ? "celebrando" : (estadoProp || estadoCalculado);
+  const estado = !guardianActivo
+    ? (estadoProp || "inactivo")
+    : celebrandoTemporal
+    ? "celebrando"
+    : estadoProp || estadoCalculado;
 
   const config = {
+    inactivo: {
+      titulo: "Guardián Financiero en pausa (toca para abrir chat o activarlo cuando desees)",
+      colorPrimario: "#64748b",
+      colorFondo: "#f1f5f9",
+      colorBorde: "#94a3b8",
+      colorLED: "#64748b",
+      badgeIcono: "⏸️",
+      badgeFondo: "#64748b",
+    },
     celebrando: {
       titulo: "¡Feliz y celebrando! Pagaste una deuda y estás más cerca de la libertad financiera 🎉",
       colorPrimario: "#10b981",
@@ -227,6 +243,15 @@ export default function AgenteAvatar({
         />
 
         {/* -------------------- EXPRESIONES FACIALES -------------------- */}
+
+        {/* 0. INACTIVO: Visor en reposo calmo */}
+        {estado === "inactivo" && (
+          <g>
+            <line x1="33" y1="47" x2="44" y2="47" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
+            <line x1="56" y1="47" x2="67" y2="47" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
+            <line x1="44" y1="57" x2="56" y2="57" stroke="#64748b" strokeWidth="2.5" strokeLinecap="round" />
+          </g>
+        )}
 
         {/* 1. CELEBRANDO: Ojos felices en arco, mejillas rosadas, gran sonrisa abierta */}
         {estado === "celebrando" && (

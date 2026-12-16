@@ -8,7 +8,7 @@ import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 
-export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, planActual, isOwner, entidades = [], prestamos = [], onNavigate }) {
+export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], onNavigate }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
@@ -525,17 +525,31 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
         <ThemeSelector currentTheme={theme} onSelectTheme={onSelectTheme || onToggleTheme} />
       </Section>
 
-      <Section icon={Bot} title="Consultor financiero flotante en escritorio">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
-          <div>
-            <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>
-              {asistenteFlotanteActivo ? "Botón flotante activado" : "Botón flotante desactivado"}
+      <Section icon={Bot} title="Consultor financiero y Guardián con Gemini">
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>
+                {asistenteFlotanteActivo ? "Botón flotante activado" : "Botón flotante desactivado"}
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.5 }}>
+                Muestra el acceso al consultor financiero en la esquina inferior de la versión web. El menú móvil seguirá disponible.
+              </div>
             </div>
-            <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.5 }}>
-              Muestra el acceso al consultor financiero en la esquina inferior de la versión web. El menú móvil seguirá disponible.
-            </div>
+            <Switch checked={asistenteFlotanteActivo} onChange={onToggleAsistenteFlotante} />
           </div>
-          <Switch checked={asistenteFlotanteActivo} onChange={onToggleAsistenteFlotante} />
+
+          <div style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>
+                {guardianActivo ? "Guardián Financiero activo (monitoreo automático)" : "Guardián Financiero en pausa (activación manual)"}
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.5 }}>
+                Por defecto permanece en pausa. Al activarlo, detecta indicadores fuera de rango (ej. endeudamiento mayor al 30%, sobregiros o baja capacidad de ahorro) y te envía alertas con estrategias mediante Gemini en el chatbot.
+              </div>
+            </div>
+            <Switch checked={guardianActivo} onChange={onToggleGuardianActivo} />
+          </div>
         </div>
       </Section>
 

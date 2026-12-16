@@ -335,3 +335,390 @@ export function simularEscenarioEndeudamiento(contexto, selectedDebtIds = [], re
     mesesParaMeta,
   };
 }
+
+function fmtRD(n) {
+  return `RD$ ${toNum(n).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Evalúa los indicadores financieros reales del usuario para detectar cuáles están
+ * fuera de rango óptimo (endeudamiento > 30%, sobregiro/mora, presupuesto excedido,
+ * capacidad de ahorro < 20% o fondo de emergencia < 3 meses).
+ */
+export function evaluarAlertasIndicadores({
+  prestamos = [],
+  tarjetas = [],
+  fuentesIngreso = [],
+  movimientos = [],
+  cuentas = [],
+  presupuesto = null,
+  tipoCambio = null,
+} = {}) {
+  const ctx = construirContextoOptimizacion({
+    indicador: "endeudamiento",
+    metaObjetivo: 30,
+    prestamos,
+    tarjetas,
+    fuentesIngreso,
+    movimientos,
+    cuentas,
+    presupuesto,
+    tipoCambio,
+  });
+
+  // Calcular gasto presupuestado mes actual (directamente del objeto presupuesto)
+  const mAct = new Date().getMonth() + 1;
+  let gastoPresupuestadoMes = 0;
+  if (presupuesto && typeof presupuesto === "object") {
+    const keyMes = String(mAct);
+    for (const catData of Object.values(presupuesto)) {
+      if (!catData || typeof catData !== "object") continue;
+      const mData = catData[keyMes];
+      if (mData) gastoPresupuestadoMes += toNum(mData.Q1) + toNum(mData.Q2);
+    }
+  }
+
+  const alertas = [];
+
+  // 1. Tarjetas en sobregiro o con cuotas vencidas
+  const tarjetasCriticas = (ctx.deudasFormales || []).filter(
+    (d) => d.origenTipo === "tarjeta" && (d.enSobregiro || d.cuotasVencidasUSD > 0)
+  );
+  if (tarjetasCriticas.length > 0) {
+    const sobregiroTotal = tarjetasCriticas.reduce((s, t) => s + toNum(t.sobregiroRD), 0);
+    alertas.push({
+      id: "sobregiro_tarjeta",
+      indicador: "endeudamiento",
+      metaObjetivo: 30,
+      severidad: "critica",
+      titulo: "Sobregiro o cuota vencida en tarjeta",
+      valorActualTexto: sobregiroTotal > 0 ? `Sobregiro ${fmtRD(sobregiroTotal)}` : `${tarjetasCriticas.length} tarjeta(s) en mora`,
+      metaTexto: "RD$ 0 sobregiro y pagos al día",
+      detalle: `${tarjetasCriticas.map((t) => t.nombre).join(", ")} presenta sobregiro o cuotas vencidas, generando cargos adicionales.`,
+    });
+  }
+
+  // 2. Nivel de endeudamiento fuera del rango óptimo (meta <= 30%)
+  if (ctx.ingresoMensual > 0 && ctx.pctEndeudamiento > 30.5) {
+    const sev = ctx.pctEndeudamiento >= 50 ? "critica" : ctx.pctEndeudamiento >= 35 ? "alta" : "media";
+    alertas.push({
+      id: "endeudamiento_alto",
+      indicador: "endeudamiento",
+      metaObjetivo: 30,
+      severidad: sev,
+      titulo: "Nivel de endeudamiento fuera de rango",
+      valorActualTexto: `${ctx.pctEndeudamiento.toFixed(1)}% (${fmtRD(ctx.compromisoMensual)}/mes)`,
+      metaTexto: `≤ 30% (${fmtRD(ctx.compromisoObjetivo)}/mes)`,
+      detalle: `Tus cuotas formales superan en ${fmtRD(ctx.excesoMensual)}/mes el óptimo recomendado de 30% sobre tu ingreso neto (${fmtRD(ctx.ingresoMensual)}).`,
+    });
+  }
+
+  // 3. Presupuesto mensual excedido
+  if (gastoPresupuestadoMes > 0 && ctx.gastoMesActual > gastoPresupuestadoMes * 1.02) {
+    const excesoPres = ctx.gastoMesActual - gastoPresupuestadoMes;
+    const pctPres = (ctx.gastoMesActual / gastoPresupuestadoMes) * 100;
+    alertas.push({
+      id: "presupuesto_excedido",
+      indicador: "ahorro",
+      metaObjetivo: 20,
+      severidad: pctPres >= 115 ? "alta" : "media",
+      titulo: "Gasto del mes sobre presupuesto",
+      valorActualTexto: `${pctPres.toFixed(0)}% del presupuesto (${fmtRD(ctx.gastoMesActual)})`,
+      metaTexto: `≤ ${fmtRD(gastoPresupuestadoMes)}`,
+      detalle: `Has excedido tu presupuesto mensual en ${fmtRD(excesoPres)}. Conviene frenar gastos variables no esenciales.`,
+    });
+  }
+
+  // 4. Capacidad de ahorro por debajo del 20%
+  if (ctx.ingresoMensual > 0 && ctx.gastoReferencia > 0 && ctx.pctCapacidadAhorro < 20) {
+    alertas.push({
+      id: "ahorro_bajo",
+      indicador: "ahorro",
+      metaObjetivo: 20,
+      severidad: ctx.pctCapacidadAhorro < 5 ? "alta" : "media",
+      titulo: "Capacidad de ahorro por debajo de la meta",
+      valorActualTexto: `${ctx.pctCapacidadAhorro.toFixed(1)}% (${fmtRD(ctx.ahorroPotencialMensual)}/mes)`,
+      metaTexto: `≥ 20% (${fmtRD(ctx.ingresoMensual * 0.2)}/mes)`,
+      detalle: `Faltan ${fmtRD(Math.max(ctx.ingresoMensual * 0.2 - ctx.ahorroPotencialMensual, 0))}/mes para alcanzar el 20% de ahorro mensual.`,
+    });
+  }
+
+  // 5. Fondo de emergencia menor a 3 meses
+  if (ctx.gastoMensualPromedio > 0 && ctx.mesesCobertura < 3) {
+    alertas.push({
+      id: "fondo_bajo",
+      indicador: "fondo",
+      metaObjetivo: 3,
+      severidad: ctx.mesesCobertura < 1 ? "alta" : "media",
+      titulo: "Fondo de emergencia insuficiente",
+      valorActualTexto: `${ctx.mesesCobertura.toFixed(1)} meses (${fmtRD(ctx.ahorroTotal)})`,
+      metaTexto: `≥ 3 meses (${fmtRD(ctx.gastoMensualPromedio * 3)})`,
+      detalle: `Tu colchón actual cubre menos de 3 meses de gastos promedio.`,
+    });
+  }
+
+  const severidadPeso = { critica: 3, alta: 2, media: 1 };
+  alertas.sort((a, b) => (severidadPeso[b.severidad] || 0) - (severidadPeso[a.severidad] || 0));
+
+  const tieneCritica = alertas.some((a) => a.severidad === "critica");
+  const huella = alertas.length === 0
+    ? "ok"
+    : [
+        `sob:${tarjetasCriticas.length}`,
+        `deu:${ctx.pctEndeudamiento > 30.5 ? Math.round(ctx.pctEndeudamiento / 3) * 3 : "ok"}`,
+        `pre:${gastoPresupuestadoMes > 0 && ctx.gastoMesActual > gastoPresupuestadoMes * 1.02 ? Math.round((ctx.gastoMesActual / gastoPresupuestadoMes) * 10) : "ok"}`,
+        `aho:${ctx.pctCapacidadAhorro < 20 ? (ctx.pctCapacidadAhorro < 5 ? "crit" : "bajo") : "ok"}`,
+        `fon:${ctx.gastoMensualPromedio > 0 && ctx.mesesCobertura < 3 ? (ctx.mesesCobertura < 1 ? "crit" : "bajo") : "ok"}`,
+      ].join("|");
+
+  return {
+    alertas,
+    tieneAlertas: alertas.length > 0,
+    tieneCritica,
+    huella,
+    gastoPresupuestadoMes,
+    contexto: ctx,
+  };
+}
+
+/**
+ * Construye un plan de optimización estructurado localmente a partir de los números reales
+ * cuando el backend /api/agente no está disponible (ej. hosting estático o sin conexión).
+ */
+export function construirPlanLocalOptimizacion({
+  indicador = "endeudamiento",
+  metaObjetivo = 30,
+  contextoFinanciero = {},
+} = {}) {
+  const ctx = contextoFinanciero || {};
+  const metaNum = toNum(metaObjetivo) || (indicador === "ahorro" ? 20 : indicador === "fondo" ? 3 : 30);
+
+  const palancasRecorte = (ctx.topCategoriasVariables || []).slice(0, 4).map((cat) => {
+    const recorteSug = Math.round(toNum(cat.monto) * 0.25);
+    return {
+      categoria: cat.categoria,
+      recomendacion: `Reducir un 25% este mes aplicando tope quincenal sobre ${cat.categoria} (gasto actual: ${fmtRD(cat.monto)}).`,
+      ahorroMensualEstimado: recorteSug,
+    };
+  });
+
+  if (indicador === "ahorro") {
+    const brecha = toNum(ctx.brechaAhorroMensual);
+    const yaCumple = toNum(ctx.pctCapacidadAhorro) >= metaNum;
+    return {
+      resumenEjecutivo: yaCumple
+        ? `Tu capacidad de ahorro actual es de ${toNum(ctx.pctCapacidadAhorro).toFixed(1)}% (${fmtRD(ctx.ahorroPotencialMensual)}/mes), superando tu meta de ${metaNum}%.`
+        : `Tu capacidad de ahorro actual es de ${toNum(ctx.pctCapacidadAhorro).toFixed(1)}% (${fmtRD(ctx.ahorroPotencialMensual)}/mes) frente a la meta de ${metaNum}% (${fmtRD(ctx.ahorroObjetivoMensual)}/mes). Necesitas liberar ${fmtRD(brecha)}/mes.`,
+      estadoDiagnostico: yaCumple ? "Optimo" : brecha > toNum(ctx.ingresoMensual) * 0.15 ? "Critico" : "Requiere ajuste",
+      metaObjetivoTexto: `${metaNum}% del ingreso mensual (${fmtRD(ctx.ahorroObjetivoMensual)}/mes)`,
+      pasosEstrategicos: [
+        {
+          orden: 1,
+          titulo: "Separar el ahorro el día de cobro",
+          detalle: `Transfiere automáticamente al menos ${fmtRD(Math.max(Math.round(toNum(ctx.ahorroObjetivoMensual) / 2), 500))} cada quincena a tu cuenta de ahorro antes de gastar.`,
+          impactoEstimado: `Protege hasta ${fmtRD(ctx.ahorroObjetivoMensual)}/mes`,
+          prioridad: "Alta",
+        },
+        {
+          orden: 2,
+          titulo: "Aplicar tope a las categorías variables líderes",
+          detalle: ctx.topCategoriasVariables?.length
+            ? `Limita en un 20%-30% tus gastos en ${ctx.topCategoriasVariables.slice(0, 2).map((c) => c.categoria).join(" y ")} para liberar hasta ${fmtRD(ctx.recorte30)}/mes.`
+            : "Registra tus gastos diarios para detectar fugas y fijar un tope semanal en gastos variables.",
+          impactoEstimado: `+${fmtRD(ctx.recorte30 || brecha * 0.5)}/mes disponibles`,
+          prioridad: "Alta",
+        },
+        {
+          orden: 3,
+          titulo: "Revisar suscripciones y gastos hormiga",
+          detalle: "Audita membresías poco usadas y compras diarias en efectivo para cerrar la brecha mensual restante.",
+          impactoEstimado: "Flujo recurrente más sano",
+          prioridad: "Media",
+        },
+      ],
+      palancasRecorte,
+      escenarios: [
+        {
+          nombre: "Ritmo actual",
+          descripcion: "Manteniendo el gasto mensual promedio vigente sin ajustes.",
+          tiempoEstimado: "Continuo",
+          nuevoIndicadorTexto: `${toNum(ctx.pctCapacidadAhorro).toFixed(1)}% ahorro`,
+        },
+        {
+          nombre: "Con recorte del 20% en variables",
+          descripcion: `Reduciendo gastos variables en ${fmtRD(ctx.recorte20)}/mes.`,
+          tiempoEstimado: "Desde el próximo ciclo",
+          nuevoIndicadorTexto: `${(toNum(ctx.ingresoMensual) > 0 ? ((toNum(ctx.ahorroPotencialMensual) + toNum(ctx.recorte20)) / toNum(ctx.ingresoMensual)) * 100 : 0).toFixed(1)}% ahorro`,
+        },
+      ],
+      proximoPasoInmediato: `Fija un tope semanal a tus gastos variables y aparta ${fmtRD(Math.max(Math.round((toNum(ctx.ahorroPotencialMensual) + toNum(ctx.recorte20)) / 2), 500))} en tu próximo cobro.`,
+    };
+  }
+
+  if (indicador === "fondo") {
+    const yaCumple = toNum(ctx.mesesCobertura) >= metaNum;
+    const aporteSug = Math.max(Math.round(toNum(ctx.ahorroPotencialMensual) + toNum(ctx.recorte20)), 1000);
+    const mesesEst = toNum(ctx.brechaFondoMonto) > 0 && aporteSug > 0 ? Math.ceil(toNum(ctx.brechaFondoMonto) / aporteSug) : null;
+    return {
+      resumenEjecutivo: yaCumple
+        ? `Tu fondo de emergencia cubre ${toNum(ctx.mesesCobertura).toFixed(1)} meses (${fmtRD(ctx.ahorroTotal)}), cumpliendo tu meta de ${metaNum} meses.`
+        : `Tu fondo de emergencia actual es de ${fmtRD(ctx.ahorroTotal)} (${toNum(ctx.mesesCobertura).toFixed(1)} meses de cobertura). Para llegar a ${metaNum} meses (${fmtRD(ctx.fondoObjetivoMonto)}) faltan ${fmtRD(ctx.brechaFondoMonto)}.`,
+      estadoDiagnostico: yaCumple ? "Optimo" : toNum(ctx.mesesCobertura) < 1 ? "Critico" : "Requiere ajuste",
+      metaObjetivoTexto: `${metaNum} meses de gastos (${fmtRD(ctx.fondoObjetivoMonto)})`,
+      pasosEstrategicos: [
+        {
+          orden: 1,
+          titulo: "Blindar meta de ahorro quincenal",
+          detalle: `Destina un aporte fijo cada 15 días hacia tu cuenta de ahorro hasta completar ${fmtRD(ctx.brechaFondoMonto)}.`,
+          impactoEstimado: mesesEst ? `Meta en ~${mesesEst} meses` : "Construcción progresiva",
+          prioridad: "Alta",
+        },
+        {
+          orden: 2,
+          titulo: "Canalizar ingresos extraordinarios",
+          detalle: "Asigna al menos 50% de bonos, salario de navidad o ingresos puntuales al colchón de emergencia.",
+          impactoEstimado: "Acelera cobertura en meses clave",
+          prioridad: "Media",
+        },
+      ],
+      palancasRecorte,
+      escenarios: [
+        {
+          nombre: "Con ahorro + 20% recorte variable",
+          descripcion: `Aportando ~${fmtRD(aporteSug)}/mes a cuenta de ahorro.`,
+          tiempoEstimado: mesesEst ? `~${mesesEst} meses` : "Por definir",
+          nuevoIndicadorTexto: `${metaNum} meses cubiertos`,
+        },
+      ],
+      proximoPasoInmediato: `Transfiere hoy o en tu próximo cobro un aporte inicial hacia tu cuenta de ahorro para acercarte a ${fmtRD(ctx.fondoObjetivoMonto)}.`,
+    };
+  }
+
+  // Endeudamiento (default, meta 30%)
+  const pctAct = toNum(ctx.pctEndeudamiento);
+  const yaCumple = pctAct <= metaNum + 0.05;
+  const ruta = Array.isArray(ctx.rutaOptimaDeudas) ? ctx.rutaOptimaDeudas : [];
+  const pasosEstrategicos = [];
+
+  if (yaCumple) {
+    pasosEstrategicos.push({
+      orden: 1,
+      titulo: "Mantener blindaje por debajo del 30%",
+      detalle: `Tu nivel actual (${pctAct.toFixed(1)}%) está dentro de la zona saludable. Evita asumir nuevas cuotas que eleven el compromiso sobre ${fmtRD(ctx.compromisoObjetivo)}/mes.`,
+      impactoEstimado: "Estabilidad financiera garantizada",
+      prioridad: "Alta",
+    });
+  } else {
+    const tarjetaSobregiro = (ctx.deudasFormales || []).find((d) => d.enSobregiro);
+    if (tarjetaSobregiro) {
+      pasosEstrategicos.push({
+        orden: pasosEstrategicos.length + 1,
+        titulo: `Eliminar sobregiro en ${tarjetaSobregiro.nombre}`,
+        detalle: `Paga de inmediato el exceso de ${fmtRD(tarjetaSobregiro.sobregiroRD)} para frenar cargos por sobregiro e intereses punitivos.`,
+        impactoEstimado: `Evita comisiones y libera límite`,
+        montoObjetivo: tarjetaSobregiro.sobregiroRD,
+        prioridad: "Critica",
+      });
+    }
+    ruta.slice(0, 3).forEach((d) => {
+      pasosEstrategicos.push({
+        orden: pasosEstrategicos.length + 1,
+        titulo: `Liquidar ${d.nombre}`,
+        detalle: `Saldo actual ${fmtRD(d.saldoPendiente)}. Al saldarlo por completo liberas ${fmtRD(d.cuotaMensual)}/mes en cuota fija y bajas tu endeudamiento a ${toNum(d.pctResultante).toFixed(1)}%.`,
+        impactoEstimado: `-${fmtRD(d.cuotaMensual)}/mes en cuotas`,
+        montoObjetivo: d.saldoPendiente,
+        prioridad: "Alta",
+      });
+    });
+    if (pasosEstrategicos.length === 0) {
+      pasosEstrategicos.push({
+        orden: 1,
+        titulo: "Reducir compromisos mensuales excedentes",
+        detalle: `Necesitas liberar ${fmtRD(ctx.excesoMensual)}/mes en cuotas o generar +${fmtRD(ctx.ingresoNecesarioSoloIngresos)}/mes en ingresos netos para llegar al ${metaNum}%.`,
+        impactoEstimado: `-${fmtRD(ctx.excesoMensual)}/mes objetivo`,
+        prioridad: "Alta",
+      });
+    }
+    if (toNum(ctx.recorte30) > 0) {
+      pasosEstrategicos.push({
+        orden: pasosEstrategicos.length + 1,
+        titulo: "Reasignar recorte del 30% en gastos variables",
+        detalle: `Frenar gastos variables no esenciales libera ~${fmtRD(ctx.recorte30)}/mes para acelerar la liquidación de la deuda prioritaria.`,
+        impactoEstimado: `+${fmtRD(ctx.recorte30)}/mes para amortizar`,
+        prioridad: "Media",
+      });
+    }
+  }
+
+  return {
+    resumenEjecutivo: yaCumple
+      ? `Tu nivel de endeudamiento actual es ${pctAct.toFixed(1)}% (${fmtRD(ctx.compromisoMensual)}/mes de ${fmtRD(ctx.ingresoMensual)}), cumpliendo la meta óptima de ≤ ${metaNum}%.`
+      : `Tu nivel de endeudamiento está en ${pctAct.toFixed(1)}% (${fmtRD(ctx.compromisoMensual)}/mes), superando en ${fmtRD(ctx.excesoMensual)}/mes el óptimo de ${metaNum}% (${fmtRD(ctx.compromisoObjetivo)}/mes). ${ruta.length > 0 ? `Saldar ${ruta.map((r) => r.nombre).join(" + ")} requiere ${fmtRD(ctx.capitalRequeridoMeta)} y normaliza tu ratio.` : ""}`,
+    estadoDiagnostico: yaCumple ? "Optimo" : pctAct >= 50 ? "Critico" : pctAct >= 35 ? "Requiere ajuste" : "En camino",
+    metaObjetivoTexto: `≤ ${metaNum}% del ingreso neto (máx. ${fmtRD(ctx.compromisoObjetivo)}/mes)`,
+    pasosEstrategicos,
+    palancasRecorte,
+    escenarios: [
+      {
+        nombre: "Flujo libre actual",
+        descripcion: `Destinando tu excedente mensual (${fmtRD(Math.max(ctx.ahorroPotencialMensual, 0))}/mes) a la ruta óptima.`,
+        tiempoEstimado: ctx.mesesConFlujoActual ? `~${ctx.mesesConFlujoActual} mes(es)` : "Requiere liberar flujo",
+        nuevoIndicadorTexto: ruta.length > 0 ? `${toNum(ruta[ruta.length - 1]?.pctResultante).toFixed(1)}%` : `≤ ${metaNum}%`,
+      },
+      {
+        nombre: "Plan acelerado (-30% variables)",
+        descripcion: `Sumando ${fmtRD(ctx.recorte30)}/mes de recorte variable al abono de deuda.`,
+        tiempoEstimado: ctx.mesesConRecorte30 ? `~${ctx.mesesConRecorte30} mes(es)` : "Más rápido",
+        nuevoIndicadorTexto: `≤ ${metaNum}%`,
+      },
+    ],
+    proximoPasoInmediato:
+      pasosEstrategicos[0]?.titulo || `Prioriza tu deuda de mayor liberación mensual de cuota para acercarte al ${metaNum}%.`,
+  };
+}
+
+/**
+ * Construye una alerta y estrategia táctica local si el backend de Gemini no responde.
+ */
+export function construirAlertaEstrategicaLocal(evaluacion) {
+  const alertas = evaluacion?.alertas || [];
+  const ctx = evaluacion?.contexto || {};
+  const principal = alertas[0];
+  const topCat = ctx.topCategoriasVariables?.[0];
+  const primeraDeuda = ctx.rutaOptimaDeudas?.[0];
+
+  const acciones = [];
+  if (principal?.id === "sobregiro_tarjeta") {
+    acciones.push("Congela compras no esenciales con tarjeta hasta cubrir el sobregiro.");
+  }
+  if (ctx.pctEndeudamiento > 30.5 && primeraDeuda) {
+    acciones.push(
+      `Enfoca tu próximo abono extra en ${primeraDeuda.nombre} (saldo ${fmtRD(primeraDeuda.saldoPendiente)}), ya que al saldarla liberas ${fmtRD(primeraDeuda.cuotaMensual)}/mes en cuota fija.`
+    );
+  }
+  if (topCat) {
+    acciones.push(
+      `Aplica un recorte temporal de 25%-30% en ${topCat.categoria} (llevas ${fmtRD(topCat.monto)} este mes) para liberar ~${fmtRD(toNum(topCat.monto) * 0.25)}/mes.`
+    );
+  }
+  if (ctx.pctCapacidadAhorro < 20 && ctx.ingresoMensual > 0) {
+    acciones.push(
+      `Reserva al menos ${fmtRD(Math.max(Math.round((ctx.ingresoMensual * 0.2) / 2), 500))} cada quincena antes de gastos variables.`
+    );
+  }
+  if (acciones.length === 0) {
+    acciones.push("Mantén el registro diario de gastos y prioriza tus compromisos fijos antes de compras discrecionales.");
+  }
+
+  return {
+    tituloAlerta: principal ? `Guardián: ${principal.titulo}` : "Alerta del Guardián Financiero",
+    mensajePrincipal:
+      alertas.length > 0
+        ? `Detecté ${alertas.length} indicador(es) fuera de rango óptimo. El punto prioritario es **${principal.titulo}** (${principal.valorActualTexto} vs meta ${principal.metaTexto}).`
+        : "Tus indicadores principales están dentro de rango óptimo.",
+    estrategiaGasto: acciones,
+    indicadorPrioritario: principal?.indicador || "endeudamiento",
+    metaObjetivo: principal?.metaObjetivo || 30,
+  };
+}
+

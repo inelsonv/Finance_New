@@ -22,6 +22,12 @@ import { ref as fsRef, uploadBytes, getDownloadURL, deleteObject } from "firebas
 import { deleteUser, reauthenticateWithPopup, signOut } from "firebase/auth";
 import { db, storage, functions, auth, isOwnerUser, OWNER_EMAIL, googleProvider } from "../firebase";
 import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuentasSaldo";
+import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
+
+function buildApiUrl(path) {
+  const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  return base ? `${base}${path}` : path;
+}
 
 let currentExplicitUser = null;
 let duoSharedMemberCache = false;
@@ -255,7 +261,7 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
   let errorServidor = null;
   let statusServidor = 0;
   try {
-    const resServer = await fetch("/api/asistente/preguntar", {
+    const resServer = await fetch(buildApiUrl("/api/asistente/preguntar"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -282,13 +288,13 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
     errorServidor = err?.message || String(err);
   }
 
-  // Si el backend local respondió explícitamente con error de Gemini/configuración (ej. 503/4xx/500),
-  // no enmascararlo con respuestas simuladas. Solo intentar Cloud Function si la ruta /api no existe (404).
-  if (statusServidor && statusServidor !== 404) {
+  // Si el backend local respondió explícitamente con un error de Gemini/configuración (ej. 503/500),
+  // no enmascararlo. En hosting estático (404 o 405 Method Not Allowed) o fallo de red, intentar Cloud Function.
+  if (statusServidor && statusServidor !== 404 && statusServidor !== 405) {
     throw new Error(errorServidor || `Error del asistente (${statusServidor})`);
   }
 
-  // Fallback a Cloud Function solo cuando /api no está disponible (ej. hosting estático)
+  // Fallback a Cloud Function cuando /api no está disponible (ej. GitHub Pages / hosting estático)
   try {
     const fn = httpsCallable(functions, "preguntarAsistente");
     const res = await fn({ pregunta, resumen, historial });
@@ -311,21 +317,118 @@ export async function optimizarIndicadorConGemini({
   contextoFinanciero = {},
   preguntaExtra = "",
 } = {}) {
-  const res = await fetch("/api/agente/optimizar-indicador", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      indicador,
-      metaObjetivo,
-      contextoFinanciero,
-      preguntaExtra,
-    }),
-  });
-  const payload = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(payload?.error || `Error del agente Gemini (${res.status})`);
+  let payload = null;
+  let status = 0;
+
+  try {
+    const res = await fetch(buildApiUrl("/api/agente/optimizar-indicador"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        indicador,
+        metaObjetivo,
+        contextoFinanciero,
+        preguntaExtra,
+      }),
+    });
+    status = res.status;
+    const contentType = res.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      payload = await res.json().catch(() => null);
+    }
+    if (res.ok && payload?.plan) {
+      return payload;
+    }
+    // Si el servidor devolvió un error real de configuración (503 / 400 / 500) y no es ruta estática 404/405:
+    if (status && status !== 404 && status !== 405 && payload?.error) {
+      // Aun así, si el usuario está en entorno sin Gemini key o con límite temporal, intentar respaldo local inteligente
+      if (status === 400) {
+        throw new Error(payload.error);
+      }
+    }
+  } catch (err) {
+    if (status === 400) throw err;
   }
-  return payload;
+
+  // Fallback 1: intentar vía Cloud Function preguntarAsistente si /api no está montado (ej. 404/405)
+  try {
+    const fn = httpsCallable(functions, "preguntarAsistente");
+    const promptJson =
+      `Actúa como asesor financiero. Devuelve ÚNICAMENTE un JSON válido sin markdown ni texto adicional con estas claves exactas: ` +
+      `{"resumenEjecutivo":string,"estadoDiagnostico":"Optimo"|"En camino"|"Requiere ajuste"|"Critico","metaObjetivoTexto":string,` +
+      `"pasosEstrategicos":[{"orden":number,"titulo":string,"detalle":string,"impactoEstimado":string,"prioridad":"Alta"|"Media"}],"palancasRecorte":[{"categoria":string,"recomendacion":string,"ahorroMensualEstimado":number}],` +
+      `"escenarios":[{"nombre":string,"descripcion":string,"tiempoEstimado":string,"nuevoIndicadorTexto":string}],"proximoPasoInmediato":string}. ` +
+      `Indicador: ${indicador}, Meta: ${metaObjetivo}. Datos reales: ${JSON.stringify(contextoFinanciero)}`;
+    const cfRes = await fn({ pregunta: promptJson, resumen: contextoFinanciero, historial: [] });
+    const rawTxt = String(cfRes?.data?.respuesta || "").trim();
+    const jsonMatch = rawTxt.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsedPlan = JSON.parse(jsonMatch[0]);
+      if (parsedPlan?.resumenEjecutivo && Array.isArray(parsedPlan?.pasosEstrategicos)) {
+        return {
+          indicador,
+          metaObjetivo,
+          modelo: "asistente-cloud",
+          plan: parsedPlan,
+        };
+      }
+    }
+  } catch (_) {}
+
+  // Fallback 2: Plan exacto generado con los números reales locales (evita error 405 en hosting estático)
+  return {
+    indicador,
+    metaObjetivo,
+    modelo: "motor-estrategico-local",
+    plan: construirPlanLocalOptimizacion({ indicador, metaObjetivo, contextoFinanciero }),
+  };
+}
+
+// Genera alerta y estrategia táctica con Gemini para el Guardián Financiero cuando
+// uno o más indicadores salen de su rango óptimo.
+export async function generarAlertaEstrategicaConGemini({
+  alertas = [],
+  contextoFinanciero = {},
+  evaluacion = null,
+} = {}) {
+  try {
+    const res = await fetch(buildApiUrl("/api/agente/alerta-estrategica"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ alertas, contextoFinanciero }),
+    });
+    const contentType = res.headers.get("content-type") || "";
+    const payload = contentType.includes("application/json") ? await res.json().catch(() => null) : null;
+    if (res.ok && payload?.alerta) {
+      return payload;
+    }
+  } catch (_) {}
+
+  // Fallback vía Cloud Function si está disponible en hosting estático
+  try {
+    const fn = httpsCallable(functions, "preguntarAsistente");
+    const promptAlerta =
+      `Eres el Guardián Financiero proactivo. Devuelve ÚNICAMENTE un JSON válido con las claves: ` +
+      `{"tituloAlerta":string,"mensajePrincipal":string,"estrategiaGasto":[string],"indicadorPrioritario":"endeudamiento"|"ahorro"|"fondo","metaObjetivo":number}. ` +
+      `Alertas detectadas: ${JSON.stringify(alertas)}. Contexto real: ${JSON.stringify(contextoFinanciero)}`;
+    const cfRes = await fn({ pregunta: promptAlerta, resumen: contextoFinanciero, historial: [] });
+    const rawTxt = String(cfRes?.data?.respuesta || "").trim();
+    const jsonMatch = rawTxt.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsedAlerta = JSON.parse(jsonMatch[0]);
+      if (parsedAlerta?.mensajePrincipal) {
+        return {
+          modelo: "asistente-cloud",
+          alerta: parsedAlerta,
+        };
+      }
+    }
+  } catch (_) {}
+
+  return {
+    modelo: "guardian-local",
+    alerta: construirAlertaEstrategicaLocal(evaluacion || { alertas, contexto: contextoFinanciero }),
+  };
 }
 
 // Lee una factura de supermercado mediante IA (Gemini / Anthropic / Cloud Functions).

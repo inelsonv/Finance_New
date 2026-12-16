@@ -2073,6 +2073,80 @@ ${JSON.stringify(contextoFinanciero)}`;
   }
 });
 
+// Endpoint proactivo del Guardián Financiero con Gemini:
+// Evalúa indicadores fuera de rango y redacta una alerta + estrategia de gasto/deuda accionable para el chatbot.
+app.post('/api/agente/alerta-estrategica', async (req, res) => {
+  try {
+    const configErr = getGeminiConfigError();
+    if (configErr) {
+      return res.status(503).json({ error: configErr });
+    }
+
+    const { alertas = [], contextoFinanciero = {} } = req.body || {};
+    if (!Array.isArray(alertas) || alertas.length === 0) {
+      return res.status(400).json({ error: 'No hay alertas fuera de rango para analizar.' });
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const systemInstruction = `Eres el Guardián Financiero proactivo de Smart Finance (República Dominicana, moneda RD$ y US$).
+Fecha de hoy: ${todayStr}.
+
+MISIÓN:
+El usuario activó su Guardián Financiero y se detectaron indicadores fuera de rango óptimo. Redacta un mensaje de alerta claro y una estrategia táctica de gasto y deuda usando EXCLUSIVAMENTE los datos reales recibidos.
+- Sé directo, empático, práctico y específico con montos en RD$ y porcentajes reales.
+- Prioriza el indicador más urgente (sobregiro en tarjeta o nivel de endeudamiento > 30%).
+- Da entre 3 y 4 acciones concretas de gasto/amortización aplicables esta misma quincena.`;
+
+    const inputPrompt = `ALERTAS DETECTADAS:
+${JSON.stringify(alertas)}
+
+CONTEXTO FINANCIERO REAL:
+${JSON.stringify(contextoFinanciero)}`;
+
+    const resultado = await runGeminiInteractionJson({
+      systemInstruction,
+      input: inputPrompt,
+      schema: {
+        type: 'object',
+        properties: {
+          tituloAlerta: {
+            type: 'string',
+            description: 'Título corto y llamativo de la alerta del Guardián.',
+          },
+          mensajePrincipal: {
+            type: 'string',
+            description: 'Mensaje directo para el chatbot (2-4 oraciones) explicando qué indicador salió de rango y el impacto concreto.',
+          },
+          estrategiaGasto: {
+            type: 'array',
+            description: 'Lista de 3 a 4 estrategias concretas de gasto o abono a deuda para volver al rango óptimo.',
+            items: { type: 'string' },
+          },
+          indicadorPrioritario: {
+            type: 'string',
+            description: 'endeudamiento | ahorro | fondo',
+          },
+          metaObjetivo: {
+            type: 'number',
+            description: 'Meta óptima numérica (ej. 30 para endeudamiento, 20 para ahorro, 3 para fondo).',
+          },
+        },
+        required: ['tituloAlerta', 'mensajePrincipal', 'estrategiaGasto', 'indicadorPrioritario', 'metaObjetivo'],
+      },
+    });
+
+    return res.json({
+      modelo: 'gemini-4-hydrogen',
+      alerta: resultado,
+    });
+  } catch (error: any) {
+    console.error('Error en /api/agente/alerta-estrategica:', error);
+    const status = Number(error?.status || error?.statusCode);
+    const httpStatus = status >= 400 && status < 600 ? status : 500;
+    return res.status(httpStatus).json({ error: error.message || 'Error al generar alerta estratégica con Gemini' });
+  }
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 

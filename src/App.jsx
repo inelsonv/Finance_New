@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken } from "./firebase";
 import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
@@ -17,6 +17,7 @@ import { periodoActualConfigurado, periodoAdyacenteConfigurado } from "./lib/qui
 import { periodoKey } from "./lib/racha";
 import { calcularResumenQuincena, rangoFechasQuincena } from "./lib/quincenaResumen";
 import { esMicrocreditoPrestamo } from "./lib/endeudamiento";
+import { evaluarAlertasIndicadores } from "./lib/optimizacionIndicadores";
 import { LoginScreen, AccessDeniedScreen } from "./components/Login.jsx";
 import FirebaseErrorScreen from "./components/FirebaseErrorScreen.jsx";
 import AccountMenu from "./components/AccountMenu.jsx";
@@ -77,6 +78,8 @@ const getUserThemeKey = (uid) => (uid ? `smart-finance-theme_${uid}` : THEME_KEY
 const SIDEBAR_KEY = "smart-finance-sidebar-collapsed";
 const SIDEBAR_VISIBLE_KEY = "smart-finance-sidebar-visible";
 const ASISTENTE_FLOTANTE_KEY = "smart-finance-asistente-flotante";
+const GUARDIAN_ACTIVO_KEY = "smart-finance-guardian-activo";
+const GUARDIAN_ULTIMA_HUELLA_KEY = "smart-finance-guardian-ultima-huella";
 
 const TITLES = {
   inicio: "Inicio",
@@ -159,6 +162,14 @@ function getInitialAsistenteFlotante() {
     return localStorage.getItem(ASISTENTE_FLOTANTE_KEY) !== "0";
   } catch (e) {
     return true;
+  }
+}
+
+function getInitialGuardianActivo() {
+  try {
+    return localStorage.getItem(GUARDIAN_ACTIVO_KEY) === "1";
+  } catch (e) {
+    return false;
   }
 }
 
@@ -281,6 +292,9 @@ export default function App() {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showAsistenteFlotante, setShowAsistenteFlotante] = useState(false);
   const [asistenteFlotanteActivo, setAsistenteFlotanteActivo] = useState(getInitialAsistenteFlotante);
+  const [guardianActivo, setGuardianActivo] = useState(getInitialGuardianActivo);
+  const [alertaGuardianPendiente, setAlertaGuardianPendiente] = useState(null);
+  const [alertaGuardianBanner, setAlertaGuardianBanner] = useState(null);
   const [notificacionAgentePago, setNotificacionAgentePago] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [planActual, setPlanActual] = useState(null);
@@ -362,6 +376,101 @@ export default function App() {
     } catch (e) {
       // El ajuste sigue aplicado durante esta sesión aunque no se pueda guardar.
     }
+  };
+
+  const evaluacionGuardian = useMemo(() => {
+    if (!guardianActivo || !authUser || loading) {
+      return { alertas: [], tieneAlertas: false, tieneCritica: false, huella: "inactivo", contexto: null };
+    }
+    return evaluarAlertasIndicadores({
+      prestamos,
+      tarjetas,
+      fuentesIngreso,
+      movimientos,
+      cuentas,
+      presupuesto: presupuestoAnual,
+      tipoCambio,
+    });
+  }, [guardianActivo, authUser, loading, prestamos, tarjetas, fuentesIngreso, movimientos, cuentas, presupuestoAnual, tipoCambio]);
+
+  useEffect(() => {
+    if (!guardianActivo || !evaluacionGuardian?.tieneAlertas) {
+      setAlertaGuardianBanner(null);
+      return;
+    }
+    let ultimaHuella = "";
+    try {
+      ultimaHuella = localStorage.getItem(GUARDIAN_ULTIMA_HUELLA_KEY) || "";
+    } catch (_) {}
+
+    if (evaluacionGuardian.huella && evaluacionGuardian.huella !== ultimaHuella) {
+      setAlertaGuardianPendiente((prev) => {
+        if (prev?.huella === evaluacionGuardian.huella) return prev;
+        return {
+          id: Date.now(),
+          ...evaluacionGuardian,
+        };
+      });
+      if (!showAsistenteFlotante && tab !== "asistente") {
+        setAlertaGuardianBanner({
+          huella: evaluacionGuardian.huella,
+          alertas: evaluacionGuardian.alertas,
+          contexto: evaluacionGuardian.contexto,
+        });
+      }
+    }
+  }, [guardianActivo, evaluacionGuardian, showAsistenteFlotante, tab]);
+
+  const cambiarGuardianActivo = (nuevoEstado) => {
+    const activo = typeof nuevoEstado === "boolean" ? nuevoEstado : !guardianActivo;
+    setGuardianActivo(activo);
+    try {
+      localStorage.setItem(GUARDIAN_ACTIVO_KEY, activo ? "1" : "0");
+    } catch (_) {}
+
+    if (!activo) {
+      setAlertaGuardianPendiente(null);
+      setAlertaGuardianBanner(null);
+      return;
+    }
+
+    const evalInmediata = evaluarAlertasIndicadores({
+      prestamos,
+      tarjetas,
+      fuentesIngreso,
+      movimientos,
+      cuentas,
+      presupuesto: presupuestoAnual,
+      tipoCambio,
+    });
+
+    if (evalInmediata.tieneAlertas) {
+      try {
+        localStorage.removeItem(GUARDIAN_ULTIMA_HUELLA_KEY);
+      } catch (_) {}
+      setAlertaGuardianPendiente({
+        id: Date.now(),
+        forzado: true,
+        ...evalInmediata,
+      });
+      if (!showAsistenteFlotante && tab !== "asistente") {
+        setAlertaGuardianBanner({
+          huella: evalInmediata.huella,
+          alertas: evalInmediata.alertas,
+          contexto: evalInmediata.contexto,
+        });
+      }
+    }
+  };
+
+  const consumirAlertaGuardian = (huella) => {
+    if (huella) {
+      try {
+        localStorage.setItem(GUARDIAN_ULTIMA_HUELLA_KEY, huella);
+      } catch (_) {}
+    }
+    setAlertaGuardianPendiente(null);
+    setAlertaGuardianBanner(null);
   };
 
   useEffect(() => {
@@ -1169,6 +1278,10 @@ export default function App() {
     tipoCambio,
     consultaEndeudamientoPendiente: consultaEndeudamientoAsistente,
     onConsumirConsultaEndeudamiento: () => setConsultaEndeudamientoAsistente(null),
+    guardianActivo,
+    onToggleGuardianActivo: cambiarGuardianActivo,
+    alertaGuardianPendiente,
+    onConsumirAlertaGuardian: consumirAlertaGuardian,
   };
 
   return (
@@ -1820,6 +1933,8 @@ export default function App() {
             categoriasGasto={categoriasGasto}
             asistenteFlotanteActivo={asistenteFlotanteActivo}
             onToggleAsistenteFlotante={cambiarAsistenteFlotante}
+            guardianActivo={guardianActivo}
+            onToggleGuardianActivo={cambiarGuardianActivo}
             planActual={planActual}
             isOwner={esPropietario}
             entidades={entidades}
@@ -1900,6 +2015,86 @@ export default function App() {
               <Asistente {...asistenteProps} onClose={() => setShowAsistenteFlotante(false)} />
             </section>
           )}
+          {alertaGuardianBanner && guardianActivo && !showAsistenteFlotante && (
+            <div
+              style={{
+                background: "var(--card)",
+                border: "1.5px solid rgba(239, 68, 68, 0.45)",
+                borderRadius: 14,
+                padding: "10px 12px",
+                boxShadow: "0 10px 28px rgba(0,0,0,0.22)",
+                maxWidth: 295,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                animation: "fadeUp 0.3s ease-out",
+                pointerEvents: "auto",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", display: "flex", alignItems: "center", gap: 6 }}>
+                  <AgenteAvatar size={22} estado="preocupado" guardianActivo={true} showBadge={false} />
+                  Alerta del Guardián
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAlertaGuardianBanner(null)}
+                  style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink-soft)", padding: 2 }}
+                  aria-label="Cerrar alerta"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--ink)", lineHeight: 1.35, fontWeight: 600 }}>
+                {alertaGuardianBanner.alertas?.[0]?.titulo || "Indicador fuera de rango"}
+              </div>
+              <div style={{ fontSize: 11, color: "var(--ink-soft)", lineHeight: 1.35 }}>
+                {alertaGuardianBanner.alertas?.[0]?.valorActualTexto} · Meta: {alertaGuardianBanner.alertas?.[0]?.metaTexto}. Gemini tiene una estrategia lista.
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAlertaGuardianBanner(null);
+                    const esMovil = typeof window !== "undefined" && window.innerWidth <= 640;
+                    if (esMovil) {
+                      seleccionarTab("asistente");
+                    } else {
+                      setShowAsistenteFlotante(true);
+                    }
+                  }}
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "5px 9px",
+                    borderRadius: 7,
+                    background: "var(--sage)",
+                    color: "#fff",
+                    border: "none",
+                    cursor: "pointer",
+                  }}
+                >
+                  Ver estrategia en chat 💬
+                </button>
+                <button
+                  type="button"
+                  onClick={() => cambiarGuardianActivo(false)}
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    padding: "5px 8px",
+                    borderRadius: 7,
+                    background: "var(--paper)",
+                    color: "var(--ink-soft)",
+                    border: "1px solid var(--line)",
+                    cursor: "pointer",
+                  }}
+                >
+                  Pausar
+                </button>
+              </div>
+            </div>
+          )}
           {notificacionAgentePago && !showAsistenteFlotante && (
             <div
               style={{
@@ -1966,11 +2161,13 @@ export default function App() {
             aria-label={showAsistenteFlotante ? "Cerrar asistente" : "Abrir guardián financiero"}
             aria-expanded={showAsistenteFlotante}
             title={
-              (tarjetas || []).some((t) => (Number(t.saldoActual) > Number(t.limiteCredito ?? t.limite)) || Number(t.cuotasVencidasUSD) > 0)
-                ? "Guardián Preocupado: Sobregiro activo en tarjeta y deuda crítica"
-                : "Guardián Financiero"
+              !guardianActivo
+                ? "Consultor Gemini (Guardián Financiero en pausa)"
+                : evaluacionGuardian?.tieneAlertas
+                ? `Guardián Activo: ${evaluacionGuardian.alertas.length} indicador(es) fuera de rango`
+                : "Guardián Financiero Activo"
             }
-            style={notificacionAgentePago && !showAsistenteFlotante ? {
+            style={(notificacionAgentePago || (alertaGuardianBanner && guardianActivo)) && !showAsistenteFlotante ? {
               boxShadow: "0 0 0 3px rgba(16, 185, 129, 0.4), 0 8px 24px rgba(16, 185, 129, 0.35)",
             } : undefined}
           >
@@ -1982,6 +2179,7 @@ export default function App() {
                 prestamos={prestamos}
                 movimientos={movimientos}
                 pagoDeudaDetectado={notificacionAgentePago}
+                guardianActivo={guardianActivo}
                 size={46}
                 showBadge={true}
               />
