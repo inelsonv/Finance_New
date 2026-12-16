@@ -1950,3 +1950,16 @@ th.presupuesto-col-sticky {
     font-size: 10px;
   }
 }
+
+/* Gráfico Presupuesto x Mes: visible únicamente en tablet (>= 768px) y escritorio */
+.presupuesto-chart-desktop-tablet {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .presupuesto-chart-desktop-tablet {
+    display: block;
+    margin-top: 18px;
+  }
+}
+

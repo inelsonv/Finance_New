@@ -36,6 +36,7 @@ import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/cat
 import { IconoSuperior } from "./CategoriaGasto.jsx";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
+import PresupuestoPorMesChart, { PRESUPUESTO_LINE_COLORS } from "./PresupuestoPorMesChart.jsx";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const QUINCENAS = ["Q1", "Q2"];
@@ -1871,6 +1872,187 @@ export default function PresupuestoAnual({
   ]);
 
   const reduccionTotalAnual = Math.max(totalAnualBase - totalAnual, 0);
+
+  const datosGraficoAnual = useMemo(() => {
+    const months = MESES.map((label, i) => {
+      const m = i + 1;
+      const ingresos =
+        (presupuestoIngresosAnual?.ingresosPorQuincena?.[`${m}-Q1`]?.total || 0) +
+        (presupuestoIngresosAnual?.ingresosPorQuincena?.[`${m}-Q2`]?.total || 0);
+      const gastos =
+        (totalPorQuincenaGlobal[`${m}-Q1`] || 0) +
+        (totalPorQuincenaGlobal[`${m}-Q2`] || 0);
+      return {
+        monthIndex: i,
+        label,
+        ingresos,
+        gastos,
+        balance: ingresos - gastos,
+      };
+    });
+
+    const buckets = new Map();
+    const ensureBucket = (id, category, kind, preferredColor = null) => {
+      if (!buckets.has(id)) {
+        buckets.set(id, {
+          id,
+          category,
+          kind,
+          preferredColor,
+          values: Array(12).fill(0),
+        });
+      }
+      return buckets.get(id);
+    };
+
+    for (const cat of categorias) {
+      if (desactivadasEmulacion.has(`cat:${cat.nombre}`)) continue;
+      const b = ensureBucket(`cat:${cat.nombre}`, cat.nombre, "categoria", cat.color || null);
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += totalMesCategoria(cat.nombre, m);
+      }
+    }
+
+    for (const p of prestamosActivos) {
+      if (desactivadasEmulacion.has(`prestamo:${p.id}`)) continue;
+      const b = ensureBucket("rubro:prestamos", "Préstamos", "prestamo", "#a23e2e");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += totalMesPrestamo(p, m);
+      }
+    }
+
+    for (const c of contratosActivos) {
+      if (desactivadasEmulacion.has(`contrato:${c.id}`)) continue;
+      const b = ensureBucket("rubro:contratos", "Contratos y servicios", "contrato", "#b8892b");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += totalMesContrato(c, m);
+      }
+    }
+
+    for (let idx = 0; idx < tarjetasConPagoMinimo.length; idx++) {
+      const t = tarjetasConPagoMinimo[idx];
+      const keyRD = `tarjeta:${t.id || idx}-rd`;
+      const keyUSD = `tarjeta:${t.id || idx}-usd`;
+      const usaRD = tarjetaTieneFilaRD(t) && !desactivadasEmulacion.has(keyRD);
+      const usaUSD = tarjetaTieneFilaUSD(t) && !desactivadasEmulacion.has(keyUSD);
+      if (!usaRD && !usaUSD) continue;
+      const b = ensureBucket("rubro:tarjetas-min", "Tarjetas (pagos/mínimos)", "tarjeta", "#c05621");
+      for (let m = 1; m <= 12; m++) {
+        if (usaRD) b.values[m - 1] += totalMesTarjetaMinimo(t, m, "RD");
+        if (usaUSD) b.values[m - 1] += totalMesTarjetaMinimo(t, m, "USD");
+      }
+    }
+
+    if (!desactivadasEmulacion.has("tarjeta-pendiente")) {
+      let sumaTP = 0;
+      const valsTP = Array(12).fill(0);
+      for (let m = 1; m <= 12; m++) {
+        const v = totalMesTarjetaPendiente(m);
+        valsTP[m - 1] = v;
+        sumaTP += v;
+      }
+      if (sumaTP > 0) {
+        const b = ensureBucket("rubro:tarjeta-pendiente", "Tarjetas (consumos)", "tarjeta-pendiente", "#d97706");
+        for (let m = 0; m < 12; m++) b.values[m] += valsTP[m];
+      }
+    }
+
+    for (const meta of metasActivas) {
+      if (desactivadasEmulacion.has(`meta:${meta.id}`)) continue;
+      const b = ensureBucket("rubro:metas", "Metas de ahorro", "meta", "#2b6cb0");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += totalMesMeta(meta, m);
+      }
+    }
+
+    for (const evento of eventosConGasto) {
+      if (desactivadasEmulacion.has(`evento:${evento.categoriaGasto}`)) continue;
+      const tieneCatActiva =
+        nombresCategoriasManuales.has(evento.categoriaGasto) &&
+        !desactivadasEmulacion.has(`cat:${evento.categoriaGasto}`);
+      const b = tieneCatActiva
+        ? ensureBucket(`cat:${evento.categoriaGasto}`, evento.categoriaGasto, "categoria")
+        : ensureBucket(`evento:${evento.categoriaGasto}`, evento.categoriaGasto, "evento");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += totalMesEvento(evento, m);
+      }
+    }
+
+    for (const orden of ordenesConGasto) {
+      if (desactivadasEmulacion.has(`orden:${orden.id}`)) continue;
+      const b = ensureBucket("rubro:ordenes", "Órdenes de compra", "orden", "#6b46c1");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += totalMesOrden(orden, m);
+      }
+    }
+
+    for (const vacacion of vacacionesConGasto) {
+      if (desactivadasEmulacion.has(`vacacion:${vacacion.categoriaGasto}`)) continue;
+      const b = ensureBucket("rubro:vacaciones", "Vacaciones", "vacacion", "#0f766e");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += getCeldaVacacion(vacacion, m, "Q1") + getCeldaVacacion(vacacion, m, "Q2");
+      }
+    }
+
+    for (const renovacion of renovacionesConGasto) {
+      if (desactivadasEmulacion.has(`renovacion:${renovacion.categoriaGasto}`)) continue;
+      const b = ensureBucket("rubro:renovaciones", "Renovaciones", "renovacion", "#975a16");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += getCeldaRenovacion(renovacion, m, "Q1") + getCeldaRenovacion(renovacion, m, "Q2");
+      }
+    }
+
+    if (diezmoMensual > 0 && !desactivadasEmulacion.has("diezmo")) {
+      const b = ensureBucket("rubro:diezmo", "Diezmo", "diezmo", "#5b7a5b");
+      for (let m = 0; m < 12; m++) b.values[m] += diezmoMensual;
+    }
+
+    if (ahorroMensual > 0 && !desactivadasEmulacion.has("ahorro")) {
+      const b = ensureBucket("rubro:ahorro", "Modo Ahorro", "ahorro", "#4a6a8a");
+      for (let m = 0; m < 12; m++) b.values[m] += ahorroMensual;
+    }
+
+    const rawSeries = [...buckets.values()]
+      .map((item) => ({
+        ...item,
+        total: item.values.reduce((s, v) => s + v, 0),
+      }))
+      .filter((item) => item.total > 0)
+      .sort((a, b) => b.total - a.total);
+
+    const series = rawSeries.map((item, idx) => ({
+      id: item.id,
+      category: item.category,
+      kind: item.kind,
+      values: item.values,
+      total: item.total,
+      color: item.preferredColor || PRESUPUESTO_LINE_COLORS[idx % PRESUPUESTO_LINE_COLORS.length],
+    }));
+
+    return { months, series };
+  }, [
+    presupuestoIngresosAnual,
+    totalPorQuincenaGlobal,
+    categorias,
+    desactivadasEmulacion,
+    presupuestoEfectivo,
+    prestamosActivos,
+    contratosActivos,
+    tarjetasConPagoMinimo,
+    tipoCambio,
+    metasActivas,
+    eventosConGasto,
+    nombresCategoriasManuales,
+    ordenesConGasto,
+    vacacionesConGasto,
+    renovacionesConGasto,
+    diezmoMensual,
+    ahorroMensual,
+    year,
+    ingresoMensual,
+    aportadoPorCuenta,
+    movimientos,
+  ]);
 
   const ingresoQuincenal = ingresoMensual / 2;
 
@@ -5954,6 +6136,15 @@ export default function PresupuestoAnual({
           </tfoot>
         </table>
       </div>
+
+      <PresupuestoPorMesChart
+        year={year}
+        onChangeYear={onChangeYear}
+        months={datosGraficoAnual.months}
+        series={datosGraficoAnual.series}
+        simulacionActiva={desactivadasEmulacion.size > 0}
+        reduccionTotalAnual={reduccionTotalAnual}
+      />
 
       <MetodologiaPresupuestoModal
         isOpen={modalMetodologiaAbierto}
