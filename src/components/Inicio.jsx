@@ -4850,16 +4850,29 @@ export default function Inicio({
   const [gastosPorMesYear, setGastosPorMesYear] = useState(new Date().getFullYear());
   const [modalModulosAbierto, setModalModulosAbierto] = useState(false);
   const [bankBalances, setBankBalances] = useState(null);
+  const [bankImportOpen, setBankImportOpen] = useState(false);
+  const [bankImportJson, setBankImportJson] = useState("");
   const [bankImportStatus, setBankImportStatus] = useState("");
+  const [bankImportSaving, setBankImportSaving] = useState(false);
   const handleSaveBankBalances = async () => {
-    const input = window.prompt("Pega el JSON con fecha de corte y balances de Banco Popular:");
-    if (!input) return;
     setBankImportStatus("");
+    let payload;
     try {
-      await saveBankBalances(JSON.parse(input));
+      payload = JSON.parse(bankImportJson);
+    } catch {
+      setBankImportStatus("El contenido debe ser JSON válido.");
+      return;
+    }
+    setBankImportSaving(true);
+    try {
+      await saveBankBalances(payload);
       setBankImportStatus("Balances guardados.");
+      setBankImportOpen(false);
+      setBankImportJson("");
     } catch (error) {
       setBankImportStatus(error?.message || "No se pudieron guardar los balances.");
+    } finally {
+      setBankImportSaving(false);
     }
   };
 
@@ -5530,9 +5543,28 @@ export default function Inicio({
             <span style={{ color: "var(--ink-soft)", fontSize: 11.5 }}>
               A la fecha: {bankBalances?.asOf?.toDate ? bankBalances.asOf.toDate().toLocaleDateString("es-DO") : "—"}
             </span>
-            {isOwner && <button type="button" onClick={handleSaveBankBalances} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", background: "var(--paper)", color: "var(--ink)", cursor: "pointer", fontSize: 11.5 }}>Cargar / actualizar</button>}
+            {isOwner && <button type="button" onClick={() => { setBankImportStatus(""); setBankImportOpen((open) => !open); }} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", background: "var(--paper)", color: "var(--ink)", cursor: "pointer", fontSize: 11.5 }}>{bankImportOpen ? "Cerrar carga" : "Cargar / actualizar"}</button>}
           </div>
-          {isOwner && bankImportStatus && <div role="status" style={{ marginBottom: 8, color: "var(--ink-soft)", fontSize: 11.5 }}>{bankImportStatus}</div>}
+          {isOwner && bankImportOpen && (
+            <div style={{ marginBottom: 12 }}>
+              <p style={{ margin: "0 0 8px", color: "var(--ink-soft)", fontSize: 11.5 }}>
+                Pega JSON con fecha de corte y balances. Solo la cuenta propietaria verificada puede guardarlo.
+              </p>
+              <textarea
+                aria-label="Balances Banco Popular en JSON"
+                value={bankImportJson}
+                onChange={(event) => setBankImportJson(event.target.value)}
+                placeholder={'{\n  "asOf": "2026-12-17T12:00:00-04:00",\n  "items": [{ "id": "cuenta_4237", "tipo": "cuenta", "nombre": "Cuenta terminada en 4237", "moneda": "DOP", "saldo": 0, "ultimo4": "4237" }]\n}'}
+                rows={8}
+                style={{ display: "block", boxSizing: "border-box", width: "100%", resize: "vertical", padding: 10, borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontFamily: "monospace", fontSize: 11 }}
+              />
+              {bankImportStatus && <div role="alert" style={{ marginTop: 7, color: "var(--stamp)", fontSize: 11.5 }}>{bankImportStatus}</div>}
+              <button type="button" disabled={bankImportSaving || !bankImportJson.trim()} onClick={handleSaveBankBalances} style={{ marginTop: 8, border: 0, borderRadius: 8, padding: "7px 12px", background: "var(--ink)", color: "var(--paper)", cursor: bankImportSaving ? "wait" : "pointer", fontSize: 11.5, opacity: bankImportSaving || !bankImportJson.trim() ? 0.6 : 1 }}>
+                {bankImportSaving ? "Guardando…" : "Guardar en Firestore"}
+              </button>
+            </div>
+          )}
+          {!bankImportOpen && isOwner && bankImportStatus && <div role="status" style={{ marginBottom: 8, color: "var(--ink-soft)", fontSize: 11.5 }}>{bankImportStatus}</div>}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
             {(bankBalances?.items || []).map((item) => (
               <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 9, background: "var(--paper)" }}>
