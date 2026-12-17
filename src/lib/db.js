@@ -17,6 +17,8 @@ import {
   arrayUnion,
   arrayRemove,
   deleteField,
+  Timestamp,
+  writeBatch,
 } from "firebase/firestore";
 import { ref as fsRef, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { deleteUser, reauthenticateWithPopup, signOut } from "firebase/auth";
@@ -2809,6 +2811,93 @@ export function watchCuentas(onChange, onError) {
     },
     (err) => onError && onError(err)
   );
+}
+
+// Balances captured from Banco Popular live in a private path per Firebase UID.
+// The app reads the snapshot metadata and its individual balances separately.
+export function watchBankBalances(uid, onChange, onError) {
+  if (!uid) return () => {};
+
+  let snapshot = null;
+  let items = [];
+  const emit = () => onChange(snapshot ? { ...snapshot, items } : null);
+  const snapshotRef = fsDoc(db, "users", uid, "bankBalances", "latest");
+  const itemsRef = fsCollection(db, "users", uid, "bankBalances", "latest", "items");
+
+  const stopSnapshot = onSnapshot(
+    snapshotRef,
+    (snap) => {
+      snapshot = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+      emit();
+    },
+    (error) => onError && onError(error)
+  );
+  const stopItems = onSnapshot(
+    itemsRef,
+    (snap) => {
+      items = snap.docs.map((item) => ({ id: item.id, ...item.data() }));
+      emit();
+    },
+    (error) => onError && onError(error)
+  );
+
+  return () => {
+    stopSnapshot();
+    stopItems();
+  };
+}
+
+
+// Write an owner-managed Banco Popular snapshot through the authenticated app.
+// This avoids using the Firebase Console's unauthenticated data editor.
+export async function saveBankBalances({ asOf, items }) {
+  const user = getCurrentDbUser();
+  if (!user || !user.emailVerified || (user.email || "").toLowerCase().trim() !== OWNER_EMAIL) {
+    throw new Error("Solo la cuenta propietaria verificada puede cargar estos balances.");
+  }
+  const capturedAt = asOf instanceof Date ? asOf : new Date(asOf);
+  if (!Number.isFinite(capturedAt.getTime()) || capturedAt.getTime() > Date.now()) {
+    throw new Error("La fecha de corte no es válida.");
+  }
+  if (!Array.isArray(items) || items.length < 1 || items.length > 30) {
+    throw new Error("Incluye entre 1 y 30 balances.");
+  }
+
+  const snapshotRef = fsDoc(db, "users", user.uid, "bankBalances", "latest");
+  const itemsRef = fsCollection(db, "users", user.uid, "bankBalances", "latest", "items");
+  const existingItems = await getDocs(itemsRef);
+  const nextIds = new Set();
+  const batch = writeBatch(db);
+
+  batch.set(snapshotRef, {
+    source: "Banco Popular",
+    asOf: Timestamp.fromDate(capturedAt),
+    updatedAt: serverTimestamp(),
+    itemsCount: items.length,
+  });
+
+  for (const item of items) {
+    const id = String(item?.id || "").trim();
+    const tipo = String(item?.tipo || "").trim();
+    const nombre = String(item?.nombre || "").trim();
+    const moneda = String(item?.moneda || "").trim();
+    const saldo = Number(item?.saldo);
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(id) || nextIds.has(id) ||
+        !["cuenta", "tarjeta", "prestamo"].includes(tipo) || !nombre || nombre.length > 120 ||
+        !["DOP", "USD"].includes(moneda) || !Number.isFinite(saldo) || saldo < 0 ||
+        (item?.ultimo4 != null && !/^\d{4}$/.test(String(item.ultimo4)))) {
+      throw new Error("Revisa los campos del balance: id, tipo, nombre, moneda, saldo y últimos 4 dígitos.");
+    }
+    nextIds.add(id);
+    const data = { tipo, nombre, moneda, saldo, asOf: Timestamp.fromDate(capturedAt) };
+    if (item.ultimo4 != null) data.ultimo4 = String(item.ultimo4);
+    batch.set(fsDoc(db, "users", user.uid, "bankBalances", "latest", "items", id), data);
+  }
+
+  existingItems.docs.forEach((existing) => {
+    if (!nextIds.has(existing.id)) batch.delete(existing.ref);
+  });
+  await batch.commit();
 }
 
 export async function addCuenta({ nombre, tipo, entidadId, entidadName, numeroCuenta, saldoInicial, orden, notas }) {

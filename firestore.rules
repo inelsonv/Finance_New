@@ -2,9 +2,125 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Permite lectura y escritura a cualquier usuario autenticado en la app
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    // Access model: the app owner's legacy collections remain available only
+    // to the verified owner account. Each other account uses users/{uid}/... .
+    // Bank balance snapshots have a separate, validated document schema.
+    function signedIn() {
+      return request.auth != null;
     }
+
+    function isOwner() {
+      return signedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'iventuramena@gmail.com';
+    }
+
+    function ownsUser(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function validProfileCreate(userId) {
+      return request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'rol', 'lastLogin'
+        ]) &&
+        request.resource.data.keys().hasAll(['uid', 'email', 'displayName', 'rol', 'lastLogin']) &&
+        request.resource.data.uid == userId &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.email is string && request.resource.data.email.size() <= 254 &&
+        request.resource.data.displayName is string && request.resource.data.displayName.size() <= 120 &&
+        (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null ||
+          (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048)) &&
+        request.resource.data.rol == 'usuario' &&
+        request.resource.data.lastLogin is timestamp;
+    }
+
+    function validProfileUpdate(userId) {
+      return request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'rol', 'lastLogin',
+          'preferredTheme', 'themeUpdatedAt', 'planId', 'planNombre', 'rolPlan'
+        ]) &&
+        request.resource.data.uid == userId &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.email is string && request.resource.data.email.size() <= 254 &&
+        request.resource.data.displayName is string && request.resource.data.displayName.size() <= 120 &&
+        (!('photoURL' in request.resource.data) || request.resource.data.photoURL == null ||
+          (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048)) &&
+        request.resource.data.rol == 'usuario' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email', 'displayName', 'photoURL', 'lastLogin', 'preferredTheme',
+          'themeUpdatedAt', 'planId', 'planNombre', 'rolPlan'
+        ]) &&
+        (!('preferredTheme' in request.resource.data) ||
+          (request.resource.data.preferredTheme is string && request.resource.data.preferredTheme.size() <= 40)) &&
+        (!('themeUpdatedAt' in request.resource.data) || request.resource.data.themeUpdatedAt is timestamp) &&
+        (!('planId' in request.resource.data) || request.resource.data.planId == 'individual') &&
+        (!('planNombre' in request.resource.data) || request.resource.data.planNombre == 'Plan Individual') &&
+        (!('rolPlan' in request.resource.data) || request.resource.data.rolPlan == 'individual') &&
+        (!('lastLogin' in request.resource.data) || request.resource.data.lastLogin is timestamp);
+    }
+
+    function validBankSnapshot() {
+      return request.resource.data.keys().hasOnly(['source', 'asOf', 'updatedAt', 'itemsCount']) &&
+        request.resource.data.keys().hasAll(['source', 'asOf', 'updatedAt']) &&
+        request.resource.data.source == 'Banco Popular' &&
+        request.resource.data.asOf is timestamp &&
+        request.resource.data.updatedAt is timestamp &&
+        (!('itemsCount' in request.resource.data) ||
+          (request.resource.data.itemsCount is int && request.resource.data.itemsCount >= 0 && request.resource.data.itemsCount <= 30));
+    }
+
+    function validBankBalanceItem() {
+      return request.resource.data.keys().hasOnly(['tipo', 'nombre', 'moneda', 'saldo', 'ultimo4', 'asOf']) &&
+        request.resource.data.keys().hasAll(['tipo', 'nombre', 'moneda', 'saldo', 'asOf']) &&
+        request.resource.data.tipo in ['cuenta', 'tarjeta', 'prestamo'] &&
+        request.resource.data.nombre is string && request.resource.data.nombre.size() > 0 && request.resource.data.nombre.size() <= 120 &&
+        request.resource.data.moneda in ['DOP', 'USD'] &&
+        request.resource.data.saldo is number && request.resource.data.saldo >= 0 && request.resource.data.saldo <= 1000000000000 &&
+        request.resource.data.asOf is timestamp && request.resource.data.asOf <= request.time &&
+        (!('ultimo4' in request.resource.data) ||
+          (request.resource.data.ultimo4 is string && request.resource.data.ultimo4.matches('^[0-9]{4}$')));
+    }
+
+    // The owner account still uses legacy root collections. Its verified email
+    // is checked from the Firebase Auth token, never from a Firestore role field.
+    match /{collection}/{document=**} {
+      allow read, write: if isOwner();
+    }
+
+    // Private account data for each user. Duo sharing is intentionally excluded.
+    match /users/{userId} {
+      allow read, write: if isOwner() || ownsUser(userId);
+    }
+
+    match /users/{userId}/bankBalances/{snapshotId} {
+      allow read: if isOwner() || ownsUser(userId);
+      allow create, update: if (isOwner() || ownsUser(userId)) && validBankSnapshot();
+      allow delete: if isOwner() || ownsUser(userId);
+
+      match /items/{itemId} {
+        allow read: if isOwner() || ownsUser(userId);
+        allow create, update: if (isOwner() || ownsUser(userId)) && validBankBalanceItem();
+        allow delete: if isOwner() || ownsUser(userId);
+      }
+    }
+
+    match /users/{userId}/{collection}/{document=**} {
+      allow read, write: if collection != 'bankBalances' &&
+        (ownsUser(userId) || isOwner());
+    }
+
+    // A user can access only their own registration profile. Only the owner can
+    // enumerate profiles or manage plan and Duo membership records.
+    match /usuariosRegistrados/{userId} {
+      allow get: if isOwner() || ownsUser(userId);
+      allow list: if isOwner();
+      allow create: if isOwner() || (ownsUser(userId) && validProfileCreate(userId));
+      allow update: if isOwner() || (ownsUser(userId) && validProfileUpdate(userId));
+      allow delete: if isOwner() || ownsUser(userId);
+    }
+
+    // duoMembers, duoMembersByEmail, and plansConfig remain owner-only through
+    // the default root rule above; no Duo data is shared with other accounts.
   }
 }
+
