@@ -3479,6 +3479,7 @@ function DisponibleCuentasCard({
 
 const SECTION_IDS_DEFAULT = [
   "disponibleCuentas",
+  "balancesBancoPopular",
   "endeudamiento",
   "fondoEmergencia",
   "capacidadAhorro",
@@ -3501,6 +3502,12 @@ export const MODULOS_INFO = {
     descripcion: "Monto disponible en cada cuenta bancaria o de destino (ej. Banco Popular).",
     icon: Wallet,
     categoria: "KPIs",
+  },
+  balancesBancoPopular: {
+    nombre: "Balances Banco Popular",
+    descripcion: "Saldos capturados de cuentas, tarjeta y préstamo, con fecha de corte.",
+    icon: Landmark,
+    categoria: "Cuentas",
   },
   endeudamiento: {
     nombre: "Nivel de endeudamiento",
@@ -4916,6 +4923,16 @@ export default function Inicio({
             cambio = true;
           }
         }
+        const yaMigradoBalancesBancoPopular = localStorage.getItem("smart-finance-balances-banco-popular-v1") === "1";
+        if (!yaMigradoBalancesBancoPopular) {
+          localStorage.setItem("smart-finance-balances-banco-popular-v1", "1");
+          if (Array.isArray(o) && o.length > 0 && !normalizado.includes("balancesBancoPopular")) {
+            normalizado = [...normalizado];
+            const idxCuentas = normalizado.indexOf("disponibleCuentas");
+            normalizado.splice(idxCuentas >= 0 ? idxCuentas + 1 : 0, 0, "balancesBancoPopular");
+            cambio = true;
+          }
+        }
         const yaMigradoDolarAcciones = localStorage.getItem("smart-finance-dolar-acciones-v1") === "1";
         if (!yaMigradoDolarAcciones) {
           localStorage.setItem("smart-finance-dolar-acciones-v1", "1");
@@ -5400,8 +5417,72 @@ export default function Inicio({
     />
   );
 
+  const balancesBancoPopularContent = (
+    <section
+              aria-label="Balances bancarios"
+              style={{
+                width: "100%",
+                height: "100%",
+                boxSizing: "border-box",
+                padding: "16px 18px",
+                borderRadius: 14,
+                border: "1px solid var(--line)",
+                background: "var(--card)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ink)", fontWeight: 700 }}>
+                  <Landmark size={16} style={{ color: "var(--sage)" }} /> Balances Banco Popular
+                </div>
+                <span style={{ color: "var(--ink-soft)", fontSize: 11.5 }}>
+                  A la fecha: {bankBalances?.asOf?.toDate ? bankBalances.asOf.toDate().toLocaleDateString("es-DO") : "—"}
+                </span>
+                {isOwner && <button type="button" onClick={() => { setBankImportStatus(""); setBankImportOpen((open) => !open); }} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", background: "var(--paper)", color: "var(--ink)", cursor: "pointer", fontSize: 11.5 }}>{bankImportOpen ? "Cerrar carga" : "Cargar / actualizar"}</button>}
+              </div>
+              {isOwner && bankImportOpen && (
+                <div style={{ marginBottom: 12 }}>
+                  <p style={{ margin: "0 0 8px", color: "var(--ink-soft)", fontSize: 11.5 }}>
+                    Pega JSON con fecha de corte y balances. Solo la cuenta propietaria verificada puede guardarlo.
+                  </p>
+                  <textarea
+                    aria-label="Balances Banco Popular en JSON"
+                    value={bankImportJson}
+                    onChange={(event) => setBankImportJson(event.target.value)}
+                    placeholder={'{\n  "asOf": "2026-12-17T12:00:00-04:00",\n  "items": [{ "id": "cuenta_4237", "tipo": "cuenta", "nombre": "Cuenta terminada en 4237", "moneda": "DOP", "saldo": 0, "ultimo4": "4237" }]\n}'}
+                    rows={8}
+                    style={{ display: "block", boxSizing: "border-box", width: "100%", resize: "vertical", padding: 10, borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontFamily: "monospace", fontSize: 11 }}
+                  />
+                  {bankImportStatus && <div role="alert" style={{ marginTop: 7, color: "var(--stamp)", fontSize: 11.5 }}>{bankImportStatus}</div>}
+                  <button type="button" disabled={bankImportSaving || !bankImportJson.trim()} onClick={handleSaveBankBalances} style={{ marginTop: 8, border: 0, borderRadius: 8, padding: "7px 12px", background: "var(--ink)", color: "var(--paper)", cursor: bankImportSaving ? "wait" : "pointer", fontSize: 11.5, opacity: bankImportSaving || !bankImportJson.trim() ? 0.6 : 1 }}>
+                    {bankImportSaving ? "Guardando…" : "Guardar en Firestore"}
+                  </button>
+                </div>
+              )}
+              {!bankImportOpen && isOwner && bankImportStatus && <div role="status" style={{ marginBottom: 8, color: "var(--ink-soft)", fontSize: 11.5 }}>{bankImportStatus}</div>}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
+                {(bankBalances?.items || []).map((item) => (
+                  <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 9, background: "var(--paper)" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, color: "var(--ink)", fontWeight: 600 }}>{item.nombre}</div>
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", textTransform: "capitalize" }}>{item.tipo}</div>
+                    </div>
+                    <strong style={{ whiteSpace: "nowrap", fontSize: 12.5, color: "var(--ink)" }}>
+                      {item.moneda === "USD" ? "US$" : "RD$"} {Number(item.saldo).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+              {!(bankBalances?.items?.length > 0) && (
+                <div style={{ padding: "9px 11px", borderRadius: 9, background: "var(--paper)", color: "var(--ink-soft)", fontSize: 11.5 }}>
+                  No hay balances guardados para esta cuenta.
+                </div>
+              )}
+            </section>
+  );
+
   const SECTION_CONTENT = {
     disponibleCuentas: disponibleCuentasContent,
+    balancesBancoPopular: balancesBancoPopularContent,
     endeudamiento: endeudamientoContent,
     fondoEmergencia: fondoEmergenciaContent,
     capacidadAhorro: capacidadAhorroContent,
@@ -5524,62 +5605,6 @@ export default function Inicio({
           )}
         </div>
       </div>
-
-      {(bankBalances?.items?.length > 0 || isOwner) && (
-        <section
-          aria-label="Balances bancarios"
-          style={{
-            marginBottom: 16,
-            padding: "16px 18px",
-            borderRadius: 14,
-            border: "1px solid var(--line)",
-            background: "var(--card)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ink)", fontWeight: 700 }}>
-              <Landmark size={16} style={{ color: "var(--sage)" }} /> Balances Banco Popular
-            </div>
-            <span style={{ color: "var(--ink-soft)", fontSize: 11.5 }}>
-              A la fecha: {bankBalances?.asOf?.toDate ? bankBalances.asOf.toDate().toLocaleDateString("es-DO") : "—"}
-            </span>
-            {isOwner && <button type="button" onClick={() => { setBankImportStatus(""); setBankImportOpen((open) => !open); }} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", background: "var(--paper)", color: "var(--ink)", cursor: "pointer", fontSize: 11.5 }}>{bankImportOpen ? "Cerrar carga" : "Cargar / actualizar"}</button>}
-          </div>
-          {isOwner && bankImportOpen && (
-            <div style={{ marginBottom: 12 }}>
-              <p style={{ margin: "0 0 8px", color: "var(--ink-soft)", fontSize: 11.5 }}>
-                Pega JSON con fecha de corte y balances. Solo la cuenta propietaria verificada puede guardarlo.
-              </p>
-              <textarea
-                aria-label="Balances Banco Popular en JSON"
-                value={bankImportJson}
-                onChange={(event) => setBankImportJson(event.target.value)}
-                placeholder={'{\n  "asOf": "2026-12-17T12:00:00-04:00",\n  "items": [{ "id": "cuenta_4237", "tipo": "cuenta", "nombre": "Cuenta terminada en 4237", "moneda": "DOP", "saldo": 0, "ultimo4": "4237" }]\n}'}
-                rows={8}
-                style={{ display: "block", boxSizing: "border-box", width: "100%", resize: "vertical", padding: 10, borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontFamily: "monospace", fontSize: 11 }}
-              />
-              {bankImportStatus && <div role="alert" style={{ marginTop: 7, color: "var(--stamp)", fontSize: 11.5 }}>{bankImportStatus}</div>}
-              <button type="button" disabled={bankImportSaving || !bankImportJson.trim()} onClick={handleSaveBankBalances} style={{ marginTop: 8, border: 0, borderRadius: 8, padding: "7px 12px", background: "var(--ink)", color: "var(--paper)", cursor: bankImportSaving ? "wait" : "pointer", fontSize: 11.5, opacity: bankImportSaving || !bankImportJson.trim() ? 0.6 : 1 }}>
-                {bankImportSaving ? "Guardando…" : "Guardar en Firestore"}
-              </button>
-            </div>
-          )}
-          {!bankImportOpen && isOwner && bankImportStatus && <div role="status" style={{ marginBottom: 8, color: "var(--ink-soft)", fontSize: 11.5 }}>{bankImportStatus}</div>}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
-            {(bankBalances?.items || []).map((item) => (
-              <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 9, background: "var(--paper)" }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, color: "var(--ink)", fontWeight: 600 }}>{item.nombre}</div>
-                  <div style={{ fontSize: 10.5, color: "var(--ink-soft)", textTransform: "capitalize" }}>{item.tipo}</div>
-                </div>
-                <strong style={{ whiteSpace: "nowrap", fontSize: 12.5, color: "var(--ink)" }}>
-                  {item.moneda === "USD" ? "US$" : "RD$"} {Number(item.saldo).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </strong>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {orden.length === 0 ? (
         <div
