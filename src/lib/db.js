@@ -2885,7 +2885,7 @@ export async function saveBankBalances({ asOf, items }) {
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(id) || nextIds.has(id) ||
         !["cuenta", "tarjeta", "prestamo"].includes(tipo) || !nombre || nombre.length > 120 ||
         !["DOP", "USD"].includes(moneda) || !Number.isFinite(saldo) || saldo < 0 ||
-        (item?.ultimo4 != null && !/^\\d{4}$/.test(String(item.ultimo4)))) {
+        (item?.ultimo4 != null && !/^\d{4}$/.test(String(item.ultimo4)))) {
       throw new Error("Revisa los campos del balance: id, tipo, nombre, moneda, saldo y últimos 4 dígitos.");
     }
     nextIds.add(id);
