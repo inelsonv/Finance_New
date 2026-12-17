@@ -4,7 +4,7 @@ import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from 
 import { SortableContext, rectSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, Clock, ChefHat, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, SlidersHorizontal, Eye, EyeOff, LayoutGrid, Check, Shield, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight, Columns2 } from "lucide-react";
-import { watchAcciones, addAccion, deleteAccion, watchAccionesConfig, saveAccionesConfig, watchAccionesPrecios, saveAccionesPrecios, watchCombustibleConfig, saveCombustibleConfig, watchInicioOrden, saveInicioOrden, watchTipoCambioCache, saveTipoCambioCache, addMovimiento, addHabito, toggleHabitoRegistro, watchPagoRapido, watchBankBalances } from "../lib/db";
+import { watchAcciones, addAccion, deleteAccion, watchAccionesConfig, saveAccionesConfig, watchAccionesPrecios, saveAccionesPrecios, watchCombustibleConfig, saveCombustibleConfig, watchInicioOrden, saveInicioOrden, watchTipoCambioCache, saveTipoCambioCache, addMovimiento, addHabito, toggleHabitoRegistro, watchPagoRapido, watchBankBalances, saveBankBalances } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { fetchInflacionRD } from "../lib/inflacionRD";
@@ -4850,6 +4850,18 @@ export default function Inicio({
   const [gastosPorMesYear, setGastosPorMesYear] = useState(new Date().getFullYear());
   const [modalModulosAbierto, setModalModulosAbierto] = useState(false);
   const [bankBalances, setBankBalances] = useState(null);
+  const [bankImportStatus, setBankImportStatus] = useState("");
+  const handleSaveBankBalances = async () => {
+    const input = window.prompt("Pega el JSON con fecha de corte y balances de Banco Popular:");
+    if (!input) return;
+    setBankImportStatus("");
+    try {
+      await saveBankBalances(JSON.parse(input));
+      setBankImportStatus("Balances guardados.");
+    } catch (error) {
+      setBankImportStatus(error?.message || "No se pudieron guardar los balances.");
+    }
+  };
 
   useEffect(() => {
     const uid = auth.currentUser?.uid;
@@ -5500,7 +5512,7 @@ export default function Inicio({
         </div>
       </div>
 
-      {bankBalances?.items?.length > 0 && (
+      {(bankBalances?.items?.length > 0 || isOwner) && (
         <section
           aria-label="Balances bancarios"
           style={{
@@ -5516,11 +5528,13 @@ export default function Inicio({
               <Landmark size={16} style={{ color: "var(--sage)" }} /> Balances Banco Popular
             </div>
             <span style={{ color: "var(--ink-soft)", fontSize: 11.5 }}>
-              A la fecha: {bankBalances.asOf?.toDate ? bankBalances.asOf.toDate().toLocaleDateString("es-DO") : "—"}
+              A la fecha: {bankBalances?.asOf?.toDate ? bankBalances.asOf.toDate().toLocaleDateString("es-DO") : "—"}
             </span>
+            {isOwner && <button type="button" onClick={handleSaveBankBalances} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", background: "var(--paper)", color: "var(--ink)", cursor: "pointer", fontSize: 11.5 }}>Cargar / actualizar</button>}
           </div>
+          {isOwner && bankImportStatus && <div role="status" style={{ marginBottom: 8, color: "var(--ink-soft)", fontSize: 11.5 }}>{bankImportStatus}</div>}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
-            {bankBalances.items.map((item) => (
+            {(bankBalances?.items || []).map((item) => (
               <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 9, background: "var(--paper)" }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 12, color: "var(--ink)", fontWeight: 600 }}>{item.nombre}</div>
