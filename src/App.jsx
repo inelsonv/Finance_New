@@ -7,13 +7,15 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchBravoSyncConfig, saveBravoSyncConfig, batchUpdateBravoPrices, watchNotifConfig } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchBravoSyncConfig, saveBravoSyncConfig, batchUpdateBravoPrices, watchNotifConfig, watchReportesQuincenaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena } from "./lib/db";
 import { sincronizarCatalogoBravo, dispararNotificacionNavegadorBravo, enviarCorreoActualizacionBravo, BRAVO_SYNC_INTERVAL_DAYS } from "./lib/supermercadosRd";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
 import { cicloVencidoParaTarjeta } from "./lib/tarjetaCiclos";
-import { periodoActualConfigurado, periodoAdyacenteConfigurado } from "./lib/quincenaConfig";
+import { periodoActualConfigurado, periodoAdyacenteConfigurado, evaluarEnvioUnDiaAntes } from "./lib/quincenaConfig";
+import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuincena } from "./lib/presupuestoQuincenaReporte";
+import { generarHtmlDashboardEmail } from "./lib/emailReporteQuincena";
 import { periodoKey } from "./lib/racha";
 import { calcularResumenQuincena, rangoFechasQuincena } from "./lib/quincenaResumen";
 import { esMicrocreditoPrestamo } from "./lib/endeudamiento";
@@ -302,9 +304,11 @@ export default function App() {
   const [duoInfo, setDuoInfo] = useState({ esDuo: false, titularEmail: null });
   const [bravoSyncConfig, setBravoSyncConfig] = useState(undefined);
   const [notifEmailConfig, setNotifEmailConfig] = useState(null);
+  const [reportesQuincenaConfig, setReportesQuincenaConfig] = useState(undefined);
   const [bravoSyncBusy, setBravoSyncBusy] = useState(false);
   const [bravoToast, setBravoToast] = useState(null);
   const bravoSyncEnCursoRef = useRef(false);
+  const envioPresupuestoEnCursoRef = useRef(false);
   const productsRef = useRef([]);
   const mainRef = useRef(null);
   const [mobileHeaderScrolled, setMobileHeaderScrolled] = useState(false);
@@ -823,6 +827,7 @@ export default function App() {
     }, handleError);
     const unsubBravoSync = watchBravoSyncConfig(setBravoSyncConfig, handleError);
     const unsubNotifEmail = watchNotifConfig(setNotifEmailConfig, handleError);
+    const unsubReportesQuincena = watchReportesQuincenaConfig(setReportesQuincenaConfig, handleError);
     const unsubStatus = watchConnectionStatus(setSynced);
     return () => {
       unsubProducts();
@@ -877,6 +882,7 @@ export default function App() {
       unsubPlan();
       unsubBravoSync();
       unsubNotifEmail();
+      unsubReportesQuincena();
       unsubStatus();
     };
   }, [authorized, duoSyncVersion]);
@@ -982,6 +988,126 @@ export default function App() {
     const timer = setInterval(revisarYSincronizar, 6 * 60 * 60 * 1000);
     return () => clearInterval(timer);
   }, [authorized, esPropietario, loading, bravoSyncConfig?.ultimaActualizacionMs, bravoSyncConfig?.autoSyncSemanal, bravoSyncConfig?.frecuenciaDias]);
+
+  // Envío automático 1 DÍA ANTES de cada día de cobro configurado (config/diasCobro)
+  // con todo lo presupuestado para esa quincena hacia iventuramena@gmail.com.
+  useEffect(() => {
+    if (!authorized || !esPropietario || loading || reportesQuincenaConfig === undefined) return;
+    if (reportesQuincenaConfig?.activoDiasCobro === false) return;
+
+    const verificarYEnviarPresupuestoPrevio = async () => {
+      if (envioPresupuestoEnCursoRef.current) return;
+      const evalPrevio = evaluarEnvioUnDiaAntes(diasCobro);
+      if (!evalPrevio.esDiaPrevioACobro || !evalPrevio.periodoObjetivo) return;
+
+      const periodoObj = evalPrevio.periodoObjetivo;
+      const pKey = `${periodoObj.year}-${periodoObj.month}-${periodoObj.quincena}`;
+      const envioKey = `${evalPrevio.fechaCobro}_${pKey}`;
+
+      if (reportesQuincenaConfig?.ultimoEnvioPorFecha?.[envioKey]) return;
+      try {
+        if (localStorage.getItem(`sf-presup-mail-${envioKey}`) === "1") return;
+      } catch {}
+
+      envioPresupuestoEnCursoRef.current = true;
+      try {
+        const [presupuestoObjetivo, checklistObj] = await Promise.all([
+          periodoObj.year === presupuestoYear && presupuestoAnual
+            ? Promise.resolve(presupuestoAnual)
+            : getPresupuestoAnualOnce(periodoObj.year),
+          checklistTodos?.[pKey]
+            ? Promise.resolve(checklistTodos[pKey])
+            : getChecklistPeriodoOnce(pKey),
+        ]);
+
+        const detalle = construirPresupuestoDetalladoQuincena({
+          periodo: periodoObj,
+          presupuesto: presupuestoObjetivo,
+          categoriasGasto,
+          prestamos,
+          tarjetas,
+          contratos,
+          movimientos,
+          eventos,
+          checklist: checklistObj,
+          diasCobro: evalPrevio.diasCobro,
+          tipoCambio,
+        });
+
+        const destino = (reportesQuincenaConfig?.email || "iventuramena@gmail.com").trim();
+        const subject = construirAsuntoPresupuestoQuincena({
+          periodo: periodoObj,
+          total: detalle.totales.total,
+          itemsCount: detalle.items.length,
+          fechaCobro: evalPrevio.fechaCobro,
+          diasCobro: evalPrevio.diasCobro,
+        });
+        const html = generarHtmlDashboardEmail({
+          periodo: periodoObj,
+          items: detalle.items,
+          totales: detalle.totales,
+          resumenPorMetodo: detalle.resumenPorMetodo,
+          diasCobro: evalPrevio.diasCobro,
+          userEmail: destino,
+          fechaCobro: evalPrevio.fechaCobro,
+        });
+
+        const resQueue = await encolarCorreoPresupuestoQuincena({
+          envioKey,
+          to: destino,
+          subject,
+          html,
+          periodo: periodoObj,
+          fechaCobro: evalPrevio.fechaCobro,
+          total: detalle.totales.total,
+          pendiente: detalle.totales.pendiente,
+          itemsCount: detalle.items.length,
+          origen: "app-auto",
+        });
+
+        if (!resQueue?.skipped) {
+          fetch("/api/notificaciones/enviar-reporte", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              to: destino,
+              subject,
+              htmlBody: html,
+              periodo: pKey,
+            }),
+          }).catch(() => {});
+        }
+
+        try {
+          localStorage.setItem(`sf-presup-mail-${envioKey}`, "1");
+        } catch {}
+      } catch (err) {
+        console.warn("No se pudo despachar el correo automático de presupuesto quincenal:", err);
+      } finally {
+        envioPresupuestoEnCursoRef.current = false;
+      }
+    };
+
+    verificarYEnviarPresupuestoPrevio();
+    const timer = setInterval(verificarYEnviarPresupuestoPrevio, 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [
+    authorized,
+    esPropietario,
+    loading,
+    reportesQuincenaConfig,
+    diasCobro,
+    presupuestoYear,
+    presupuestoAnual,
+    categoriasGasto,
+    prestamos,
+    tarjetas,
+    contratos,
+    movimientos,
+    eventos,
+    checklistTodos,
+    tipoCambio,
+  ]);
 
   // Al abrir la app, revisa si la quincena que acaba de cerrar cumplió el
   // presupuesto (sin excederse), y en ese caso otorga puntos. Protegido
@@ -1944,6 +2070,13 @@ export default function App() {
             isOwner={esPropietario}
             entidades={entidades}
             prestamos={prestamos}
+            tarjetas={tarjetas}
+            contratos={contratos}
+            eventos={eventos}
+            movimientos={movimientos}
+            presupuesto={presupuestoAnual}
+            presupuestoYear={presupuestoYear}
+            tipoCambio={tipoCambio}
             onNavigate={setTab}
           />
         )}

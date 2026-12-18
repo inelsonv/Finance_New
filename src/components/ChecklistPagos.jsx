@@ -3367,6 +3367,7 @@ export default function ChecklistPagos({
         fuentesIngreso={fuentesIngreso}
         overridesLocales={overridesLocales}
         eventos={eventos}
+        contratos={contratos}
       />
       </div>
     </div>

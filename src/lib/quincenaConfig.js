@@ -25,16 +25,20 @@ function diasEnMes(year, month) {
   return new Date(year, month, 0).getDate();
 }
 
-function normalizarDiasCobro(diasCobroConfig) {
-  const dias = diasCobroConfig && diasCobroConfig.length ? diasCobroConfig : DIAS_COBRO_DEFAULT;
-  return [...new Set(dias)].sort((a, b) => a - b);
+export function normalizarDiasCobro(diasCobroConfig) {
+  const raw = Array.isArray(diasCobroConfig) && diasCobroConfig.length ? diasCobroConfig : DIAS_COBRO_DEFAULT;
+  const norm = [...new Set(raw.map((d) => parseInt(d, 10)).filter((d) => Number.isFinite(d) && d >= 1 && d <= 31))].sort(
+    (a, b) => a - b
+  );
+  return norm.length ? norm : DIAS_COBRO_DEFAULT;
 }
 
 // Días de cobro reales aplicables a un mes específico (ajustando los que no
 // existan en meses cortos, ej. día 30 en febrero pasa a ser 28).
-function cortesDelMes(diasCobro, year, month) {
+export function cortesDelMes(diasCobro, year, month) {
   const max = diasEnMes(year, month);
-  return [...new Set(diasCobro.map((d) => Math.min(d, max)))].sort((a, b) => a - b);
+  const lista = normalizarDiasCobro(diasCobro);
+  return [...new Set((lista.length ? lista : DIAS_COBRO_DEFAULT).map((d) => Math.min(d, max)))].sort((a, b) => a - b);
 }
 
 // Clasifica una fecha "YYYY-MM-DD" y devuelve { year, month, quincena }.
@@ -76,19 +80,87 @@ export function clasificarFecha(fechaStr, diasCobroConfig) {
 
 // Fecha de hoy, clasificada con la misma regla.
 export function periodoActualConfigurado(diasCobroConfig, hoy = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  const fechaStr = `${hoy.getFullYear()}-${pad(hoy.getMonth() + 1)}-${pad(hoy.getDate())}`;
+  const fechaStr = fechaStrEnZona(hoy);
   return clasificarFecha(fechaStr, diasCobroConfig);
 }
 
 // Cuántas quincenas tiene cada mes según la configuración (K días de cobro
 // = K quincenas por mes).
 export function cantidadQuincenas(diasCobroConfig) {
-  return normalizarDiasCobro(diasCobroConfig).length;
+  const norm = normalizarDiasCobro(diasCobroConfig);
+  return norm.length || DIAS_COBRO_DEFAULT.length;
 }
 
 function pad2(n) {
   return String(n).padStart(2, "0");
+}
+
+export function fechaStrEnZona(date = new Date(), timeZone = "America/Santo_Domingo") {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === "year")?.value;
+    const m = parts.find((p) => p.type === "month")?.value;
+    const d = parts.find((p) => p.type === "day")?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback al reloj local si Intl no soporta la zona
+  }
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+export function sumarDiasAFechaStr(fechaStr, dias) {
+  const [y, m, d] = String(fechaStr).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + dias));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+/**
+ * Evalúa si HOY es exactamente 1 día antes de un día de cobro configurado,
+ * y además devuelve la fecha del próximo envío programado (1 día antes del próximo cobro).
+ */
+export function evaluarEnvioUnDiaAntes(diasCobroConfig, referenciaDate = new Date()) {
+  const diasCobro = normalizarDiasCobro(diasCobroConfig);
+  const diasEfectivos = diasCobro.length ? diasCobro : DIAS_COBRO_DEFAULT;
+  const hoyStr = fechaStrEnZona(referenciaDate);
+  const mananaStr = sumarDiasAFechaStr(hoyStr, 1);
+  const [my, mm, md] = mananaStr.split("-").map(Number);
+  const cortesManana = cortesDelMes(diasEfectivos, my, mm);
+  const esDiaPrevioACobro = cortesManana.includes(md);
+  const periodoObjetivo = esDiaPrevioACobro ? clasificarFecha(mananaStr, diasEfectivos) : null;
+
+  let proximaFechaEnvio = null;
+  let proximaFechaCobro = null;
+  let proximoPeriodoObjetivo = null;
+
+  for (let offset = 0; offset <= 35; offset++) {
+    const envioCandidato = sumarDiasAFechaStr(hoyStr, offset);
+    const cobroCandidato = sumarDiasAFechaStr(envioCandidato, 1);
+    const [cy, cm, cd] = cobroCandidato.split("-").map(Number);
+    const cortes = cortesDelMes(diasEfectivos, cy, cm);
+    if (cortes.includes(cd)) {
+      proximaFechaEnvio = envioCandidato;
+      proximaFechaCobro = cobroCandidato;
+      proximoPeriodoObjetivo = clasificarFecha(cobroCandidato, diasEfectivos);
+      break;
+    }
+  }
+
+  return {
+    diasCobro: diasEfectivos,
+    hoyStr,
+    mananaStr,
+    esDiaPrevioACobro,
+    fechaCobro: esDiaPrevioACobro ? mananaStr : null,
+    periodoObjetivo,
+    proximaFechaEnvio,
+    proximaFechaCobro,
+    proximoPeriodoObjetivo,
+  };
 }
 
 // Operación inversa de clasificarFecha: dado un periodo { year, month,
@@ -113,7 +185,7 @@ export function rangoFechasQuincenaConfigurado(year, month, quincena, diasCobroC
   }
 
   const inicioDia = cortes[num - 2];
-  const finDia = cortes[num - 1] - 1;
+  const finDia = (cortes[num - 1] ?? cortes[cortes.length - 1]) - 1;
   return {
     fechaInicio: `${year}-${pad2(month)}-${pad2(inicioDia)}`,
     fechaFin: `${year}-${pad2(month)}-${pad2(finDia)}`,

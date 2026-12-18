@@ -1,15 +1,19 @@
-import React, { useEffect, useState } from "react";
-import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare } from "lucide-react";
-import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, updateEntidad, updatePrestamo } from "../lib/db";
+import React, { useEffect, useMemo, useState } from "react";
+import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff } from "lucide-react";
+import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, updateEntidad, updatePrestamo } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { esCategoriaNoEsencial } from "../lib/noEsenciales";
+import { evaluarEnvioUnDiaAntes } from "../lib/quincenaConfig";
+import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuincena, formatearEtiquetaPeriodo, formatearFechaLargaEs } from "../lib/presupuestoQuincenaReporte";
+import { generarHtmlDashboardEmail, enviarReportePorGmail } from "../lib/emailReporteQuincena";
+import { getOrRequestGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
 import Switch from "./Switch.jsx";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 
-export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], onNavigate }) {
+export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], contratos = [], eventos = [], movimientos = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
@@ -52,7 +56,15 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   const [integracionCorreoEstado, setIntegracionCorreoEstado] = useState(undefined);
   const [tarjetasHabilitadasInput, setTarjetasHabilitadasInput] = useState("");
   const [savingIntegracionCorreo, setSavingIntegracionCorreo] = useState(false);
-  const [reportesEmailConfig, setReportesEmailConfig] = useState({ email: "iventuramena@gmail.com", activoDiasCobro: true, ultimoEnvio: null });
+  const [reportesEmailConfig, setReportesEmailConfig] = useState({ email: "iventuramena@gmail.com", activoDiasCobro: true, enviarUnDiaAntes: true, ultimoEnvio: null });
+  const [reporteEmailInput, setReporteEmailInput] = useState("iventuramena@gmail.com");
+  const [savingReporteEmail, setSavingReporteEmail] = useState(false);
+  const [sendingTestReporte, setSendingTestReporte] = useState(false);
+  const [sendingAutoTestReporte, setSendingAutoTestReporte] = useState(false);
+  const [mostrarPreviewReporte, setMostrarPreviewReporte] = useState(false);
+  const [testReporteFeedback, setTestReporteFeedback] = useState(null);
+  const [proximoPresupuestoCache, setProximoPresupuestoCache] = useState(null);
+  const [proximoChecklistCache, setProximoChecklistCache] = useState(null);
   const [whatsappConfig, setWhatsappConfig] = useState({ activo: true });
   const [savingWhatsapp, setSavingWhatsapp] = useState(false);
   const [telefonosEntidad, setTelefonosEntidad] = useState({});
@@ -139,12 +151,273 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     try {
       const nuevoValor = reportesEmailConfig?.activoDiasCobro === false ? true : false;
       await saveReportesQuincenaConfig({
-        email: "iventuramena@gmail.com",
+        email: (reporteEmailInput || reportesEmailConfig?.email || "iventuramena@gmail.com").trim(),
         activoDiasCobro: nuevoValor,
+        enviarUnDiaAntes: true,
       });
       setReportesEmailConfig((prev) => ({ ...prev, activoDiasCobro: nuevoValor }));
     } catch (e) {
       console.error("Error al actualizar configuración de reportes:", e);
+    }
+  };
+
+  useEffect(() => {
+    if (reportesEmailConfig?.email) {
+      setReporteEmailInput(reportesEmailConfig.email);
+    }
+  }, [reportesEmailConfig?.email]);
+
+  const evalEnvioPrevio = useMemo(() => evaluarEnvioUnDiaAntes(diasCobro), [diasCobro]);
+  const proximoPeriodo = evalEnvioPrevio?.proximoPeriodoObjetivo || null;
+
+  useEffect(() => {
+    if (!proximoPeriodo) return;
+    let cancelado = false;
+    const pKey = `${proximoPeriodo.year}-${proximoPeriodo.month}-${proximoPeriodo.quincena}`;
+    const cargar = async () => {
+      try {
+        const pres =
+          proximoPeriodo.year === presupuestoYear && presupuesto
+            ? presupuesto
+            : await getPresupuestoAnualOnce(proximoPeriodo.year);
+        const chk = await getChecklistPeriodoOnce(pKey);
+        if (!cancelado) {
+          setProximoPresupuestoCache(pres || {});
+          setProximoChecklistCache(chk || {});
+        }
+      } catch {
+        if (!cancelado) {
+          setProximoPresupuestoCache({});
+          setProximoChecklistCache({});
+        }
+      }
+    };
+    cargar();
+    return () => {
+      cancelado = true;
+    };
+  }, [proximoPeriodo?.year, proximoPeriodo?.month, proximoPeriodo?.quincena, presupuestoYear, presupuesto]);
+
+  const previewProximoPresupuesto = useMemo(() => {
+    if (!proximoPeriodo) return null;
+    return construirPresupuestoDetalladoQuincena({
+      periodo: proximoPeriodo,
+      presupuesto: proximoPresupuestoCache ?? (proximoPeriodo.year === presupuestoYear ? presupuesto : {}),
+      categoriasGasto,
+      prestamos,
+      tarjetas,
+      contratos,
+      movimientos,
+      eventos,
+      checklist: proximoChecklistCache || {},
+      diasCobro: evalEnvioPrevio.diasCobro,
+      tipoCambio,
+    });
+  }, [
+    proximoPeriodo,
+    proximoPresupuestoCache,
+    presupuestoYear,
+    presupuesto,
+    categoriasGasto,
+    prestamos,
+    tarjetas,
+    contratos,
+    movimientos,
+    eventos,
+    proximoChecklistCache,
+    evalEnvioPrevio.diasCobro,
+    tipoCambio,
+  ]);
+
+  const handleGuardarCorreoReportes = async () => {
+    const emailLimpio = (reporteEmailInput || "").trim() || "iventuramena@gmail.com";
+    setSavingReporteEmail(true);
+    try {
+      await saveReportesQuincenaConfig({
+        email: emailLimpio,
+        activoDiasCobro: reportesEmailConfig?.activoDiasCobro !== false,
+        enviarUnDiaAntes: true,
+      });
+      setTestReporteFeedback({ tipo: "ok", texto: `Destinatario guardado: ${emailLimpio}` });
+      setTimeout(() => setTestReporteFeedback(null), 3500);
+    } catch (e) {
+      setTestReporteFeedback({ tipo: "error", texto: e?.message || "No se pudo guardar el correo." });
+    } finally {
+      setSavingReporteEmail(false);
+    }
+  };
+
+  const handleEnviarPruebaAhora = async () => {
+    if (!proximoPeriodo || !previewProximoPresupuesto) return;
+    const destino = (reporteEmailInput || reportesEmailConfig?.email || "iventuramena@gmail.com").trim();
+    const etiqueta = formatearEtiquetaPeriodo(proximoPeriodo, evalEnvioPrevio.diasCobro);
+    const totalFmt = "$" + Number(previewProximoPresupuesto.totales.total || 0).toLocaleString("es-DO", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
+    const ok = await confirm(
+      `¿Deseas enviar ahora un correo de prueba con lo presupuestado para "${etiqueta}" (${previewProximoPresupuesto.items.length} partidas · ${totalFmt}) a ${destino} vía Gmail?`,
+      { confirmLabel: "Enviar prueba ahora" }
+    );
+    if (!ok) return;
+
+    setSendingTestReporte(true);
+    setTestReporteFeedback(null);
+    try {
+      const token = await getOrRequestGmailAccessToken(false);
+      const subject = construirAsuntoPresupuestoQuincena({
+        periodo: proximoPeriodo,
+        total: previewProximoPresupuesto.totales.total,
+        itemsCount: previewProximoPresupuesto.items.length,
+        fechaCobro: evalEnvioPrevio.proximaFechaCobro,
+        diasCobro: evalEnvioPrevio.diasCobro,
+      });
+      const htmlBody = generarHtmlDashboardEmail({
+        periodo: proximoPeriodo,
+        items: previewProximoPresupuesto.items,
+        totales: previewProximoPresupuesto.totales,
+        resumenPorMetodo: previewProximoPresupuesto.resumenPorMetodo,
+        diasCobro: evalEnvioPrevio.diasCobro,
+        userEmail: destino,
+        fechaCobro: evalEnvioPrevio.proximaFechaCobro,
+      });
+
+      const res = await enviarReportePorGmail({
+        accessToken: token,
+        to: destino,
+        subject,
+        htmlBody,
+      });
+
+      await registrarEnvioReporteEmail({
+        fecha: new Date().toISOString(),
+        quincena: proximoPeriodo.quincena,
+        year: proximoPeriodo.year,
+        month: proximoPeriodo.month,
+        periodoKey: `${proximoPeriodo.year}-${proximoPeriodo.month}-${proximoPeriodo.quincena}`,
+        total: previewProximoPresupuesto.totales.total,
+        pendiente: previewProximoPresupuesto.totales.pendiente,
+        itemsCount: previewProximoPresupuesto.items.length,
+        messageId: res?.id || "enviado",
+        destinatario: destino,
+        origen: "manual-config-test",
+      });
+
+      setTestReporteFeedback({
+        tipo: "ok",
+        texto: `Correo enviado a ${destino} con ${previewProximoPresupuesto.items.length} partidas (${totalFmt}).`,
+      });
+    } catch (e) {
+      clearCachedGmailAccessToken();
+      setTestReporteFeedback({
+        tipo: "error",
+        texto: e?.message || "No se pudo enviar el correo de prueba por Gmail.",
+      });
+    } finally {
+      setSendingTestReporte(false);
+    }
+  };
+
+  const previewHtmlReporte = useMemo(() => {
+    if (!mostrarPreviewReporte || !proximoPeriodo || !previewProximoPresupuesto) return "";
+    const destino = (reporteEmailInput || reportesEmailConfig?.email || "iventuramena@gmail.com").trim();
+    return generarHtmlDashboardEmail({
+      periodo: proximoPeriodo,
+      items: previewProximoPresupuesto.items,
+      totales: previewProximoPresupuesto.totales,
+      resumenPorMetodo: previewProximoPresupuesto.resumenPorMetodo,
+      diasCobro: evalEnvioPrevio.diasCobro,
+      userEmail: destino,
+      fechaCobro: evalEnvioPrevio.proximaFechaCobro,
+    });
+  }, [
+    mostrarPreviewReporte,
+    proximoPeriodo,
+    previewProximoPresupuesto,
+    reporteEmailInput,
+    reportesEmailConfig?.email,
+    evalEnvioPrevio.diasCobro,
+    evalEnvioPrevio.proximaFechaCobro,
+  ]);
+
+  const handleProbarColaAutomatica = async () => {
+    if (!proximoPeriodo || !previewProximoPresupuesto) return;
+    const destino = (reporteEmailInput || reportesEmailConfig?.email || "iventuramena@gmail.com").trim();
+    const totalFmt = "$" + Number(previewProximoPresupuesto.totales.total || 0).toLocaleString("es-DO", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
+    setSendingAutoTestReporte(true);
+    setTestReporteFeedback(null);
+    try {
+      const subject = `[PRUEBA] ` + construirAsuntoPresupuestoQuincena({
+        periodo: proximoPeriodo,
+        total: previewProximoPresupuesto.totales.total,
+        itemsCount: previewProximoPresupuesto.items.length,
+        fechaCobro: evalEnvioPrevio.proximaFechaCobro,
+        diasCobro: evalEnvioPrevio.diasCobro,
+      });
+      const htmlBody = generarHtmlDashboardEmail({
+        periodo: proximoPeriodo,
+        items: previewProximoPresupuesto.items,
+        totales: previewProximoPresupuesto.totales,
+        resumenPorMetodo: previewProximoPresupuesto.resumenPorMetodo,
+        diasCobro: evalEnvioPrevio.diasCobro,
+        userEmail: destino,
+        fechaCobro: evalEnvioPrevio.proximaFechaCobro,
+      });
+
+      const testEnvioKey = `prueba_${Date.now()}_${proximoPeriodo.year}-${proximoPeriodo.month}-${proximoPeriodo.quincena}`;
+      const resQueue = await encolarCorreoPresupuestoQuincena({
+        envioKey: testEnvioKey,
+        to: destino,
+        subject,
+        html: htmlBody,
+        periodo: proximoPeriodo,
+        fechaCobro: evalEnvioPrevio.proximaFechaCobro,
+        total: previewProximoPresupuesto.totales.total,
+        pendiente: previewProximoPresupuesto.totales.pendiente,
+        itemsCount: previewProximoPresupuesto.items.length,
+        origen: "manual-prueba-cola",
+      });
+
+      let serverProvider = null;
+      try {
+        const srvRes = await fetch("/api/notificaciones/enviar-reporte", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: destino,
+            subject,
+            htmlBody,
+            periodo: proximoPeriodo,
+          }),
+        });
+        if (srvRes.ok) {
+          const srvData = await srvRes.json().catch(() => ({}));
+          serverProvider = srvData?.provider || null;
+        }
+      } catch {
+        // Ignorar si corre sin servidor backend local
+      }
+
+      const detalleCanal = serverProvider && serverProvider !== "sistema-generico"
+        ? `Despachado vía ${serverProvider} y encolado en Firebase (${resQueue?.docId}).`
+        : `Encolado en Firebase mail (${resQueue?.docId}) y procesado por el servidor.`;
+
+      setTestReporteFeedback({
+        tipo: "ok",
+        texto: `Prueba completada para ${destino} (${previewProximoPresupuesto.items.length} partidas · ${totalFmt}). ${detalleCanal}`,
+      });
+    } catch (e) {
+      setTestReporteFeedback({
+        tipo: "error",
+        texto: e?.message || "No se pudo ejecutar la prueba de la cola automática.",
+      });
+    } finally {
+      setSendingAutoTestReporte(false);
     }
   };
 
@@ -594,33 +867,199 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
         </div>
       </Section>
 
-      <Section icon={Mail} title="Reporte Quincenal de Pagos por Email (Gmail)">
+      <Section icon={Mail} title="Correo Automático de Presupuesto por Quincena">
         <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 12, lineHeight: 1.5 }}>
-          Envío automático de un correo estructurado tipo <strong>dashboard ejecutivo</strong> con el desglose de lo que debes pagar en la quincena (segmentado por categoría y por método: transferencia, efectivo, tarjeta, nómina).
+          Envío automático <strong>1 día antes de cada día de cobro</strong> configurado ({evalEnvioPrevio.diasCobro.join(", ")}) con todo lo presupuestado para esa quincena (categorías, préstamos, tarjetas, contratos y eventos), segmentado por método de pago.
         </div>
-        <div style={{ background: "var(--card-subtle, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 10, padding: 14, marginBottom: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>Destinatario oficial:</span>
-            <span style={{ fontSize: 13, color: "var(--accent, #3b82f6)", fontWeight: 700 }}>iventuramena@gmail.com</span>
+
+        <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+          <input
+            type="email"
+            value={reporteEmailInput}
+            onChange={(e) => setReporteEmailInput(e.target.value)}
+            placeholder="iventuramena@gmail.com"
+            style={{ flex: 1, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+          />
+          <button
+            type="button"
+            onClick={handleGuardarCorreoReportes}
+            disabled={savingReporteEmail}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "8px 14px",
+              fontSize: 12.5,
+              fontWeight: 500,
+              background: "var(--ink)",
+              color: "var(--paper)",
+              border: "none",
+              borderRadius: 8,
+              cursor: savingReporteEmail ? "not-allowed" : "pointer",
+            }}
+          >
+            {savingReporteEmail ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+
+        <div style={{ background: "var(--card-subtle, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 10, padding: 14, marginBottom: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Días de cobro activos:</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--sage)" }}>
+              Días {evalEnvioPrevio.diasCobro.join(", ")} de cada mes
+            </span>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <span style={{ fontSize: 13 }}>Frecuencia programada:</span>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--sage)" }}>Días 15 y 30 de cada mes</span>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Momento de envío:</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--accent, #3b82f6)" }}>
+              1 día antes de cada cobro (8:00 a. m. RD)
+            </span>
           </div>
+          {evalEnvioPrevio.proximaFechaEnvio && proximoPeriodo && (
+            <div style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 8, marginTop: 4, display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
+                <span style={{ color: "var(--ink-soft)" }}>Próximo envío programado:</span>
+                <strong style={{ color: "var(--ink)" }}>
+                  {formatearFechaLargaEs(evalEnvioPrevio.proximaFechaEnvio)} (cobro {formatearFechaLargaEs(evalEnvioPrevio.proximaFechaCobro)})
+                </strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
+                <span style={{ color: "var(--ink-soft)" }}>Quincena que cubre:</span>
+                <strong style={{ color: "var(--ink)" }}>
+                  {formatearEtiquetaPeriodo(proximoPeriodo, evalEnvioPrevio.diasCobro)}
+                </strong>
+              </div>
+              {previewProximoPresupuesto && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
+                  <span style={{ color: "var(--ink-soft)" }}>Total presupuestado detectado:</span>
+                  <strong style={{ color: "var(--sage)" }}>
+                    ${Number(previewProximoPresupuesto.totales.total || 0).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({previewProximoPresupuesto.items.length} partidas)
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
           {reportesEmailConfig?.ultimoEnvio && (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5, color: "var(--ink-soft)" }}>
+            <div style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 6, marginTop: 2, display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5, color: "var(--ink-soft)" }}>
               <span>Último reporte enviado:</span>
               <span>{new Date(reportesEmailConfig.ultimoEnvio.timestamp || reportesEmailConfig.ultimoEnvio.fecha).toLocaleString("es-DO")}</span>
             </div>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 12 }}>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Activar envíos los días de cobro (15 y 30)</div>
-            <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Recibir automáticamente el dashboard en tu Gmail en cada fecha de pago</div>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Envío automático un día antes de cada cobro</div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+              Enviar el presupuesto completo a {(reporteEmailInput || "iventuramena@gmail.com").trim()} el día previo a cada cobro
+            </div>
           </div>
           <Switch checked={reportesEmailConfig?.activoDiasCobro !== false} onChange={handleToggleReportesEmail} />
         </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <button
+            type="button"
+            onClick={handleEnviarPruebaAhora}
+            disabled={sendingTestReporte || sendingAutoTestReporte || !proximoPeriodo}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: "var(--sage)",
+              color: "#fff",
+              border: "none",
+              borderRadius: 8,
+              cursor: sendingTestReporte ? "not-allowed" : "pointer",
+            }}
+          >
+            {sendingTestReporte ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+            {sendingTestReporte ? "Enviando por Gmail…" : "Probar envío por Gmail"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleProbarColaAutomatica}
+            disabled={sendingAutoTestReporte || sendingTestReporte || !proximoPeriodo}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: "var(--ink)",
+              color: "var(--paper)",
+              border: "none",
+              borderRadius: 8,
+              cursor: sendingAutoTestReporte ? "not-allowed" : "pointer",
+            }}
+          >
+            {sendingAutoTestReporte ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+            {sendingAutoTestReporte ? "Probando cola…" : "Probar cola automática (Firebase)"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMostrarPreviewReporte((v) => !v)}
+            disabled={!proximoPeriodo || !previewProximoPresupuesto}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 12px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: "transparent",
+              color: "var(--ink-soft)",
+              border: "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            {mostrarPreviewReporte ? <EyeOff size={14} /> : <Eye size={14} />}
+            {mostrarPreviewReporte ? "Ocultar vista previa" : "Ver vista previa"}
+          </button>
+        </div>
+
+        {mostrarPreviewReporte && previewHtmlReporte && (
+          <div
+            style={{
+              marginTop: 12,
+              border: "1px solid var(--line)",
+              borderRadius: 10,
+              overflow: "hidden",
+              height: 360,
+              background: "#0b0f19",
+            }}
+          >
+            <iframe
+              title="Vista previa presupuesto quincenal"
+              srcDoc={previewHtmlReporte}
+              sandbox=""
+              style={{ width: "100%", height: "100%", border: "none" }}
+            />
+          </div>
+        )}
+
+        {testReporteFeedback && (
+          <div
+            style={{
+              marginTop: 10,
+              padding: "8px 10px",
+              borderRadius: 8,
+              fontSize: 12,
+              background: testReporteFeedback.tipo === "ok" ? "rgba(16, 185, 129, 0.12)" : "rgba(239, 68, 68, 0.12)",
+              color: testReporteFeedback.tipo === "ok" ? "var(--sage)" : "var(--stamp)",
+              border: `1px solid ${testReporteFeedback.tipo === "ok" ? "var(--sage)" : "var(--stamp)"}`,
+            }}
+          >
+            {testReporteFeedback.texto}
+          </div>
+        )}
       </Section>
 
       <Section icon={WhatsAppIcon} title="Notificaciones de Pago por WhatsApp">
@@ -1100,8 +1539,7 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
         </div>
         {diasCobroError && <div style={{ marginTop: 8, fontSize: 12, color: "var(--stamp)" }}>{diasCobroError}</div>}
         <div style={{ marginTop: 10, fontSize: 11, color: "var(--sage)" }}>
-          Nota: por ahora este ajuste solo está guardado — todavía estamos migrando las pantallas de la app para que lo
-          usen (empezando por el Checklist de pagos). Te avisaré a medida que cada una quede lista.
+          Activo en toda la app: define las quincenas en Presupuesto, Checklist de pagos y el envío automático de correos 1 día antes de cada cobro.
         </div>
       </Section>
 

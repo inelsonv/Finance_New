@@ -16,9 +16,32 @@ const emailWebhookSecret = defineSecret("EMAIL_WEBHOOK_SECRET");
 
 const UMBRAL_DIAS = 7;
 
+function pad2Mail(n) {
+  return String(n).padStart(2, "0");
+}
+
 function todayInfo() {
   const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Santo_Domingo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const year = Number(parts.find((p) => p.type === "year")?.value);
+    const month = Number(parts.find((p) => p.type === "month")?.value);
+    const day = Number(parts.find((p) => p.type === "day")?.value);
+    if (year && month && day) {
+      return { year, month, day, fechaStr: `${year}-${pad2Mail(month)}-${pad2Mail(day)}` };
+    }
+  } catch {
+    // Fallback
+  }
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const day = now.getDate();
+  return { year, month, day, fechaStr: `${year}-${pad2Mail(month)}-${pad2Mail(day)}` };
 }
 
 function ymPrefix(year, month) {
@@ -161,20 +184,141 @@ function formatMoneyMail(n) {
   return "$" + v.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-// Un cobro cerca de fin de mes es para pagar la primera quincena del mes
-// SIGUIENTE; un cobro a mitad de mes es para pagar la segunda quincena de ESE
-// MISMO mes (misma regla que usa la app en el frontend).
-function periodoObjetivoParaCobro(diaOcurrencia, today) {
-  if (diaOcurrencia <= 15) {
-    return { year: today.year, month: today.month, quincena: "Q2" };
+// Reglas de quincena configurables (espejo exacto de src/lib/quincenaConfig.js)
+const DIAS_COBRO_DEFAULT_SERVER = [15, 30];
+
+function normalizarDiasCobroServer(diasConfig) {
+  const raw = Array.isArray(diasConfig) && diasConfig.length ? diasConfig : DIAS_COBRO_DEFAULT_SERVER;
+  const norm = [...new Set(raw.map((d) => parseInt(d, 10)).filter((d) => Number.isFinite(d) && d >= 1 && d <= 31))].sort(
+    (a, b) => a - b
+  );
+  return norm.length ? norm : DIAS_COBRO_DEFAULT_SERVER;
+}
+
+function cortesDelMesServer(diasCobro, year, month) {
+  const max = new Date(year, month, 0).getDate();
+  const norm = normalizarDiasCobroServer(diasCobro);
+  return [...new Set(norm.map((d) => Math.min(d, max)))].sort((a, b) => a - b);
+}
+
+function clasificarFechaServer(fechaStr, diasCobroConfig) {
+  if (!fechaStr || typeof fechaStr !== "string") return null;
+  const parts = fechaStr.split("-").map(Number);
+  if (parts.length < 3 || parts.some(isNaN)) return null;
+  const [year, month, day] = parts;
+  const cortes = cortesDelMesServer(diasCobroConfig, year, month);
+  if (day < cortes[0]) return { year, month, quincena: "Q1" };
+  for (let i = 0; i < cortes.length - 1; i++) {
+    if (day >= cortes[i] && day <= cortes[i + 1] - 1) {
+      return { year, month, quincena: `Q${i + 2}` };
+    }
   }
-  let month = today.month + 1;
-  let year = today.year;
-  if (month > 12) {
-    month = 1;
-    year += 1;
+  let mesSiguiente = month + 1;
+  let yearSiguiente = year;
+  if (mesSiguiente > 12) {
+    mesSiguiente = 1;
+    yearSiguiente += 1;
   }
-  return { year, month, quincena: "Q1" };
+  return { year: yearSiguiente, month: mesSiguiente, quincena: "Q1" };
+}
+
+function sumarDiasAFechaStrServer(fechaStr, dias) {
+  const [y, m, d] = String(fechaStr).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + dias));
+  return `${dt.getUTCFullYear()}-${pad2Mail(dt.getUTCMonth() + 1)}-${pad2Mail(dt.getUTCDate())}`;
+}
+
+function rangoFechasQuincenaServer(year, month, quincena, diasCobroConfig) {
+  const diasCobro = normalizarDiasCobroServer(diasCobroConfig);
+  const cortes = cortesDelMesServer(diasCobro, year, month);
+  const num = parseInt(String(quincena || "Q1").replace("Q", ""), 10) || 1;
+  if (num === 1) {
+    const mesAnterior = month === 1 ? 12 : month - 1;
+    const yearAnterior = month === 1 ? year - 1 : year;
+    const cortesAnt = cortesDelMesServer(diasCobro, yearAnterior, mesAnterior);
+    const inicioDia = cortesAnt[cortesAnt.length - 1];
+    const finDia = cortes[0] - 1;
+    return {
+      fechaInicio: `${yearAnterior}-${pad2Mail(mesAnterior)}-${pad2Mail(inicioDia)}`,
+      fechaFin: `${year}-${pad2Mail(month)}-${pad2Mail(finDia)}`,
+    };
+  }
+  const inicioDia = cortes[num - 2];
+  const finDia = (cortes[num - 1] ?? cortes[cortes.length - 1]) - 1;
+  return {
+    fechaInicio: `${year}-${pad2Mail(month)}-${pad2Mail(inicioDia)}`,
+    fechaFin: `${year}-${pad2Mail(month)}-${pad2Mail(finDia)}`,
+  };
+}
+
+function evaluarEnvioUnDiaAntesServer(diasCobroConfig, today) {
+  const diasCobro = normalizarDiasCobroServer(diasCobroConfig);
+  const hoyStr = today.fechaStr || `${today.year}-${pad2Mail(today.month)}-${pad2Mail(today.day)}`;
+  const mananaStr = sumarDiasAFechaStrServer(hoyStr, 1);
+  const [my, mm, md] = mananaStr.split("-").map(Number);
+  const cortesManana = cortesDelMesServer(diasCobro, my, mm);
+  const esDiaPrevioACobro = cortesManana.includes(md);
+  const periodoObjetivo = esDiaPrevioACobro ? clasificarFechaServer(mananaStr, diasCobro) : null;
+  return {
+    diasCobro,
+    hoyStr,
+    mananaStr,
+    esDiaPrevioACobro,
+    fechaCobro: esDiaPrevioACobro ? mananaStr : null,
+    periodoObjetivo,
+  };
+}
+
+function esCuotaDivididaEnMesServer(prestamo, mes, anio) {
+  if (!prestamo || !prestamo.dividirEnQuincenas) return false;
+  if (prestamo.frecuenciaCuota && prestamo.frecuenciaCuota !== "Mensual") return false;
+  const numMes = Number(mes);
+  if (!numMes || numMes < 1 || numMes > 12) return false;
+  if (anio != null) {
+    const numAnio = Number(anio);
+    const modoAnio = prestamo.modoAnioDivision || "todos";
+    const anioObj = Number(prestamo.anioDivision) || 2027;
+    if (modoAnio === "a_partir_de" && numAnio < anioObj) return false;
+    if (modoAnio === "especifico" && numAnio !== anioObj) return false;
+  }
+  const escenario = prestamo.escenarioDivision || "anual";
+  if (escenario === "anual") return true;
+  if (escenario === "semestral") {
+    const sem = numMes <= 6 ? 1 : 2;
+    const lista = Array.isArray(prestamo.semestresDivision) && prestamo.semestresDivision.length ? prestamo.semestresDivision : [1];
+    return lista.includes(sem);
+  }
+  if (escenario === "trimestral") {
+    const tri = Math.ceil(numMes / 3);
+    const lista = Array.isArray(prestamo.trimestresDivision) && prestamo.trimestresDivision.length ? prestamo.trimestresDivision : [1];
+    return lista.includes(tri);
+  }
+  if (escenario === "personalizado") {
+    return Array.isArray(prestamo.mesesDivision) && prestamo.mesesDivision.includes(numMes);
+  }
+  return true;
+}
+
+function esMicrocreditoServer(p) {
+  return Boolean(p && (p.tipoPrestamo === "Microcrédito" || p.frecuenciaCuota === "Fecha límite" && p.esMicrocredito));
+}
+
+function contratoActivoEnMesServer(contrato, year, month) {
+  if (!contrato || contrato.estado !== "Activo") return false;
+  const ym = `${year}-${pad2Mail(month)}`;
+  if (contrato.fechaInicio && String(contrato.fechaInicio).slice(0, 7) > ym) return false;
+  if (contrato.fechaFin && String(contrato.fechaFin).slice(0, 7) < ym) return false;
+  return true;
+}
+
+function calcularQuincenaEfectivaContratoServer(diaPago, diasGracia, year, month) {
+  const maxDia = new Date(year, month, 0).getDate();
+  const dia = Math.min(Math.max(Number(diaPago) || 1, 1), maxDia);
+  const dt = new Date(Date.UTC(year, month - 1, dia + (Number(diasGracia) || 0)));
+  const y = dt.getUTCFullYear();
+  const m = dt.getUTCMonth() + 1;
+  const d = dt.getUTCDate();
+  return { year: y, month: m, quincena: d >= 15 ? "Q2" : "Q1" };
 }
 
 function celdaPrestamoQuincena(prestamo, year, month) {
@@ -186,87 +330,373 @@ function celdaPrestamoQuincena(prestamo, year, month) {
   const offset = (year - sy) * 12 + (month - sm);
   const activo = offset >= 0 && offset < mesesTotales;
   if (!activo) return null;
-  return sd && sd > 15 ? "Q2" : "Q1";
+  return sd && sd >= 15 ? "Q2" : "Q1";
 }
 
-async function construirItemsChecklist(periodo) {
-  const [categoriasGasto, presupuestoSnap, prestamos] = await Promise.all([
-    getAll("categoriasGasto"),
-    db.collection("presupuestos").doc(String(periodo.year)).get(),
-    getAll("prestamos"),
-  ]);
+function escapeHtmlMail(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function construirItemsPresupuestoQuincenaServer(periodo, diasCobro) {
+  const periodoKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+  const [categoriasGasto, presupuestoSnap, prestamos, tarjetas, contratos, eventos, movimientos, checklistSnap, tcSnap] =
+    await Promise.all([
+      getAll("categoriasGasto"),
+      db.collection("presupuestos").doc(String(periodo.year)).get(),
+      getAll("prestamos"),
+      getAll("tarjetas"),
+      getAll("contratos"),
+      getAll("calendario"),
+      getAll("movimientos"),
+      db.collection("checklistPagos").doc(periodoKey).get(),
+      db.collection("config").doc("tipoCambio").get(),
+    ]);
+
   const presupuesto = presupuestoSnap.exists ? presupuestoSnap.data() : {};
+  const checklist = checklistSnap.exists ? checklistSnap.data() : {};
+  const tipoCambio = tcSnap.exists ? Number(tcSnap.data()?.rates?.DOP || tcSnap.data()?.usd || 60.3) : 60.3;
+  const rango = rangoFechasQuincenaServer(periodo.year, periodo.month, periodo.quincena, diasCobro);
+  const { fechaInicio, fechaFin } = rango;
+
+  const estaEliminado = (keys = []) => keys.some((k) => k && checklist?.items?.[k]?.eliminado === true);
+  const categoriasMap = new Map();
+  for (const c of categoriasGasto) {
+    if (c?.nombre) categoriasMap.set(c.nombre.trim().toLowerCase(), c);
+  }
 
   const items = [];
+  const nombresCats = new Set();
+  for (const c of categoriasGasto) if (c?.nombre) nombresCats.add(c.nombre.trim());
+  for (const pk of Object.keys(presupuesto || {})) {
+    if (pk && !pk.startsWith("_")) nombresCats.add(pk.trim());
+  }
 
-  for (const c of categoriasGasto) {
-    const val = presupuesto?.[c.nombre]?.[String(periodo.month)]?.[periodo.quincena];
-    if (typeof val === "number" && val > 0) {
-      items.push({ nombre: c.nombre, monto: val });
+  const agregadas = new Set();
+  for (const nombreCat of nombresCats) {
+    const lower = nombreCat.toLowerCase();
+    if (agregadas.has(lower)) continue;
+    let catData = presupuesto?.[nombreCat];
+    let catKeyPresup = nombreCat;
+    if (!catData) {
+      for (const [pk, pv] of Object.entries(presupuesto || {})) {
+        if (pk.trim().toLowerCase() === lower) {
+          catData = pv;
+          catKeyPresup = pk;
+          break;
+        }
+      }
     }
+    const mesStr = String(periodo.month);
+    const valMes = catData?.[mesStr] ?? catData?.[periodo.month] ?? catData?.[mesStr.padStart(2, "0")];
+    const rawVal = valMes?.[periodo.quincena];
+    const base = typeof rawVal === "number" ? rawVal : parseFloat(String(rawVal ?? "").replace(/,/g, "").trim());
+    if (!Number.isFinite(base) || base <= 0) continue;
+
+    agregadas.add(lower);
+    const c = categoriasMap.get(lower) || { nombre: nombreCat, clasificacion: "Fijo" };
+    const itemKey = c.nombre || nombreCat;
+    if (estaEliminado([itemKey, nombreCat, c.nombre, catKeyPresup])) continue;
+
+    const saved = checklist?.items?.[itemKey] || checklist?.items?.[catKeyPresup] || {};
+    const montoFinal = saved?.montoOverride != null ? Number(saved.montoOverride) : base;
+    if (!Number.isFinite(montoFinal) || montoFinal <= 0) continue;
+
+    items.push({
+      key: itemKey,
+      nombre: c.nombre || nombreCat,
+      monto: Math.round(montoFinal * 100) / 100,
+      metodoDefault: saved?.metodoPago || c.metodoPagoDefault || "Sin definir",
+      clasificacion: c.clasificacion || "Fijo",
+      pagado: Boolean(saved?.pagado),
+    });
   }
 
   for (const p of prestamos) {
-    if (p.estado !== "Activo") continue;
-    if (p.frecuenciaCuota === "Personalizado") {
-      for (const cuota of p.cuotasPersonalizadas || []) {
-        if (!cuota.fecha || !cuota.monto) continue;
-        const [cy, cm, cd] = cuota.fecha.split("-").map(Number);
-        if (cy !== periodo.year || cm !== periodo.month) continue;
-        const q = cd && cd > 15 ? "Q2" : "Q1";
-        if (q !== periodo.quincena) continue;
-        items.push({ nombre: `Préstamo ${p.numero} (${cuota.fecha.split("-").reverse().slice(0, 2).join("/")})`, monto: cuota.monto });
+    if (!p || esMicrocreditoServer(p) || p.estado !== "Activo") continue;
+    const baseKey = `prestamo-${p.id}`;
+    if (estaEliminado([baseKey])) continue;
+
+    const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    let montoPresup = 0;
+
+    if (p.presupuestoOverrides && Object.prototype.hasOwnProperty.call(p.presupuestoOverrides, ovKey)) {
+      const ovVal = Number(p.presupuestoOverrides[ovKey]);
+      if (Number.isFinite(ovVal)) montoPresup = Math.max(ovVal, 0);
+    } else if (p.frecuenciaCuota === "Personalizado") {
+      for (const c of p.cuotasPersonalizadas || []) {
+        if (!c?.fecha || c.fecha < fechaInicio || c.fecha > fechaFin) continue;
+        montoPresup += Number(c.monto) > 0 ? Number(c.monto) : Number(p.cuota) || 0;
       }
-      continue;
+    } else if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite) {
+      if (p.fechaLimite >= fechaInicio && p.fechaLimite <= fechaFin) {
+        montoPresup = Number(p.cuota) || Number(p.montoAprobado) || 0;
+      }
+    } else if (p.fechaInicio && p.cuota) {
+      const [sy, sm, sd] = p.fechaInicio.split("-").map(Number);
+      if (sy && sm) {
+        const mesesTotales = p.plazoUnidad === "años" ? (p.plazo || 0) * 12 : p.plazo || 0;
+        const offset = (periodo.year - sy) * 12 + (periodo.month - sm);
+        const activo = offset >= 0 && offset < mesesTotales;
+        const qCuota = sd && sd >= 15 ? "Q2" : "Q1";
+        const overrides = p.quincenaOverrides || {};
+        const overrideMes = overrides[`${periodo.month}-${periodo.year}`];
+        const tieneMove = overrideMes && typeof overrideMes === "object";
+
+        if (esCuotaDivididaEnMesServer(p, periodo.month, periodo.year)) {
+          const q1M = p.cuotaQ1 != null ? Number(p.cuotaQ1) : Math.round((Number(p.cuota) || 0) / 2);
+          const q2M = p.cuotaQ2 != null ? Number(p.cuotaQ2) : (Number(p.cuota) || 0) - q1M;
+          const mQ = periodo.quincena === "Q1" ? q1M : q2M;
+          if (activo && !tieneMove) montoPresup += mQ;
+          for (const dest of Object.values(overrides)) {
+            if (dest && dest.year === periodo.year && dest.month === periodo.month && dest.quincena === periodo.quincena) {
+              montoPresup += mQ;
+            }
+          }
+        } else {
+          if (activo && !tieneMove && qCuota === periodo.quincena) montoPresup += Number(p.cuota) || 0;
+          for (const dest of Object.values(overrides)) {
+            if (dest && dest.year === periodo.year && dest.month === periodo.month && dest.quincena === periodo.quincena) {
+              montoPresup += Number(p.cuota) || 0;
+            }
+          }
+        }
+      }
     }
-    const q = celdaPrestamoQuincena(p, periodo.year, periodo.month);
-    if (q === periodo.quincena) {
-      items.push({ nombre: `Préstamo ${p.numero}`, monto: p.cuota });
+
+    const saved = checklist?.items?.[baseKey] || {};
+    const montoFinal = saved?.montoOverride != null ? Number(saved.montoOverride) : montoPresup;
+    if (!Number.isFinite(montoFinal) || montoFinal <= 0) continue;
+
+    items.push({
+      key: baseKey,
+      nombre: `Préstamo ${p.numero || p.nombre || ""}${p.entidadName ? " · " + p.entidadName : ""}`.trim(),
+      monto: Math.round(montoFinal * 100) / 100,
+      metodoDefault: saved?.metodoPago || p.metodoPago || "Transferencia",
+      clasificacion: "Fijo",
+      esPrestamo: true,
+      pagado: Boolean(saved?.pagado),
+    });
+  }
+
+  for (const c of contratos) {
+    if (!c || c.estado !== "Activo") continue;
+    const contractKey = `contrato-${c.id}`;
+    if (estaEliminado([contractKey, `Contrato ${c.nombre}`])) continue;
+    const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    let monto = 0;
+    if (c.presupuestoOverrides && Object.prototype.hasOwnProperty.call(c.presupuestoOverrides, ovKey)) {
+      monto = Math.max(Number(c.presupuestoOverrides[ovKey]) || 0, 0);
+    } else if (c.diaPago && c.montoEstimado) {
+      for (const offset of [0, -1]) {
+        let mFac = periodo.month + offset;
+        let yFac = periodo.year;
+        if (mFac < 1) { mFac = 12; yFac -= 1; }
+        if (!contratoActivoEnMesServer(c, yFac, mFac)) continue;
+        const ef = calcularQuincenaEfectivaContratoServer(c.diaPago, c.diasGracia, yFac, mFac);
+        if (ef && ef.year === periodo.year && ef.month === periodo.month && ef.quincena === periodo.quincena) {
+          monto = Number(c.montoEstimado) || 0;
+          break;
+        }
+      }
+    }
+    const saved = checklist?.items?.[contractKey] || {};
+    const montoFinal = saved?.montoOverride != null ? Number(saved.montoOverride) : monto;
+    if (!Number.isFinite(montoFinal) || montoFinal <= 0) continue;
+    items.push({
+      key: contractKey,
+      nombre: `Contrato ${c.nombre}${c.entidadName ? " · " + c.entidadName : ""}`,
+      monto: Math.round(montoFinal * 100) / 100,
+      metodoDefault: saved?.metodoPago || c.metodoPago || "Sin definir",
+      clasificacion: "Fijo",
+      esContrato: true,
+      pagado: Boolean(saved?.pagado),
+    });
+  }
+
+  const aplicaTarjetas = periodo.year > 2026 || (periodo.year === 2026 && periodo.month >= 11);
+  for (const t of tarjetas) {
+    if (!t || (t.estado && t.estado !== "Activa")) continue;
+    const diaPago = Number(t.fechaPago) || 20;
+    const q = diaPago >= 15 ? "Q2" : "Q1";
+    const ovKeyRD = `${periodo.year}-${periodo.month}-${periodo.quincena}-RD`;
+    const ovKeyLeg = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    const hasOvRD = t.presupuestoOverrides && (Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD) || Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyLeg));
+    const valOvRD = hasOvRD ? Number(Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD) ? t.presupuestoOverrides[ovKeyRD] : t.presupuestoOverrides[ovKeyLeg]) : null;
+    if (hasOvRD && Number.isFinite(valOvRD) && valOvRD > 0) {
+      items.push({
+        key: `tarjeta-${t.id}-rd`,
+        nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado`,
+        monto: Math.round(valOvRD * 100) / 100,
+        metodoDefault: t.metodoPago || "Transferencia",
+        clasificacion: "Fijo",
+        esTarjeta: true,
+        pagado: false,
+      });
+    } else if (aplicaTarjetas && q === periodo.quincena && Number(t.saldoActual) > 0 && Number(t.pagoMinimo) > 0) {
+      items.push({
+        key: `tarjeta-${t.id}-rd`,
+        nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo`,
+        monto: Math.round(Number(t.pagoMinimo) * 100) / 100,
+        metodoDefault: t.metodoPago || "Transferencia",
+        clasificacion: "Fijo",
+        esTarjeta: true,
+        pagado: false,
+      });
+    }
+    const ovKeyUSD = `${periodo.year}-${periodo.month}-${periodo.quincena}-USD`;
+    const hasOvUSD = t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyUSD);
+    const valOvUSD = hasOvUSD ? Number(t.presupuestoOverrides[ovKeyUSD]) : null;
+    if (hasOvUSD && Number.isFinite(valOvUSD) && valOvUSD > 0) {
+      items.push({
+        key: `tarjeta-${t.id}-usd`,
+        nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado (USD)`,
+        monto: Math.round(valOvUSD * 100) / 100,
+        metodoDefault: t.metodoPago || "Transferencia",
+        clasificacion: "Fijo",
+        esTarjeta: true,
+        pagado: false,
+      });
+    } else if (aplicaTarjetas && t.tieneMonedaSecundaria && q === periodo.quincena && Number(t.saldoActualUSD) > 0 && Number(t.pagoMinimoUSD) > 0) {
+      items.push({
+        key: `tarjeta-${t.id}-usd`,
+        nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo (USD)`,
+        monto: Math.round(Number(t.pagoMinimoUSD) * tipoCambio * 100) / 100,
+        metodoDefault: t.metodoPago || "Transferencia",
+        clasificacion: "Fijo",
+        esTarjeta: true,
+        pagado: false,
+      });
     }
   }
 
-  return items.sort((a, b) => b.monto - a.monto);
+  for (const e of eventos) {
+    if (!e || e.estado === "Cancelado" || !e.fecha) continue;
+    const info = clasificarFechaServer(e.fecha, diasCobro);
+    if (!info || info.year !== periodo.year || info.month !== periodo.month || info.quincena !== periodo.quincena) continue;
+    const montoEv = Number(e.montoEstimado) || 0;
+    if (montoEv <= 0) continue;
+    const evKey = `evento-${e.id}`;
+    if (estaEliminado([evKey])) continue;
+    items.push({
+      key: evKey,
+      nombre: e.titulo || e.tipo || "Evento agendado",
+      monto: Math.round(montoEv * 100) / 100,
+      metodoDefault: "Sin definir",
+      clasificacion: "Variable",
+      esEvento: true,
+      fechaCuota: e.fecha,
+      pagado: e.estado === "Completado",
+    });
+  }
+
+  items.sort((a, b) => b.monto - a.monto);
+  let total = 0;
+  let pagado = 0;
+  const metodoMap = {};
+  for (const it of items) {
+    total += it.monto;
+    if (it.pagado) pagado += it.monto;
+    else {
+      const m = it.metodoDefault || "Sin definir";
+      metodoMap[m] = (metodoMap[m] || 0) + it.monto;
+    }
+  }
+
+  return {
+    items,
+    rango,
+    totales: {
+      total: Math.round(total * 100) / 100,
+      pagado: Math.round(pagado * 100) / 100,
+      pendiente: Math.round((total - pagado) * 100) / 100,
+    },
+    resumenPorMetodo: Object.entries(metodoMap).sort((a, b) => b[1] - a[1]),
+  };
 }
 
-function construirHtmlChecklist(fuenteNombre, periodo, items, total) {
-  const nombreMes = [
+function construirHtmlPresupuestoQuincena({ periodo, fechaCobro, diasCobro, rango, items, totales, resumenPorMetodo, destinatario }) {
+  const MESES = [
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
     "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-  ][periodo.month - 1];
+  ];
+  const nombreMes = MESES[(periodo.month || 1) - 1] || "";
+  const numQ = parseInt(String(periodo.quincena || "Q1").replace("Q", ""), 10) || 1;
+  const ordQ = numQ === 1 ? "1ª quincena" : numQ === 2 ? "2ª quincena" : `${numQ}ª quincena`;
   const link = `https://inelsonv.github.io/Finance/?tab=checklist-pagos&year=${periodo.year}&month=${periodo.month}&quincena=${periodo.quincena}`;
 
   const filas = items
     .map(
       (it) => `
       <tr>
-        <td style="padding:10px 12px;border-bottom:1px solid #e5ded0;color:#26241f;font-size:14px;">${it.nombre}</td>
-        <td style="padding:10px 12px;border-bottom:1px solid #e5ded0;text-align:right;font-weight:600;color:#26241f;font-size:14px;">${formatMoneyMail(it.monto)}</td>
+        <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:13px;font-weight:600;">
+          ${escapeHtmlMail(it.nombre)}
+          <div style="font-size:11px;color:#64748b;font-weight:400;">${escapeHtmlMail(it.metodoDefault || "Sin definir")}</div>
+        </td>
+        <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#0f172a;font-size:13px;">${formatMoneyMail(it.monto)}</td>
+      </tr>`
+    )
+    .join("");
+
+  const filasMetodos = resumenPorMetodo
+    .map(
+      ([metodo, monto]) => `
+      <tr>
+        <td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;font-size:12px;color:#334155;">${escapeHtmlMail(metodo)}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;text-align:right;font-size:12px;font-weight:700;color:#0f172a;">${formatMoneyMail(monto)}</td>
       </tr>`
     )
     .join("");
 
   return `
-    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;">
-      <h2 style="color:#26241f;">💰 Hoy es tu día de cobro (${fuenteNombre})</h2>
-      <p style="color:#6f6a5e;font-size:13px;">
-        Esto es lo que tienes presupuestado para la ${periodo.quincena === "Q1" ? "primera" : "segunda"} quincena de ${nombreMes}:
-      </p>
-      ${
-        items.length === 0
-          ? `<p style="color:#6f6a5e;font-size:13px;">Todavía no tienes nada presupuestado para esa quincena.</p>`
-          : `<table style="width:100%;border-collapse:collapse;background:#fffefc;border:1px solid #e5ded0;border-radius:8px;">
-              ${filas}
-              <tr>
-                <td style="padding:12px;font-weight:700;color:#26241f;">Total</td>
-                <td style="padding:12px;text-align:right;font-weight:700;color:#26241f;">${formatMoneyMail(total)}</td>
-              </tr>
-            </table>`
-      }
-      <p style="margin-top:20px;">
-        <a href="${link}" style="background:#5b7a5b;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:600;">
-          Abrir checklist de esta quincena
-        </a>
-      </p>
+    <div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+      <div style="background:linear-gradient(135deg,#0f172a,#1e1b4b);color:#ffffff;padding:24px;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#60a5fa;font-weight:700;margin-bottom:6px;">
+          📊 SMART FINANCE · RECORDATORIO PREVIO AL COBRO
+        </div>
+        <h2 style="margin:0 0 6px 0;font-size:20px;color:#ffffff;">Presupuesto ${ordQ} de ${nombreMes} ${periodo.year}</h2>
+        <p style="margin:0;font-size:12.5px;color:#cbd5e1;">
+          Mañana <strong>${escapeHtmlMail(fechaCobro)}</strong> es tu día de cobro (días configurados: ${escapeHtmlMail(diasCobro.join(", "))}).
+          Período: ${escapeHtmlMail(rango?.fechaInicio || "")} al ${escapeHtmlMail(rango?.fechaFin || "")}.
+        </p>
+      </div>
+      <div style="padding:20px;background:#f8fafc;">
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin-bottom:16px;">
+          <div style="font-size:11px;text-transform:uppercase;color:#64748b;font-weight:700;">Total presupuestado</div>
+          <div style="font-size:22px;font-weight:800;color:#0f172a;margin-top:4px;">${formatMoneyMail(totales.total)}</div>
+          <div style="font-size:12px;color:#64748b;margin-top:2px;">${items.length} partidas programadas · Por disponer: <strong>${formatMoneyMail(totales.pendiente)}</strong></div>
+        </div>
+        ${
+          resumenPorMetodo.length > 0
+            ? `<div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:16px;">
+                 <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:8px;">💳 Disposición por método</div>
+                 <table style="width:100%;border-collapse:collapse;">${filasMetodos}</table>
+               </div>`
+            : ""
+        }
+        ${
+          items.length === 0
+            ? `<p style="color:#64748b;font-size:13px;">Todavía no tienes partidas presupuestadas para esa quincena.</p>`
+            : `<table style="width:100%;border-collapse:collapse;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+                ${filas}
+                <tr style="background:#f1f5f9;">
+                  <td style="padding:12px;font-weight:800;color:#0f172a;font-size:13px;">TOTAL PRESUPUESTADO</td>
+                  <td style="padding:12px;text-align:right;font-weight:800;color:#0f172a;font-size:14px;">${formatMoneyMail(totales.total)}</td>
+                </tr>
+              </table>`
+        }
+        <p style="margin-top:20px;text-align:center;">
+          <a href="${link}" style="background:#2563eb;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:700;display:inline-block;">
+            Abrir checklist y presupuesto de esta quincena
+          </a>
+        </p>
+        <p style="margin-top:16px;font-size:11px;color:#64748b;text-align:center;">
+          Enviado automáticamente 1 día antes de tu cobro a ${escapeHtmlMail(destinatario)}.
+        </p>
+      </div>
     </div>`;
 }
 
@@ -396,19 +826,19 @@ exports.avisoDiarioAlertas = onSchedule(
   async () => {
     const today = todayInfo();
 
-    // El correo destino es el mismo que configuras en la app, en
-    // Configuración → Notificaciones por correo. Ahí puedes cambiarlo cuando
-    // quieras (ej. a tu Gmail personal), sin necesidad de tocar código.
-    const configSnap = await db.collection("config").doc("notificaciones").get();
-    const email = configSnap.exists ? configSnap.data().email : null;
-    if (!email) {
-      console.log("Sin correo configurado en config/notificaciones, no se envía nada.");
-      return;
-    }
+    const [configSnap, reportesSnap, diasCobroSnap] = await Promise.all([
+      db.collection("config").doc("notificaciones").get(),
+      db.collection("config").doc("reportesQuincenaEmail").get(),
+      db.collection("config").doc("diasCobro").get(),
+    ]);
 
-    // El día 1 de cada mes, envía el resumen financiero del mes que acaba de
-    // terminar (comportamiento del presupuesto y puntos ganados).
-    if (today.day === 1) {
+    const emailNotif = configSnap.exists ? configSnap.data().email : ALLOWED_EMAIL;
+    const reportesCfg = reportesSnap.exists ? reportesSnap.data() : { email: ALLOWED_EMAIL, activoDiasCobro: true };
+    const emailQuincena = (reportesCfg.email || emailNotif || ALLOWED_EMAIL).trim();
+    const diasCobro = normalizarDiasCobroServer(diasCobroSnap.exists ? diasCobroSnap.data()?.dias : null);
+
+    // 1. El día 1 de cada mes, envía el resumen financiero del mes que acaba de terminar.
+    if (emailNotif && today.day === 1) {
       const { year: yearAnterior, month: monthAnterior } = mesAnterior(today);
       const resumen = await construirResumenMensual(yearAnterior, monthAnterior);
       const nombreMesAnterior = [
@@ -417,60 +847,121 @@ exports.avisoDiarioAlertas = onSchedule(
       ][monthAnterior - 1];
 
       await db.collection("mail").add({
-        to: [email],
+        to: [emailNotif],
         message: {
           subject: `Smart Finance: resumen de ${nombreMesAnterior}`,
           html: construirHtmlResumenMensual(yearAnterior, monthAnterior, resumen),
         },
       });
-      console.log(`Correo de resumen mensual encolado para ${email} (${nombreMesAnterior} ${yearAnterior}).`);
+      console.log(`Correo de resumen mensual encolado para ${emailNotif} (${nombreMesAnterior} ${yearAnterior}).`);
     }
 
-    const [prestamos, tarjetas, membresias, contratos, productos, movimientos, fuentesIngreso] = await Promise.all([
-      getAll("prestamos"),
-      getAll("tarjetas"),
-      getAll("membresias"),
-      getAll("contratos"),
-      getAll("productos"),
-      getAll("movimientos"),
-      getAll("fuentesIngreso"),
-    ]);
+    // 2. Alertas diarias de vencimientos y productos
+    if (emailNotif) {
+      const [prestamos, tarjetas, membresias, contratos, productos, movimientos] = await Promise.all([
+        getAll("prestamos"),
+        getAll("tarjetas"),
+        getAll("membresias"),
+        getAll("contratos"),
+        getAll("productos"),
+        getAll("movimientos"),
+      ]);
 
-    const notificaciones = construirNotificaciones({ prestamos, tarjetas, membresias, contratos, productos, movimientos, today });
+      const notificaciones = construirNotificaciones({ prestamos, tarjetas, membresias, contratos, productos, movimientos, today });
 
-    if (notificaciones.length > 0) {
-      await db.collection("mail").add({
-        to: [email],
-        message: {
-          subject: `Smart Finance: ${notificaciones.length} alerta${notificaciones.length !== 1 ? "s" : ""} pendiente${notificaciones.length !== 1 ? "s" : ""}`,
-          html: construirHtml(notificaciones),
-        },
-      });
-      console.log(`Correo de alertas encolado para ${email} con ${notificaciones.length} notificaciones.`);
-    } else {
-      console.log("No hay alertas pendientes hoy.");
+      if (notificaciones.length > 0) {
+        await db.collection("mail").add({
+          to: [emailNotif],
+          message: {
+            subject: `Smart Finance: ${notificaciones.length} alerta${notificaciones.length !== 1 ? "s" : ""} pendiente${notificaciones.length !== 1 ? "s" : ""}`,
+            html: construirHtml(notificaciones),
+          },
+        });
+        console.log(`Correo de alertas encolado para ${emailNotif} con ${notificaciones.length} notificaciones.`);
+      } else {
+        console.log("No hay alertas pendientes hoy.");
+      }
     }
 
-    // Revisa si hoy es exactamente el día de cobro de alguna fuente de ingreso
-    // activa, y si es así, envía el checklist de la quincena correspondiente.
-    for (const f of fuentesIngreso) {
-      if (f.estado !== "Activo" || !f.diaPago) continue;
-      const diasDelMes = (f.diaPago.match(/\d+/g) || []).map(Number).filter((d) => d >= 1 && d <= 31);
-      const esHoyDiaDeCobro = diasDelMes.includes(today.day);
-      if (!esHoyDiaDeCobro) continue;
+    // 3. Envío automático 1 DÍA ANTES de cada día de cobro configurado (config/diasCobro)
+    if (reportesCfg.activoDiasCobro !== false && emailQuincena) {
+      const envioPrevio = evaluarEnvioUnDiaAntesServer(diasCobro, today);
+      if (envioPrevio.esDiaPrevioACobro && envioPrevio.periodoObjetivo) {
+        const periodo = envioPrevio.periodoObjetivo;
+        const periodoKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+        const envioKey = `${envioPrevio.fechaCobro}_${periodoKey}`;
+        const safeDocId = `quincena_${envioKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 
-      const periodo = periodoObjetivoParaCobro(today.day, today);
-      const items = await construirItemsChecklist(periodo);
-      const total = items.reduce((s, it) => s + it.monto, 0);
+        const yaRegistrado = Boolean(reportesCfg?.ultimoEnvioPorFecha?.[envioKey]);
+        const mailSnap = yaRegistrado ? null : await db.collection("mail").doc(safeDocId).get();
 
-      await db.collection("mail").add({
-        to: [email],
-        message: {
-          subject: `Smart Finance: hoy es tu día de cobro (${f.nombre})`,
-          html: construirHtmlChecklist(f.nombre, periodo, items, total),
-        },
-      });
-      console.log(`Correo de día de cobro encolado para ${email} (${f.nombre}), quincena ${periodo.quincena} de ${periodo.month}/${periodo.year}.`);
+        if (!yaRegistrado && (!mailSnap || !mailSnap.exists)) {
+          const detalle = await construirItemsPresupuestoQuincenaServer(periodo, envioPrevio.diasCobro);
+          const html = construirHtmlPresupuestoQuincena({
+            periodo,
+            fechaCobro: envioPrevio.fechaCobro,
+            diasCobro: envioPrevio.diasCobro,
+            rango: detalle.rango,
+            items: detalle.items,
+            totales: detalle.totales,
+            resumenPorMetodo: detalle.resumenPorMetodo,
+            destinatario: emailQuincena,
+          });
+          const MESES_CAP = [
+            "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+          ];
+          const numQ = parseInt(String(periodo.quincena || "Q1").replace("Q", ""), 10) || 1;
+          const ordQ = numQ === 1 ? "1ª Quincena" : numQ === 2 ? "2ª Quincena" : `${numQ}ª Quincena`;
+          const subject = `📊 Recordatorio de cobro (${envioPrevio.fechaCobro}) · Presupuesto ${ordQ} ${MESES_CAP[periodo.month - 1]} ${periodo.year} (${formatMoneyMail(detalle.totales.total)})`;
+
+          await db.collection("mail").doc(safeDocId).set({
+            to: [emailQuincena],
+            message: { subject, html },
+            tipo: "presupuesto-quincena",
+            envioKey,
+            fechaCobro: envioPrevio.fechaCobro,
+            periodo,
+            origen: "cloud-function-auto",
+            createdAt: FieldValue.serverTimestamp(),
+          });
+
+          const ahoraMs = Date.now();
+          await db.collection("config").doc("reportesQuincenaEmail").set(
+            {
+              email: emailQuincena,
+              activoDiasCobro: true,
+              ultimoEnvio: {
+                fecha: new Date(ahoraMs).toISOString(),
+                timestamp: ahoraMs,
+                quincena: periodo.quincena,
+                year: periodo.year,
+                month: periodo.month,
+                periodoKey,
+                fechaCobro: envioPrevio.fechaCobro,
+                envioKey,
+                total: detalle.totales.total,
+                pendiente: detalle.totales.pendiente,
+                itemsCount: detalle.items.length,
+                messageId: safeDocId,
+                destinatario: emailQuincena,
+                origen: "cloud-function-auto",
+              },
+              ultimoEnvioPorFecha: {
+                [envioKey]: {
+                  fecha: new Date(ahoraMs).toISOString(),
+                  timestamp: ahoraMs,
+                  periodoKey,
+                  destinatario: emailQuincena,
+                  origen: "cloud-function-auto",
+                },
+              },
+            },
+            { merge: true }
+          );
+          console.log(`Correo de presupuesto quincenal (1 día antes del cobro ${envioPrevio.fechaCobro}) encolado para ${emailQuincena} (${periodoKey}).`);
+        }
+      }
     }
   }
 );

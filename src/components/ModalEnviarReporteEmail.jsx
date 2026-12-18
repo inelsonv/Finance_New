@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Mail, Send, CheckCircle2, AlertCircle, Loader2, Sparkles, X, Eye, EyeOff, Calendar, ChevronLeft, ChevronRight, ShieldCheck, Check } from "lucide-react";
 import { generarHtmlDashboardEmail, enviarReportePorGmail } from "../lib/emailReporteQuincena";
 import { getOrRequestGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
-import { watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, watchChecklistPeriodo } from "../lib/db";
-import { periodoActualConfigurado, periodoAdyacenteConfigurado } from "../lib/quincenaConfig";
-import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
+import { watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, watchChecklistPeriodo } from "../lib/db";
+import { periodoActualConfigurado, periodoAdyacenteConfigurado, normalizarDiasCobro } from "../lib/quincenaConfig";
+import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuincena, formatearEtiquetaPeriodo } from "../lib/presupuestoQuincenaReporte";
+import { confirm } from "../lib/confirm";
 
 const MESES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -37,6 +38,7 @@ export default function ModalEnviarReporteEmail({
   fuentesIngreso = [],
   overridesLocales = {},
   eventos = [],
+  contratos = [],
 }) {
   const [config, setConfig] = useState({ email: userEmail, activoDiasCobro: true, ultimoEnvio: null });
   const [loading, setLoading] = useState(false);
@@ -91,62 +93,49 @@ export default function ModalEnviarReporteEmail({
     return () => unsub();
   }, [isOpen]);
 
-  // Generar items dinámicos del periodo seleccionado
-  const itemsCalculados = useMemo(() => {
-    // Si coincide exactamente con el periodo prop y no hay checklist adicional, podemos usar itemsProp como base rápida
-    if (
-      periodoProp &&
-      periodoProp.year === periodoSeleccionado.year &&
-      periodoProp.month === periodoSeleccionado.month &&
-      periodoProp.quincena === periodoSeleccionado.quincena &&
-      itemsProp.length > 0
-    ) {
-      return itemsProp;
-    }
-
-    return generarItemsPeriodo({
+  const detalleCalculado = useMemo(() => {
+    return construirPresupuestoDetalladoQuincena({
       periodo: periodoSeleccionado,
-      categoriasGasto,
       presupuesto,
+      categoriasGasto,
       prestamos,
       tarjetas,
-      presupuestoYear: presupuestoYear || periodoSeleccionado.year,
+      contratos,
       movimientos,
-      estrategiaDeudas,
-      tipoCambio,
-      pagoRapido,
-      fuentesIngreso,
-      checklist: checklistPeriodo,
-      overridesLocales,
-      diasCobro,
       eventos,
+      checklist: checklistPeriodo,
+      diasCobro,
+      tipoCambio,
     });
   }, [
     periodoSeleccionado,
-    periodoProp,
-    itemsProp,
-    categoriasGasto,
     presupuesto,
+    categoriasGasto,
     prestamos,
     tarjetas,
-    presupuestoYear,
+    contratos,
     movimientos,
-    estrategiaDeudas,
-    tipoCambio,
-    pagoRapido,
-    fuentesIngreso,
-    checklistPeriodo,
-    overridesLocales,
-    diasCobro,
     eventos,
+    checklistPeriodo,
+    diasCobro,
+    tipoCambio,
   ]);
+
+  const itemsCalculados =
+    periodoProp &&
+    periodoProp.year === periodoSeleccionado?.year &&
+    periodoProp.month === periodoSeleccionado?.month &&
+    periodoProp.quincena === periodoSeleccionado?.quincena &&
+    itemsProp.length > detalleCalculado.items.length
+      ? itemsProp
+      : detalleCalculado.items;
 
   const totalesCalculados = useMemo(() => {
     let total = 0;
     let pagado = 0;
     for (const it of itemsCalculados) {
       total += it.monto || 0;
-      if (it.bloqueadoPagado || it.pagadoPorMovimiento || checklistPeriodo?.items?.[it.key]?.pagado) {
+      if (it.pagado || it.bloqueadoPagado || it.pagadoPorMovimiento || checklistPeriodo?.items?.[it.key]?.pagado) {
         pagado += it.monto || 0;
       }
     }
@@ -156,7 +145,7 @@ export default function ModalEnviarReporteEmail({
   const resumenPorMetodoCalculado = useMemo(() => {
     const map = {};
     for (const it of itemsCalculados) {
-      if (it.bloqueadoPagado || it.pagadoPorMovimiento) continue;
+      if (it.pagado || it.bloqueadoPagado || it.pagadoPorMovimiento) continue;
       const estado = checklistPeriodo?.items?.[it.key] || {};
       if (estado.pagado) continue;
       const metodo = estado.metodoPago || it.metodoDefault || "Sin definir";
@@ -167,17 +156,18 @@ export default function ModalEnviarReporteEmail({
 
   if (!isOpen) return null;
 
-  const quincenaLabel =
-    periodoSeleccionado?.quincena === "Q1" ? "1ª Quincena (1-15)" : "2ª Quincena (16-Fin de mes)";
+  const diasCobroNorm = normalizarDiasCobro(diasCobro);
+  const quincenaLabel = formatearEtiquetaPeriodo(periodoSeleccionado, diasCobroNorm);
   const nombreMes = MESES[(periodoSeleccionado?.month || 1) - 1];
+  const correoDestino = config?.email || userEmail || "iventuramena@gmail.com";
 
   const htmlBody = generarHtmlDashboardEmail({
     periodo: periodoSeleccionado,
     items: itemsCalculados,
     totales: totalesCalculados,
     resumenPorMetodo: resumenPorMetodoCalculado,
-    diasCobro,
-    userEmail,
+    diasCobro: diasCobroNorm,
+    userEmail: correoDestino,
   });
 
   const cambiarPeriodo = (dir) => {
@@ -189,7 +179,7 @@ export default function ModalEnviarReporteEmail({
     const nuevoValor = !config?.activoDiasCobro;
     try {
       await saveReportesQuincenaConfig({
-        email: userEmail,
+        email: correoDestino,
         activoDiasCobro: nuevoValor,
       });
       setConfig((prev) => ({ ...prev, activoDiasCobro: nuevoValor }));
@@ -199,6 +189,12 @@ export default function ModalEnviarReporteEmail({
   };
 
   const handleEnviarAhora = async (forceReauth = false) => {
+    const ok = await confirm(
+      `¿Deseas enviar el presupuesto de "${quincenaLabel}" (${itemsCalculados.length} partidas por ${formatMoney(totalesCalculados?.total || 0)}) a ${correoDestino} usando tu cuenta de Gmail?`,
+      { confirmLabel: "Enviar por Gmail" }
+    );
+    if (!ok) return;
+
     setLoading(true);
     setError(null);
     setResultado(null);
@@ -211,12 +207,17 @@ export default function ModalEnviarReporteEmail({
       const token = await getOrRequestGmailAccessToken(forceReauth);
 
       // 2. Asunto claro y estructurado con periodo que viene
-      const subject = `📊 Dashboard de Pagos · ${quincenaLabel} ${nombreMes} ${periodoSeleccionado?.year} (${itemsCalculados.length} compromisos - Total: ${formatMoney(totalesCalculados?.total || 0)})`;
+      const subject = construirAsuntoPresupuestoQuincena({
+        periodo: periodoSeleccionado,
+        total: totalesCalculados?.total || 0,
+        itemsCount: itemsCalculados.length,
+        diasCobro: diasCobroNorm,
+      });
 
       // 3. Enviar a través de Gmail API
       const res = await enviarReportePorGmail({
         accessToken: token,
-        to: userEmail,
+        to: correoDestino,
         subject,
         htmlBody,
       });
@@ -231,7 +232,8 @@ export default function ModalEnviarReporteEmail({
         pendiente: totalesCalculados?.pendiente || 0,
         itemsCount: itemsCalculados.length,
         messageId: res?.id || "enviado",
-        destinatario: userEmail,
+        destinatario: correoDestino,
+        origen: "manual-gmail",
       };
 
       await registrarEnvioReporteEmail(registro);
@@ -240,6 +242,67 @@ export default function ModalEnviarReporteEmail({
       console.error("Error al enviar reporte:", err);
       clearCachedGmailAccessToken();
       setError(err.message || "Error al enviar el reporte por Gmail.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleProbarColaAutomatica = async () => {
+    setLoading(true);
+    setError(null);
+    setResultado(null);
+
+    try {
+      const subject = `[PRUEBA] ` + construirAsuntoPresupuestoQuincena({
+        periodo: periodoSeleccionado,
+        total: totalesCalculados?.total || 0,
+        itemsCount: itemsCalculados.length,
+        diasCobro: diasCobroNorm,
+      });
+
+      const testEnvioKey = `prueba_${Date.now()}_${periodoSeleccionado?.year}-${periodoSeleccionado?.month}-${periodoSeleccionado?.quincena}`;
+      const resQueue = await encolarCorreoPresupuestoQuincena({
+        envioKey: testEnvioKey,
+        to: correoDestino,
+        subject,
+        html: htmlBody,
+        periodo: periodoSeleccionado,
+        total: totalesCalculados?.total || 0,
+        pendiente: totalesCalculados?.pendiente || 0,
+        itemsCount: itemsCalculados.length,
+        origen: "manual-modal-prueba",
+      });
+
+      try {
+        await fetch("/api/notificaciones/enviar-reporte", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: correoDestino,
+            subject,
+            htmlBody,
+            periodo: periodoSeleccionado,
+          }),
+        });
+      } catch {
+        // Fallback silencioso si no hay backend activo
+      }
+
+      setResultado({
+        fecha: new Date().toISOString(),
+        quincena: periodoSeleccionado?.quincena,
+        year: periodoSeleccionado?.year,
+        month: periodoSeleccionado?.month,
+        total: totalesCalculados?.total || 0,
+        pendiente: totalesCalculados?.pendiente || 0,
+        itemsCount: itemsCalculados.length,
+        messageId: resQueue?.docId || "encolado",
+        destinatario: correoDestino,
+        origen: "manual-modal-prueba",
+      });
+    } catch (err) {
+      console.error("Error al probar cola automática:", err);
+      setError(err.message || "No se pudo ejecutar la prueba de la cola automática.");
     } finally {
       setLoading(false);
     }
@@ -393,10 +456,10 @@ export default function ModalEnviarReporteEmail({
 
               <div style={{ textAlign: "center" }}>
                 <strong style={{ fontSize: 14, color: "#ffffff", display: "block" }}>
-                  {nombreMes} {periodoSeleccionado?.year} · {periodoSeleccionado?.quincena === "Q1" ? "1ª Quincena (Días 1-15)" : "2ª Quincena (Días 16-30)"}
+                  {quincenaLabel}
                 </strong>
                 <span style={{ fontSize: 11, color: "var(--ink-soft, #94a3b8)" }}>
-                  {itemsCalculados.length} compromisos detectados en checklist
+                  {itemsCalculados.length} partidas presupuestadas
                 </span>
               </div>
 
@@ -431,12 +494,12 @@ export default function ModalEnviarReporteEmail({
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
               <span style={{ fontSize: 12, color: "var(--ink-soft, #94a3b8)", fontWeight: 600 }}>Destinatario oficial:</span>
-              <strong style={{ fontSize: 13, color: "#60a5fa" }}>{userEmail}</strong>
+              <strong style={{ fontSize: 13, color: "#60a5fa" }}>{correoDestino}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 12, color: "var(--ink-soft, #94a3b8)", fontWeight: 600 }}>Días de cobro habituales:</span>
+              <span style={{ fontSize: 12, color: "var(--ink-soft, #94a3b8)", fontWeight: 600 }}>Días de cobro configurados:</span>
               <span style={{ fontSize: 12, color: "#34d399", fontWeight: 700 }}>
-                📅 Días {diasCobro.join(" y ")} de cada mes
+                📅 Días {diasCobroNorm.join(", ")} (envío 1 día antes)
               </span>
             </div>
           </div>
@@ -545,10 +608,10 @@ export default function ModalEnviarReporteEmail({
               <Calendar size={18} style={{ color: "#60a5fa", flexShrink: 0 }} />
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700 }}>
-                  Envío automático los días de cobro (15 y 30)
+                  Envío automático 1 día antes de cada cobro ({diasCobroNorm.join(", ")})
                 </div>
                 <div style={{ fontSize: 11, color: "var(--ink-soft, #94a3b8)" }}>
-                  Recibirás el dashboard de la quincena correspondiente directo a {userEmail}.
+                  Recibirás lo presupuestado de la quincena directo en {correoDestino} un día antes de cobrar.
                 </div>
               </div>
             </div>
@@ -648,10 +711,10 @@ export default function ModalEnviarReporteEmail({
               <CheckCircle2 size={20} style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
                 <strong style={{ display: "block", fontSize: 13, marginBottom: 2 }}>
-                  ¡Dashboard enviado exitosamente a {userEmail}!
+                  ¡Presupuesto enviado exitosamente a {resultado.destinatario || correoDestino}!
                 </strong>
                 <span style={{ fontSize: 12, color: "#cbd5e1" }}>
-                  Se ha generado y entregado el correo con los {resultado.itemsCount} pagos de {quincenaLabel}. Revisa tu bandeja de entrada en Gmail.
+                  Se ha generado y procesado el correo con las {resultado.itemsCount} partidas de {quincenaLabel}.
                 </span>
               </div>
             </div>
@@ -717,8 +780,10 @@ export default function ModalEnviarReporteEmail({
             padding: "14px 20px",
             borderTop: "1px solid var(--line, #334155)",
             display: "flex",
+            flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: 8,
             background: "rgba(15, 23, 42, 0.4)",
           }}
         >
@@ -731,7 +796,7 @@ export default function ModalEnviarReporteEmail({
               border: "1px solid var(--line, #334155)",
               color: "var(--ink-soft, #94a3b8)",
               borderRadius: 8,
-              padding: "9px 16px",
+              padding: "9px 14px",
               fontSize: 13,
               fontWeight: 600,
               cursor: "pointer",
@@ -740,37 +805,61 @@ export default function ModalEnviarReporteEmail({
             Cerrar
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleEnviarAhora(false)}
-            disabled={loading}
-            style={{
-              background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
-              color: "#ffffff",
-              border: "none",
-              borderRadius: 8,
-              padding: "9px 18px",
-              fontSize: 13,
-              fontWeight: 700,
-              cursor: loading ? "not-allowed" : "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              boxShadow: "0 4px 12px rgba(37, 99, 235, 0.35)",
-            }}
-          >
-            {loading ? (
-              <>
-                <Loader2 size={16} className="animate-spin" />
-                <span>Enviando por Gmail...</span>
-              </>
-            ) : (
-              <>
-                <Send size={16} />
-                <span>Enviar {quincenaLabel} a {userEmail}</span>
-              </>
-            )}
-          </button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              onClick={handleProbarColaAutomatica}
+              disabled={loading}
+              style={{
+                background: "rgba(16, 185, 129, 0.14)",
+                color: "#34d399",
+                border: "1px solid rgba(16, 185, 129, 0.4)",
+                borderRadius: 8,
+                padding: "9px 14px",
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: loading ? "not-allowed" : "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Sparkles size={15} />
+              <span>Probar cola automática</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleEnviarAhora(false)}
+              disabled={loading}
+              style={{
+                background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                color: "#ffffff",
+                border: "none",
+                borderRadius: 8,
+                padding: "9px 16px",
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: loading ? "not-allowed" : "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                boxShadow: "0 4px 12px rgba(37, 99, 235, 0.35)",
+              }}
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>Enviando…</span>
+                </>
+              ) : (
+                <>
+                  <Send size={16} />
+                  <span>Enviar por Gmail</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
       </div>

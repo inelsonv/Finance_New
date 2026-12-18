@@ -1,5 +1,7 @@
 // Generador y despachador de reportes estructurados de quincena por Gmail API
 import { getOrRequestGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
+import { normalizarDiasCobro, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
+import { formatearEtiquetaPeriodo, formatearFechaLargaEs } from "./presupuestoQuincenaReporte";
 
 const MESES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -11,13 +13,38 @@ function formatMoney(n) {
   return "$" + v.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, resumenPorMetodo = [], diasCobro = [15, 30], userEmail = "iventuramena@gmail.com" }) {
-  const nombreMes = MESES[(periodo?.month || 1) - 1];
-  const quincenaLabel = periodo?.quincena === "Q1" ? "1ª Quincena (Días 1 - 15)" : "2ª Quincena (Días 16 - Fin de Mes)";
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function generarHtmlDashboardEmail({
+  periodo,
+  items = [],
+  totales = {},
+  resumenPorMetodo = [],
+  diasCobro = [15, 30],
+  userEmail = "iventuramena@gmail.com",
+  fechaCobro = null,
+}) {
+  const diasNormalizados = normalizarDiasCobro(diasCobro);
+  const nombreMes = MESES[(periodo?.month || 1) - 1] || "";
+  const numQuincena = parseInt(String(periodo?.quincena || "Q1").replace("Q", ""), 10) || 1;
+  const ordQuincena = numQuincena === 1 ? "1ª Quincena" : numQuincena === 2 ? "2ª Quincena" : `${numQuincena}ª Quincena`;
+  const rango = periodo
+    ? rangoFechasQuincenaConfigurado(periodo.year, periodo.month, periodo.quincena, diasNormalizados)
+    : null;
+  const rangoLegible = rango
+    ? `${formatearFechaLargaEs(rango.fechaInicio)} al ${formatearFechaLargaEs(rango.fechaFin)}`
+    : formatearEtiquetaPeriodo(periodo, diasNormalizados);
   const total = totales?.total || 0;
   const pagado = totales?.pagado || 0;
-  const pendiente = totales?.pendiente || (total - pagado);
+  const pendiente = totales?.pendiente ?? (total - pagado);
   const porcentajePagado = total > 0 ? Math.round((pagado / total) * 100) : 0;
+  const diasCobroTxt = diasNormalizados.join(", ");
 
   // Segmentación por categoría
   const categoriasMap = {};
@@ -25,6 +52,8 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
     let cat = "Otros Gastos";
     if (it.esPrestamo) cat = "Préstamos y Financiamientos";
     else if (it.esTarjeta) cat = "Tarjetas de Crédito";
+    else if (it.esContrato) cat = "Contratos y Servicios Fijos";
+    else if (it.esEvento) cat = "Eventos y Compromisos Agendados";
     else if (/^(combustible|gasolina)$/i.test(it.nombre?.trim() || "")) cat = "Combustible & Transporte";
     else if (it.clasificacion === "Fijo") cat = "Gastos Fijos & Esenciales";
     else if (it.clasificacion === "Variable") cat = "Gastos Variables Presupuestados";
@@ -58,12 +87,18 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
     day: "numeric",
   });
 
+  const bannerPrevioCobro = fechaCobro
+    ? `<div style="margin-top: 14px; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.45); border-radius: 10px; padding: 10px 14px; font-size: 12.5px; color: #ecfdf5;">
+         📅 <strong>Aviso automático (1 día antes del cobro):</strong> Mañana <strong>${escapeHtml(formatearFechaLargaEs(fechaCobro))}</strong> recibes tu cobro. Aquí tienes todo lo presupuestado para la quincena que inicia mañana.
+       </div>`
+    : "";
+
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dashboard de Pagos - Smart Finance</title>
+  <title>Presupuesto de Quincena - Smart Finance</title>
   <style>
     body {
       margin: 0;
@@ -93,29 +128,31 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
         <tr>
           <td>
             <div style="display: inline-block; padding: 4px 12px; background-color: rgba(59, 130, 246, 0.2); border: 1px solid #3b82f6; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #60a5fa; margin-bottom: 12px;">
-              📊 SMART FINANCE · REPORTE OFICIAL DE COBRO
+              📊 SMART FINANCE · PRESUPUESTO DE QUINCENA
             </div>
             <h1 style="margin: 0 0 6px 0; font-size: 24px; font-weight: 800; letter-spacing: -0.5px; color: #ffffff;">
-              Checklist de Pagos · ${quincenaLabel}
+              Presupuestado · ${escapeHtml(ordQuincena)} de ${escapeHtml(nombreMes)} ${periodo?.year || ""}
             </h1>
-            <p style="margin: 0; font-size: 14px; color: #94a3b8; font-weight: 500;">
-              Mes de ${nombreMes} ${periodo?.year} · Cobro programado (Días ${diasCobro.join(" y ")})
+            <p style="margin: 0; font-size: 13px; color: #94a3b8; font-weight: 500;">
+              Período: ${escapeHtml(rangoLegible)} · Días de cobro configurados: ${escapeHtml(diasCobroTxt)}
             </p>
           </td>
           <td align="right" valign="top" style="text-align: right;">
             <div style="background: rgba(255,255,255,0.06); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); font-size: 11px; color: #cbd5e1; display: inline-block; text-align: right;">
               <div>Destinatario:</div>
-              <strong style="color: #ffffff;">${userEmail}</strong>
+              <strong style="color: #ffffff;">${escapeHtml(userEmail)}</strong>
             </div>
           </td>
         </tr>
       </table>
 
+      ${bannerPrevioCobro}
+
       <!-- BARRA DE PROGRESO DE COBERTURA -->
-      <div style="margin-top: 24px; background: rgba(255,255,255,0.08); padding: 14px 18px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);">
+      <div style="margin-top: 20px; background: rgba(255,255,255,0.08); padding: 14px 18px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);">
         <table width="100%" cellpadding="0" cellspacing="0">
           <tr>
-            <td style="font-size: 12px; color: #cbd5e1; font-weight: 600;">Progreso de pagos completados:</td>
+            <td style="font-size: 12px; color: #cbd5e1; font-weight: 600;">Progreso cubierto de esta quincena:</td>
             <td align="right" style="font-size: 13px; color: #34d399; font-weight: 800;">${porcentajePagado}% cubierto</td>
           </tr>
         </table>
@@ -133,23 +170,23 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
         <tr>
           <!-- KPI TOTAL -->
           <td width="32%" style="background: #ffffff; padding: 16px 14px; border-radius: 12px; border: 1px solid #e2e8f0; vertical-align: top; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
-            <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: #64748b; letter-spacing: 0.5px;">TOTAL COMPROMISOS</div>
+            <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: #64748b; letter-spacing: 0.5px;">TOTAL PRESUPUESTADO</div>
             <div style="font-size: 20px; font-weight: 800; color: #0f172a; margin-top: 6px;">${formatMoney(total)}</div>
-            <div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">${items.length} pagos registrados</div>
+            <div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">${items.length} partidas programadas</div>
           </td>
           <td width="2%"></td>
           <!-- KPI PAGADO -->
           <td width="32%" style="background: #ffffff; padding: 16px 14px; border-radius: 12px; border: 1px solid #bbf7d0; vertical-align: top; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
-            <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: #059669; letter-spacing: 0.5px;">PAGADO / CUBIERTO</div>
+            <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: #059669; letter-spacing: 0.5px;">YA CUBIERTO</div>
             <div style="font-size: 20px; font-weight: 800; color: #059669; margin-top: 6px;">${formatMoney(pagado)}</div>
             <div style="font-size: 11px; color: #10b981; margin-top: 4px;">${porcentajePagado}% de la quincena</div>
           </td>
           <td width="2%"></td>
           <!-- KPI PENDIENTE -->
           <td width="32%" style="background: #ffffff; padding: 16px 14px; border-radius: 12px; border: 1px solid ${pendiente > 0 ? '#fecdd3' : '#e2e8f0'}; vertical-align: top; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
-            <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: ${pendiente > 0 ? '#e11d48' : '#64748b'}; letter-spacing: 0.5px;">PENDIENTE POR PAGAR</div>
+            <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: ${pendiente > 0 ? '#e11d48' : '#64748b'}; letter-spacing: 0.5px;">POR DISPONER</div>
             <div style="font-size: 20px; font-weight: 800; color: ${pendiente > 0 ? '#e11d48' : '#0f172a'}; margin-top: 6px;">${formatMoney(pendiente)}</div>
-            <div style="font-size: 11px; color: ${pendiente > 0 ? '#f43f5e' : '#94a3b8'}; margin-top: 4px;">Por disponer en cuentas</div>
+            <div style="font-size: 11px; color: ${pendiente > 0 ? '#f43f5e' : '#94a3b8'}; margin-top: 4px;">Pendiente para la quincena</div>
           </td>
         </tr>
       </table>
@@ -160,7 +197,7 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
           💳 Disposición de Fondos por Método de Pago
         </div>
         <p style="font-size: 12px; color: #64748b; margin: 0 0 16px 0;">
-          Montos segmentados que necesitas tener listos en cada canal para cubrir tus compromisos pendientes:
+          Montos segmentados que necesitas tener listos en cada canal para cubrir tu presupuesto pendiente:
         </p>
         <table width="100%" cellpadding="0" cellspacing="0">
           <thead>
@@ -238,13 +275,13 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
         </table>
       </div>
 
-      <!-- SECCIÓN 3: TABLA DETALLADA DE COMPROMISOS (CHECKLIST) -->
+      <!-- SECCIÓN 3: TABLA DETALLADA DE PRESUPUESTO -->
       <div style="background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 20px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
         <div style="font-size: 14px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
-          📋 Detalle de Compromisos a Realizar
+          📋 Detalle de lo Presupuestado para la Quincena
         </div>
         <p style="font-size: 12px; color: #64748b; margin: 0 0 16px 0;">
-          Lista exhaustiva con el estado de cada pago para la quincena actual:
+          Partidas presupuestadas (gastos, préstamos, tarjetas, contratos y eventos) para esta quincena:
         </p>
         <table width="100%" cellpadding="0" cellspacing="0">
           <thead>
@@ -259,7 +296,7 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
             ${items.length === 0 ? `
               <tr>
                 <td colspan="4" align="center" style="padding: 24px; font-size: 13px; color: #64748b;">
-                  No hay pagos presupuestados para este período.
+                  No hay partidas presupuestadas para este período.
                 </td>
               </tr>
             ` : items.map((it, idx) => {
@@ -269,16 +306,16 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
               return `
               <tr style="background: ${bg}; border-bottom: 1px solid #e2e8f0;">
                 <td align="center" style="padding: 10px 8px; vertical-align: middle;">
-                  <span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 700; background: ${estaPagado ? '#dcfce7' : '#fee2e2'}; color: ${estaPagado ? '#166534' : '#991b1b'};">
-                    ${estaPagado ? '✅ PAGADO' : '⏳ PENDIENTE'}
+                  <span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 700; background: ${estaPagado ? '#dcfce7' : '#fef3c7'}; color: ${estaPagado ? '#166534' : '#92400e'};">
+                    ${estaPagado ? '✅ CUBIERTO' : '📌 PRESUPUESTADO'}
                   </span>
                 </td>
                 <td style="padding: 10px 10px; font-size: 12px; font-weight: 700; color: #0f172a; vertical-align: middle;">
-                  <div>${it.nombre}</div>
-                  ${it.fechaCuota ? `<div style="font-size: 10px; color: #64748b; font-weight: normal;">Fecha: ${it.fechaCuota}</div>` : ''}
+                  <div>${escapeHtml(it.nombre)}</div>
+                  ${it.fechaCuota ? `<div style="font-size: 10px; color: #64748b; font-weight: normal;">Fecha: ${escapeHtml(it.fechaCuota)}</div>` : ''}
                 </td>
                 <td style="padding: 10px 10px; font-size: 11px; font-weight: 600; color: #475569; vertical-align: middle;">
-                  ${getMetodoIcon(metodo)} ${metodo}
+                  ${getMetodoIcon(metodo)} ${escapeHtml(metodo)}
                 </td>
                 <td align="right" style="padding: 10px 10px; font-size: 13px; font-weight: 800; color: ${estaPagado ? '#64748b' : '#0f172a'}; text-decoration: ${estaPagado ? 'line-through' : 'none'}; vertical-align: middle;">
                   ${formatMoney(it.monto)}
@@ -290,7 +327,7 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
           <tfoot>
             <tr style="background: #e2e8f0; font-weight: 800;">
               <td colspan="3" align="right" style="padding: 10px 12px; font-size: 12px; color: #0f172a; text-transform: uppercase;">
-                TOTAL COMPROMISOS:
+                TOTAL PRESUPUESTADO:
               </td>
               <td align="right" style="padding: 10px 12px; font-size: 14px; color: #0f172a;">
                 ${formatMoney(total)}
@@ -319,10 +356,10 @@ export function generarHtmlDashboardEmail({ periodo, items = [], totales = {}, r
         Smart Finance · Sistema Automatizado de Gestión Patrimonial
       </p>
       <p style="margin: 0 0 10px 0;">
-        Generado automáticamente para ${userEmail} · Notificaciones configuradas para los días de cobro ${diasCobro.join(" y ")} de cada mes.
+        Generado automáticamente para ${escapeHtml(userEmail)} · Envío automático 1 día antes de los días de cobro (${escapeHtml(diasCobroTxt)} de cada mes).
       </p>
       <p style="margin: 0; color: #475569;">
-        Emitido el ${fechaHoyStr}
+        Emitido el ${escapeHtml(fechaHoyStr)}
       </p>
     </div>
 

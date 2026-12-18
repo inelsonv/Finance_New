@@ -5783,11 +5783,23 @@ export async function deleteVacacion(id) {
 export function watchReportesQuincenaConfig(onChange, onError) {
   return onSnapshot(
     doc(db, "config", "reportesQuincenaEmail"),
-    (snap) => onChange(snap.exists() ? snap.data() : {
-      email: "iventuramena@gmail.com",
-      activoDiasCobro: true,
-      ultimoEnvio: null,
-    }),
+    (snap) =>
+      onChange(
+        snap.exists()
+          ? {
+              email: "iventuramena@gmail.com",
+              activoDiasCobro: true,
+              enviarUnDiaAntes: true,
+              ultimoEnvio: null,
+              ...snap.data(),
+            }
+          : {
+              email: "iventuramena@gmail.com",
+              activoDiasCobro: true,
+              enviarUnDiaAntes: true,
+              ultimoEnvio: null,
+            }
+      ),
     (err) => onError && onError(err)
   );
 }
@@ -5797,16 +5809,100 @@ export async function saveReportesQuincenaConfig(data) {
 }
 
 export async function registrarEnvioReporteEmail(registro) {
-  await setDoc(
-    doc(db, "config", "reportesQuincenaEmail"),
-    {
-      ultimoEnvio: {
-        ...registro,
-        timestamp: Date.now(),
-      },
+  const ahora = Date.now();
+  const payload = {
+    ultimoEnvio: {
+      ...registro,
+      timestamp: ahora,
     },
-    { merge: true }
-  );
+  };
+  if (registro?.envioKey) {
+    payload.ultimoEnvioPorFecha = {
+      [registro.envioKey]: {
+        fecha: registro.fecha || new Date().toISOString(),
+        timestamp: ahora,
+        periodoKey: registro.periodoKey || null,
+        destinatario: registro.destinatario || "iventuramena@gmail.com",
+        origen: registro.origen || "manual",
+      },
+    };
+  }
+  await setDoc(doc(db, "config", "reportesQuincenaEmail"), payload, { merge: true });
+}
+
+export async function getPresupuestoAnualOnce(year) {
+  const snap = await getDoc(doc(db, "presupuestos", String(year)));
+  return snap.exists() ? snap.data() : {};
+}
+
+export async function getChecklistPeriodoOnce(periodoKey) {
+  if (!periodoKey) return {};
+  const snap = await getDoc(doc(db, "checklistPagos", periodoKey));
+  return snap.exists() ? snap.data() : {};
+}
+
+/**
+ * Encola de forma idempotente el correo de presupuesto quincenal en la colección `mail`
+ * de Firestore (utilizada por la extensión Trigger Email) y registra el envío en
+ * `config/reportesQuincenaEmail` para evitar duplicados entre app y Cloud Function.
+ */
+export async function encolarCorreoPresupuestoQuincena({
+  envioKey,
+  to = "iventuramena@gmail.com",
+  subject,
+  html,
+  periodo,
+  fechaCobro,
+  total = 0,
+  pendiente = 0,
+  itemsCount = 0,
+  origen = "app-auto",
+}) {
+  if (!envioKey || !to || !subject || !html) {
+    return { skipped: true, reason: "missing_params" };
+  }
+  const safeDocId = `quincena_${String(envioKey).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  const mailRef = fsDoc(db, "mail", safeDocId);
+  const cfgRef = doc(db, "config", "reportesQuincenaEmail");
+
+  const [mailSnap, cfgSnap] = await Promise.all([getDoc(mailRef), getDoc(cfgRef)]);
+  const cfgData = cfgSnap.exists() ? cfgSnap.data() : {};
+  if (mailSnap.exists() || cfgData?.ultimoEnvioPorFecha?.[envioKey]) {
+    return { skipped: true, reason: "already_sent", docId: safeDocId };
+  }
+
+  await setDoc(mailRef, {
+    to: [to],
+    message: {
+      subject,
+      html,
+    },
+    tipo: "presupuesto-quincena",
+    envioKey,
+    fechaCobro: fechaCobro || null,
+    periodo: periodo || null,
+    origen,
+    createdAt: serverTimestamp(),
+  });
+
+  const periodoKey = periodo ? `${periodo.year}-${periodo.month}-${periodo.quincena}` : null;
+  await registrarEnvioReporteEmail({
+    fecha: new Date().toISOString(),
+    quincena: periodo?.quincena || null,
+    year: periodo?.year || null,
+    month: periodo?.month || null,
+    periodoKey,
+    fechaCobro: fechaCobro || null,
+    envioKey,
+    total,
+    pendiente,
+    itemsCount,
+    messageId: safeDocId,
+    destinatario: to,
+    origen,
+  });
+
+  return { skipped: false, docId: safeDocId };
 }
 
 
