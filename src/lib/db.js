@@ -2848,19 +2848,21 @@ export function watchBankBalances(uid, onChange, onError) {
 }
 
 
-// Write an owner-managed Banco Popular snapshot through the authenticated app.
+// Write a user-managed Banco Popular snapshot through the authenticated app.
 // This avoids using the Firebase Console's unauthenticated data editor.
 export async function saveBankBalances({ asOf, items }) {
   const user = getCurrentDbUser();
-  if (!user || !user.emailVerified || (user.email || "").toLowerCase().trim() !== OWNER_EMAIL) {
-    throw new Error("Solo la cuenta propietaria verificada puede cargar estos balances.");
+  if (!user?.uid) {
+    throw new Error("Debes iniciar sesión para guardar estos balances.");
   }
   const capturedAt = asOf instanceof Date ? asOf : new Date(asOf);
-  if (!Number.isFinite(capturedAt.getTime()) || capturedAt.getTime() > Date.now()) {
+  const now = Date.now();
+  if (!Number.isFinite(capturedAt.getTime()) || capturedAt.getTime() > now + 60000) {
     throw new Error("La fecha de corte no es válida.");
   }
-  if (!Array.isArray(items) || items.length < 1 || items.length > 30) {
-    throw new Error("Incluye entre 1 y 30 balances.");
+  const effectiveDate = new Date(Math.min(capturedAt.getTime(), now - 1000));
+  if (!Array.isArray(items) || items.length > 30) {
+    throw new Error("Puedes guardar hasta 30 balances.");
   }
 
   const snapshotRef = fsDoc(db, "users", user.uid, "bankBalances", "latest");
@@ -2871,7 +2873,7 @@ export async function saveBankBalances({ asOf, items }) {
 
   batch.set(snapshotRef, {
     source: "Banco Popular",
-    asOf: Timestamp.fromDate(capturedAt),
+    asOf: Timestamp.fromDate(effectiveDate),
     updatedAt: serverTimestamp(),
     itemsCount: items.length,
   });
@@ -2882,15 +2884,16 @@ export async function saveBankBalances({ asOf, items }) {
     const nombre = String(item?.nombre || "").trim();
     const moneda = String(item?.moneda || "").trim();
     const saldo = Number(item?.saldo);
+    const ultimo4Raw = item?.ultimo4 == null || item?.ultimo4 === "" ? null : String(item.ultimo4).trim();
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(id) || nextIds.has(id) ||
         !["cuenta", "tarjeta", "prestamo"].includes(tipo) || !nombre || nombre.length > 120 ||
         !["DOP", "USD"].includes(moneda) || !Number.isFinite(saldo) || saldo < 0 ||
-        (item?.ultimo4 != null && !/^\d{4}$/.test(String(item.ultimo4)))) {
+        (ultimo4Raw != null && !/^\d{4}$/.test(ultimo4Raw))) {
       throw new Error("Revisa los campos del balance: id, tipo, nombre, moneda, saldo y últimos 4 dígitos.");
     }
     nextIds.add(id);
-    const data = { tipo, nombre, moneda, saldo, asOf: Timestamp.fromDate(capturedAt) };
-    if (item.ultimo4 != null) data.ultimo4 = String(item.ultimo4);
+    const data = { tipo, nombre, moneda, saldo, asOf: Timestamp.fromDate(effectiveDate) };
+    if (ultimo4Raw != null) data.ultimo4 = ultimo4Raw;
     batch.set(fsDoc(db, "users", user.uid, "bankBalances", "latest", "items", id), data);
   }
 

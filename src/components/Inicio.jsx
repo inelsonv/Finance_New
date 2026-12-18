@@ -4856,11 +4856,199 @@ export default function Inicio({
   };
   const [gastosPorMesYear, setGastosPorMesYear] = useState(new Date().getFullYear());
   const [modalModulosAbierto, setModalModulosAbierto] = useState(false);
+  const canEditBankBalances = Boolean(auth.currentUser?.uid || isOwner);
   const [bankBalances, setBankBalances] = useState(null);
-  const [bankImportOpen, setBankImportOpen] = useState(false);
+  const [bankEditMode, setBankEditMode] = useState(null); // null | "manual" | "json"
+  const [bankDraftDate, setBankDraftDate] = useState(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  });
+  const [bankDraftItems, setBankDraftItems] = useState([]);
+  const [bankFocusItemId, setBankFocusItemId] = useState(null);
   const [bankImportJson, setBankImportJson] = useState("");
   const [bankImportStatus, setBankImportStatus] = useState("");
   const [bankImportSaving, setBankImportSaving] = useState(false);
+
+  const getTodayInputDate = () => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+
+  const formatSnapshotDateInput = (asOfVal) => {
+    const dateObj = asOfVal?.toDate ? asOfVal.toDate() : asOfVal ? new Date(asOfVal) : null;
+    if (dateObj && Number.isFinite(dateObj.getTime())) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const day = String(dateObj.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+    return getTodayInputDate();
+  };
+
+  const createEmptyBankDraftRow = () => ({
+    key: `row_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: "",
+    tipo: "cuenta",
+    nombre: "",
+    moneda: "DOP",
+    saldo: "",
+    ultimo4: "",
+  });
+
+  const openManualBankEditor = (focusId = null) => {
+    setBankImportStatus("");
+    setBankDraftDate(formatSnapshotDateInput(bankBalances?.asOf));
+    const currentItems = Array.isArray(bankBalances?.items) ? bankBalances.items : [];
+    const mapped = currentItems.map((it, idx) => ({
+      key: it.id || `item_${idx}_${Date.now()}`,
+      id: it.id || "",
+      tipo: ["cuenta", "tarjeta", "prestamo"].includes(it.tipo) ? it.tipo : "cuenta",
+      nombre: it.nombre || "",
+      moneda: it.moneda === "USD" ? "USD" : "DOP",
+      saldo: it.saldo != null && Number.isFinite(Number(it.saldo)) ? String(it.saldo) : "0",
+      ultimo4: it.ultimo4 != null ? String(it.ultimo4) : "",
+    }));
+    setBankDraftItems(mapped.length > 0 ? mapped : [createEmptyBankDraftRow()]);
+    setBankFocusItemId(focusId);
+    setBankEditMode("manual");
+  };
+
+  const openJsonBankEditor = () => {
+    setBankImportStatus("");
+    if (!bankImportJson.trim() && Array.isArray(bankBalances?.items) && bankBalances.items.length > 0) {
+      const dateStr = formatSnapshotDateInput(bankBalances?.asOf);
+      const exportPayload = {
+        asOf: `${dateStr}T12:00:00-04:00`,
+        items: bankBalances.items.map((it) => ({
+          id: it.id,
+          tipo: it.tipo,
+          nombre: it.nombre,
+          moneda: it.moneda,
+          saldo: Number(it.saldo) || 0,
+          ...(it.ultimo4 ? { ultimo4: it.ultimo4 } : {}),
+        })),
+      };
+      setBankImportJson(JSON.stringify(exportPayload, null, 2));
+    }
+    setBankFocusItemId(null);
+    setBankEditMode("json");
+  };
+
+  const handleUpdateBankDraftItem = (rowKey, field, value) => {
+    setBankDraftItems((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey) return row;
+        if (field === "ultimo4") {
+          return { ...row, ultimo4: String(value || "").replace(/\D/g, "").slice(0, 4) };
+        }
+        return { ...row, [field]: value };
+      })
+    );
+  };
+
+  const handleAddBankDraftItem = () => {
+    setBankImportStatus("");
+    setBankDraftItems((prev) => {
+      if (prev.length >= 30) return prev;
+      return [...prev, createEmptyBankDraftRow()];
+    });
+  };
+
+  const handleRemoveBankDraftItem = (rowKey) => {
+    setBankImportStatus("");
+    setBankDraftItems((prev) => prev.filter((row) => row.key !== rowKey));
+  };
+
+  const handleSaveManualBankBalances = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    setBankImportStatus("");
+    const todayStr = getTodayInputDate();
+    const dateStr = (bankDraftDate || todayStr).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      setBankImportStatus("Selecciona una fecha de corte válida.");
+      return;
+    }
+    if (dateStr > todayStr) {
+      setBankImportStatus("La fecha de corte no puede ser futura.");
+      return;
+    }
+    if (bankDraftItems.length > 30) {
+      setBankImportStatus("Puedes guardar un máximo de 30 productos.");
+      return;
+    }
+
+    const usedIds = new Set();
+    const cleanItems = [];
+    for (let idx = 0; idx < bankDraftItems.length; idx++) {
+      const row = bankDraftItems[idx];
+      const nombre = String(row.nombre || "").trim();
+      const tipo = String(row.tipo || "cuenta").trim();
+      const moneda = row.moneda === "USD" ? "USD" : "DOP";
+      const saldoRaw = String(row.saldo ?? "").replace(/,/g, "").trim();
+      const saldo = saldoRaw === "" ? NaN : Number(saldoRaw);
+      const ultimo4 = String(row.ultimo4 || "").trim();
+
+      if (!nombre) {
+        setBankImportStatus(`Ingresa el nombre del producto en la fila ${idx + 1}.`);
+        return;
+      }
+      if (!Number.isFinite(saldo) || saldo < 0) {
+        setBankImportStatus(`Ingresa un saldo válido (0 o mayor) para "${nombre}".`);
+        return;
+      }
+      if (ultimo4 && !/^\d{4}$/.test(ultimo4)) {
+        setBankImportStatus(`Los últimos 4 dígitos de "${nombre}" deben tener exactamente 4 números (o dejarlo vacío).`);
+        return;
+      }
+
+      let idCandidate = String(row.id || "")
+        .trim()
+        .replace(/[^A-Za-z0-9_-]/g, "_");
+      if (!idCandidate || usedIds.has(idCandidate)) {
+        const baseSlug = `${tipo}_${ultimo4 || nombre.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "item"}`;
+        let suffix = 1;
+        idCandidate = baseSlug.slice(0, 90);
+        while (usedIds.has(idCandidate)) {
+          idCandidate = `${baseSlug.slice(0, 80)}_${suffix++}`;
+        }
+      }
+      usedIds.add(idCandidate);
+
+      const itemObj = {
+        id: idCandidate,
+        tipo,
+        nombre: nombre.slice(0, 120),
+        moneda,
+        saldo: Math.round(saldo * 100) / 100,
+      };
+      if (ultimo4) itemObj.ultimo4 = ultimo4;
+      cleanItems.push(itemObj);
+    }
+
+    const asOfDate =
+      dateStr === todayStr
+        ? new Date(Date.now() - 2000)
+        : new Date(`${dateStr}T12:00:00`);
+
+    setBankImportSaving(true);
+    try {
+      await saveBankBalances({ asOf: asOfDate, items: cleanItems });
+      setBankImportStatus("Balances actualizados correctamente.");
+      setBankEditMode(null);
+      setBankFocusItemId(null);
+    } catch (error) {
+      setBankImportStatus(error?.message || "No se pudieron guardar los balances.");
+    } finally {
+      setBankImportSaving(false);
+    }
+  };
+
   const handleSaveBankBalances = async () => {
     setBankImportStatus("");
     let payload;
@@ -4874,7 +5062,7 @@ export default function Inicio({
     try {
       await saveBankBalances(payload);
       setBankImportStatus("Balances guardados.");
-      setBankImportOpen(false);
+      setBankEditMode(null);
       setBankImportJson("");
     } catch (error) {
       setBankImportStatus(error?.message || "No se pudieron guardar los balances.");
@@ -5430,27 +5618,368 @@ export default function Inicio({
                 background: "var(--card)",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--ink)", fontWeight: 700 }}>
                   <Landmark size={16} style={{ color: "var(--sage)" }} /> Balances Banco Popular
                 </div>
-                <span style={{ color: "var(--ink-soft)", fontSize: 11.5 }}>
-                  A la fecha: {bankBalances?.asOf?.toDate ? bankBalances.asOf.toDate().toLocaleDateString("es-DO") : "—"}
-                </span>
-                {isOwner && <button type="button" onClick={() => { setBankImportStatus(""); setBankImportOpen((open) => !open); }} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px", background: "var(--paper)", color: "var(--ink)", cursor: "pointer", fontSize: 11.5 }}>{bankImportOpen ? "Cerrar carga" : "Cargar / actualizar"}</button>}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ color: "var(--ink-soft)", fontSize: 11.5 }}>
+                    A la fecha: {bankBalances?.asOf?.toDate ? bankBalances.asOf.toDate().toLocaleDateString("es-DO") : "—"}
+                  </span>
+                  {canEditBankBalances && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (bankEditMode) {
+                          setBankImportStatus("");
+                          setBankEditMode(null);
+                          setBankFocusItemId(null);
+                        } else {
+                          openManualBankEditor(null);
+                        }
+                      }}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        border: "1px solid var(--line)",
+                        borderRadius: 8,
+                        padding: "5px 10px",
+                        background: bankEditMode ? "var(--paper)" : "var(--sage-bg)",
+                        color: bankEditMode ? "var(--ink)" : "var(--sage)",
+                        cursor: "pointer",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {bankEditMode ? (
+                        <>
+                          <X size={12} /> Cerrar
+                        </>
+                      ) : (
+                        <>
+                          <Pencil size={12} /> Editar balances
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
-              {isOwner && bankImportOpen && (
-                <div style={{ marginBottom: 12 }}>
-                  <p style={{ margin: "0 0 8px", color: "var(--ink-soft)", fontSize: 11.5 }}>
-                    Pega JSON con fecha de corte y balances. Solo la cuenta propietaria verificada puede guardarlo.
-                  </p>
+
+              {canEditBankBalances && bankEditMode === "manual" && (
+                <form
+                  onSubmit={handleSaveManualBankBalances}
+                  style={{
+                    marginBottom: 12,
+                    padding: 12,
+                    borderRadius: 11,
+                    border: "1px solid var(--line)",
+                    background: "var(--paper)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--ink-soft)", fontWeight: 600 }}>
+                      <span>Fecha de corte:</span>
+                      <input
+                        type="date"
+                        value={bankDraftDate}
+                        max={getTodayInputDate()}
+                        onChange={(e) => setBankDraftDate(e.target.value)}
+                        style={{
+                          padding: "4px 8px",
+                          borderRadius: 7,
+                          border: "1px solid var(--line)",
+                          background: "var(--card)",
+                          color: "var(--ink)",
+                          fontSize: 11.5,
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={openJsonBankEditor}
+                      style={{
+                        border: "1px solid var(--line)",
+                        borderRadius: 7,
+                        padding: "4px 9px",
+                        background: "transparent",
+                        color: "var(--ink-soft)",
+                        cursor: "pointer",
+                        fontSize: 11,
+                      }}
+                    >
+                      Modo JSON
+                    </button>
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {bankDraftItems.map((row, idx) => (
+                      <div
+                        key={row.key}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                          padding: "9px 10px",
+                          borderRadius: 9,
+                          background: "var(--card)",
+                          border: bankFocusItemId && bankFocusItemId === row.id ? "1px solid var(--sage)" : "1px solid var(--line-soft, var(--line))",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <input
+                            type="text"
+                            value={row.nombre}
+                            maxLength={120}
+                            onChange={(e) => handleUpdateBankDraftItem(row.key, "nombre", e.target.value)}
+                            placeholder={`Producto ${idx + 1} (ej. Cuenta Corriente 4237)`}
+                            aria-label={`Nombre del producto ${idx + 1}`}
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              boxSizing: "border-box",
+                              padding: "6px 8px",
+                              borderRadius: 7,
+                              border: "1px solid var(--line)",
+                              background: "var(--paper)",
+                              color: "var(--ink)",
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveBankDraftItem(row.key)}
+                            title="Eliminar producto"
+                            aria-label={`Eliminar fila ${idx + 1}`}
+                            style={{
+                              width: 28,
+                              height: 28,
+                              flexShrink: 0,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              borderRadius: 7,
+                              border: "1px solid var(--line)",
+                              background: "transparent",
+                              color: "var(--stamp)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "minmax(92px, 1fr) 74px minmax(105px, 1.3fr) 64px",
+                            gap: 6,
+                            alignItems: "center",
+                          }}
+                        >
+                          <select
+                            value={row.tipo}
+                            onChange={(e) => handleUpdateBankDraftItem(row.key, "tipo", e.target.value)}
+                            aria-label={`Tipo del producto ${idx + 1}`}
+                            style={{
+                              width: "100%",
+                              minWidth: 0,
+                              padding: "6px 6px",
+                              borderRadius: 7,
+                              border: "1px solid var(--line)",
+                              background: "var(--paper)",
+                              color: "var(--ink)",
+                              fontSize: 11.5,
+                            }}
+                          >
+                            <option value="cuenta">Cuenta</option>
+                            <option value="tarjeta">Tarjeta</option>
+                            <option value="prestamo">Préstamo</option>
+                          </select>
+                          <select
+                            value={row.moneda}
+                            onChange={(e) => handleUpdateBankDraftItem(row.key, "moneda", e.target.value)}
+                            aria-label={`Moneda del producto ${idx + 1}`}
+                            style={{
+                              width: "100%",
+                              minWidth: 0,
+                              padding: "6px 6px",
+                              borderRadius: 7,
+                              border: "1px solid var(--line)",
+                              background: "var(--paper)",
+                              color: "var(--ink)",
+                              fontSize: 11.5,
+                            }}
+                          >
+                            <option value="DOP">RD$</option>
+                            <option value="USD">US$</option>
+                          </select>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min="0"
+                            value={row.saldo}
+                            autoFocus={Boolean(bankFocusItemId && bankFocusItemId === row.id)}
+                            onChange={(e) => handleUpdateBankDraftItem(row.key, "saldo", e.target.value)}
+                            placeholder="0.00"
+                            aria-label={`Balance del producto ${idx + 1}`}
+                            className="despensa-mono"
+                            style={{
+                              width: "100%",
+                              minWidth: 0,
+                              boxSizing: "border-box",
+                              padding: "6px 8px",
+                              borderRadius: 7,
+                              border: "1px solid var(--line)",
+                              background: "var(--paper)",
+                              color: "var(--ink)",
+                              fontSize: 12,
+                              textAlign: "right",
+                              fontWeight: 600,
+                            }}
+                          />
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={row.ultimo4}
+                            onChange={(e) => handleUpdateBankDraftItem(row.key, "ultimo4", e.target.value)}
+                            placeholder="Últ. 4"
+                            title="Últimos 4 dígitos (opcional)"
+                            aria-label={`Últimos 4 dígitos ${idx + 1}`}
+                            className="despensa-mono"
+                            style={{
+                              width: "100%",
+                              minWidth: 0,
+                              boxSizing: "border-box",
+                              padding: "6px 6px",
+                              borderRadius: 7,
+                              border: "1px solid var(--line)",
+                              background: "var(--paper)",
+                              color: "var(--ink)",
+                              fontSize: 11.5,
+                              textAlign: "center",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                    {bankDraftItems.length === 0 && (
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", padding: "4px 2px" }}>
+                        No hay productos en la lista. Agrega uno o guarda para dejar los balances en blanco.
+                      </div>
+                    )}
+                  </div>
+
+                  {bankImportStatus && (
+                    <div role="alert" style={{ color: "var(--stamp)", fontSize: 11.5 }}>
+                      {bankImportStatus}
+                    </div>
+                  )}
+
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", paddingTop: 2 }}>
+                    <button
+                      type="button"
+                      disabled={bankDraftItems.length >= 30}
+                      onClick={handleAddBankDraftItem}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        border: "1px solid var(--line)",
+                        borderRadius: 8,
+                        padding: "6px 10px",
+                        background: "var(--card)",
+                        color: "var(--ink)",
+                        cursor: bankDraftItems.length >= 30 ? "not-allowed" : "pointer",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        opacity: bankDraftItems.length >= 30 ? 0.5 : 1,
+                      }}
+                    >
+                      <Plus size={13} /> Agregar producto
+                    </button>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBankImportStatus("");
+                          setBankEditMode(null);
+                          setBankFocusItemId(null);
+                        }}
+                        style={{
+                          border: "1px solid var(--line)",
+                          borderRadius: 8,
+                          padding: "6px 11px",
+                          background: "transparent",
+                          color: "var(--ink-soft)",
+                          cursor: "pointer",
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={bankImportSaving}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          border: 0,
+                          borderRadius: 8,
+                          padding: "6px 13px",
+                          background: "var(--sage)",
+                          color: "#fff",
+                          cursor: bankImportSaving ? "wait" : "pointer",
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          opacity: bankImportSaving ? 0.65 : 1,
+                        }}
+                      >
+                        <Check size={13} /> {bankImportSaving ? "Guardando…" : "Guardar cambios"}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {canEditBankBalances && bankEditMode === "json" && (
+                <div style={{ marginBottom: 12, padding: 12, borderRadius: 11, border: "1px solid var(--line)", background: "var(--paper)" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+                    <p style={{ margin: 0, color: "var(--ink-soft)", fontSize: 11.5 }}>
+                      Pega JSON con fecha de corte y balances para importar rápido.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openManualBankEditor(null)}
+                      style={{
+                        border: "1px solid var(--line)",
+                        borderRadius: 7,
+                        padding: "4px 9px",
+                        background: "var(--card)",
+                        color: "var(--ink)",
+                        cursor: "pointer",
+                        fontSize: 11,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Volver a edición manual
+                    </button>
+                  </div>
                   <textarea
                     aria-label="Balances Banco Popular en JSON"
                     value={bankImportJson}
                     onChange={(event) => setBankImportJson(event.target.value)}
                     placeholder={'{\n  "asOf": "2026-12-17T12:00:00-04:00",\n  "items": [{ "id": "cuenta_4237", "tipo": "cuenta", "nombre": "Cuenta terminada en 4237", "moneda": "DOP", "saldo": 0, "ultimo4": "4237" }]\n}'}
-                    rows={8}
-                    style={{ display: "block", boxSizing: "border-box", width: "100%", resize: "vertical", padding: 10, borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontFamily: "monospace", fontSize: 11 }}
+                    rows={7}
+                    style={{ display: "block", boxSizing: "border-box", width: "100%", resize: "vertical", padding: 10, borderRadius: 8, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", fontFamily: "monospace", fontSize: 11 }}
                   />
                   {bankImportStatus && <div role="alert" style={{ marginTop: 7, color: "var(--stamp)", fontSize: 11.5 }}>{bankImportStatus}</div>}
                   <button type="button" disabled={bankImportSaving || !bankImportJson.trim()} onClick={handleSaveBankBalances} style={{ marginTop: 8, border: 0, borderRadius: 8, padding: "7px 12px", background: "var(--ink)", color: "var(--paper)", cursor: bankImportSaving ? "wait" : "pointer", fontSize: 11.5, opacity: bankImportSaving || !bankImportJson.trim() ? 0.6 : 1 }}>
@@ -5458,23 +5987,76 @@ export default function Inicio({
                   </button>
                 </div>
               )}
-              {!bankImportOpen && isOwner && bankImportStatus && <div role="status" style={{ marginBottom: 8, color: "var(--ink-soft)", fontSize: 11.5 }}>{bankImportStatus}</div>}
+
+              {!bankEditMode && canEditBankBalances && bankImportStatus && (
+                <div role="status" style={{ marginBottom: 8, color: "var(--sage)", fontSize: 11.5, fontWeight: 600 }}>
+                  {bankImportStatus}
+                </div>
+              )}
+
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
                 {(bankBalances?.items || []).map((item) => (
                   <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 9, background: "var(--paper)" }}>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, color: "var(--ink)", fontWeight: 600 }}>{item.nombre}</div>
-                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", textTransform: "capitalize" }}>{item.tipo}</div>
+                      <div style={{ fontSize: 12, color: "var(--ink)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.nombre}</div>
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", textTransform: "capitalize" }}>
+                        {item.tipo}{item.ultimo4 ? ` · ••••${item.ultimo4}` : ""}
+                      </div>
                     </div>
-                    <strong style={{ whiteSpace: "nowrap", fontSize: 12.5, color: "var(--ink)" }}>
-                      {item.moneda === "USD" ? "US$" : "RD$"} {Number(item.saldo).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      <strong className="despensa-mono" style={{ whiteSpace: "nowrap", fontSize: 12.5, color: "var(--ink)" }}>
+                        {item.moneda === "USD" ? "US$" : "RD$"} {Number(item.saldo).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </strong>
+                      {canEditBankBalances && !bankEditMode && (
+                        <button
+                          type="button"
+                          onClick={() => openManualBankEditor(item.id)}
+                          title={`Editar ${item.nombre}`}
+                          aria-label={`Editar ${item.nombre}`}
+                          style={{
+                            width: 24,
+                            height: 24,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            borderRadius: 6,
+                            border: "1px solid var(--line)",
+                            background: "var(--card)",
+                            color: "var(--ink-soft)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Pencil size={11} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
-              {!(bankBalances?.items?.length > 0) && (
-                <div style={{ padding: "9px 11px", borderRadius: 9, background: "var(--paper)", color: "var(--ink-soft)", fontSize: 11.5 }}>
-                  No hay balances guardados para esta cuenta.
+              {!(bankBalances?.items?.length > 0) && !bankEditMode && (
+                <div style={{ padding: "10px 12px", borderRadius: 9, background: "var(--paper)", color: "var(--ink-soft)", fontSize: 11.5, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                  <span>No hay balances guardados para esta cuenta.</span>
+                  {canEditBankBalances && (
+                    <button
+                      type="button"
+                      onClick={() => openManualBankEditor(null)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        border: "1px solid var(--line)",
+                        borderRadius: 7,
+                        padding: "5px 10px",
+                        background: "var(--card)",
+                        color: "var(--ink)",
+                        cursor: "pointer",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <Plus size={12} /> Agregar balance manual
+                    </button>
+                  )}
                 </div>
               )}
             </section>
