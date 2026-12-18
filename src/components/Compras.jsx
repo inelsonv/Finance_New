@@ -3,6 +3,7 @@ import { Package, ClipboardList, Sparkles, ArrowRight, ShoppingCart, UtensilsCro
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import { updateOrdenCompra } from "../lib/db";
 import ProductoImagen from "./ProductoImagen.jsx";
+import { AppTooltip } from "./AppTooltip.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -59,10 +60,30 @@ export default function Compras({ products, ordenesCompra, historialCompras, onN
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
-        <SummaryCard label="Productos en catálogo" value={(products || []).length} />
-        <SummaryCard label="Órdenes habilitadas" value={ordenesVigentes.length} color="var(--amber)" />
-        <SummaryCard label="Monto en órdenes vigentes" value={formatMoney(totalVigente)} mono color="var(--stamp)" />
-        <SummaryCard label="Sugerencias de recompra" value={sugerencias.length} color="var(--sage)" />
+        <SummaryCard
+          label="Productos en catálogo"
+          value={(products || []).length}
+          tooltip="Artículos e insumos registrados en tu catálogo personal con su precio de referencia."
+        />
+        <SummaryCard
+          label="Órdenes habilitadas"
+          value={ordenesVigentes.length}
+          color="var(--amber)"
+          tooltip="Órdenes de compra activas (borrador, enviadas o presenciales) que aún no han sido completadas ni canceladas."
+        />
+        <SummaryCard
+          label="Monto en órdenes vigentes"
+          value={formatMoney(totalVigente)}
+          mono
+          color="var(--stamp)"
+          tooltip="Importe total proyectado sumando todos los artículos de tus órdenes de compra activas."
+        />
+        <SummaryCard
+          label="Sugerencias de recompra"
+          value={sugerencias.length}
+          color="var(--sage)"
+          tooltip="Productos que sueles comprar con frecuencia y están próximos a requerir reposición según tu historial."
+        />
       </div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
@@ -457,13 +478,21 @@ export default function Compras({ products, ordenesCompra, historialCompras, onN
   );
 }
 
-function SummaryCard({ label, value, mono, color }) {
-  return (
-    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-      <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>{label}</div>
+function SummaryCard({ label, value, mono, color, tooltip }) {
+  const card = (
+    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: tooltip ? "help" : "default" }}>
+      <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>
+        <span className={tooltip ? "despensa-concept-hint" : undefined}>{label}</span>
+      </div>
       <div className={mono ? "despensa-mono" : "despensa-tab-font"} style={{ fontSize: 16, fontWeight: 600, color: color || "var(--ink)" }}>
         {value}
       </div>
     </div>
+  );
+  if (!tooltip) return card;
+  return (
+    <AppTooltip as="div" fullWidth title={label} content={tooltip} placement="top">
+      {card}
+    </AppTooltip>
   );
 }

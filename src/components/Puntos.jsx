@@ -7,6 +7,7 @@ import Pagination from "./Pagination.jsx";
 import { calcularRacha, historialRachaVisual } from "../lib/racha";
 import { GASTO_CATS_VARIABLE } from "../lib/categorias";
 import { esCategoriaNoEsencial } from "../lib/noEsenciales";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 import {
   estanSonidosHabilitados,
   setSonidosHabilitados,
@@ -201,36 +202,43 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
           <span className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 700 }}>
             Racha: {racha} quincena{racha !== 1 ? "s" : ""} seguida{racha !== 1 ? "s" : ""}
           </span>
+          <InfoTooltip
+            variant="inline"
+            title="Racha de cumplimiento"
+            content="Número de quincenas seguidas completando el 100% de tus compromisos del Checklist. Mantener la racha desbloquea insignias, multiplicadores y protectores."
+          />
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           {historialRacha.map((h) => {
             const [, mesN, q] = h.key.split("-");
+            const estadoDesc = h.esActual ? "Quincena actualmente en curso" : h.cumplida ? "Quincena cumplida al 100%" : "Quincena incompleta";
             return (
-              <div key={h.key} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                <div
-                  title={h.esActual ? "Quincena en curso" : h.cumplida ? "Cumplida" : "No cumplida"}
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: "50%",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    background: h.esActual ? "var(--card)" : h.cumplida ? "var(--sage)" : "var(--line-soft)",
-                    border: h.esActual ? "2px dashed var(--amber)" : "none",
-                    color: h.cumplida ? "#fff" : "var(--ink-soft)",
-                  }}
-                >
-                  {h.esActual ? (
-                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--amber)" }} />
-                  ) : h.cumplida ? (
-                    <Check size={15} />
-                  ) : (
-                    <span style={{ fontSize: 10 }}>✕</span>
-                  )}
+              <AppTooltip key={h.key} title={`${q}/${mesN}`} content={estadoDesc} placement="top">
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                  <div
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: "50%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      background: h.esActual ? "var(--card)" : h.cumplida ? "var(--sage)" : "var(--line-soft)",
+                      border: h.esActual ? "2px dashed var(--amber)" : "none",
+                      color: h.cumplida ? "#fff" : "var(--ink-soft)",
+                    }}
+                  >
+                    {h.esActual ? (
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--amber)" }} />
+                    ) : h.cumplida ? (
+                      <Check size={15} />
+                    ) : (
+                      <span style={{ fontSize: 10 }}>✕</span>
+                    )}
+                  </div>
+                  <span style={{ fontSize: 9, color: "var(--ink-soft)" }}>{q}/{mesN}</span>
                 </div>
-                <span style={{ fontSize: 9, color: "var(--ink-soft)" }}>{q}/{mesN}</span>
-              </div>
+              </AppTooltip>
             );
           })}
         </div>
@@ -244,18 +252,27 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <Trophy size={17} style={{ color: "var(--sage)" }} />
             <span className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 700 }}>Recompensas ganadas</span>
+            <InfoTooltip
+              variant="inline"
+              title="Beneficios desbloqueados"
+              content="Bonificaciones obtenidas por tu disciplina financiera: los multiplicadores aumentan los puntos ganados y los protectores evitan perder tu racha ante un fallo."
+            />
           </div>
 
           {(recompensas?.multiplicador?.activo && recompensas.multiplicador.expiraEn > Date.now()) && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--paper)", borderRadius: 8, marginBottom: 8, fontSize: 12.5 }}>
-              ⚡ Multiplicador x{recompensas.multiplicador.factor} activo — termina{" "}
-              {new Date(recompensas.multiplicador.expiraEn).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-            </div>
+            <AppTooltip as="div" fullWidth title="Multiplicador de puntos" content={`Multiplica por ${recompensas.multiplicador.factor} todos los puntos que generes mientras esté activo.`} placement="top">
+              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--paper)", borderRadius: 8, marginBottom: 8, fontSize: 12.5, cursor: "help" }}>
+                ⚡ Multiplicador x{recompensas.multiplicador.factor} activo — termina{" "}
+                {new Date(recompensas.multiplicador.expiraEn).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+              </div>
+            </AppTooltip>
           )}
           {recompensas?.protectoresRacha > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--paper)", borderRadius: 8, marginBottom: 8, fontSize: 12.5 }}>
-              🛡️ {recompensas.protectoresRacha} protector{recompensas.protectoresRacha !== 1 ? "es" : ""} de racha disponible{recompensas.protectoresRacha !== 1 ? "s" : ""}
-            </div>
+            <AppTooltip as="div" fullWidth title="Protector de racha" content="Se consume automáticamente para preservar tu racha consecutiva si alguna quincena no logra completarse a tiempo." placement="top">
+              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--paper)", borderRadius: 8, marginBottom: 8, fontSize: 12.5, cursor: "help" }}>
+                🛡️ {recompensas.protectoresRacha} protector{recompensas.protectoresRacha !== 1 ? "es" : ""} de racha disponible{recompensas.protectoresRacha !== 1 ? "s" : ""}
+              </div>
+            </AppTooltip>
           )}
           {(recompensas?.insignias || []).length > 0 && (
             <div>
@@ -299,7 +316,16 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
         <Trophy size={30} style={{ color: "var(--amber)" }} />
         <div style={{ flex: 1 }}>
           <div className="despensa-mono" style={{ fontSize: 26, fontWeight: 700, color: "var(--amber)" }}>{formatMoney(puntos)}</div>
-          <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>disponibles para canjear (1 punto = $1 peso)</div>
+          <div style={{ fontSize: 12, color: "var(--ink-soft)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            disponibles para canjear (1 punto = $1 peso)
+            <InfoTooltip
+              variant="inline"
+              size={15}
+              title="Uso de tus puntos"
+              content="Cada punto equivale a $1 peso. Úsalos para habilitar presupuesto y registrar gastos en categorías no esenciales o deseos (ropa, entretenimiento, gustos)."
+              formula="Equivalencia: 1 punto = RD$ 1.00"
+            />
+          </div>
         </div>
       </div>
 

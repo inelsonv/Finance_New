@@ -23,6 +23,7 @@ import {
   Layers,
   RotateCcw,
 } from "lucide-react";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 import {
   activarEstrategiaDeudas,
   desactivarEstrategiaDeudas,
@@ -969,18 +970,24 @@ export default function EstrategiaDeudas({
       ) : (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
-            <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-              <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Deuda total</div>
-              <div className="despensa-mono" style={{ fontSize: 18, fontWeight: 700, color: "var(--stamp)" }}>{formatMoney(totales.saldoTotal)}</div>
-            </div>
-            <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-              <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Cuotas mínimas mensuales</div>
-              <div className="despensa-mono" style={{ fontSize: 18, fontWeight: 700 }}>{formatMoney(totales.cuotaTotal)}</div>
-            </div>
-            <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-              <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Deudas activas</div>
-              <div className="despensa-mono" style={{ fontSize: 18, fontWeight: 700 }}>{deudas.length}</div>
-            </div>
+            <AppTooltip as="div" fullWidth title="Deuda total" content="Suma del saldo pendiente actual de tus préstamos activos y tarjetas de crédito activas." placement="top">
+              <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: "help" }}>
+                <div className="despensa-concept-hint" style={{ fontSize: 11, color: "var(--ink-soft)", display: "inline-block" }}>Deuda total</div>
+                <div className="despensa-mono" style={{ fontSize: 18, fontWeight: 700, color: "var(--stamp)" }}>{formatMoney(totales.saldoTotal)}</div>
+              </div>
+            </AppTooltip>
+            <AppTooltip as="div" fullWidth title="Cuotas mínimas mensuales" content="Suma de las cuotas base de préstamos y los pagos mínimos mensuales exigidos por tus tarjetas." placement="top">
+              <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: "help" }}>
+                <div className="despensa-concept-hint" style={{ fontSize: 11, color: "var(--ink-soft)", display: "inline-block" }}>Cuotas mínimas mensuales</div>
+                <div className="despensa-mono" style={{ fontSize: 18, fontWeight: 700 }}>{formatMoney(totales.cuotaTotal)}</div>
+              </div>
+            </AppTooltip>
+            <AppTooltip as="div" fullWidth title="Deudas activas" content="Cantidad total de compromisos financieros con saldo pendiente incluidos en el plan de pago." placement="top">
+              <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: "help" }}>
+                <div className="despensa-concept-hint" style={{ fontSize: 11, color: "var(--ink-soft)", display: "inline-block" }}>Deudas activas</div>
+                <div className="despensa-mono" style={{ fontSize: 18, fontWeight: 700 }}>{deudas.length}</div>
+              </div>
+            </AppTooltip>
             {/* Botón rápido para pagar deuda directamente */}
             <div
               style={{
@@ -1018,80 +1025,96 @@ export default function EstrategiaDeudas({
           </div>
 
           <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
-            <button
-              onClick={() => {
-                metodoTocadoRef.current = true;
-                setMetodo("bola");
-              }}
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                padding: "9px 8px",
-                fontSize: 13,
-                fontWeight: 500,
-                borderRadius: 8,
-                border: metodo === "bola" ? "1.5px solid var(--sage)" : "1px solid var(--line)",
-                background: metodo === "bola" ? "var(--sage-bg)" : "var(--card)",
-                color: metodo === "bola" ? "var(--sage)" : "var(--ink-soft)",
-                cursor: "pointer",
-              }}
+            <AppTooltip
+              as="div"
+              fullWidth
+              title="Método Bola de nieve"
+              content="Prioriza liquidar primero la deuda con menor saldo pendiente mientras pagas el mínimo en las demás. Te da victorias rápidas y libera flujo de efectivo pronto."
+              placement="top"
             >
-              <Snowflake size={14} /> Bola de nieve
-              {estrategiaActivaMetodo === "bola" && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 700,
-                    padding: "1px 6px",
-                    borderRadius: 10,
-                    background: "var(--sage)",
-                    color: "#fff",
-                  }}
-                >
-                  Activa
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => {
-                metodoTocadoRef.current = true;
-                setMetodo("avalancha");
-              }}
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                padding: "9px 8px",
-                fontSize: 13,
-                fontWeight: 500,
-                borderRadius: 8,
-                border: metodo === "avalancha" ? "1.5px solid var(--sage)" : "1px solid var(--line)",
-                background: metodo === "avalancha" ? "var(--sage-bg)" : "var(--card)",
-                color: metodo === "avalancha" ? "var(--sage)" : "var(--ink-soft)",
-                cursor: "pointer",
-              }}
+              <button
+                onClick={() => {
+                  metodoTocadoRef.current = true;
+                  setMetodo("bola");
+                }}
+                style={{
+                  width: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  padding: "9px 8px",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  borderRadius: 8,
+                  border: metodo === "bola" ? "1.5px solid var(--sage)" : "1px solid var(--line)",
+                  background: metodo === "bola" ? "var(--sage-bg)" : "var(--card)",
+                  color: metodo === "bola" ? "var(--sage)" : "var(--ink-soft)",
+                  cursor: "pointer",
+                }}
+              >
+                <Snowflake size={14} /> Bola de nieve
+                {estrategiaActivaMetodo === "bola" && (
+                  <span
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: "1px 6px",
+                      borderRadius: 10,
+                      background: "var(--sage)",
+                      color: "#fff",
+                    }}
+                  >
+                    Activa
+                  </span>
+                )}
+              </button>
+            </AppTooltip>
+            <AppTooltip
+              as="div"
+              fullWidth
+              title="Método Avalancha"
+              content="Ataca primero la deuda con mayor tasa de interés (usualmente tarjetas) para reducir al máximo el costo total en intereses a lo largo del tiempo."
+              placement="top"
             >
-              <Mountain size={14} /> Avalancha
-              {estrategiaActivaMetodo === "avalancha" && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    fontWeight: 700,
-                    padding: "1px 6px",
-                    borderRadius: 10,
-                    background: "var(--sage)",
-                    color: "#fff",
-                  }}
-                >
-                  Activa
-                </span>
-              )}
-            </button>
+              <button
+                onClick={() => {
+                  metodoTocadoRef.current = true;
+                  setMetodo("avalancha");
+                }}
+                style={{
+                  width: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  padding: "9px 8px",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  borderRadius: 8,
+                  border: metodo === "avalancha" ? "1.5px solid var(--sage)" : "1px solid var(--line)",
+                  background: metodo === "avalancha" ? "var(--sage-bg)" : "var(--card)",
+                  color: metodo === "avalancha" ? "var(--sage)" : "var(--ink-soft)",
+                  cursor: "pointer",
+                }}
+              >
+                <Mountain size={14} /> Avalancha
+                {estrategiaActivaMetodo === "avalancha" && (
+                  <span
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: "1px 6px",
+                      borderRadius: 10,
+                      background: "var(--sage)",
+                      color: "#fff",
+                    }}
+                  >
+                    Activa
+                  </span>
+                )}
+              </button>
+            </AppTooltip>
           </div>
 
           <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 14, lineHeight: 1.5, display: "flex", gap: 6 }}>
@@ -1255,20 +1278,31 @@ export default function EstrategiaDeudas({
                 }}
               >
                 <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 11.5, marginBottom: distribucionPreview.modificaciones.length > 0 ? 8 : 0 }}>
-                  <div>
-                    <span style={{ color: "var(--ink-soft)" }}>Ingreso quincena: </span>
-                    <strong className="despensa-mono">{formatMoney(distribucionPreview.ingresoEsperado)}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: "var(--ink-soft)" }}>Compromisos base: </span>
-                    <strong className="despensa-mono">{formatMoney(distribucionPreview.gastosNoDeuda + distribucionPreview.sumaBasesDeudas)}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: "var(--ink-soft)" }}>Excedente para deudas: </span>
-                    <strong className="despensa-mono" style={{ color: distribucionPreview.excedenteDisponible > 0 ? "var(--sage)" : "var(--ink)" }}>
-                      {formatMoney(distribucionPreview.excedenteDisponible)}
-                    </strong>
-                  </div>
+                  <AppTooltip title="Ingreso de la quincena" content="Ingreso neto esperado para la quincena seleccionada (sueldo regular más extraordinarios si aplica)." placement="top">
+                    <div style={{ cursor: "help" }}>
+                      <span className="despensa-concept-hint" style={{ color: "var(--ink-soft)" }}>Ingreso quincena: </span>
+                      <strong className="despensa-mono">{formatMoney(distribucionPreview.ingresoEsperado)}</strong>
+                    </div>
+                  </AppTooltip>
+                  <AppTooltip title="Compromisos base" content="Suma de gastos esenciales/presupuestados fuera de deuda más las cuotas mínimas de tus deudas en esa quincena." placement="top">
+                    <div style={{ cursor: "help" }}>
+                      <span className="despensa-concept-hint" style={{ color: "var(--ink-soft)" }}>Compromisos base: </span>
+                      <strong className="despensa-mono">{formatMoney(distribucionPreview.gastosNoDeuda + distribucionPreview.sumaBasesDeudas)}</strong>
+                    </div>
+                  </AppTooltip>
+                  <AppTooltip
+                    title="Excedente para deudas"
+                    content="Dinero sobrante tras cubrir los compromisos base que la estrategia asigna como abono acelerado a tu deuda prioritaria."
+                    formula="Excedente = Ingreso quincena − Compromisos base"
+                    placement="top"
+                  >
+                    <div style={{ cursor: "help" }}>
+                      <span className="despensa-concept-hint" style={{ color: "var(--ink-soft)" }}>Excedente para deudas: </span>
+                      <strong className="despensa-mono" style={{ color: distribucionPreview.excedenteDisponible > 0 ? "var(--sage)" : "var(--ink)" }}>
+                        {formatMoney(distribucionPreview.excedenteDisponible)}
+                      </strong>
+                    </div>
+                  </AppTooltip>
                 </div>
 
                 {distribucionPreview.modificaciones.length > 0 ? (
@@ -2005,22 +2039,24 @@ export default function EstrategiaDeudas({
                         </span>
                       )}
                       {d.esUSD && (
-                        <span
-                          className="despensa-tab-font"
-                          style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--blue-bg)", color: "var(--blue)" }}
-                          title="Esta deuda está denominada en dólares, no en pesos"
-                        >
-                          Consumo en USD
-                        </span>
+                        <AppTooltip title="Deuda en dólares (US$)" content="Esta deuda está denominada en dólares estadounidenses; para cálculos globales se convierte usando la tasa de cambio vigente." placement="top">
+                          <span
+                            className="despensa-tab-font"
+                            style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--blue-bg)", color: "var(--blue)", cursor: "help" }}
+                          >
+                            Consumo en USD
+                          </span>
+                        </AppTooltip>
                       )}
                       {esMayorInteres && (
-                        <span
-                          className="despensa-tab-font"
-                          style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--stamp-bg)", color: "var(--stamp)" }}
-                          title="La tasa de interés más alta entre todas tus deudas — es la que más te cuesta con el tiempo"
-                        >
-                          ⚠ Mayor interés
-                        </span>
+                        <AppTooltip title="Mayor tasa de interés" content="Tiene la tasa de interés más alta entre todas tus deudas activas; es la que más te cuesta mantener en el tiempo." placement="top">
+                          <span
+                            className="despensa-tab-font"
+                            style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--stamp-bg)", color: "var(--stamp)", cursor: "help" }}
+                          >
+                            ⚠ Mayor interés
+                          </span>
+                        </AppTooltip>
                       )}
                     </div>
                     <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2 }}>

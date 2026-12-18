@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { Vault, PiggyBank, LineChart, Briefcase, ArrowRight, Landmark } from "lucide-react";
 import { calcularSaldosCuentas } from "../lib/cuentasSaldo";
 import AumentoPctInline from "./AumentoPctInline.jsx";
+import { AppTooltip } from "./AppTooltip.jsx";
 
 const FRECUENCIA_FACTOR = { Semanal: 52 / 12, Quincenal: 2, Mensual: 1, Anual: 1 / 12, Único: 0 };
 
@@ -45,10 +46,31 @@ export default function Finanzas({ cuentas, metasAhorro, fuentesIngreso, movimie
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
-        <SummaryCard label="Total en cuentas" value={formatMoney(totalGeneral)} mono color="var(--sage)" />
-        <SummaryCard label="Ingreso mensual" value={formatMoney(ingresoMensual)} mono />
-        <SummaryCard label="Metas de ahorro activas" value={metasActivas.length} color="var(--sage)" />
-        <SummaryCard label="Cuentas registradas" value={(cuentas || []).length} />
+        <SummaryCard
+          label="Total en cuentas"
+          value={formatMoney(totalGeneral)}
+          mono
+          color="var(--sage)"
+          tooltip="Suma del saldo disponible actual de todas tus cuentas registradas (Ahorro, Corriente, Inversión y Corretaje)."
+          tooltipFormula="Saldo = Saldo inicial + Ingresos − Egresos"
+        />
+        <SummaryCard
+          label="Ingreso mensual"
+          value={formatMoney(ingresoMensual)}
+          mono
+          tooltip="Ingreso mensual bruto estimado según tus fuentes de ingreso activas y su frecuencia."
+        />
+        <SummaryCard
+          label="Metas de ahorro activas"
+          value={metasActivas.length}
+          color="var(--sage)"
+          tooltip="Cantidad de objetivos de ahorro que actualmente están en curso."
+        />
+        <SummaryCard
+          label="Cuentas registradas"
+          value={(cuentas || []).length}
+          tooltip="Total de cuentas bancarias, de ahorro, inversión o corretaje dadas de alta."
+        />
       </div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
@@ -62,10 +84,19 @@ export default function Finanzas({ cuentas, metasAhorro, fuentesIngreso, movimie
         {Object.entries(totalesPorTipo)
           .filter(([tipo]) => (cuentas || []).some((c) => c.tipo === tipo))
           .map(([tipo, monto]) => (
-            <div key={tipo} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-              <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{tipo}</div>
-              <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 600 }}>{formatMoney(monto)}</div>
-            </div>
+            <AppTooltip
+              key={tipo}
+              as="div"
+              fullWidth
+              title={`Cuentas de ${tipo}`}
+              content={`Capital total acumulado sumado entre todas tus cuentas de tipo ${tipo}.`}
+              placement="top"
+            >
+              <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: "help" }}>
+                <div className="despensa-concept-hint" style={{ fontSize: 11, color: "var(--ink-soft)", display: "inline-block" }}>{tipo}</div>
+                <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 600 }}>{formatMoney(monto)}</div>
+              </div>
+            </AppTooltip>
           ))}
       </div>
 
@@ -116,14 +147,22 @@ export default function Finanzas({ cuentas, metasAhorro, fuentesIngreso, movimie
   );
 }
 
-function SummaryCard({ label, value, mono, color }) {
-  return (
-    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-      <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>{label}</div>
+function SummaryCard({ label, value, mono, color, tooltip, tooltipFormula }) {
+  const card = (
+    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: tooltip ? "help" : "default" }}>
+      <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>
+        <span className={tooltip ? "despensa-concept-hint" : undefined}>{label}</span>
+      </div>
       <div className={mono ? "despensa-mono" : "despensa-tab-font"} style={{ fontSize: 16, fontWeight: 600, color: color || "var(--ink)" }}>
         {value}
       </div>
     </div>
+  );
+  if (!tooltip) return card;
+  return (
+    <AppTooltip as="div" fullWidth title={label} content={tooltip} formula={tooltipFormula} placement="top">
+      {card}
+    </AppTooltip>
   );
 }
 

@@ -19,6 +19,7 @@ import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo, esMicrocreditoPrestamo, tituloPrestamo, nombreCortoPrestamo } from "../lib/endeudamiento";
 import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
+import { AppTooltip } from "./AppTooltip.jsx";
 
 const PLAZO_UNIDADES = ["meses", "años"];
 const TIPOS_PRESTAMO = ["Vehículo", "Hipotecario / Vivienda", "Personal", "Estudiantil", "Consolidación de deuda", "Negocio", "Otro"];
@@ -2629,25 +2630,55 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginBottom: 18 }}>
-        <SummaryCard label="Préstamos" value={prestamos.filter((p) => !esMicrocreditoPrestamo(p)).length} mono={false} />
-        <SummaryCard label="Activos" value={totals.activos} mono={false} />
+        <SummaryCard
+          label="Préstamos"
+          value={prestamos.filter((p) => !esMicrocreditoPrestamo(p)).length}
+          mono={false}
+          tooltip="Cantidad total de préstamos formales registrados (activos, en mora o pagados)."
+        />
+        <SummaryCard
+          label="Activos"
+          value={totals.activos}
+          mono={false}
+          tooltip="Préstamos con saldo pendiente o cuotas vigentes actualmente."
+        />
         {microcreditosActivos.length > 0 && (
           <SummaryCard
             label="Microcréditos activos"
             value={`${microcreditosActivos.length} (${formatMoney(microcreditosActivos.reduce((s, m) => s + calcularSaldoPendientePrestamo(m, pagadoPorPrestamo[m.id] || 0), 0))})`}
             mono
             color="var(--amber)"
+            tooltip="Adelantos o microcréditos de corto plazo (pago único) con saldo pendiente."
           />
         )}
-        <SummaryCard label="Monto aprobado total" value={formatMoney(totals.aprobado)} mono />
-        <SummaryCard label="Total pagado" value={formatMoney(totalesGenerales.pagado)} mono color="var(--sage)" />
-        <SummaryCard label="Falta por pagar" value={formatMoney(totalesGenerales.pendiente)} mono color={totalesGenerales.pendiente > 0 ? "var(--stamp)" : "var(--sage)"} />
+        <SummaryCard
+          label="Monto aprobado total"
+          value={formatMoney(totals.aprobado)}
+          mono
+          tooltip="Capital original sumado de tus préstamos activos."
+        />
+        <SummaryCard
+          label="Total pagado"
+          value={formatMoney(totalesGenerales.pagado)}
+          mono
+          color="var(--sage)"
+          tooltip="Suma acumulada de todos los abonos y cuotas registrados en tus préstamos."
+        />
+        <SummaryCard
+          label="Falta por pagar"
+          value={formatMoney(totalesGenerales.pendiente)}
+          mono
+          color={totalesGenerales.pendiente > 0 ? "var(--stamp)" : "var(--sage)"}
+          tooltip="Saldo total pendiente por liquidar entre tus préstamos y microcréditos activos."
+          tooltipFormula="Pendiente = Saldo inicial/aprobado − Pagos realizados"
+        />
         {cuotasTotalesResumen.totalPlan > 0 && (
           <SummaryCard
             label="Cuotas pendientes"
             value={`${cuotasTotalesResumen.pendientes} de ${cuotasTotalesResumen.totalPlan}`}
             mono
             color={cuotasTotalesResumen.pendientes > 0 ? "var(--stamp)" : "var(--sage)"}
+            tooltip="Cuotas restantes por cubrir respecto al plan total de cuotas configurado."
           />
         )}
       </div>
@@ -4874,17 +4905,24 @@ function EstadoBadge({ estado, onChange }) {
   );
 }
 
-function SummaryCard({ label, value, mono, color }) {
-  return (
-    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 10px", minWidth: 0 }}>
-      <div style={{ fontSize: 10, color: "var(--ink-soft)", marginBottom: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
+function SummaryCard({ label, value, mono, color, tooltip, tooltipFormula }) {
+  const card = (
+    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 10px", minWidth: 0, cursor: tooltip ? "help" : "default" }}>
+      <div style={{ fontSize: 10, color: "var(--ink-soft)", marginBottom: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        <span className={tooltip ? "despensa-concept-hint" : undefined}>{label}</span>
+      </div>
       <div
         className={mono ? "despensa-mono" : "despensa-tab-font"}
         style={{ fontSize: "clamp(11px, 2.2vw, 15px)", fontWeight: 600, color: color || "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-        title={typeof value === "string" ? value : undefined}
       >
         {value}
       </div>
     </div>
+  );
+  if (!tooltip) return card;
+  return (
+    <AppTooltip as="div" fullWidth title={label} content={tooltip} formula={tooltipFormula} placement="top">
+      {card}
+    </AppTooltip>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { LineChart, Landmark, TrendingUp } from "lucide-react";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 const TIPOS_INVERSION = ["Inversión", "Corretaje"];
 
@@ -53,7 +54,16 @@ export default function Inversion({ cuentas, movimientos }) {
   return (
     <div>
       <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", marginBottom: 16, display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 6, alignItems: "baseline", width: "100%", boxSizing: "border-box" }}>
-        <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Total invertido (saldo inicial + aportes):</span>
+        <span style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+          Total invertido (saldo inicial + aportes):
+          <InfoTooltip
+            variant="inline"
+            size={15}
+            title="Capital total invertido"
+            content="Suma el saldo inicial de tus cuentas de Inversión y Corretaje más todos los aportes registrados en Movimientos hacia esas cuentas."
+            formula="Total invertido = Saldo inicial + Aportes"
+          />
+        </span>
         <span className="despensa-mono" style={{ fontSize: 15, fontWeight: 600, color: "var(--sage)" }}>{formatMoney(totalGeneral)}</span>
       </div>
 
@@ -89,18 +99,24 @@ export default function Inversion({ cuentas, movimientos }) {
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(90px, 1fr))", gap: 10, borderTop: "1px solid var(--line-soft)", paddingTop: 8 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Saldo inicial</div>
-                  <div className="despensa-mono" style={{ fontSize: 13, marginTop: 2 }}>{c.saldoInicial != null ? formatMoney(c.saldoInicial) : "—"}</div>
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Aportes registrados</div>
-                  <div className="despensa-mono" style={{ fontSize: 13, marginTop: 2 }}>{formatMoney(totalAportes)}</div>
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}># Movimientos</div>
-                  <div className="despensa-mono" style={{ fontSize: 13, marginTop: 2 }}>{aportes?.movimientos.length || 0}</div>
-                </div>
+                <AppTooltip as="div" fullWidth title="Saldo inicial" content="Capital con el que ya contaba esta cuenta al momento de registrarla en la app." placement="top">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="despensa-concept-hint" style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", display: "inline-block" }}>Saldo inicial</div>
+                    <div className="despensa-mono" style={{ fontSize: 13, marginTop: 2 }}>{c.saldoInicial != null ? formatMoney(c.saldoInicial) : "—"}</div>
+                  </div>
+                </AppTooltip>
+                <AppTooltip as="div" fullWidth title="Aportes registrados" content="Suma de depósitos o compras vinculadas a esta cuenta desde Movimientos." placement="top">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="despensa-concept-hint" style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", display: "inline-block" }}>Aportes registrados</div>
+                    <div className="despensa-mono" style={{ fontSize: 13, marginTop: 2 }}>{formatMoney(totalAportes)}</div>
+                  </div>
+                </AppTooltip>
+                <AppTooltip as="div" fullWidth title="Cantidad de aportes" content="Número total de transacciones de inversión o corretaje registradas en esta cuenta." placement="top">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="despensa-concept-hint" style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", display: "inline-block" }}># Movimientos</div>
+                    <div className="despensa-mono" style={{ fontSize: 13, marginTop: 2 }}>{aportes?.movimientos.length || 0}</div>
+                  </div>
+                </AppTooltip>
               </div>
 
               {aportes && aportes.movimientos.length > 0 && (

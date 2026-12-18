@@ -23,6 +23,7 @@ import { esCategoriaNoEsencial } from "../lib/noEsenciales";
 import { formatearOrdenPrioridad } from "../lib/flujoPrioridad";
 import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, clasificarFecha } from "../lib/quincenaConfig";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 import { abreviarNombreCategoria } from "../lib/categoriaAbreviatura";
 import { METODOLOGIAS } from "../lib/metodologiaPresupuesto";
 import MetodologiaPresupuestoModal from "./MetodologiaPresupuestoModal.jsx";
@@ -2953,42 +2954,55 @@ export default function PresupuestoAnual({
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "stretch" }}>
           {/* Presupuesto Total Gastos */}
           <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", display: "inline-flex", flexDirection: "column", gap: 2 }}>
-            <span style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Presupuesto total {year}:</span>
+            <span style={{ fontSize: 10.5, color: "var(--ink-soft)", display: "inline-flex", alignItems: "center", gap: 5 }}>
+              Presupuesto total {year}:
+              <InfoTooltip
+                variant="inline"
+                size={15}
+                title={`Presupuesto total ${year}`}
+                content="Suma anual de todas las categorías de gasto, préstamos activos, contratos, metas de ahorro, eventos y vacaciones presupuestados en las 24 quincenas."
+              />
+            </span>
             <span className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>${totalAnual.toLocaleString("es")}</span>
           </div>
 
           {/* Presupuesto Total Ingresos Anual */}
-          <div
-            onClick={() => setModalDesgloseIngresosAbierto(true)}
-            style={{
-              background: "linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 185, 129, 0.04) 100%)",
-              border: "1px solid rgba(16, 185, 129, 0.45)",
-              borderRadius: 10,
-              padding: "8px 12px",
-              display: "inline-flex",
-              flexDirection: "column",
-              gap: 2,
-              cursor: "pointer",
-              boxShadow: "0 1px 4px rgba(16, 185, 129, 0.15)",
-              transition: "transform 0.15s ease",
-            }}
-            title="Toca para ver el desglose anual: sueldos netos con deducciones de ley, regalía pascual, bonificación y bono vacacional"
+          <AppTooltip
+            title={`Ingresos presupuestados ${year}`}
+            content="Incluye tus sueldos netos regulares (descontando deducciones de ley) más ingresos extraordinarios como regalía pascual, bonificación y bono vacacional. Haz clic para ver el desglose completo."
+            placement="bottom"
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-              <span style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 700 }}>Presupuesto ingresos {year}:</span>
-              <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "var(--sage)", color: "#fff", fontWeight: 700 }}>
-                Ver desglose ➔
-              </span>
+            <div
+              onClick={() => setModalDesgloseIngresosAbierto(true)}
+              style={{
+                background: "linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 185, 129, 0.04) 100%)",
+                border: "1px solid rgba(16, 185, 129, 0.45)",
+                borderRadius: 10,
+                padding: "8px 12px",
+                display: "inline-flex",
+                flexDirection: "column",
+                gap: 2,
+                cursor: "pointer",
+                boxShadow: "0 1px 4px rgba(16, 185, 129, 0.15)",
+                transition: "transform 0.15s ease",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <span style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 700 }}>Presupuesto ingresos {year}:</span>
+                <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "var(--sage)", color: "#fff", fontWeight: 700 }}>
+                  Ver desglose ➔
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                <span className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--sage)" }}>
+                  ${presupuestoIngresosAnual.totalIngresoAnual.toLocaleString("es")}
+                </span>
+                <span style={{ fontSize: 10, color: "var(--ink-soft)" }}>
+                  (12m + Regalía + Bonific. + Vac.)
+                </span>
+              </div>
             </div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-              <span className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--sage)" }}>
-                ${presupuestoIngresosAnual.totalIngresoAnual.toLocaleString("es")}
-              </span>
-              <span style={{ fontSize: 10, color: "var(--ink-soft)" }}>
-                (12m + Regalía + Bonific. + Vac.)
-              </span>
-            </div>
-          </div>
+          </AppTooltip>
 
           {/* Balance Neto Anual (Superávit / Déficit) */}
           <div
@@ -3002,8 +3016,15 @@ export default function PresupuestoAnual({
               gap: 2,
             }}
           >
-            <span style={{ fontSize: 10.5, color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "var(--sage)" : "var(--stamp)", fontWeight: 600 }}>
+            <span style={{ fontSize: 10.5, color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "var(--sage)" : "var(--stamp)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
               Balance neto {year}:
+              <InfoTooltip
+                variant="inline"
+                size={15}
+                title="Balance neto anual"
+                content="Diferencia proyectada entre todos tus ingresos presupuestados del año y el total de gastos y compromisos. Un valor positivo indica superávit disponible."
+                formula="Balance neto = Ingresos año − Presupuesto total"
+              />
             </span>
             <span
               className="despensa-mono"
@@ -3020,7 +3041,15 @@ export default function PresupuestoAnual({
           {/* Sueldo Regular Quincenal */}
           {presupuestoIngresosAnual.regularNetoQuincenal > 0 && (
             <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", display: "inline-flex", flexDirection: "column", gap: 2 }}>
-              <span style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Sueldo neto regular:</span>
+              <span style={{ fontSize: 10.5, color: "var(--ink-soft)", display: "inline-flex", alignItems: "center", gap: 5 }}>
+                Sueldo neto regular:
+                <InfoTooltip
+                  variant="inline"
+                  size={15}
+                  title="Sueldo neto por quincena"
+                  content="Ingreso base recurrente que recibes cada quincena después de deducciones legales (AFP, SFS, ISR). Sirve de límite de referencia para alertar quincenas excedidas."
+                />
+              </span>
               <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
                 <span className="despensa-mono" style={{ fontSize: 14.5, fontWeight: 600, color: "var(--ink)" }}>
                   {formatMoney(presupuestoIngresosAnual.regularNetoQuincenal)}
@@ -3036,41 +3065,46 @@ export default function PresupuestoAnual({
           )}
 
           {/* Distribución / Refuerzo por Ingresos de Quincena */}
-          <button
-            type="button"
-            onClick={() => {
-              if (!panelSegmentadorAbierto) abrirDistribucionQuincena();
-              else setPanelSegmentadorAbierto(false);
-            }}
-            style={{
-              background: panelSegmentadorAbierto ? "var(--sage-bg)" : "var(--card)",
-              border: `1.5px solid ${panelSegmentadorAbierto ? "var(--sage)" : "rgba(16, 185, 129, 0.45)"}`,
-              borderRadius: 10,
-              padding: "8px 12px",
-              display: "inline-flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: 2,
-              cursor: "pointer",
-              textAlign: "left",
-            }}
-            title="Asigna más presupuesto a categorías, deudas o ahorro según los ingresos regulares y extraordinarios de cada quincena"
+          <AppTooltip
+            title="Distribución por Quincena"
+            content="Asigna presupuesto extra a categorías, deudas o ahorro usando los ingresos regulares y extraordinarios de cada quincena."
+            placement="bottom"
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <Wallet size={13} style={{ color: "var(--sage)" }} />
-              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--sage)" }}>
-                Distribución por Quincena
+            <button
+              type="button"
+              onClick={() => {
+                if (!panelSegmentadorAbierto) abrirDistribucionQuincena();
+                else setPanelSegmentadorAbierto(false);
+              }}
+              style={{
+                background: panelSegmentadorAbierto ? "var(--sage-bg)" : "var(--card)",
+                border: `1.5px solid ${panelSegmentadorAbierto ? "var(--sage)" : "rgba(16, 185, 129, 0.45)"}`,
+                borderRadius: 10,
+                padding: "8px 12px",
+                display: "inline-flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: 2,
+                cursor: "pointer",
+                textAlign: "left",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Wallet size={13} style={{ color: "var(--sage)" }} />
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--sage)" }}>
+                  Distribución por Quincena
+                </span>
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
+                {totalAsignacionesYear.count > 0
+                  ? `${totalAsignacionesYear.count} apartado(s) · ${formatMoney(totalAsignacionesYear.total)}`
+                  : "Reforzar categorías / deudas"}
+              </div>
+              <span style={{ fontSize: 10, color: "var(--ink-soft)" }}>
+                {panelSegmentadorAbierto ? "Ocultar panel ▲" : "Planificar con ingresos futuros ▼"}
               </span>
-            </div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
-              {totalAsignacionesYear.count > 0
-                ? `${totalAsignacionesYear.count} apartado(s) · ${formatMoney(totalAsignacionesYear.total)}`
-                : "Reforzar categorías / deudas"}
-            </div>
-            <span style={{ fontSize: 10, color: "var(--ink-soft)" }}>
-              {panelSegmentadorAbierto ? "Ocultar panel ▲" : "Planificar con ingresos futuros ▼"}
-            </span>
-          </button>
+            </button>
+          </AppTooltip>
         </div>
         <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
           Cada mes tiene 2 columnas: Q1 (primera quincena) y Q2 (segunda quincena)
@@ -5942,7 +5976,16 @@ export default function PresupuestoAnual({
                   whiteSpace: "nowrap",
                 }}
               >
-                Total Gastos
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span>Total Gastos</span>
+                  <InfoTooltip
+                    variant="inline"
+                    size={15}
+                    title="Total de gastos y compromisos"
+                    content="Suma de categorías de gasto, préstamos, contratos, tarjetas, metas y eventos programados en cada quincena. Si supera tu ingreso de la quincena se resalta en rojo."
+                    placement="right"
+                  />
+                </div>
               </td>
               {MESES.map((_, i) => {
                 const mes = i + 1;
@@ -6002,16 +6045,15 @@ export default function PresupuestoAnual({
                   color: "var(--sage)",
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                   <span>Ingresos Presupuestados</span>
-                  <button
-                    type="button"
-                    onClick={() => setModalDesgloseIngresosAbierto(true)}
-                    title="Ver desglose detallado de ingresos (regalía, bonificación, vacaciones, ley)"
-                    style={{ background: "transparent", border: "none", color: "var(--sage)", cursor: "pointer", padding: 0, fontSize: 10 }}
-                  >
-                    ℹ️
-                  </button>
+                  <InfoTooltip
+                    variant="inline"
+                    size={15}
+                    title="Ingresos presupuestados por quincena"
+                    content="Combina tu sueldo neto regular con ingresos extraordinarios (regalía, bonificación o vacaciones) del mes. Haz clic en cualquier celda de ingreso para reforzar categorías."
+                    placement="right"
+                  />
                 </div>
               </td>
               {MESES.map((_, i) => {
@@ -6081,7 +6123,17 @@ export default function PresupuestoAnual({
                   whiteSpace: "nowrap",
                 }}
               >
-                Balance Neto (Superávit)
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span>Balance Neto (Superávit)</span>
+                  <InfoTooltip
+                    variant="inline"
+                    size={15}
+                    title="Balance Neto Quincenal"
+                    content="Resultado neto de cada quincena. Verde (+) indica superávit disponible para ahorro o amortización; rojo (−) indica déficit respecto al ingreso esperado."
+                    formula="Balance Q = Ingreso Q − Total Gastos Q"
+                    placement="right"
+                  />
+                </div>
               </td>
               {MESES.map((_, i) => {
                 const mes = i + 1;

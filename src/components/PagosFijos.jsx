@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { Banknote, CreditCard, Ticket, Zap, ArrowRight, AlertTriangle, Target } from "lucide-react";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 function formatMoney(n) {
   const v = Number.isFinite(n) ? n : 0;
@@ -47,10 +48,32 @@ export default function PagosFijos({ prestamos, tarjetas, membresias, contratos,
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
-        <SummaryCard label="Préstamos activos" value={prestamosActivos.length} />
-        <SummaryCard label="Pendiente en préstamos" value={formatMoney(pendientePrestamos)} mono color="var(--stamp)" />
-        <SummaryCard label="Tarjetas activas" value={tarjetasActivas.length} />
-        <SummaryCard label="Total mensual fijo" value={formatMoney(totalMensualFijo)} mono color="var(--stamp)" />
+        <SummaryCard
+          label="Préstamos activos"
+          value={prestamosActivos.length}
+          tooltip="Cantidad de préstamos formales vigentes (activos o en mora), excluyendo microcréditos."
+        />
+        <SummaryCard
+          label="Pendiente en préstamos"
+          value={formatMoney(pendientePrestamos)}
+          mono
+          color="var(--stamp)"
+          tooltip="Capital restante por amortizar sumando todos tus préstamos activos."
+          tooltipFormula="Pendiente = Monto aprobado − Pagos aplicados"
+        />
+        <SummaryCard
+          label="Tarjetas activas"
+          value={tarjetasActivas.length}
+          tooltip="Cantidad de tarjetas de crédito o débito habilitadas actualmente."
+        />
+        <SummaryCard
+          label="Total mensual fijo"
+          value={formatMoney(totalMensualFijo)}
+          mono
+          color="var(--stamp)"
+          tooltip="Compromiso mensual mínimo obligatorio entre cuotas de préstamos y pagos mínimos de tarjetas."
+          tooltipFormula="Total fijo = Cuotas préstamos + Pago mín. tarjetas"
+        />
       </div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
@@ -109,11 +132,20 @@ export default function PagosFijos({ prestamos, tarjetas, membresias, contratos,
 }
 
 function ResumenBloque({ titulo, icon: Icon, items, onNavigate }) {
+  const descripcion =
+    titulo === "Préstamos"
+      ? "Financiamientos activos y su cuota periódica."
+      : titulo === "Tarjetas"
+      ? "Tarjetas activas con su pago mínimo o tipo."
+      : titulo === "Membresías"
+      ? "Suscripciones y afiliaciones periódicas activas."
+      : "Servicios fijos y contratos recurrentes activos.";
   return (
     <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
         <Icon size={14} style={{ color: "var(--ink-soft)" }} />
         <span className="despensa-tab-font" style={{ fontSize: 13, fontWeight: 600 }}>{titulo}</span>
+        <InfoTooltip variant="inline" size={15} title={titulo} content={descripcion} />
       </div>
       {items.length === 0 ? (
         <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Sin registros activos.</div>
@@ -138,14 +170,22 @@ function ResumenBloque({ titulo, icon: Icon, items, onNavigate }) {
   );
 }
 
-function SummaryCard({ label, value, mono, color }) {
-  return (
-    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-      <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>{label}</div>
+function SummaryCard({ label, value, mono, color, tooltip, tooltipFormula }) {
+  const card = (
+    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: tooltip ? "help" : "default" }}>
+      <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>
+        <span className={tooltip ? "despensa-concept-hint" : undefined}>{label}</span>
+      </div>
       <div className={mono ? "despensa-mono" : "despensa-tab-font"} style={{ fontSize: 16, fontWeight: 600, color: color || "var(--ink)" }}>
         {value}
       </div>
     </div>
+  );
+  if (!tooltip) return card;
+  return (
+    <AppTooltip as="div" fullWidth title={label} content={tooltip} formula={tooltipFormula} placement="top">
+      {card}
+    </AppTooltip>
   );
 }
 

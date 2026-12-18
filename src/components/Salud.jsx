@@ -53,6 +53,7 @@ import {
 } from "../lib/saludCalculos";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { confirm } from "../lib/confirm";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -903,55 +904,63 @@ export default function Salud({
           marginBottom: 20,
         }}
       >
-        <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px" }}>
-          <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4 }}>Agenda y pendientes</div>
-          <div className="despensa-mono" style={{ fontSize: 24, fontWeight: 700, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
-            {resumenKpis.totalActivos}
+        <AppTooltip as="div" fullWidth title="Agenda y pendientes" content="Estudios médicos, analíticas y consultas activas que aún no han sido marcadas como realizadas." placement="top">
+          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px", cursor: "help" }}>
+            <div className="despensa-concept-hint" style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4, display: "inline-block" }}>Agenda y pendientes</div>
+            <div className="despensa-mono" style={{ fontSize: 24, fontWeight: 700, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
+              {resumenKpis.totalActivos}
+            </div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 4 }}>
+              {resumenKpis.agendados} con fecha · {resumenKpis.totalActivos - resumenKpis.agendados} por agendar
+            </div>
           </div>
-          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 4 }}>
-            {resumenKpis.agendados} con fecha · {resumenKpis.totalActivos - resumenKpis.agendados} por agendar
-          </div>
-        </div>
+        </AppTooltip>
 
-        <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px" }}>
-          <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4 }}>Próximos 7 días / atrasados</div>
-          <div
-            className="despensa-mono"
-            style={{
-              fontSize: 24,
-              fontWeight: 700,
-              color: resumenKpis.urgentes > 0 ? "var(--amber)" : "var(--sage)",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {resumenKpis.urgentes}
+        <AppTooltip as="div" fullWidth title="Próximos 7 días / atrasados" content="Controles médicos cuya fecha programada vence en los próximos 7 días o ya superó su fecha límite." placement="top">
+          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px", cursor: "help" }}>
+            <div className="despensa-concept-hint" style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4, display: "inline-block" }}>Próximos 7 días / atrasados</div>
+            <div
+              className="despensa-mono"
+              style={{
+                fontSize: 24,
+                fontWeight: 700,
+                color: resumenKpis.urgentes > 0 ? "var(--amber)" : "var(--sage)",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {resumenKpis.urgentes}
+            </div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 4 }}>
+              {resumenKpis.urgentes > 0 ? "Requieren atención pronta" : "Todo al día esta semana"}
+            </div>
           </div>
-          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 4 }}>
-            {resumenKpis.urgentes > 0 ? "Requieren atención pronta" : "Todo al día esta semana"}
-          </div>
-        </div>
+        </AppTooltip>
 
-        <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px" }}>
-          <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4 }}>Indicadores clínicos</div>
-          <div className="despensa-mono" style={{ fontSize: 24, fontWeight: 700, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
-            {resumenKpis.totalIndicadores}
+        <AppTooltip as="div" fullWidth title="Indicadores clínicos" content="Cantidad de parámetros de salud monitoreados (presión, glucosa, lípidos, PSA, etc.) comparados contra sus rangos de referencia." placement="top">
+          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px", cursor: "help" }}>
+            <div className="despensa-concept-hint" style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4, display: "inline-block" }}>Indicadores clínicos</div>
+            <div className="despensa-mono" style={{ fontSize: 24, fontWeight: 700, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
+              {resumenKpis.totalIndicadores}
+            </div>
+            <div style={{ fontSize: 11.5, color: resumenKpis.fueraRango > 0 ? "var(--stamp)" : "var(--sage)", marginTop: 4 }}>
+              {resumenKpis.totalIndicadores === 0
+                ? "Sin mediciones aún"
+                : `${resumenKpis.enRango} en rango${resumenKpis.fueraRango > 0 ? ` · ${resumenKpis.fueraRango} por vigilar` : ""}`}
+            </div>
           </div>
-          <div style={{ fontSize: 11.5, color: resumenKpis.fueraRango > 0 ? "var(--stamp)" : "var(--sage)", marginTop: 4 }}>
-            {resumenKpis.totalIndicadores === 0
-              ? "Sin mediciones aún"
-              : `${resumenKpis.enRango} en rango${resumenKpis.fueraRango > 0 ? ` · ${resumenKpis.fueraRango} por vigilar` : ""}`}
-          </div>
-        </div>
+        </AppTooltip>
 
-        <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px" }}>
-          <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4 }}>Médicos asociados</div>
-          <div className="despensa-mono" style={{ fontSize: 24, fontWeight: 700, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
-            {resumenKpis.medicosCount}
+        <AppTooltip as="div" fullWidth title="Médicos asociados" content="Directorio de especialistas y clínicas vinculadas a tus controles y pólizas de seguro médico." placement="top">
+          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px", cursor: "help" }}>
+            <div className="despensa-concept-hint" style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 4, display: "inline-block" }}>Médicos asociados</div>
+            <div className="despensa-mono" style={{ fontSize: 24, fontWeight: 700, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
+              {resumenKpis.medicosCount}
+            </div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 4 }}>
+              {segurosSalud.length > 0 ? `${segurosSalud.length} póliza${segurosSalud.length > 1 ? "s" : ""} de salud activa` : "Directorio de especialistas"}
+            </div>
           </div>
-          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 4 }}>
-            {segurosSalud.length > 0 ? `${segurosSalud.length} póliza${segurosSalud.length > 1 ? "s" : ""} de salud activa` : "Directorio de especialistas"}
-          </div>
-        </div>
+        </AppTooltip>
       </div>
 
       {/* TAB 1: RESUMEN */}
@@ -1273,13 +1282,20 @@ export default function Salud({
                     gap: 8,
                   }}
                 >
-                  <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>
-                    Biometría base:{" "}
+                  <div style={{ fontSize: 12, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span>Biometría base:</span>
                     <strong className="despensa-mono" style={{ color: "var(--ink)" }}>
                       {datosCorporales?.peso ? `${datosCorporales.peso} kg` : ""}
                       {imc ? ` · IMC ${imc} (${imcInfo?.label})` : ""}
                       {aguaMl ? ` · ${(aguaMl / 1000).toFixed(1)}L agua/día` : ""}
                     </strong>
+                    <InfoTooltip
+                      variant="inline"
+                      size={15}
+                      title="Índice de Masa Corporal (IMC) e Hidratación"
+                      content="El IMC relaciona tu peso y estatura (Normal: 18.5–24.9). El objetivo diario de agua se estima multiplicando 35 ml por cada kilogramo de peso."
+                      formula="IMC = Peso (kg) ÷ Estat.² (m) · Agua = Peso × 35 ml"
+                    />
                   </div>
                   {onNavigate && (
                     <button
@@ -1317,33 +1333,49 @@ export default function Salud({
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column" }}>
-                  {indicadoresAgrupados.slice(0, 6).map((g, idx) => (
-                    <div
-                      key={g.nombre}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        padding: "9px 0",
-                        borderTop: idx === 0 ? "none" : "1px solid var(--line-soft)",
-                      }}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{g.nombre}</div>
-                        <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-                          {g.categoria} · {formatDateDisplay(g.ultimo.fecha)}
+                  {indicadoresAgrupados.slice(0, 6).map((g, idx) => {
+                    const rangoDesc =
+                      g.ultimo.rangoMin != null || g.ultimo.rangoMax != null
+                        ? `Rango ref.: ${g.ultimo.rangoMin ?? "—"} – ${g.ultimo.rangoMax ?? "—"} ${g.unidad || ""}`.trim()
+                        : undefined;
+                    return (
+                      <AppTooltip
+                        key={g.nombre}
+                        as="div"
+                        fullWidth
+                        title={g.nombre}
+                        content={`Clasificación: ${g.evaluacion.label}. Última medición registrada el ${formatDateDisplay(g.ultimo.fecha)}.`}
+                        formula={rangoDesc}
+                        placement="left"
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 10,
+                            padding: "9px 0",
+                            borderTop: idx === 0 ? "none" : "1px solid var(--line-soft)",
+                            cursor: "help",
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div className="despensa-concept-hint" style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)", display: "inline-block" }}>{g.nombre}</div>
+                            <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+                              {g.categoria} · {formatDateDisplay(g.ultimo.fecha)}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: "right", flexShrink: 0 }}>
+                            <div className="despensa-mono" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
+                              {g.ultimo.valorSecundario != null ? `${g.ultimo.valor}/${g.ultimo.valorSecundario}` : g.ultimo.valor}{" "}
+                              <span style={{ fontSize: 11, fontWeight: 500, color: "var(--ink-soft)" }}>{g.unidad}</span>
+                            </div>
+                            <div style={{ fontSize: 11, fontWeight: 600, color: g.evaluacion.color }}>{g.evaluacion.label}</div>
+                          </div>
                         </div>
-                      </div>
-                      <div style={{ textAlign: "right", flexShrink: 0 }}>
-                        <div className="despensa-mono" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
-                          {g.ultimo.valorSecundario != null ? `${g.ultimo.valor}/${g.ultimo.valorSecundario}` : g.ultimo.valor}{" "}
-                          <span style={{ fontSize: 11, fontWeight: 500, color: "var(--ink-soft)" }}>{g.unidad}</span>
-                        </div>
-                        <div style={{ fontSize: 11, fontWeight: 600, color: g.evaluacion.color }}>{g.evaluacion.label}</div>
-                      </div>
-                    </div>
-                  ))}
+                      </AppTooltip>
+                    );
+                  })}
                   {indicadoresAgrupados.length > 6 && (
                     <button
                       type="button"

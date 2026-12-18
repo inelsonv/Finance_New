@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { ArrowRight, TrendingUp, Landmark, CreditCard, Ticket, Zap, PiggyBank, Tag, Workflow, CalendarClock } from "lucide-react";
 import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { periodoActualConfigurado, rangoFechasQuincenaConfigurado, periodoAdyacenteConfigurado } from "../lib/quincenaConfig";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 const FLOW_COLORS = [
   "#a23e2e", "#b8892b", "#5b7a5b", "#4a6a8a", "#8a5b8a", "#6a8a5b", "#8a6a4a",
@@ -116,6 +117,11 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
             <span className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
               Próximos pagos de tarjeta pendientes
             </span>
+            <InfoTooltip
+              variant="inline"
+              title="Consumos con tarjeta por pagar"
+              content="Agrupa tus gastos hechos con tarjeta de crédito según la quincena en que vencerá su fecha de pago calculada (corte + días de gracia)."
+            />
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {consumoTarjetaPendiente.map((grupo, gi) => (
@@ -136,7 +142,13 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
       )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 6 }}>
-        <SummaryCard label="Ingresos" value={totals.ingresos} color="var(--sage)" />
+        <SummaryCard
+          label="Ingresos"
+          value={totals.ingresos}
+          color="var(--sage)"
+          tooltipTitle="Ingresos registrados"
+          tooltip="Total de entradas de dinero registradas en Movimientos."
+        />
         <SummaryCard
           label="Gastos"
           value={totals.gastos}
@@ -144,11 +156,16 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
           onDoubleClick={() => setShowGastoDesglose((s) => !s)}
           expandable
           expanded={showGastoDesglose}
+          tooltipTitle="Egresos registrados"
+          tooltip="Suma de gastos y pagos ejecutados. Haz doble clic sobre la tarjeta para desplegar el desglose por categoría."
         />
         <SummaryCard
           label="Balance"
           value={totals.balance}
           color={totals.balance >= 0 ? "var(--sage)" : "var(--stamp)"}
+          tooltipTitle="Balance real"
+          tooltip="Diferencia neta entre el total de ingresos y el total de gastos registrados."
+          tooltipFormula="Balance = Ingresos − Gastos"
         />
       </div>
 
@@ -215,11 +232,17 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
         </div>
       )}
 
+      {quincenaActual && null}
       {(totals.ingresos > 0 || totals.gastos > 0) && (
         <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "16px 14px", marginTop: 14 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
             <Workflow size={15} style={{ color: "var(--ink-soft)" }} />
             <span className="despensa-tab-font" style={{ fontSize: 13, fontWeight: 600 }}>Flujo de actividades</span>
+            <InfoTooltip
+              variant="inline"
+              title="Flujo de actividades"
+              content="Visualiza cómo se distribuyen tus ingresos hacia cada categoría de gasto y cuánto queda disponible."
+            />
           </div>
           <NodeFlow totals={totals} gastosPorCategoria={gastosPorCategoria} />
         </div>
@@ -268,6 +291,12 @@ function QuincenaActualCard({ fechaInicio, fechaFin, presupuestado, gastado }) {
         <span className="despensa-tab-font" style={{ fontSize: 13, fontWeight: 700 }}>
           Quincena actual ({formatDateDisplayCorto(fechaInicio)} - {formatDateDisplayCorto(fechaFin)})
         </span>
+        <InfoTooltip
+          variant="inline"
+          title="Ejecución de la quincena"
+          content="Compara el presupuesto asignado a esta quincena contra tus gastos reales registrados dentro de su rango de fechas."
+          formula="% Ejecutado = (Gastado ÷ Presupuestado) × 100"
+        />
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
@@ -290,22 +319,21 @@ function QuincenaActualCard({ fechaInicio, fechaFin, presupuestado, gastado }) {
   );
 }
 
-function SummaryCard({ label, value, color, onDoubleClick, expandable, expanded }) {
-  return (
+function SummaryCard({ label, value, color, onDoubleClick, expandable, expanded, tooltipTitle, tooltip, tooltipFormula }) {
+  const card = (
     <div
       onDoubleClick={onDoubleClick}
-      title={expandable ? "Doble clic para ver el desglose por categoría" : undefined}
       style={{
         background: "var(--card)",
         border: expandable && expanded ? "1px solid var(--stamp)" : "1px solid var(--line)",
         borderRadius: 10,
         padding: "10px 12px",
-        cursor: expandable ? "pointer" : "default",
+        cursor: expandable ? "pointer" : tooltip ? "help" : "default",
         userSelect: expandable ? "none" : "auto",
       }}
     >
       <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2, display: "flex", alignItems: "center", gap: 4 }}>
-        {label}
+        <span className={tooltip ? "despensa-concept-hint" : undefined}>{label}</span>
         {expandable && (
           <span style={{ fontSize: 9, opacity: 0.6 }}>{expanded ? "▲" : "▼"}</span>
         )}
@@ -314,6 +342,14 @@ function SummaryCard({ label, value, color, onDoubleClick, expandable, expanded 
         {formatMoney(value)}
       </div>
     </div>
+  );
+
+  if (!tooltip && !tooltipTitle) return card;
+
+  return (
+    <AppTooltip as="div" fullWidth title={tooltipTitle || label} content={tooltip} formula={tooltipFormula} placement="top">
+      {card}
+    </AppTooltip>
   );
 }
 

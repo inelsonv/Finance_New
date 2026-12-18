@@ -7,6 +7,7 @@ import TarjetasApiladas from "./TarjetasApiladas.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
+import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 const ESTADOS = ["Activa", "Bloqueada", "Cancelada"];
 const TIPOS_TARJETA = ["Crédito", "Débito"];
@@ -1131,7 +1132,11 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                   {(t.tipoTarjeta || "Crédito") === "Crédito" ? (
                     <>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 10 }}>
-                        <Field label="Límite de crédito" value={t.limiteCredito != null ? formatMoney(t.limiteCredito) : "—"} />
+                        <Field
+                          label="Límite de crédito"
+                          value={t.limiteCredito != null ? formatMoney(t.limiteCredito) : "—"}
+                          tooltip="Techo máximo autorizado por el banco en moneda local (RD$). Mantiene la utilización saludable cuando consumes por debajo del 30%."
+                        />
                         <Field
                           label={t.tieneMonedaSecundaria ? "Saldo RD$" : "Saldo actual"}
                           value={
@@ -1142,6 +1147,7 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                               </span>
                             ) : "—"
                           }
+                          tooltip="Deuda total acumulada al momento en moneda local."
                         />
                         {t.tieneMonedaSecundaria && (
                           <Field
@@ -1154,11 +1160,24 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                                 </span>
                               ) : "—"
                             }
+                            tooltip="Saldo pendiente expresado en dólares estadounidenses (US$)."
                           />
                         )}
-                        <Field label="Pago mínimo" value={t.pagoMinimo != null ? formatMoney(t.pagoMinimo) : "—"} />
-                        <Field label="Tasa interés" value={t.tasaInteres != null ? `${t.tasaInteres}%` : "—"} />
-                        <Field label="Corte / Pago" value={t.fechaCorte || t.fechaPago ? `${t.fechaCorte || "—"} / ${t.fechaPago || "—"}` : "—"} />
+                        <Field
+                          label="Pago mínimo"
+                          value={t.pagoMinimo != null ? formatMoney(t.pagoMinimo) : "—"}
+                          tooltip="Monto mínimo exigido por el banco antes de la fecha límite para evitar mora. Se incluye en tu nivel de endeudamiento."
+                        />
+                        <Field
+                          label="Tasa interés"
+                          value={t.tasaInteres != null ? `${t.tasaInteres}%` : "—"}
+                          tooltip="Tasa de interés aplicada al saldo financiado cuando no pagas el total al corte."
+                        />
+                        <Field
+                          label="Corte / Pago"
+                          value={t.fechaCorte || t.fechaPago ? `${t.fechaCorte || "—"} / ${t.fechaPago || "—"}` : "—"}
+                          tooltip="Día del mes en que cierra tu estado de cuenta (Corte) y día límite para pagar sin generar recargos (Pago)."
+                        />
                       </div>
 
                       {t.limiteCredito != null && t.limiteCredito > 0 && (() => {
@@ -1171,8 +1190,15 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                         return (
                           <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
-                              <span style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                              <span style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", display: "inline-flex", alignItems: "center", gap: 5 }}>
                                 Nivel de consumo (RD$)
+                                <InfoTooltip
+                                  variant="inline"
+                                  size={14}
+                                  title="Utilización del límite (RD$)"
+                                  content="Porcentaje utilizado de tu límite de crédito en pesos. Mantenerlo bajo 30% favorece tu historial crediticio; sobre 60% entra en zona de alerta."
+                                  formula="% Uso = (Saldo consumido ÷ Límite) × 100"
+                                />
                               </span>
                               <span className="despensa-mono" style={{ fontSize: 12.5, fontWeight: 600, color: barColor }}>
                                 {pct}% · {formatMoney(consumido)}
@@ -1203,8 +1229,14 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                         return (
                           <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
-                              <span style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                              <span style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", display: "inline-flex", alignItems: "center", gap: 5 }}>
                                 Balance en Dólares (US$)
+                                <InfoTooltip
+                                  variant="inline"
+                                  size={14}
+                                  title="Consumo en Dólares (US$)"
+                                  content="Proporción consumida sobre el sublímite o balance en dólares de la tarjeta y su disponible restante."
+                                />
                               </span>
                               <span className="despensa-mono" style={{ fontSize: 12.5, fontWeight: 600, color: barColorUSD || "var(--stamp)" }}>
                                 {pctUSD != null ? `${pctUSD}% · ` : ""}US${saldoUSD.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1277,12 +1309,20 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
   );
 }
 
-function Field({ label, value }) {
-  return (
+function Field({ label, value, tooltip, tooltipFormula }) {
+  const inner = (
     <div>
-      <div style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</div>
+      <div style={{ fontSize: 10, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+        <span className={tooltip ? "despensa-concept-hint" : undefined}>{label}</span>
+      </div>
       <div className="despensa-mono" style={{ fontSize: 13, marginTop: 2 }}>{value}</div>
     </div>
+  );
+  if (!tooltip) return inner;
+  return (
+    <AppTooltip as="div" fullWidth title={label} content={tooltip} formula={tooltipFormula} placement="top">
+      {inner}
+    </AppTooltip>
   );
 }
 
