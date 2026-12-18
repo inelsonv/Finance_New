@@ -3,10 +3,12 @@ import { Plus, Trash2, X, Landmark, Vault, Pencil, Check, GripVertical } from "l
 import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { addCuenta, deleteCuenta, updateCuenta } from "../lib/db";
+import { addCuenta, deleteCuenta, updateCuenta, watchBankBalances } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, calcularDesgloseCuenta, prestamoApuntaACuenta, ordenarCuentas } from "../lib/cuentasSaldo";
 import AumentoPctInline from "./AumentoPctInline.jsx";
+import { auth } from "../firebase";
+import { findBankItemsForCuenta } from "../lib/bankBalanceLink";
 
 export const CUENTA_TIPOS = ["Ahorro", "Corriente", "Inversión", "Corretaje", "Otro"];
 
@@ -40,6 +42,7 @@ function SortableCuentaRow({
   startEdit,
   desglose,
   prestamosVinculados,
+  isLinkedPopular = false,
 }) {
   const {
     attributes,
@@ -125,6 +128,12 @@ function SortableCuentaRow({
             onChange={(e) => setEditForm({ ...editForm, notas: e.target.value })}
             style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 10 }}
           />
+          {isLinkedPopular && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--sage)", fontWeight: 600, marginBottom: 10 }}>
+              <Landmark size={12} />
+              Enlazada con Balances Banco Popular: al guardar o registrar movimientos, el disponible se actualizará en ambos módulos.
+            </div>
+          )}
           <div style={{ display: "flex", gap: 8 }}>
             <button
               onClick={saveEdit}
@@ -190,6 +199,26 @@ function SortableCuentaRow({
               {index === 0 && (
                 <span className="despensa-mono" style={{ fontSize: 11, color: "var(--sage)", fontWeight: 600 }}>
                   #1 · Principal en Inicio
+                </span>
+              )}
+              {isLinkedPopular && (
+                <span
+                  className="despensa-tab-font"
+                  title="Sincronizada bidireccionalmente con Balances Banco Popular"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    padding: "1px 8px",
+                    borderRadius: 20,
+                    background: "var(--sage-bg)",
+                    color: "var(--sage)",
+                    border: "1px solid rgba(16, 185, 129, 0.25)",
+                  }}
+                >
+                  <Landmark size={10} /> Enlazada · Balances Popular
                 </span>
               )}
             </div>
@@ -290,6 +319,13 @@ export default function Cuentas({ cuentas, entidades, movimientos = [], prestamo
   const [editError, setEditError] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
   const [ordenOptimistaIds, setOrdenOptimistaIds] = useState(null);
+  const [bankBalances, setBankBalances] = useState(null);
+
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return undefined;
+    return watchBankBalances(uid, setBankBalances, () => {});
+  }, []);
 
   const cuentasBaseOrdenadas = useMemo(() => ordenarCuentas(cuentas), [cuentas]);
 
@@ -654,6 +690,7 @@ export default function Cuentas({ cuentas, entidades, movimientos = [], prestamo
                     saldoDisponible: Number(c.saldoInicial) || 0,
                   }}
                   prestamosVinculados={prestamosPorCuenta[c.id] || []}
+                  isLinkedPopular={findBankItemsForCuenta(c, bankBalances?.items || [], cuentas).filter((it) => it.moneda !== "USD").length > 0}
                 />
               ))}
             </div>

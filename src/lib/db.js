@@ -27,6 +27,16 @@ import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuenta
 import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
 import { esCategoriaNoEsencial } from "./noEsenciales";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
+import {
+  findMatchingTarjetaForBankItem,
+  findBankItemsForTarjeta,
+  findMatchingPrestamoForBankItem,
+  findBankItemsForPrestamo,
+  findMatchingCuentaForBankItem,
+  findBankItemsForCuenta,
+  getBankItemUltimo4,
+  normBankLinkText,
+} from "./bankBalanceLink";
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
@@ -1041,6 +1051,13 @@ export async function addMovimiento({
     console.error("No se pudo verificar/actualizar el estado del préstamo:", err);
   }
 
+  // Si este pago es de un préstamo, refleja el nuevo saldo pendiente en Balances Banco Popular
+  if (category === "Pago de préstamo" && prestamoId) {
+    syncPrestamoToBankBalances(prestamoId).catch((err) =>
+      console.warn("No se pudo reflejar el pago del préstamo en Balances Banco Popular:", err)
+    );
+  }
+
   // Si este pago/compra es de una tarjeta, ajusta el saldo correspondiente
   // (en pesos o en USD según lo que se haya elegido en Movimientos), sin
   // bajar de cero.
@@ -1058,10 +1075,21 @@ export async function addMovimiento({
           ? Math.max(saldoPrevio - (Number(amount) || 0), 0)
           : saldoPrevio + (Number(amount) || 0);
         await updateDoc(doc(db, "tarjetas", tarjetaId), { [campo]: nuevoSaldo });
+        syncTarjetaToBankBalances({ id: tarjetaId, ...t, [campo]: nuevoSaldo }).catch((err) =>
+          console.warn("No se pudo reflejar el movimiento en Balances Banco Popular:", err)
+        );
       }
     }
   } catch (err) {
     console.error("No se pudo actualizar el saldo de la tarjeta:", err);
+  }
+
+  // Si el movimiento afecta alguna cuenta bancaria, sincroniza su disponible con Balances Banco Popular
+  const cuentasAfectadas = [...new Set([cuentaId, cuentaOrigenId].filter(Boolean))];
+  for (const cid of cuentasAfectadas) {
+    syncCuentaToBankBalances(cid).catch((err) =>
+      console.warn("No se pudo reflejar el movimiento de cuenta en Balances Banco Popular:", err)
+    );
   }
 
   docRef.prestamoRecienCancelado = prestamoRecienCancelado;
@@ -1806,6 +1834,14 @@ export async function evaluarInteresYMoraTarjeta(tarjetaId, cicloKey, saldoActua
   const nuevoSaldo = saldoActual + interes + mora;
 
   await updateDoc(doc(db, "tarjetas", tarjetaId), { saldoActual: nuevoSaldo });
+  try {
+    const tSnap = await getDoc(doc(db, "tarjetas", tarjetaId));
+    if (tSnap.exists()) {
+      await syncTarjetaToBankBalances({ id: tarjetaId, ...tSnap.data(), saldoActual: nuevoSaldo });
+    }
+  } catch (err) {
+    console.warn("No se pudo reflejar interés/mora en Balances Banco Popular:", err);
+  }
 
   await addDoc(collection(db, "tarjetaCargosHistorial"), {
     tarjetaId,
@@ -2251,6 +2287,21 @@ export async function updateMovimientoMonto(id, nuevoMonto, motivo, montoAnterio
       cambiadoEn: new Date().toISOString(),
     }),
   });
+
+  if (movSnap.exists()) {
+    const mov = movSnap.data();
+    if (mov?.category === "Pago de préstamo" && mov?.prestamoId) {
+      syncPrestamoToBankBalances(mov.prestamoId).catch((err) =>
+        console.warn("No se pudo reflejar el ajuste del pago en Balances Banco Popular:", err)
+      );
+    }
+    const cuentasAfectadas = [...new Set([mov?.cuentaId, mov?.cuentaOrigenId].filter(Boolean))];
+    for (const cid of cuentasAfectadas) {
+      syncCuentaToBankBalances(cid).catch((err) =>
+        console.warn("No se pudo reflejar el ajuste de cuenta en Balances Banco Popular:", err)
+      );
+    }
+  }
 }
 
 // Marca una lista de consumos de tarjeta (movimientos de tipo Gasto con
@@ -2393,7 +2444,25 @@ export async function deleteMovimiento(id, motivo) {
     console.error("No se pudo revertir el cofre de recompensa de este movimiento:", err);
   }
 
+  let movAntesDeBorrar = null;
+  try {
+    const snapMov = await getDoc(doc(db, "movimientos", id));
+    if (snapMov.exists()) movAntesDeBorrar = snapMov.data();
+  } catch {}
+
   await deleteDoc(doc(db, "movimientos", id));
+
+  if (movAntesDeBorrar?.category === "Pago de préstamo" && movAntesDeBorrar?.prestamoId) {
+    syncPrestamoToBankBalances(movAntesDeBorrar.prestamoId).catch((err) =>
+      console.warn("No se pudo actualizar el préstamo en Balances Banco Popular tras borrar movimiento:", err)
+    );
+  }
+  const cuentasAfectadas = [...new Set([movAntesDeBorrar?.cuentaId, movAntesDeBorrar?.cuentaOrigenId].filter(Boolean))];
+  for (const cid of cuentasAfectadas) {
+    syncCuentaToBankBalances(cid).catch((err) =>
+      console.warn("No se pudo actualizar la cuenta en Balances Banco Popular tras borrar movimiento:", err)
+    );
+  }
 }
 
 // Recalcula el estado de un préstamo (marcando como "Pagado" si los pagos registrados
@@ -2633,6 +2702,10 @@ export async function addPrestamo({
     });
   }
 
+  syncPrestamoToBankBalances(prestamoRef.id).catch((err) =>
+    console.warn("No se pudo enlazar nuevo préstamo con Balances Banco Popular:", err)
+  );
+
   return prestamoRef;
 }
 
@@ -2645,6 +2718,9 @@ export async function updatePrestamoEstado(id, estado) {
     updates.marcadoPagadoManual = false;
   }
   await updateDoc(doc(db, "prestamos", id), updates);
+  syncPrestamoToBankBalances(id).catch((err) =>
+    console.warn("No se pudo sincronizar el estado del préstamo con Balances Banco Popular:", err)
+  );
 }
 
 export async function updatePrestamo(id, fields) {
@@ -2736,6 +2812,21 @@ export async function updatePrestamo(id, fields) {
     } catch (err) {
       console.error("No se pudo sincronizar el movimiento de desembolso del préstamo:", err);
     }
+  }
+
+  if (
+    fields &&
+    ("saldoActual" in fields ||
+      "montoAprobado" in fields ||
+      "estado" in fields ||
+      "numero" in fields ||
+      "entidadName" in fields ||
+      "esRevolvente" in fields ||
+      "pagadoAlSync" in fields)
+  ) {
+    syncPrestamoToBankBalances(id).catch((err) =>
+      console.warn("No se pudo sincronizar el préstamo con Balances Banco Popular:", err)
+    );
   }
 }
 
@@ -2901,11 +2992,410 @@ export async function saveBankBalances({ asOf, items }) {
     if (!nextIds.has(existing.id)) batch.delete(existing.ref);
   });
   await batch.commit();
+
+  // Sincroniza automáticamente todos los productos editados (tarjetas, préstamos y cuentas) hacia sus módulos
+  await Promise.all([
+    syncBankItemsToTarjetas(items).catch((err) =>
+      console.warn("No se pudo enlazar automáticamente con el módulo Tarjetas:", err)
+    ),
+    syncBankItemsToPrestamos(items).catch((err) =>
+      console.warn("No se pudo enlazar automáticamente con el módulo Préstamos:", err)
+    ),
+    syncBankItemsToCuentas(items).catch((err) =>
+      console.warn("No se pudo enlazar automáticamente con el módulo Cuentas:", err)
+    ),
+  ]);
+}
+
+export async function syncBankItemsToTarjetas(items = []) {
+  const tarjetaItems = (Array.isArray(items) ? items : []).filter((it) => it?.tipo === "tarjeta");
+  if (tarjetaItems.length === 0) return [];
+
+  const tarjetasSnap = await getDocs(collection(db, "tarjetas"));
+  const tarjetasList = tarjetasSnap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  if (tarjetasList.length === 0) return [];
+
+  const updatesByTarjetaId = new Map();
+  for (const item of tarjetaItems) {
+    const matched =
+      (item._tarjetaId ? tarjetasList.find((t) => t.id === item._tarjetaId) : null) ||
+      findMatchingTarjetaForBankItem(item, tarjetasList);
+    if (!matched) continue;
+
+    const currentEntry = updatesByTarjetaId.get(matched.id) || { ref: matched.ref, card: matched, fields: {} };
+    const nuevoSaldo = Number(item.saldo);
+    if (!Number.isFinite(nuevoSaldo) || nuevoSaldo < 0) continue;
+
+    const u4 = getBankItemUltimo4(item);
+    if (u4 && !String(matched.ultimos4 || "").trim()) {
+      currentEntry.fields.ultimos4 = u4;
+    }
+
+    if (item.moneda === "USD") {
+      const prevUSD = matched.saldoActualUSD != null ? Number(matched.saldoActualUSD) : null;
+      if (prevUSD == null || Math.abs(nuevoSaldo - prevUSD) >= 0.01) {
+        currentEntry.fields.tieneMonedaSecundaria = true;
+        currentEntry.fields.saldoActualUSD = nuevoSaldo;
+        if (prevUSD != null) currentEntry.fields.saldoAnteriorUSD = Number(prevUSD.toFixed(2));
+        if (matched.limiteCreditoUSD != null && Number(matched.limiteCreditoUSD) > 0) {
+          currentEntry.fields.disponibleConSobregiroUSD = Number(
+            Math.max(Number(matched.limiteCreditoUSD) * 1.2 - nuevoSaldo, 0).toFixed(2)
+          );
+        }
+      }
+    } else {
+      const prevRD = matched.saldoActual != null ? Number(matched.saldoActual) : null;
+      if (prevRD == null || Math.abs(nuevoSaldo - prevRD) >= 0.01) {
+        currentEntry.fields.saldoActual = nuevoSaldo;
+        if (prevRD != null) currentEntry.fields.saldoAnterior = Number(prevRD.toFixed(2));
+        if (matched.limiteCredito != null && Number(matched.limiteCredito) > 0) {
+          currentEntry.fields.disponibleConSobregiro = Number(
+            Math.max(Number(matched.limiteCredito) * 1.2 - nuevoSaldo, 0).toFixed(2)
+          );
+        }
+      }
+    }
+
+    if (Object.keys(currentEntry.fields).length > 0) {
+      updatesByTarjetaId.set(matched.id, currentEntry);
+    }
+  }
+
+  const updatedIds = [];
+  for (const [id, entry] of updatesByTarjetaId.entries()) {
+    await updateDoc(entry.ref, entry.fields);
+    updatedIds.push(id);
+  }
+  return updatedIds;
+}
+
+export async function syncTarjetaToBankBalances(tarjetaData) {
+  const user = getCurrentDbUser();
+  if (!user?.uid || !tarjetaData) return false;
+
+  const snapshotRef = fsDoc(db, "users", user.uid, "bankBalances", "latest");
+  const itemsRef = fsCollection(db, "users", user.uid, "bankBalances", "latest", "items");
+  const [snapMeta, snapItems] = await Promise.all([getDoc(snapshotRef), getDocs(itemsRef)]);
+  if (!snapMeta.exists() || snapItems.empty) return false;
+
+  const allItems = snapItems.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  const matchedItems = findBankItemsForTarjeta(tarjetaData, allItems);
+  if (matchedItems.length === 0) return false;
+
+  const effectiveDate = new Date(Date.now() - 1000);
+  const asOfTs = Timestamp.fromDate(effectiveDate);
+  const batch = writeBatch(db);
+  let changed = false;
+
+  for (const item of matchedItems) {
+    const targetSaldo =
+      item.moneda === "USD"
+        ? tarjetaData.tieneMonedaSecundaria && tarjetaData.saldoActualUSD != null
+          ? Number(tarjetaData.saldoActualUSD)
+          : null
+        : tarjetaData.saldoActual != null
+        ? Number(tarjetaData.saldoActual)
+        : null;
+
+    if (targetSaldo == null || !Number.isFinite(targetSaldo) || targetSaldo < 0) continue;
+    const roundedTarget = Math.round(targetSaldo * 100) / 100;
+    const currentSaldo = Number(item.saldo || 0);
+    if (Math.abs(roundedTarget - currentSaldo) < 0.01) continue;
+
+    const nextItemData = {
+      tipo: "tarjeta",
+      nombre: item.nombre,
+      moneda: item.moneda,
+      saldo: roundedTarget,
+      asOf: asOfTs,
+    };
+    const u4 = String(tarjetaData.ultimos4 || item.ultimo4 || "").trim();
+    if (/^\d{4}$/.test(u4)) nextItemData.ultimo4 = u4;
+
+    batch.set(item.ref, nextItemData);
+    changed = true;
+  }
+
+  if (!changed) return false;
+  batch.set(
+    snapshotRef,
+    {
+      source: "Banco Popular",
+      asOf: asOfTs,
+      updatedAt: serverTimestamp(),
+      itemsCount: allItems.length,
+    },
+    { merge: true }
+  );
+  await batch.commit();
+  return true;
+}
+
+export async function syncBankItemsToPrestamos(items = []) {
+  const prestamoItems = (Array.isArray(items) ? items : []).filter((it) => it?.tipo === "prestamo");
+  if (prestamoItems.length === 0) return [];
+
+  const [prestamosSnap, movimientosSnap] = await Promise.all([
+    getDocs(collection(db, "prestamos")),
+    getDocs(query(collection(db, "movimientos"), where("category", "==", "Pago de préstamo"))),
+  ]);
+  const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  if (prestamosList.length === 0) return [];
+  const movimientosPagos = movimientosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  const updatedIds = [];
+  for (const item of prestamoItems) {
+    const matched =
+      (item._prestamoId ? prestamosList.find((p) => p.id === item._prestamoId) : null) ||
+      findMatchingPrestamoForBankItem(item, prestamosList);
+    if (!matched) continue;
+
+    const nuevoSaldo = Number(item.saldo);
+    if (!Number.isFinite(nuevoSaldo) || nuevoSaldo < 0) continue;
+    const roundedNuevo = Math.round(nuevoSaldo * 100) / 100;
+
+    const pagado = movimientosPagos
+      .filter(
+        (m) =>
+          m.prestamoId === matched.id ||
+          (m.prestamoNumero && matched.numero && m.prestamoNumero === matched.numero)
+      )
+      .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+
+    const prevPendiente = Number(calcularSaldoPendientePrestamo(matched, pagado).toFixed(2));
+    const cambio = Math.abs(roundedNuevo - prevPendiente) >= 0.01;
+    if (!cambio && matched.saldoActual != null && matched.pagadoAlSync != null) {
+      continue;
+    }
+
+    const fields = {
+      saldoActual: roundedNuevo,
+      pagadoAlSync: Number(pagado.toFixed(2)),
+    };
+    if (cambio) {
+      fields.saldoAnterior = prevPendiente;
+    }
+    if (roundedNuevo <= 0.01 && matched.estado !== "Pagado") {
+      fields.estado = "Pagado";
+      fields.marcadoPagadoManual = true;
+      fields.fechaSaldado = new Date().toISOString();
+    } else if (roundedNuevo > 0.01 && matched.estado === "Pagado") {
+      fields.estado = "Activo";
+      fields.marcadoPagadoManual = false;
+    }
+
+    await updateDoc(matched.ref, fields);
+    updatedIds.push(matched.id);
+  }
+  return updatedIds;
+}
+
+export async function syncPrestamoToBankBalances(prestamoOrId) {
+  const user = getCurrentDbUser();
+  if (!user?.uid || !prestamoOrId) return false;
+
+  const prestamoId = typeof prestamoOrId === "string" ? prestamoOrId : prestamoOrId.id;
+  if (!prestamoId) return false;
+
+  const snapshotRef = fsDoc(db, "users", user.uid, "bankBalances", "latest");
+  const itemsRef = fsCollection(db, "users", user.uid, "bankBalances", "latest", "items");
+  const [snapMeta, snapItems, prestamosSnap, pagosSnap] = await Promise.all([
+    getDoc(snapshotRef),
+    getDocs(itemsRef),
+    getDocs(collection(db, "prestamos")),
+    getDocs(query(collection(db, "movimientos"), where("category", "==", "Pago de préstamo"))),
+  ]);
+  if (!snapMeta.exists() || snapItems.empty) return false;
+
+  const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const prestamoData =
+    typeof prestamoOrId === "object"
+      ? prestamoOrId
+      : prestamosList.find((p) => p.id === prestamoId);
+  if (!prestamoData) return false;
+
+  const allItems = snapItems.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  const matchedItems = findBankItemsForPrestamo(prestamoData, allItems, prestamosList);
+  if (matchedItems.length === 0) return false;
+
+  const pagado = pagosSnap.docs
+    .map((d) => d.data())
+    .filter(
+      (m) =>
+        m.prestamoId === prestamoData.id ||
+        (m.prestamoNumero && prestamoData.numero && m.prestamoNumero === prestamoData.numero)
+    )
+    .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+
+  const targetSaldo =
+    prestamoData.estado === "Pagado"
+      ? 0
+      : Math.max(Number(calcularSaldoPendientePrestamo(prestamoData, pagado)) || 0, 0);
+  const roundedTarget = Math.round(targetSaldo * 100) / 100;
+
+  const effectiveDate = new Date(Date.now() - 1000);
+  const asOfTs = Timestamp.fromDate(effectiveDate);
+  const batch = writeBatch(db);
+  let changed = false;
+
+  for (const item of matchedItems) {
+    const currentSaldo = Number(item.saldo || 0);
+    if (Math.abs(roundedTarget - currentSaldo) < 0.01) continue;
+
+    const nextItemData = {
+      tipo: "prestamo",
+      nombre: item.nombre,
+      moneda: item.moneda || "DOP",
+      saldo: roundedTarget,
+      asOf: asOfTs,
+    };
+    const u4 = String(item.ultimo4 || "").trim();
+    if (/^\d{4}$/.test(u4)) nextItemData.ultimo4 = u4;
+
+    batch.set(item.ref, nextItemData);
+    changed = true;
+  }
+
+  if (!changed) return false;
+  batch.set(
+    snapshotRef,
+    {
+      source: "Banco Popular",
+      asOf: asOfTs,
+      updatedAt: serverTimestamp(),
+      itemsCount: allItems.length,
+    },
+    { merge: true }
+  );
+  await batch.commit();
+  return true;
+}
+
+export async function syncBankItemsToCuentas(items = []) {
+  const cuentaItems = (Array.isArray(items) ? items : []).filter((it) => it?.tipo === "cuenta");
+  if (cuentaItems.length === 0) return [];
+
+  const [cuentasSnap, movimientosSnap, prestamosSnap] = await Promise.all([
+    getDocs(collection(db, "cuentas")),
+    getDocs(collection(db, "movimientos")),
+    getDocs(collection(db, "prestamos")),
+  ]);
+  const cuentasList = cuentasSnap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  if (cuentasList.length === 0) return [];
+  const movimientosList = movimientosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  const updatedIds = [];
+  for (const item of cuentaItems) {
+    const matched =
+      (item._cuentaId ? cuentasList.find((c) => c.id === item._cuentaId) : null) ||
+      findMatchingCuentaForBankItem(item, cuentasList);
+    if (!matched) continue;
+
+    // Las cuentas en Smart Finance son en RD$; evitar sobrescribir una cuenta en RD$ con un ítem USD no enlazado explícitamente
+    if (item.moneda === "USD" && !item._cuentaId) {
+      const cNorm = normBankLinkText(`${matched.nombre || ""} ${matched.notas || ""}`);
+      if (!cNorm.includes("usd") && !cNorm.includes("dolar")) continue;
+    }
+
+    const nuevoSaldo = Number(item.saldo);
+    if (!Number.isFinite(nuevoSaldo) || nuevoSaldo < 0) continue;
+    const roundedNuevo = Math.round(nuevoSaldo * 100) / 100;
+
+    const desglose = calcularDesgloseCuenta(matched, movimientosList, prestamosList);
+    const prevSaldo = Number(desglose.saldoDisponible.toFixed(2));
+    const netoMovs = Number((desglose.creditos - desglose.debitos).toFixed(2));
+    const nuevoSaldoInicial = Number((roundedNuevo - netoMovs).toFixed(2));
+    const cambio = Math.abs(roundedNuevo - prevSaldo) >= 0.01;
+    if (!cambio && matched.saldoInicial != null) continue;
+
+    const fields = { saldoInicial: nuevoSaldoInicial };
+    if (cambio) {
+      fields.balanceAnterior = prevSaldo;
+    }
+    await updateDoc(matched.ref, fields);
+    updatedIds.push(matched.id);
+  }
+  return updatedIds;
+}
+
+export async function syncCuentaToBankBalances(cuentaOrId) {
+  const user = getCurrentDbUser();
+  if (!user?.uid || !cuentaOrId) return false;
+
+  const cuentaId = typeof cuentaOrId === "string" ? cuentaOrId : cuentaOrId.id;
+  if (!cuentaId) return false;
+
+  const snapshotRef = fsDoc(db, "users", user.uid, "bankBalances", "latest");
+  const itemsRef = fsCollection(db, "users", user.uid, "bankBalances", "latest", "items");
+  const [snapMeta, snapItems, cuentasSnap, movimientosSnap, prestamosSnap] = await Promise.all([
+    getDoc(snapshotRef),
+    getDocs(itemsRef),
+    getDocs(collection(db, "cuentas")),
+    getDocs(collection(db, "movimientos")),
+    getDocs(collection(db, "prestamos")),
+  ]);
+  if (!snapMeta.exists() || snapItems.empty) return false;
+
+  const cuentasList = cuentasSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const cuentaData =
+    typeof cuentaOrId === "object"
+      ? cuentaOrId
+      : cuentasList.find((c) => c.id === cuentaId);
+  if (!cuentaData) return false;
+
+  const allItems = snapItems.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  const matchedItems = findBankItemsForCuenta(cuentaData, allItems, cuentasList).filter(
+    (it) => it.moneda !== "USD"
+  );
+  if (matchedItems.length === 0) return false;
+
+  const movimientosList = movimientosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const prestamosList = prestamosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const desglose = calcularDesgloseCuenta(cuentaData, movimientosList, prestamosList);
+  const roundedTarget = Math.max(Math.round((Number(desglose.saldoDisponible) || 0) * 100) / 100, 0);
+
+  const effectiveDate = new Date(Date.now() - 1000);
+  const asOfTs = Timestamp.fromDate(effectiveDate);
+  const batch = writeBatch(db);
+  let changed = false;
+
+  for (const item of matchedItems) {
+    const currentSaldo = Number(item.saldo || 0);
+    if (Math.abs(roundedTarget - currentSaldo) < 0.01) continue;
+
+    const nextItemData = {
+      tipo: "cuenta",
+      nombre: item.nombre,
+      moneda: item.moneda || "DOP",
+      saldo: roundedTarget,
+      asOf: asOfTs,
+    };
+    const u4 = String(item.ultimo4 || "").trim();
+    if (/^\d{4}$/.test(u4)) nextItemData.ultimo4 = u4;
+
+    batch.set(item.ref, nextItemData);
+    changed = true;
+  }
+
+  if (!changed) return false;
+  batch.set(
+    snapshotRef,
+    {
+      source: "Banco Popular",
+      asOf: asOfTs,
+      updatedAt: serverTimestamp(),
+      itemsCount: allItems.length,
+    },
+    { merge: true }
+  );
+  await batch.commit();
+  return true;
 }
 
 export async function addCuenta({ nombre, tipo, entidadId, entidadName, numeroCuenta, saldoInicial, orden, notas }) {
   const ordenNum = Number(orden);
-  await addDoc(collection(db, "cuentas"), {
+  const docRef = await addDoc(collection(db, "cuentas"), {
     nombre,
     tipo,
     entidadId: entidadId || null,
@@ -2916,10 +3406,21 @@ export async function addCuenta({ nombre, tipo, entidadId, entidadName, numeroCu
     notas: notas || "",
     createdAt: serverTimestamp(),
   });
+  syncCuentaToBankBalances(docRef.id).catch((err) =>
+    console.warn("No se pudo enlazar nueva cuenta con Balances Banco Popular:", err)
+  );
 }
 
 export async function updateCuenta(id, fields) {
   await updateDoc(doc(db, "cuentas", id), fields);
+  if (
+    fields &&
+    ("saldoInicial" in fields || "nombre" in fields || "numeroCuenta" in fields || "tipo" in fields)
+  ) {
+    syncCuentaToBankBalances(id).catch((err) =>
+      console.warn("No se pudo sincronizar la cuenta con Balances Banco Popular:", err)
+    );
+  }
 }
 
 export async function deleteCuenta(id) {
@@ -2964,7 +3465,7 @@ export async function addTarjeta({
   fechaVencimientoPlastico,
   categoriasHabilitadas,
 }) {
-  await addDoc(collection(db, "tarjetas"), {
+  const newDocRef = await addDoc(collection(db, "tarjetas"), {
     nombre,
     tipoTarjeta: tipoTarjeta || "Crédito",
     entidadId: entidadId || null,
@@ -2991,10 +3492,35 @@ export async function addTarjeta({
     categoriasHabilitadas: categoriasHabilitadas ?? null,
     createdAt: serverTimestamp(),
   });
+  syncTarjetaToBankBalances({
+    id: newDocRef.id,
+    nombre,
+    ultimos4: ultimos4 || "",
+    saldoActual: saldoActual ?? null,
+    tieneMonedaSecundaria: !!tieneMonedaSecundaria,
+    saldoActualUSD: saldoActualUSD ?? null,
+  }).catch((err) => console.warn("No se pudo enlazar nueva tarjeta con Balances Banco Popular:", err));
 }
 
 export async function updateTarjeta(id, fields) {
   await updateDoc(doc(db, "tarjetas", id), fields);
+  if (
+    fields &&
+    ("saldoActual" in fields ||
+      "saldoActualUSD" in fields ||
+      "tieneMonedaSecundaria" in fields ||
+      "ultimos4" in fields ||
+      "nombre" in fields)
+  ) {
+    try {
+      const snap = await getDoc(doc(db, "tarjetas", id));
+      if (snap.exists()) {
+        await syncTarjetaToBankBalances({ id, ...snap.data() });
+      }
+    } catch (err) {
+      console.warn("No se pudo sincronizar la tarjeta con Balances Banco Popular:", err);
+    }
+  }
 }
 
 export async function setTarjetaPresupuestoCelda(id, year, month, quincena, moneda = "RD", amount = 0) {

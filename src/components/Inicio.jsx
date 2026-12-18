@@ -12,12 +12,20 @@ import { confirm } from "../lib/confirm";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import { obtenerIconoYDetalleMeta } from "../lib/metaIconos";
-import { calcularSaldosCuentas, calcularDesgloseCuenta, prestamoApuntaACuenta, obtenerTemaBanco, ordenarCuentas } from "../lib/cuentasSaldo";
+import { calcularSaldosCuentas, calcularDesgloseCuenta, prestamoApuntaACuenta, obtenerTemaBanco, ordenarCuentas, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
+import {
+  findMatchingTarjetaForBankItem,
+  findMatchingPrestamoForBankItem,
+  findMatchingCuentaForBankItem,
+  getBankItemUltimo4,
+  isBancoPopularEntity,
+  extractLoanCodeFromText,
+} from "../lib/bankBalanceLink";
 import { auth } from "../firebase";
 
 function formatDateDisplay(dateStr) {
@@ -4871,6 +4879,57 @@ export default function Inicio({
   const [bankImportJson, setBankImportJson] = useState("");
   const [bankImportStatus, setBankImportStatus] = useState("");
   const [bankImportSaving, setBankImportSaving] = useState(false);
+  const [inlineEditBankItemId, setInlineEditBankItemId] = useState(null);
+  const [inlineEditBankValue, setInlineEditBankValue] = useState("");
+  const [inlineEditBankSaving, setInlineEditBankSaving] = useState(false);
+
+  const getPagadoPrestamo = (p) =>
+    (movimientos || [])
+      .filter(
+        (m) =>
+          m.category === "Pago de préstamo" &&
+          (m.prestamoId === p.id || (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero))
+      )
+      .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+
+  const getLiveSaldoPrestamo = (p) =>
+    p.estado === "Pagado"
+      ? 0
+      : Math.max(Math.round((Number(calcularSaldoPendientePrestamo(p, getPagadoPrestamo(p))) || 0) * 100) / 100, 0);
+
+  const getLiveSaldoCuenta = (c) =>
+    Math.max(
+      Math.round((Number(calcularDesgloseCuenta(c, movimientos, prestamos).saldoDisponible) || 0) * 100) / 100,
+      0
+    );
+
+  const attachModuleLinksToBankItem = (item) => {
+    const clean = {
+      id: item.id,
+      tipo: item.tipo,
+      nombre: item.nombre,
+      moneda: item.moneda,
+      saldo: Math.round((Number(item.saldo) || 0) * 100) / 100,
+    };
+    if (item.ultimo4) clean.ultimo4 = item.ultimo4;
+    if (clean.tipo === "tarjeta") {
+      const mT =
+        (item._tarjetaId ? (tarjetas || []).find((t) => t.id === item._tarjetaId) : null) ||
+        findMatchingTarjetaForBankItem(clean, tarjetas);
+      if (mT) clean._tarjetaId = mT.id;
+    } else if (clean.tipo === "prestamo") {
+      const mP =
+        (item._prestamoId ? (prestamos || []).find((p) => p.id === item._prestamoId) : null) ||
+        findMatchingPrestamoForBankItem(clean, prestamos);
+      if (mP) clean._prestamoId = mP.id;
+    } else if (clean.tipo === "cuenta") {
+      const mC =
+        (item._cuentaId ? (cuentas || []).find((c) => c.id === item._cuentaId) : null) ||
+        findMatchingCuentaForBankItem(clean, cuentas);
+      if (mC) clean._cuentaId = mC.id;
+    }
+    return clean;
+  };
 
   const getTodayInputDate = () => {
     const d = new Date();
@@ -4899,27 +4958,100 @@ export default function Inicio({
     moneda: "DOP",
     saldo: "",
     ultimo4: "",
+    _tarjetaId: "",
+    _prestamoId: "",
+    _cuentaId: "",
   });
 
+  const startInlineEditBankItem = (item) => {
+    if (!canEditBankBalances || bankEditMode || inlineEditBankSaving) return;
+    setBankImportStatus("");
+    setInlineEditBankItemId(item.id);
+    const val = Number(item.saldo);
+    setInlineEditBankValue(Number.isFinite(val) ? String(val) : "0");
+  };
+
+  const cancelInlineEditBankItem = () => {
+    setInlineEditBankItemId(null);
+    setInlineEditBankValue("");
+  };
+
+  const saveInlineEditBankItem = async (item) => {
+    if (!item || !Array.isArray(bankBalances?.items) || inlineEditBankSaving) return;
+    const raw = String(inlineEditBankValue ?? "").replace(/,/g, "").trim();
+    const parsed = raw === "" ? NaN : Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setBankImportStatus(`Ingresa un saldo válido (0 o mayor) para "${item.nombre}".`);
+      return;
+    }
+
+    const rounded = Math.round(parsed * 100) / 100;
+    const matchedTarjeta = item.tipo === "tarjeta" ? findMatchingTarjetaForBankItem(item, tarjetas) : null;
+    const matchedPrestamo = item.tipo === "prestamo" ? findMatchingPrestamoForBankItem(item, prestamos) : null;
+    const matchedCuenta = item.tipo === "cuenta" ? findMatchingCuentaForBankItem(item, cuentas) : null;
+
+    setInlineEditBankSaving(true);
+    setBankImportStatus("");
+    try {
+      const nextItems = bankBalances.items.map((it) =>
+        attachModuleLinksToBankItem({
+          ...it,
+          saldo: it.id === item.id ? rounded : Number(it.saldo) || 0,
+        })
+      );
+      await saveBankBalances({ asOf: new Date(Date.now() - 2000), items: nextItems });
+      setInlineEditBankItemId(null);
+      setInlineEditBankValue("");
+
+      if (matchedTarjeta) {
+        setBankImportStatus(`Balance actualizado y aplicado en Tarjetas (${matchedTarjeta.nombre}).`);
+      } else if (matchedPrestamo) {
+        setBankImportStatus(
+          `Balance actualizado y aplicado en Préstamos (${matchedPrestamo.numero || matchedPrestamo.concepto || matchedPrestamo.entidadName}).`
+        );
+      } else if (matchedCuenta && (item.moneda !== "USD" || (matchedCuenta.nombre || "").toLowerCase().includes("usd"))) {
+        setBankImportStatus(`Balance actualizado y aplicado en Cuentas (${matchedCuenta.nombre}).`);
+      } else {
+        setBankImportStatus("Balance actualizado correctamente.");
+      }
+    } catch (error) {
+      setBankImportStatus(error?.message || "No se pudo actualizar el balance.");
+    } finally {
+      setInlineEditBankSaving(false);
+    }
+  };
+
   const openManualBankEditor = (focusId = null) => {
+    setInlineEditBankItemId(null);
+    setInlineEditBankValue("");
     setBankImportStatus("");
     setBankDraftDate(formatSnapshotDateInput(bankBalances?.asOf));
     const currentItems = Array.isArray(bankBalances?.items) ? bankBalances.items : [];
-    const mapped = currentItems.map((it, idx) => ({
-      key: it.id || `item_${idx}_${Date.now()}`,
-      id: it.id || "",
-      tipo: ["cuenta", "tarjeta", "prestamo"].includes(it.tipo) ? it.tipo : "cuenta",
-      nombre: it.nombre || "",
-      moneda: it.moneda === "USD" ? "USD" : "DOP",
-      saldo: it.saldo != null && Number.isFinite(Number(it.saldo)) ? String(it.saldo) : "0",
-      ultimo4: it.ultimo4 != null ? String(it.ultimo4) : "",
-    }));
+    const mapped = currentItems.map((it, idx) => {
+      const matchedT = it.tipo === "tarjeta" ? findMatchingTarjetaForBankItem(it, tarjetas) : null;
+      const matchedP = it.tipo === "prestamo" ? findMatchingPrestamoForBankItem(it, prestamos) : null;
+      const matchedC = it.tipo === "cuenta" ? findMatchingCuentaForBankItem(it, cuentas) : null;
+      return {
+        key: it.id || `item_${idx}_${Date.now()}`,
+        id: it.id || "",
+        tipo: ["cuenta", "tarjeta", "prestamo"].includes(it.tipo) ? it.tipo : "cuenta",
+        nombre: it.nombre || "",
+        moneda: it.moneda === "USD" ? "USD" : "DOP",
+        saldo: it.saldo != null && Number.isFinite(Number(it.saldo)) ? String(it.saldo) : "0",
+        ultimo4: it.ultimo4 != null ? String(it.ultimo4) : getBankItemUltimo4(it) || "",
+        _tarjetaId: matchedT?.id || "",
+        _prestamoId: matchedP?.id || "",
+        _cuentaId: matchedC?.id || "",
+      };
+    });
     setBankDraftItems(mapped.length > 0 ? mapped : [createEmptyBankDraftRow()]);
     setBankFocusItemId(focusId);
     setBankEditMode("manual");
   };
 
   const openJsonBankEditor = () => {
+    setInlineEditBankItemId(null);
+    setInlineEditBankValue("");
     setBankImportStatus("");
     if (!bankImportJson.trim() && Array.isArray(bankBalances?.items) && bankBalances.items.length > 0) {
       const dateStr = formatSnapshotDateInput(bankBalances?.asOf);
@@ -4945,11 +5077,311 @@ export default function Inicio({
       prev.map((row) => {
         if (row.key !== rowKey) return row;
         if (field === "ultimo4") {
-          return { ...row, ultimo4: String(value || "").replace(/\D/g, "").slice(0, 4) };
+          const cleanU4 = String(value || "").replace(/\D/g, "").slice(0, 4);
+          if (row.tipo === "tarjeta") {
+            const autoMatch =
+              cleanU4.length === 4
+                ? (tarjetas || []).find((t) => String(t.ultimos4 || "").trim() === cleanU4)?.id || ""
+                : row._tarjetaId || "";
+            return { ...row, ultimo4: cleanU4, _tarjetaId: autoMatch };
+          }
+          if (row.tipo === "prestamo") {
+            const autoMatch =
+              cleanU4.length === 4
+                ? findMatchingPrestamoForBankItem({ ...row, ultimo4: cleanU4 }, prestamos)?.id || ""
+                : row._prestamoId || "";
+            return { ...row, ultimo4: cleanU4, _prestamoId: autoMatch };
+          }
+          if (row.tipo === "cuenta") {
+            const autoMatch =
+              cleanU4.length === 4
+                ? findMatchingCuentaForBankItem({ ...row, ultimo4: cleanU4 }, cuentas)?.id || ""
+                : row._cuentaId || "";
+            return { ...row, ultimo4: cleanU4, _cuentaId: autoMatch };
+          }
+          return { ...row, ultimo4: cleanU4 };
+        }
+        if (field === "tipo") {
+          return {
+            ...row,
+            tipo: value,
+            _tarjetaId: value === "tarjeta" ? row._tarjetaId : "",
+            _prestamoId: value === "prestamo" ? row._prestamoId : "",
+            _cuentaId: value === "cuenta" ? row._cuentaId : "",
+          };
         }
         return { ...row, [field]: value };
       })
     );
+  };
+
+  const handleLinkBankDraftTarjeta = (rowKey, tarjetaId) => {
+    const t = (tarjetas || []).find((card) => card.id === tarjetaId);
+    setBankDraftItems((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey) return row;
+        if (!t) return { ...row, _tarjetaId: "" };
+        const u4 = String(t.ultimos4 || "").replace(/\D/g, "").slice(0, 4);
+        const saldoSugerido =
+          row.moneda === "USD" && t.tieneMonedaSecundaria
+            ? t.saldoActualUSD
+            : t.saldoActual;
+        const nombreDefault = `${t.nombre || "Tarjeta"}${u4 ? ` *${u4}` : ""}`;
+        return {
+          ...row,
+          tipo: "tarjeta",
+          _tarjetaId: t.id,
+          _prestamoId: "",
+          _cuentaId: "",
+          ultimo4: u4 || row.ultimo4,
+          nombre: row.nombre.trim() ? row.nombre : nombreDefault,
+          saldo: row.saldo !== "" ? row.saldo : saldoSugerido != null ? String(saldoSugerido) : "0",
+        };
+      })
+    );
+  };
+
+  const handleLinkBankDraftPrestamo = (rowKey, prestamoId) => {
+    const p = (prestamos || []).find((item) => item.id === prestamoId);
+    setBankDraftItems((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey) return row;
+        if (!p) return { ...row, _prestamoId: "" };
+        const code = p.numero ? String(p.numero).trim() : "";
+        const u4 = getBankItemUltimo4({ nombre: p.cuentaDestinoNumero || p.numero || "" });
+        const saldoSugerido = getLiveSaldoPrestamo(p);
+        const nombreDefault = `Préstamo ${code || p.concepto || ""}${p.entidadName ? ` · ${p.entidadName}` : ""}`.trim();
+        return {
+          ...row,
+          tipo: "prestamo",
+          moneda: "DOP",
+          _prestamoId: p.id,
+          _tarjetaId: "",
+          _cuentaId: "",
+          ultimo4: u4 || row.ultimo4,
+          id: row.id || (code ? `prestamo_${code}` : `prestamo_${p.id}`),
+          nombre: row.nombre.trim() ? row.nombre : nombreDefault,
+          saldo: row.saldo !== "" ? row.saldo : String(saldoSugerido),
+        };
+      })
+    );
+  };
+
+  const handleLinkBankDraftCuenta = (rowKey, cuentaId) => {
+    const c = (cuentas || []).find((item) => item.id === cuentaId);
+    setBankDraftItems((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey) return row;
+        if (!c) return { ...row, _cuentaId: "" };
+        const u4 = getBankItemUltimo4({ nombre: c.numeroCuenta || c.nombre || "" });
+        const saldoSugerido = getLiveSaldoCuenta(c);
+        const nombreDefault = `${c.nombre || "Cuenta"}${u4 && !(c.nombre || "").includes(u4) ? ` *${u4}` : ""}`;
+        return {
+          ...row,
+          tipo: "cuenta",
+          moneda: "DOP",
+          _cuentaId: c.id,
+          _tarjetaId: "",
+          _prestamoId: "",
+          ultimo4: u4 || row.ultimo4,
+          id: row.id || (u4 ? `cuenta_${u4}` : `cuenta_${c.id}`),
+          nombre: row.nombre.trim() ? row.nombre : nombreDefault,
+          saldo: row.saldo !== "" ? row.saldo : String(saldoSugerido),
+        };
+      })
+    );
+  };
+
+  const handleImportTarjetasToDraft = () => {
+    setBankImportStatus("");
+    const creditCards = (tarjetas || []).filter((t) => (t.tipoTarjeta || "Crédito") === "Crédito");
+    const preferred = creditCards.filter((t) => isBancoPopularEntity(t.entidadName || t.nombre) || String(t.ultimos4 || "").trim() === "6011");
+    const sourceCards = preferred.length > 0 ? preferred : creditCards;
+    if (sourceCards.length === 0) {
+      setBankImportStatus("No hay tarjetas registradas en el módulo Tarjetas para enlazar.");
+      return;
+    }
+
+    setBankDraftItems((prev) => {
+      const next = prev.filter((r) => r.nombre.trim() || r.saldo !== "" || r.ultimo4);
+      let added = 0;
+
+      for (const t of sourceCards) {
+        if (next.length >= 30) break;
+        const u4 = String(t.ultimos4 || "").replace(/\D/g, "").slice(0, 4);
+        const baseName = `${t.nombre || "Tarjeta"}${u4 ? ` *${u4}` : ""}`;
+
+        const hasDOP = next.some(
+          (r) => r.tipo === "tarjeta" && r.moneda === "DOP" && (r._tarjetaId === t.id || (u4 && r.ultimo4 === u4))
+        );
+        if (!hasDOP && next.length < 30) {
+          next.push({
+            key: `link_${t.id}_dop_${Date.now()}_${added}`,
+            id: u4 ? `tarjeta_${u4}_dop` : `tarjeta_${t.id}_dop`,
+            tipo: "tarjeta",
+            nombre: t.tieneMonedaSecundaria ? `${baseName} (RD$)` : baseName,
+            moneda: "DOP",
+            saldo: t.saldoActual != null ? String(Number(t.saldoActual)) : "0",
+            ultimo4: u4,
+            _tarjetaId: t.id,
+            _prestamoId: "",
+            _cuentaId: "",
+          });
+          added++;
+        }
+
+        if (t.tieneMonedaSecundaria && next.length < 30) {
+          const hasUSD = next.some(
+            (r) => r.tipo === "tarjeta" && r.moneda === "USD" && (r._tarjetaId === t.id || (u4 && r.ultimo4 === u4))
+          );
+          if (!hasUSD) {
+            next.push({
+              key: `link_${t.id}_usd_${Date.now()}_${added}`,
+              id: u4 ? `tarjeta_${u4}_usd` : `tarjeta_${t.id}_usd`,
+              tipo: "tarjeta",
+              nombre: `${baseName} (US$)`,
+              moneda: "USD",
+              saldo: t.saldoActualUSD != null ? String(Number(t.saldoActualUSD)) : "0",
+              ultimo4: u4,
+              _tarjetaId: t.id,
+              _prestamoId: "",
+              _cuentaId: "",
+            });
+            added++;
+          }
+        }
+      }
+
+      if (added === 0 && next.length === 0) {
+        return [createEmptyBankDraftRow()];
+      }
+      if (added === 0) {
+        setBankImportStatus("Las tarjetas del banco ya están agregadas en la lista.");
+      }
+      return next;
+    });
+  };
+
+  const handleImportPrestamosToDraft = () => {
+    setBankImportStatus("");
+    const activos = (prestamos || []).filter((p) => p && !p.esMicrocredito && p.estado !== "Pagado");
+    const preferred = activos.filter((p) => isBancoPopularEntity(p.entidadName || p.acreedor));
+    const sourceLoans = preferred.length > 0 ? preferred : activos;
+    if (sourceLoans.length === 0) {
+      setBankImportStatus("No hay préstamos activos registrados en el módulo Préstamos para enlazar.");
+      return;
+    }
+
+    setBankDraftItems((prev) => {
+      const next = prev.filter((r) => r.nombre.trim() || r.saldo !== "" || r.ultimo4);
+      let added = 0;
+
+      for (const p of sourceLoans) {
+        if (next.length >= 30) break;
+        const code = p.numero ? String(p.numero).trim() : "";
+        const already = next.some(
+          (r) =>
+            r.tipo === "prestamo" &&
+            (r._prestamoId === p.id ||
+              (code && extractLoanCodeFromText(`${r.nombre} ${r.id}`) === code.toUpperCase()))
+        );
+        if (already) continue;
+
+        const u4 = getBankItemUltimo4({ nombre: p.cuentaDestinoNumero || p.numero || "" });
+        const saldoVivo = getLiveSaldoPrestamo(p);
+        next.push({
+          key: `link_prestamo_${p.id}_${Date.now()}_${added}`,
+          id: code ? `prestamo_${code}` : `prestamo_${p.id}`,
+          tipo: "prestamo",
+          nombre: `Préstamo ${code || p.concepto || ""}${p.entidadName ? ` · ${p.entidadName}` : ""}`.trim(),
+          moneda: "DOP",
+          saldo: String(saldoVivo),
+          ultimo4: u4,
+          _tarjetaId: "",
+          _prestamoId: p.id,
+          _cuentaId: "",
+        });
+        added++;
+      }
+
+      if (added === 0 && next.length === 0) {
+        return [createEmptyBankDraftRow()];
+      }
+      if (added === 0) {
+        setBankImportStatus("Los préstamos del banco ya están agregados en la lista.");
+      }
+      return next;
+    });
+  };
+
+  const handleImportCuentasToDraft = () => {
+    setBankImportStatus("");
+    const allCuentas = Array.isArray(cuentas) ? cuentas : [];
+    const preferred = allCuentas.filter((c) => isBancoPopularEntity(c.entidadName || c.nombre));
+    const sourceCuentas = preferred.length > 0 ? preferred : allCuentas;
+    if (sourceCuentas.length === 0) {
+      setBankImportStatus("No hay cuentas registradas en el módulo Cuentas para enlazar.");
+      return;
+    }
+
+    setBankDraftItems((prev) => {
+      const next = prev.filter((r) => r.nombre.trim() || r.saldo !== "" || r.ultimo4);
+      let added = 0;
+
+      for (const c of sourceCuentas) {
+        if (next.length >= 30) break;
+        const u4 = getBankItemUltimo4({ nombre: c.numeroCuenta || c.nombre || "" });
+        const already = next.some(
+          (r) => r.tipo === "cuenta" && (r._cuentaId === c.id || (u4 && r.ultimo4 === u4))
+        );
+        if (already) continue;
+
+        const saldoVivo = getLiveSaldoCuenta(c);
+        next.push({
+          key: `link_cuenta_${c.id}_${Date.now()}_${added}`,
+          id: u4 ? `cuenta_${u4}` : `cuenta_${c.id}`,
+          tipo: "cuenta",
+          nombre: `${c.nombre || "Cuenta"}${u4 && !(c.nombre || "").includes(u4) ? ` *${u4}` : ""}`,
+          moneda: "DOP",
+          saldo: String(saldoVivo),
+          ultimo4: u4,
+          _tarjetaId: "",
+          _prestamoId: "",
+          _cuentaId: c.id,
+        });
+        added++;
+      }
+
+      if (added === 0 && next.length === 0) {
+        return [createEmptyBankDraftRow()];
+      }
+      if (added === 0) {
+        setBankImportStatus("Las cuentas del banco ya están agregadas en la lista.");
+      }
+      return next;
+    });
+  };
+
+  const handleSyncBankItemFromModule = async (item, liveSaldo, labelModulo) => {
+    if (!item || !Array.isArray(bankBalances?.items)) return;
+    if (liveSaldo == null || !Number.isFinite(liveSaldo) || liveSaldo < 0) return;
+
+    setBankImportSaving(true);
+    setBankImportStatus("");
+    try {
+      const nextItems = bankBalances.items.map((it) =>
+        attachModuleLinksToBankItem({
+          ...it,
+          saldo: it.id === item.id ? Math.round(liveSaldo * 100) / 100 : Number(it.saldo) || 0,
+        })
+      );
+      await saveBankBalances({ asOf: new Date(Date.now() - 2000), items: nextItems });
+      setBankImportStatus(`Balance sincronizado con ${labelModulo}.`);
+    } catch (error) {
+      setBankImportStatus(error?.message || `No se pudo sincronizar con ${labelModulo}.`);
+    } finally {
+      setBankImportSaving(false);
+    }
   };
 
   const handleAddBankDraftItem = () => {
@@ -4985,6 +5417,7 @@ export default function Inicio({
 
     const usedIds = new Set();
     const cleanItems = [];
+    const modulosSincronizados = new Set();
     for (let idx = 0; idx < bankDraftItems.length; idx++) {
       const row = bankDraftItems[idx];
       const nombre = String(row.nombre || "").trim();
@@ -5011,7 +5444,8 @@ export default function Inicio({
         .trim()
         .replace(/[^A-Za-z0-9_-]/g, "_");
       if (!idCandidate || usedIds.has(idCandidate)) {
-        const baseSlug = `${tipo}_${ultimo4 || nombre.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "item"}`;
+        const loanCode = tipo === "prestamo" ? extractLoanCodeFromText(nombre) : "";
+        const baseSlug = `${tipo}_${loanCode || ultimo4 || nombre.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "item"}`;
         let suffix = 1;
         idCandidate = baseSlug.slice(0, 90);
         while (usedIds.has(idCandidate)) {
@@ -5028,6 +5462,31 @@ export default function Inicio({
         saldo: Math.round(saldo * 100) / 100,
       };
       if (ultimo4) itemObj.ultimo4 = ultimo4;
+      if (tipo === "tarjeta") {
+        const matchedT =
+          (row._tarjetaId ? (tarjetas || []).find((t) => t.id === row._tarjetaId) : null) ||
+          findMatchingTarjetaForBankItem(itemObj, tarjetas);
+        if (matchedT) {
+          itemObj._tarjetaId = matchedT.id;
+          modulosSincronizados.add("Tarjetas");
+        }
+      } else if (tipo === "prestamo") {
+        const matchedP =
+          (row._prestamoId ? (prestamos || []).find((p) => p.id === row._prestamoId) : null) ||
+          findMatchingPrestamoForBankItem(itemObj, prestamos);
+        if (matchedP) {
+          itemObj._prestamoId = matchedP.id;
+          modulosSincronizados.add("Préstamos");
+        }
+      } else if (tipo === "cuenta") {
+        const matchedC =
+          (row._cuentaId ? (cuentas || []).find((c) => c.id === row._cuentaId) : null) ||
+          findMatchingCuentaForBankItem(itemObj, cuentas);
+        if (matchedC && (moneda !== "USD" || row._cuentaId)) {
+          itemObj._cuentaId = matchedC.id;
+          modulosSincronizados.add("Cuentas");
+        }
+      }
       cleanItems.push(itemObj);
     }
 
@@ -5039,7 +5498,12 @@ export default function Inicio({
     setBankImportSaving(true);
     try {
       await saveBankBalances({ asOf: asOfDate, items: cleanItems });
-      setBankImportStatus("Balances actualizados correctamente.");
+      const listaModulos = [...modulosSincronizados];
+      setBankImportStatus(
+        listaModulos.length > 0
+          ? `Balances actualizados y aplicados en ${listaModulos.join(", ")}.`
+          : "Balances actualizados correctamente."
+      );
       setBankEditMode(null);
       setBankFocusItemId(null);
     } catch (error) {
@@ -5866,6 +6330,102 @@ export default function Inicio({
                             }}
                           />
                         </div>
+                        {row.tipo === "tarjeta" && (tarjetas || []).length > 0 && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
+                            <CreditCard size={12} style={{ color: "var(--sage)", flexShrink: 0 }} />
+                            <select
+                              value={row._tarjetaId || findMatchingTarjetaForBankItem(row, tarjetas)?.id || ""}
+                              onChange={(e) => handleLinkBankDraftTarjeta(row.key, e.target.value)}
+                              aria-label={`Enlazar tarjeta del producto ${idx + 1}`}
+                              style={{
+                                flex: 1,
+                                minWidth: 160,
+                                padding: "5px 7px",
+                                borderRadius: 7,
+                                border: "1px solid var(--line)",
+                                background: "var(--paper)",
+                                color: "var(--ink)",
+                                fontSize: 11,
+                              }}
+                            >
+                              <option value="">Enlazar con tarjeta del módulo Tarjetas…</option>
+                              {(tarjetas || []).map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.nombre}{t.ultimos4 ? ` · ••••${t.ultimos4}` : ""}{t.entidadName ? ` (${t.entidadName})` : ""}
+                                </option>
+                              ))}
+                            </select>
+                            {(row._tarjetaId || findMatchingTarjetaForBankItem(row, tarjetas)) && (
+                              <span style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 600 }}>
+                                Enlazada con Tarjetas
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {row.tipo === "prestamo" && (prestamos || []).length > 0 && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
+                            <Banknote size={12} style={{ color: "var(--sage)", flexShrink: 0 }} />
+                            <select
+                              value={row._prestamoId || findMatchingPrestamoForBankItem(row, prestamos)?.id || ""}
+                              onChange={(e) => handleLinkBankDraftPrestamo(row.key, e.target.value)}
+                              aria-label={`Enlazar préstamo del producto ${idx + 1}`}
+                              style={{
+                                flex: 1,
+                                minWidth: 160,
+                                padding: "5px 7px",
+                                borderRadius: 7,
+                                border: "1px solid var(--line)",
+                                background: "var(--paper)",
+                                color: "var(--ink)",
+                                fontSize: 11,
+                              }}
+                            >
+                              <option value="">Enlazar con préstamo del módulo Préstamos…</option>
+                              {(prestamos || []).filter((p) => !p.esMicrocredito).map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.numero || "Préstamo"}{p.entidadName ? ` · ${p.entidadName}` : ""} (Pend: {formatMoney(getLiveSaldoPrestamo(p))})
+                                </option>
+                              ))}
+                            </select>
+                            {(row._prestamoId || findMatchingPrestamoForBankItem(row, prestamos)) && (
+                              <span style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 600 }}>
+                                Enlazado con Préstamos
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {row.tipo === "cuenta" && (cuentas || []).length > 0 && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
+                            <Vault size={12} style={{ color: "var(--sage)", flexShrink: 0 }} />
+                            <select
+                              value={row._cuentaId || findMatchingCuentaForBankItem(row, cuentas)?.id || ""}
+                              onChange={(e) => handleLinkBankDraftCuenta(row.key, e.target.value)}
+                              aria-label={`Enlazar cuenta del producto ${idx + 1}`}
+                              style={{
+                                flex: 1,
+                                minWidth: 160,
+                                padding: "5px 7px",
+                                borderRadius: 7,
+                                border: "1px solid var(--line)",
+                                background: "var(--paper)",
+                                color: "var(--ink)",
+                                fontSize: 11,
+                              }}
+                            >
+                              <option value="">Enlazar con cuenta del módulo Cuentas…</option>
+                              {(cuentas || []).map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.nombre}{c.numeroCuenta ? ` · ${c.numeroCuenta}` : ""}{c.entidadName ? ` (${c.entidadName})` : ""}
+                                </option>
+                              ))}
+                            </select>
+                            {(row._cuentaId || findMatchingCuentaForBankItem(row, cuentas)) && (
+                              <span style={{ fontSize: 10.5, color: "var(--sage)", fontWeight: 600 }}>
+                                Enlazada con Cuentas
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                     {bankDraftItems.length === 0 && (
@@ -5882,27 +6442,98 @@ export default function Inicio({
                   )}
 
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", paddingTop: 2 }}>
-                    <button
-                      type="button"
-                      disabled={bankDraftItems.length >= 30}
-                      onClick={handleAddBankDraftItem}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        border: "1px solid var(--line)",
-                        borderRadius: 8,
-                        padding: "6px 10px",
-                        background: "var(--card)",
-                        color: "var(--ink)",
-                        cursor: bankDraftItems.length >= 30 ? "not-allowed" : "pointer",
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        opacity: bankDraftItems.length >= 30 ? 0.5 : 1,
-                      }}
-                    >
-                      <Plus size={13} /> Agregar producto
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        disabled={bankDraftItems.length >= 30}
+                        onClick={handleAddBankDraftItem}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          border: "1px solid var(--line)",
+                          borderRadius: 8,
+                          padding: "6px 10px",
+                          background: "var(--card)",
+                          color: "var(--ink)",
+                          cursor: bankDraftItems.length >= 30 ? "not-allowed" : "pointer",
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          opacity: bankDraftItems.length >= 30 ? 0.5 : 1,
+                        }}
+                      >
+                        <Plus size={13} /> Agregar producto
+                      </button>
+                      {(tarjetas || []).length > 0 && (
+                        <button
+                          type="button"
+                          disabled={bankDraftItems.length >= 30}
+                          onClick={handleImportTarjetasToDraft}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            border: "1px solid var(--line)",
+                            borderRadius: 8,
+                            padding: "6px 10px",
+                            background: "var(--sage-bg)",
+                            color: "var(--sage)",
+                            cursor: bankDraftItems.length >= 30 ? "not-allowed" : "pointer",
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            opacity: bankDraftItems.length >= 30 ? 0.5 : 1,
+                          }}
+                        >
+                          <CreditCard size={13} /> Traer tarjeta
+                        </button>
+                      )}
+                      {(prestamos || []).some((p) => !p.esMicrocredito && p.estado !== "Pagado") && (
+                        <button
+                          type="button"
+                          disabled={bankDraftItems.length >= 30}
+                          onClick={handleImportPrestamosToDraft}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            border: "1px solid var(--line)",
+                            borderRadius: 8,
+                            padding: "6px 10px",
+                            background: "var(--sage-bg)",
+                            color: "var(--sage)",
+                            cursor: bankDraftItems.length >= 30 ? "not-allowed" : "pointer",
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            opacity: bankDraftItems.length >= 30 ? 0.5 : 1,
+                          }}
+                        >
+                          <Banknote size={13} /> Traer préstamo
+                        </button>
+                      )}
+                      {(cuentas || []).length > 0 && (
+                        <button
+                          type="button"
+                          disabled={bankDraftItems.length >= 30}
+                          onClick={handleImportCuentasToDraft}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            border: "1px solid var(--line)",
+                            borderRadius: 8,
+                            padding: "6px 10px",
+                            background: "var(--sage-bg)",
+                            color: "var(--sage)",
+                            cursor: bankDraftItems.length >= 30 ? "not-allowed" : "pointer",
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            opacity: bankDraftItems.length >= 30 ? 0.5 : 1,
+                          }}
+                        >
+                          <Vault size={13} /> Traer cuenta
+                        </button>
+                      )}
+                    </div>
 
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <button
@@ -5989,50 +6620,251 @@ export default function Inicio({
               )}
 
               {!bankEditMode && canEditBankBalances && bankImportStatus && (
-                <div role="status" style={{ marginBottom: 8, color: "var(--sage)", fontSize: 11.5, fontWeight: 600 }}>
+                <div role="status" style={{ marginBottom: 8, color: bankImportStatus.startsWith("Ingresa") || bankImportStatus.startsWith("No se pudo") ? "var(--stamp)" : "var(--sage)", fontSize: 11.5, fontWeight: 600 }}>
                   {bankImportStatus}
                 </div>
               )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
-                {(bankBalances?.items || []).map((item) => (
-                  <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "9px 11px", borderRadius: 9, background: "var(--paper)" }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, color: "var(--ink)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.nombre}</div>
-                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", textTransform: "capitalize" }}>
-                        {item.tipo}{item.ultimo4 ? ` · ••••${item.ultimo4}` : ""}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+                {(bankBalances?.items || []).map((item) => {
+                  const matchedTarjeta = item.tipo === "tarjeta" ? findMatchingTarjetaForBankItem(item, tarjetas) : null;
+                  const matchedPrestamo = item.tipo === "prestamo" ? findMatchingPrestamoForBankItem(item, prestamos) : null;
+                  const matchedCuenta =
+                    item.tipo === "cuenta" && item.moneda !== "USD"
+                      ? findMatchingCuentaForBankItem(item, cuentas)
+                      : null;
+
+                  let liveModuleSaldo = null;
+                  let linkLabel = "";
+                  let linkTab = null;
+                  let LinkIcon = ExternalLink;
+                  let moduloSyncTitle = "";
+
+                  if (matchedTarjeta) {
+                    liveModuleSaldo =
+                      item.moneda === "USD"
+                        ? matchedTarjeta.tieneMonedaSecundaria && matchedTarjeta.saldoActualUSD != null
+                          ? Number(matchedTarjeta.saldoActualUSD)
+                          : null
+                        : matchedTarjeta.saldoActual != null
+                        ? Number(matchedTarjeta.saldoActual)
+                        : null;
+                    linkLabel = `Enlazada · Tarjetas ${matchedTarjeta.ultimos4 ? `••••${matchedTarjeta.ultimos4}` : ""}`.trim();
+                    linkTab = "tarjetas";
+                    LinkIcon = CreditCard;
+                    moduloSyncTitle = `Tarjetas (${matchedTarjeta.nombre})`;
+                  } else if (matchedPrestamo) {
+                    liveModuleSaldo = getLiveSaldoPrestamo(matchedPrestamo);
+                    linkLabel = `Enlazado · Préstamos${matchedPrestamo.numero ? ` (${matchedPrestamo.numero})` : ""}`;
+                    linkTab = "prestamos";
+                    LinkIcon = Banknote;
+                    moduloSyncTitle = `Préstamos (${matchedPrestamo.numero || matchedPrestamo.concepto || matchedPrestamo.entidadName})`;
+                  } else if (matchedCuenta) {
+                    liveModuleSaldo = getLiveSaldoCuenta(matchedCuenta);
+                    linkLabel = `Enlazada · Cuentas${matchedCuenta.numeroCuenta ? ` (${matchedCuenta.numeroCuenta.slice(-4)})` : ""}`;
+                    linkTab = "cuentas";
+                    LinkIcon = Vault;
+                    moduloSyncTitle = `Cuentas (${matchedCuenta.nombre})`;
+                  }
+
+                  const hayDiferenciaModulo =
+                    liveModuleSaldo != null &&
+                    Number.isFinite(liveModuleSaldo) &&
+                    Math.abs(liveModuleSaldo - (Number(item.saldo) || 0)) >= 0.01;
+                  const isInlineEditing = canEditBankBalances && !bankEditMode && inlineEditBankItemId === item.id;
+
+                  return (
+                    <div key={item.id} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "9px 11px", borderRadius: 9, background: "var(--paper)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 12, color: "var(--ink)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.nombre}</div>
+                          <div style={{ fontSize: 10.5, color: "var(--ink-soft)", textTransform: "capitalize" }}>
+                            {item.tipo}{item.ultimo4 ? ` · ••••${item.ultimo4}` : ""}
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                          {isInlineEditing ? (
+                            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                              <span className="despensa-mono" style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                                {item.moneda === "USD" ? "US$" : "RD$"}
+                              </span>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                step="0.01"
+                                min="0"
+                                autoFocus
+                                onFocus={(e) => e.target.select()}
+                                value={inlineEditBankValue}
+                                onChange={(e) => setInlineEditBankValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    saveInlineEditBankItem(item);
+                                  } else if (e.key === "Escape") {
+                                    cancelInlineEditBankItem();
+                                  }
+                                }}
+                                aria-label={`Editar balance de ${item.nombre}`}
+                                className="despensa-mono"
+                                style={{
+                                  width: 96,
+                                  padding: "3px 6px",
+                                  fontSize: 12.5,
+                                  fontWeight: 700,
+                                  border: "1px solid var(--sage)",
+                                  borderRadius: 6,
+                                  textAlign: "right",
+                                  background: "var(--card)",
+                                  color: "var(--ink)",
+                                }}
+                              />
+                              <button
+                                type="button"
+                                disabled={inlineEditBankSaving}
+                                onClick={() => saveInlineEditBankItem(item)}
+                                title="Guardar y aplicar en módulo (Enter)"
+                                aria-label={`Guardar balance de ${item.nombre}`}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: 22,
+                                  height: 22,
+                                  background: "var(--sage)",
+                                  color: "#fff",
+                                  border: "none",
+                                  borderRadius: 6,
+                                  cursor: inlineEditBankSaving ? "wait" : "pointer",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <Check size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelInlineEditBankItem}
+                                title="Cancelar (Esc)"
+                                aria-label={`Cancelar edición de ${item.nombre}`}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: 22,
+                                  height: 22,
+                                  background: "transparent",
+                                  color: "var(--ink-soft)",
+                                  border: "1px solid var(--line)",
+                                  borderRadius: 6,
+                                  cursor: "pointer",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <X size={11} />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <strong
+                                className="despensa-mono"
+                                onDoubleClick={() => startInlineEditBankItem(item)}
+                                title={canEditBankBalances && !bankEditMode ? "Doble clic para editar este balance y aplicarlo en su módulo" : undefined}
+                                style={{
+                                  whiteSpace: "nowrap",
+                                  fontSize: 12.5,
+                                  color: "var(--ink)",
+                                  cursor: canEditBankBalances && !bankEditMode ? "text" : "default",
+                                  borderBottom: canEditBankBalances && !bankEditMode ? "1px dashed var(--line)" : "none",
+                                  paddingBottom: 1,
+                                }}
+                              >
+                                {item.moneda === "USD" ? "US$" : "RD$"} {Number(item.saldo).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </strong>
+                              {canEditBankBalances && !bankEditMode && (
+                                <button
+                                  type="button"
+                                  onClick={() => openManualBankEditor(item.id)}
+                                  title={`Editar ${item.nombre}`}
+                                  aria-label={`Editar ${item.nombre}`}
+                                  style={{
+                                    width: 24,
+                                    height: 24,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    borderRadius: 6,
+                                    border: "1px solid var(--line)",
+                                    background: "var(--card)",
+                                    color: "var(--ink-soft)",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <Pencil size={11} />
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                      <strong className="despensa-mono" style={{ whiteSpace: "nowrap", fontSize: 12.5, color: "var(--ink)" }}>
-                        {item.moneda === "USD" ? "US$" : "RD$"} {Number(item.saldo).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </strong>
-                      {canEditBankBalances && !bankEditMode && (
-                        <button
-                          type="button"
-                          onClick={() => openManualBankEditor(item.id)}
-                          title={`Editar ${item.nombre}`}
-                          aria-label={`Editar ${item.nombre}`}
-                          style={{
-                            width: 24,
-                            height: 24,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            borderRadius: 6,
-                            border: "1px solid var(--line)",
-                            background: "var(--card)",
-                            color: "var(--ink-soft)",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Pencil size={11} />
-                        </button>
+                      {linkTab && (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap", paddingTop: 4, borderTop: "1px solid var(--line-soft, var(--line))" }}>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate && onNavigate(linkTab)}
+                            title={`Abrir en ${moduloSyncTitle}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "2px 7px",
+                              borderRadius: 6,
+                              border: "1px solid var(--line)",
+                              background: "var(--sage-bg)",
+                              color: "var(--sage)",
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <LinkIcon size={10} />
+                            {linkLabel}
+                            <ExternalLink size={9} />
+                          </button>
+                          {hayDiferenciaModulo && canEditBankBalances && (
+                            <button
+                              type="button"
+                              disabled={bankImportSaving}
+                              onClick={() => handleSyncBankItemFromModule(item, liveModuleSaldo, moduloSyncTitle)}
+                              title={`Traer saldo actual desde ${moduloSyncTitle} (${item.moneda === "USD" ? "US$" : "RD$"} ${liveModuleSaldo.toLocaleString("es-DO", { minimumFractionDigits: 2 })})`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "2px 7px",
+                                borderRadius: 6,
+                                border: "1px solid var(--line)",
+                                background: "var(--card)",
+                                color: "var(--ink)",
+                                fontSize: 10.5,
+                                fontWeight: 600,
+                                cursor: bankImportSaving ? "wait" : "pointer",
+                              }}
+                            >
+                              <RefreshCw size={10} />
+                              Sincronizar ({item.moneda === "USD" ? "US$" : "RD$"} {liveModuleSaldo.toLocaleString("es-DO", { minimumFractionDigits: 2 })})
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
+              {canEditBankBalances && !bankEditMode && (bankBalances?.items?.length > 0) && (
+                <div style={{ marginTop: 8, fontSize: 10.5, color: "var(--ink-soft)" }}>
+                  Tip: da doble clic sobre cualquier valor para editarlo al instante y aplicarlo en su módulo enlazado.
+                </div>
+              )}
               {!(bankBalances?.items?.length > 0) && !bankEditMode && (
                 <div style={{ padding: "10px 12px", borderRadius: 9, background: "var(--paper)", color: "var(--ink-soft)", fontSize: 11.5, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                   <span>No hay balances guardados para esta cuenta.</span>

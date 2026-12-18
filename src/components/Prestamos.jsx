@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User } from "lucide-react";
-import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addMovimiento } from "../lib/db";
+import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addMovimiento, watchBankBalances } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularProyeccionPago } from "../lib/proyeccionPrestamo";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
@@ -20,6 +20,8 @@ import AumentoPctInline from "./AumentoPctInline.jsx";
 import { evaluarCompromisoMensualPrestamo, pagadoDePrestamo, esMicrocreditoPrestamo, tituloPrestamo, nombreCortoPrestamo } from "../lib/endeudamiento";
 import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 import { AppTooltip } from "./AppTooltip.jsx";
+import { auth } from "../firebase";
+import { findBankItemsForPrestamo } from "../lib/bankBalanceLink";
 
 const PLAZO_UNIDADES = ["meses", "años"];
 const TIPOS_PRESTAMO = ["Vehículo", "Hipotecario / Vivienda", "Personal", "Estudiantil", "Consolidación de deuda", "Negocio", "Otro"];
@@ -1220,6 +1222,13 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   const [modalDividir, setModalDividir] = useState(null);
   const [modalPago, setModalPago] = useState(null);
   const [whatsappAviso, setWhatsappAviso] = useState(null);
+  const [bankBalances, setBankBalances] = useState(null);
+
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return undefined;
+    return watchBankBalances(uid, setBankBalances, () => {});
+  }, []);
 
   const abrirModalDividir = (p) => {
     const cuota = Number(p.cuota) || 0;
@@ -2319,6 +2328,13 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
           {entidades.find((e) => e.docId === editForm.entidadId)?.phone
             ? `Se enviará al teléfono de la entidad: ${entidades.find((e) => e.docId === editForm.entidadId).phone}`
             : "La entidad seleccionada no tiene teléfono registrado — agrégalo en Entidades para que la notificación funcione."}
+        </div>
+      )}
+
+      {findBankItemsForPrestamo(p, bankBalances?.items || [], prestamos).length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--sage)", fontWeight: 600, marginBottom: 10 }}>
+          <Landmark size={12} />
+          Enlazado con Balances Banco Popular: al guardar o registrar pagos, el saldo se actualizará en ambos módulos.
         </div>
       )}
 
@@ -3547,6 +3563,26 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                       </span>
                     )}
                     {p.notificarWhatsapp && <MessageCircle size={11} style={{ color: "var(--sage)" }} />}
+                    {findBankItemsForPrestamo(p, bankBalances?.items || [], prestamos).length > 0 && (
+                      <span
+                        className="despensa-tab-font"
+                        title="Sincronizado bidireccionalmente con Balances Banco Popular"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 3,
+                          fontSize: 10,
+                          fontWeight: 600,
+                          padding: "1px 6px",
+                          borderRadius: 12,
+                          background: "var(--sage-bg)",
+                          color: "var(--sage)",
+                          border: "1px solid rgba(16, 185, 129, 0.25)",
+                        }}
+                      >
+                        <Landmark size={9} /> Enlazado · Balances Popular
+                      </span>
+                    )}
                   </div>
                 </div>
               ),
@@ -3752,6 +3788,26 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                         <span style={{ fontSize: 11, color: "var(--ink-soft)", display: "inline-flex", alignItems: "center", gap: 3 }}>
                           <Car size={11} />
                           {p.activoNombre}
+                        </span>
+                      )}
+                      {findBankItemsForPrestamo(p, bankBalances?.items || [], prestamos).length > 0 && (
+                        <span
+                          className="despensa-tab-font"
+                          title="Sincronizado bidireccionalmente con Balances Banco Popular"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            padding: "1px 8px",
+                            borderRadius: 20,
+                            background: "var(--sage-bg)",
+                            color: "var(--sage)",
+                            border: "1px solid rgba(16, 185, 129, 0.25)",
+                          }}
+                        >
+                          <Landmark size={10} /> Enlazado · Balances Popular
                         </span>
                       )}
                     </div>

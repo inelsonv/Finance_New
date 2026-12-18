@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, X, Landmark, Pencil, Check, Layers, List } from "lucide-react";
-import { addTarjeta, deleteTarjeta, updateTarjetaEstado, updateTarjeta } from "../lib/db";
+import { addTarjeta, deleteTarjeta, updateTarjetaEstado, updateTarjeta, watchBankBalances } from "../lib/db";
+import { auth } from "../firebase";
+import { findBankItemsForTarjeta } from "../lib/bankBalanceLink";
 import { confirm } from "../lib/confirm";
 import Switch from "./Switch.jsx";
 import TarjetasApiladas from "./TarjetasApiladas.jsx";
@@ -230,6 +232,13 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
   const [editForm, setEditForm] = useState(null);
   const [editError, setEditError] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [bankBalances, setBankBalances] = useState(null);
+
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return undefined;
+    return watchBankBalances(uid, setBankBalances, () => {});
+  }, []);
 
   const cambiarVistaModo = (modo) => {
     setVistaApilada(false);
@@ -614,6 +623,17 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
         onChange={(e) => setEditForm({ ...editForm, notas: e.target.value })}
         style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 10 }}
       />
+      {(() => {
+        const orig = tarjetas.find((card) => card.id === editingId);
+        const linked = orig ? findBankItemsForTarjeta(orig, bankBalances?.items || []) : [];
+        if (linked.length === 0) return null;
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: "var(--sage)", fontWeight: 600, marginBottom: 10 }}>
+            <Landmark size={12} />
+            Enlazada con Balances Banco Popular: al guardar, el saldo se actualizará en ambos módulos.
+          </div>
+        );
+      })()}
       <div style={{ display: "flex", gap: 8 }}>
         <button
           onClick={saveEdit}
@@ -1103,6 +1123,26 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
                           {t.tipoTarjeta || "Crédito"}
                         </span>
                         <EstadoBadge estado={t.estado} onChange={(estado) => updateTarjetaEstado(t.id, estado)} />
+                        {findBankItemsForTarjeta(t, bankBalances?.items || []).length > 0 && (
+                          <span
+                            className="despensa-tab-font"
+                            title="Sincronizada bidireccionalmente con Balances Banco Popular"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                              padding: "1px 8px",
+                              borderRadius: 20,
+                              background: "var(--sage-bg)",
+                              color: "var(--sage)",
+                              border: "1px solid rgba(16, 185, 129, 0.25)",
+                            }}
+                          >
+                            <Landmark size={10} /> Enlazada · Balances Popular
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 3, display: "flex", alignItems: "center", gap: 5 }}>
                         <Landmark size={11} />
