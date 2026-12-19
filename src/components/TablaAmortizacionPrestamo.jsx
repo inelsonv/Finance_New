@@ -1,6 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { Check, Clock, AlertCircle, Table2, X } from "lucide-react";
+import { Check, Clock, AlertCircle, Table2, X, Sparkles } from "lucide-react";
 import { construirTablaAmortizacion } from "../lib/amortizacionPrestamo";
+
+const ETIQUETA_ESTRATEGIA = {
+  reducir_plazo: "Reduce plazo",
+  reducir_cuota: "Reduce cuota",
+  solo_saldo: "Solo saldo",
+};
 
 function formatMoney(n) {
   const v = Number.isFinite(n) ? n : 0;
@@ -15,7 +21,7 @@ function formatFechaCorta(fechaStr) {
   return dt.toLocaleDateString("es-DO", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], onClose }) {
+export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], onClose, onAbonarCapital }) {
   const [filtro, setFiltro] = useState("todas"); // "todas" | "pendientes" | "pagadas"
 
   const { filas, pagosExtra, resumen } = useMemo(
@@ -23,24 +29,37 @@ export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], 
     [prestamo, movimientos]
   );
 
+  const soloCuotas = useMemo(() => filas.filter((f) => f.tipo !== "abono_capital"), [filas]);
+
   const filasVisibles = useMemo(() => {
     if (filtro === "pendientes") {
-      return filas.filter((f) => f.estado === "proxima" || f.estado === "pendiente" || f.estado === "parcial");
+      return filas.filter((f) => f.tipo !== "abono_capital" && (f.estado === "proxima" || f.estado === "pendiente" || f.estado === "parcial"));
     }
     if (filtro === "pagadas") {
-      return filas.filter((f) => f.estado === "pagada" || f.estado === "parcial");
+      return filas.filter((f) => f.tipo === "abono_capital" || f.estado === "pagada" || f.estado === "parcial");
     }
     return filas;
   }, [filas, filtro]);
 
   const totalesVisibles = useMemo(() => {
     return filasVisibles.reduce(
-      (acc, f) => ({
-        cuota: acc.cuota + f.cuota,
-        capital: acc.capital + f.capital,
-        interes: acc.interes + f.interes,
-      }),
-      { cuota: 0, capital: 0, interes: 0 }
+      (acc, f) => {
+        if (f.tipo === "abono_capital") {
+          return {
+            ...acc,
+            capital: acc.capital + f.capital,
+            abonos: acc.abonos + f.cuota,
+          };
+        }
+        return {
+          ...acc,
+          cuota: acc.cuota + f.cuota,
+          capital: acc.capital + f.capital,
+          interes: acc.interes + f.interes,
+          countCuotas: acc.countCuotas + 1,
+        };
+      },
+      { cuota: 0, capital: 0, interes: 0, abonos: 0, countCuotas: 0 }
     );
   }, [filasVisibles]);
 
@@ -98,8 +117,8 @@ export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], 
     );
   }
 
-  const pendientesCount = filas.filter((f) => f.estado === "proxima" || f.estado === "pendiente" || f.estado === "parcial").length;
-  const pagadasCount = filas.filter((f) => f.estado === "pagada" || f.estado === "parcial").length;
+  const pendientesCount = soloCuotas.filter((f) => f.estado === "proxima" || f.estado === "pendiente" || f.estado === "parcial").length;
+  const pagadasCount = soloCuotas.filter((f) => f.estado === "pagada" || f.estado === "parcial").length;
 
   return (
     <div
@@ -143,8 +162,32 @@ export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], 
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          {onAbonarCapital && prestamo.estado !== "Pagado" && (
+            <button
+              type="button"
+              onClick={() => onAbonarCapital(prestamo)}
+              title="Simular o registrar un abono extraordinario directo a capital"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "4px 10px",
+                fontSize: 11.5,
+                fontWeight: 600,
+                borderRadius: 6,
+                border: "1px solid rgba(16, 185, 129, 0.45)",
+                background: "rgba(16, 185, 129, 0.14)",
+                color: "var(--sage)",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Sparkles size={12} />
+              Abonar a capital
+            </button>
+          )}
           {[
-            { id: "todas", label: `Todas (${filas.length})` },
+            { id: "todas", label: `Todas (${soloCuotas.length})` },
             { id: "pendientes", label: `Pendientes (${pendientesCount})` },
             { id: "pagadas", label: `Pagadas (${pagadasCount})` },
           ].map((opt) => (
@@ -240,6 +283,31 @@ export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], 
             {resumen.cuotasPagadas} / {resumen.totalCuotas}
           </div>
         </div>
+        {resumen.cantidadAbonosCapital > 0 && (
+          <div>
+            <div style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.03em", color: "var(--ink-soft)" }}>
+              Abonado a capital ({resumen.cantidadAbonosCapital})
+            </div>
+            <div className="despensa-mono" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--sage)" }}>
+              {formatMoney(resumen.totalAbonosCapital)}
+            </div>
+          </div>
+        )}
+        {resumen.interesAhorrado > 0 && (
+          <div>
+            <div style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.03em", color: "var(--ink-soft)" }}>
+              Interés ahorrado
+            </div>
+            <div className="despensa-mono" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--sage)" }}>
+              {formatMoney(resumen.interesAhorrado)}
+              {resumen.cuotasAhorradas > 0 && (
+                <span style={{ fontSize: 10.5, fontWeight: 600, marginLeft: 5 }}>
+                  (-{resumen.cuotasAhorradas} c.)
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Tabla desplegable con scroll interno y cabecera fija */}
@@ -272,13 +340,73 @@ export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], 
                 </td>
               </tr>
             ) : (
-              filasVisibles.map((f) => {
+              filasVisibles.map((f, idxRow) => {
+                if (f.tipo === "abono_capital") {
+                  return (
+                    <tr
+                      key={`abono-${f.id || idxRow}`}
+                      style={{
+                        borderBottom: "1px solid rgba(16, 185, 129, 0.25)",
+                        background: "rgba(16, 185, 129, 0.11)",
+                      }}
+                    >
+                      <td
+                        className="despensa-mono"
+                        style={{
+                          padding: "8px 10px",
+                          textAlign: "center",
+                          fontWeight: 700,
+                          color: "var(--sage)",
+                        }}
+                      >
+                        <Sparkles size={12} />
+                      </td>
+                      <td style={{ padding: "8px 10px", color: "var(--ink)", whiteSpace: "nowrap" }}>
+                        <div style={{ fontWeight: 600 }}>{formatFechaCorta(f.fecha)}</div>
+                        <div style={{ fontSize: 10, color: "var(--sage)", fontWeight: 600 }}>
+                          {ETIQUETA_ESTRATEGIA[f.abonoEstrategia] || "Abono a capital"}
+                          {f.comisionAbono > 0 ? ` · Comisión: ${formatMoney(f.comisionAbono)}` : ""}
+                        </div>
+                      </td>
+                      <td className="despensa-mono" style={{ padding: "8px 10px", textAlign: "right", fontWeight: 700, color: "var(--sage)", whiteSpace: "nowrap" }}>
+                        {formatMoney(f.cuota)}
+                      </td>
+                      <td className="despensa-mono" style={{ padding: "8px 10px", textAlign: "right", fontWeight: 700, color: "var(--sage)", whiteSpace: "nowrap" }}>
+                        {formatMoney(f.capital)}
+                      </td>
+                      <td className="despensa-mono" style={{ padding: "8px 10px", textAlign: "right", color: "var(--ink-soft)", whiteSpace: "nowrap" }}>
+                        $0,00
+                      </td>
+                      <td className="despensa-mono" style={{ padding: "8px 10px", textAlign: "right", fontWeight: 700, color: f.saldoRestante <= 0.01 ? "var(--sage)" : "var(--ink)", whiteSpace: "nowrap" }}>
+                        {formatMoney(f.saldoRestante)}
+                      </td>
+                      <td style={{ padding: "8px 10px", textAlign: "center", whiteSpace: "nowrap" }}>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "2px 8px",
+                            borderRadius: 10,
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            background: "rgba(16, 185, 129, 0.22)",
+                            color: "var(--sage)",
+                          }}
+                        >
+                          <Sparkles size={10} /> Abono capital
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                }
+
                 const isPagada = f.estado === "pagada";
                 const isParcial = f.estado === "parcial";
                 const isProxima = f.estado === "proxima";
                 return (
                   <tr
-                    key={f.numero}
+                    key={`cuota-${f.numero}`}
                     style={{
                       borderBottom: "1px solid var(--line-soft)",
                       background: isProxima
@@ -395,7 +523,8 @@ export default function TablaAmortizacionPrestamo({ prestamo, movimientos = [], 
             >
               <tr>
                 <td colSpan={2} style={{ padding: "8px 10px", fontSize: 11.5, color: "var(--ink-soft)" }}>
-                  Totales ({filasVisibles.length} cuota{filasVisibles.length === 1 ? "" : "s"})
+                  Totales ({totalesVisibles.countCuotas} cuota{totalesVisibles.countCuotas === 1 ? "" : "s"}
+                  {totalesVisibles.abonos > 0 ? ` + abonos` : ""})
                 </td>
                 <td className="despensa-mono" style={{ padding: "8px 10px", textAlign: "right", color: "var(--ink)", whiteSpace: "nowrap" }}>
                   {formatMoney(totalesVisibles.cuota)}

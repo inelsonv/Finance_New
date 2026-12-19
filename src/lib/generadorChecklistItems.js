@@ -436,6 +436,7 @@ export function generarPlanChecklistPeriodo({
 
     for (const m of movimientos || []) {
       if (!m || (m.category !== "Pago de préstamo" && m.type !== "Pago de préstamo")) continue;
+      if (m.esAbonoCapital === true) continue;
       const coincidePrestamo =
         m.prestamoId === p.id ||
         (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero);

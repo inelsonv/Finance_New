@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User, Table2, MoreVertical } from "lucide-react";
+import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User, Table2, MoreVertical, Sparkles } from "lucide-react";
 import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addMovimiento, watchBankBalances } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularProyeccionPago } from "../lib/proyeccionPrestamo";
@@ -23,6 +23,7 @@ import { AppTooltip } from "./AppTooltip.jsx";
 import { auth } from "../firebase";
 import { findBankItemsForPrestamo } from "../lib/bankBalanceLink";
 import TablaAmortizacionPrestamo from "./TablaAmortizacionPrestamo.jsx";
+import ModalAbonoCapital from "./ModalAbonoCapital.jsx";
 
 const PLAZO_UNIDADES = ["meses", "años"];
 const TIPOS_PRESTAMO = ["Vehículo", "Hipotecario / Vivienda", "Personal", "Estudiantil", "Consolidación de deuda", "Negocio", "Otro"];
@@ -105,6 +106,7 @@ export function obtenerInfoCuotasPrestamo(p, movimientos) {
     .filter(
       (m) =>
         m.category === "Pago de préstamo" &&
+        m.esAbonoCapital !== true &&
         (m.prestamoId === p.id || (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero))
     )
     .sort(
@@ -1275,6 +1277,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
 
   const [modalDividir, setModalDividir] = useState(null);
   const [modalPago, setModalPago] = useState(null);
+  const [modalAbono, setModalAbono] = useState(null);
   const [whatsappAviso, setWhatsappAviso] = useState(null);
   const [bankBalances, setBankBalances] = useState(null);
 
@@ -1880,6 +1883,162 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       setModalPago(null);
     } catch (err) {
       setModalPago((prev) => ({ ...prev, guardando: false, error: err.message || String(err) }));
+    }
+  };
+
+  const abrirModalAbono = (p) => {
+    const esEstandar = p && p.frecuenciaCuota !== "Personalizado" && p.frecuenciaCuota !== "Fecha límite" && Number(p.plazo) > 0;
+    const evaluacionInicial = evaluarCuentasParaPago(
+      cuentas,
+      movimientos,
+      0,
+      {
+        entidadPreferidaId: p.entidadId,
+        cuentaPreferidaId: p.cuentaDestinoId,
+      },
+      prestamos
+    );
+    setModalAbono({
+      prestamo: p,
+      monto: "",
+      comision: "",
+      fecha: todayStr(),
+      estrategia: esEstandar ? "reducir_plazo" : "solo_saldo",
+      cuentaOrigenId: evaluacionInicial.cuentaSugeridaId || (cuentas.length > 0 ? null : "__SIN_CUENTA__"),
+      nota: "",
+      guardando: false,
+      error: null,
+    });
+  };
+
+  const guardarAbonoCapital = async (simulacion) => {
+    if (!modalAbono || !modalAbono.prestamo) return;
+    const p = modalAbono.prestamo;
+    const monto = parseFloat(modalAbono.monto);
+    const comision = Math.max(parseFloat(modalAbono.comision) || 0, 0);
+    const totalDesembolso = monto + comision;
+
+    if (!Number.isFinite(monto) || monto <= 0) {
+      setModalAbono((prev) => ({ ...prev, error: "Ingresa un monto válido mayor a 0." }));
+      return;
+    }
+
+    if ((cuentas || []).length > 0 && modalAbono.cuentaOrigenId == null) {
+      setModalAbono((prev) => ({
+        ...prev,
+        error: "Selecciona la cuenta desde donde vienen los fondos o elige Efectivo.",
+      }));
+      return;
+    }
+
+    const cuentaOrigenIdReal =
+      modalAbono.cuentaOrigenId && modalAbono.cuentaOrigenId !== "__SIN_CUENTA__"
+        ? modalAbono.cuentaOrigenId
+        : null;
+
+    let cuentaOrigen = null;
+    if (cuentaOrigenIdReal) {
+      const saldos = calcularSaldosCuentas(cuentas, movimientos, prestamos);
+      cuentaOrigen = (cuentas || []).find((c) => c.id === cuentaOrigenIdReal) || null;
+      const disponible = cuentaOrigen ? saldos[cuentaOrigen.id]?.saldoDisponible || 0 : 0;
+      if (disponible + 0.001 < totalDesembolso) {
+        setModalAbono((prev) => ({
+          ...prev,
+          error: `Fondos insuficientes en ${cuentaOrigen?.nombre || "esta cuenta"}: tienes ${formatMoney(disponible)} disponibles y el desembolso total es de ${formatMoney(totalDesembolso)}.`,
+        }));
+        return;
+      }
+    }
+
+    const estrategia = modalAbono.estrategia || "reducir_plazo";
+    const etiquetaEst =
+      estrategia === "reducir_cuota"
+        ? "reduce cuota"
+        : estrategia === "reducir_plazo"
+          ? "reduce plazo"
+          : "solo saldo";
+    const fecha = modalAbono.fecha || todayStr();
+
+    setModalAbono((prev) => ({ ...prev, guardando: true, error: null }));
+    try {
+      await addMovimiento({
+        type: "Gasto",
+        category: "Pago de préstamo",
+        esAbonoCapital: true,
+        abonoEstrategia: estrategia,
+        comisionAbono: comision,
+        amount: monto,
+        description:
+          (modalAbono.nota || "").trim() ||
+          `Abono a capital préstamo ${p.numero || ""} (${etiquetaEst})`,
+        date: fecha,
+        metodoPago: cuentaOrigen ? "Transferencia" : "Efectivo",
+        entidadId: p.entidadId || null,
+        entidadName: p.entidadName || p.acreedor || "",
+        prestamoId: p.id,
+        prestamoNumero: p.numero || "",
+        cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+        cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+      });
+
+      if (comision > 0) {
+        await addMovimiento({
+          type: "Gasto",
+          category: "Comisión bancaria",
+          amount: comision,
+          description: `Comisión abono a capital préstamo ${p.numero || ""}`,
+          date: fecha,
+          metodoPago: cuentaOrigen ? "Transferencia" : "Efectivo",
+          entidadId: p.entidadId || null,
+          entidadName: p.entidadName || p.acreedor || "",
+          cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+          cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+        });
+      }
+
+      const patch = {};
+      if (simulacion?.saldariaPrestamo) {
+        patch.estado = "Pagado";
+        patch.fechaSaldado = fecha;
+        setShowHistorico(true);
+        try {
+          localStorage.setItem("smart-finance-prestamos-historico-open", "1");
+        } catch {}
+      } else if (simulacion?.esRecalculable) {
+        if (estrategia === "reducir_cuota" && simulacion.nuevaCuotaSugerida > 0) {
+          if (p.cuotaOriginal == null && Number(p.cuota) > 0) {
+            patch.cuotaOriginal = Number(p.cuota);
+          }
+          patch.cuota = simulacion.nuevaCuotaSugerida;
+        } else if (estrategia === "reducir_plazo" && simulacion.nuevoPlazoTotal > 0) {
+          const plazoOriginalMeses =
+            p.plazoOriginal != null && Number(p.plazoOriginal) > 0
+              ? Number(p.plazoOriginal)
+              : p.plazoUnidad === "años"
+                ? (Number(p.plazo) || 0) * 12
+                : Number(p.plazo) || 0;
+          if (p.plazoOriginal == null && plazoOriginalMeses > 0) {
+            patch.plazoOriginal = plazoOriginalMeses;
+          }
+          patch.plazo = simulacion.nuevoPlazoTotal;
+          patch.plazoUnidad = "meses";
+        }
+      }
+
+      if (Object.keys(patch).length > 0) {
+        await updatePrestamo(p.id, patch);
+      }
+
+      lanzarCoheteHaciaPuntos(undefined, undefined, { puntos: Math.round(monto * 0.08) });
+
+      if (!simulacion?.saldariaPrestamo) {
+        setAmortizacionAbierta((prev) => ({ ...prev, [p.id]: true }));
+        setDetallesAbiertos((prev) => ({ ...prev, [p.id]: false }));
+      }
+
+      setModalAbono(null);
+    } catch (err) {
+      setModalAbono((prev) => ({ ...prev, guardando: false, error: err.message || String(err) }));
     }
   };
 
@@ -3811,6 +3970,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                 prestamo={p}
                 movimientos={movimientos}
                 onClose={() => toggleAmortizacion(p.id)}
+                onAbonarCapital={abrirModalAbono}
               />
             ) : (
               renderDetallesPanel(p, true)
@@ -3883,27 +4043,50 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
                       {p.estado !== "Pagado" && (
-                        <button
-                          type="button"
-                          onClick={() => abrirModalPago(p)}
-                          title="Registrar pago de cuota desde una cuenta con fondos"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            padding: "3px 9px",
-                            background: "var(--sage)",
-                            border: "none",
-                            borderRadius: 6,
-                            fontSize: 11,
-                            fontWeight: 600,
-                            color: "#fff",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Wallet size={11} />
-                          Pagar
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => abrirModalPago(p)}
+                            title="Registrar pago de cuota desde una cuenta con fondos"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "3px 9px",
+                              background: "var(--sage)",
+                              border: "none",
+                              borderRadius: 6,
+                              fontSize: 11,
+                              fontWeight: 600,
+                              color: "#fff",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Wallet size={11} />
+                            Pagar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => abrirModalAbono(p)}
+                            title="Simular o registrar abono extraordinario directo a capital"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 3,
+                              padding: "3px 8px",
+                              background: "rgba(16, 185, 129, 0.14)",
+                              border: "1px solid rgba(16, 185, 129, 0.42)",
+                              borderRadius: 6,
+                              fontSize: 11,
+                              fontWeight: 600,
+                              color: "var(--sage)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Sparkles size={11} />
+                            Abonar
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -4107,6 +4290,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                               prestamo={p}
                               movimientos={movimientos}
                               onClose={() => toggleAmortizacion(p.id)}
+                              onAbonarCapital={abrirModalAbono}
                             />
                           </div>
                         )}
@@ -4375,6 +4559,19 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         />
       )}
 
+      {modalAbono && (
+        <ModalAbonoCapital
+          modalAbono={modalAbono}
+          setModalAbono={setModalAbono}
+          cuentas={cuentas}
+          movimientos={movimientos}
+          prestamos={prestamos}
+          pagadoPorPrestamo={pagadoPorPrestamo}
+          bankBalances={bankBalances}
+          onConfirmar={guardarAbonoCapital}
+        />
+      )}
+
       {whatsappAviso && (
         <div
           style={{
@@ -4471,6 +4668,26 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                 gap: 2,
               }}
             >
+              {p.estado !== "Pagado" && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  style={itemStyle({ color: "var(--sage)" })}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = "rgba(16, 185, 129, 0.12)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = "transparent";
+                  }}
+                  onClick={() => {
+                    setMenuAcciones(null);
+                    abrirModalAbono(p);
+                  }}
+                >
+                  <Sparkles size={14} />
+                  Abono a capital
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -5115,23 +5332,33 @@ function HistorialCuotasPagadas({ prestamo, movimientos }) {
     : null;
 
   const pagos = useMemo(() => {
-    // Obtenemos los pagos ordenados cronológicamente (más antiguo primero) para numerar las cuotas
+    // Obtenemos los pagos ordenados cronológicamente (más antiguo primero) para numerar solo las cuotas regulares
     const pagosCronologicos = (movimientos || [])
       .filter((m) => m.category === "Pago de préstamo" && (m.prestamoId === prestamo.id || (m.prestamoNumero && prestamo.numero && m.prestamoNumero === prestamo.numero)))
       .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
 
-    // Asignamos el número de cuota ordinal a cada pago
-    const mapeados = pagosCronologicos.map((p, idx) => ({
-      ...p,
-      numeroCuota: idx + 1,
-      totalCuotasPlan,
-    }));
+    let numCuota = 0;
+    const mapeados = pagosCronologicos.map((p) => {
+      if (p.esAbonoCapital === true) {
+        return { ...p, numeroCuota: null, totalCuotasPlan };
+      }
+      numCuota += 1;
+      return {
+        ...p,
+        numeroCuota: numCuota,
+        totalCuotasPlan,
+      };
+    });
 
     // Mostramos el listado ordenado del más reciente al más antiguo
     return mapeados.reverse();
   }, [movimientos, prestamo, totalCuotasPlan]);
 
-  const cuotasPendientes = totalCuotasPlan != null ? Math.max(0, totalCuotasPlan - pagos.length) : null;
+  const cantidadCuotasPagadas = useMemo(
+    () => pagos.filter((p) => p.esAbonoCapital !== true).length,
+    [pagos]
+  );
+  const cuotasPendientes = totalCuotasPlan != null ? Math.max(0, totalCuotasPlan - cantidadCuotasPagadas) : null;
 
   return (
     <div style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 7 }}>
@@ -5142,13 +5369,13 @@ function HistorialCuotasPagadas({ prestamo, movimientos }) {
       >
         <Check size={12} />
         {prestamo.estado === "Pagado" ? (
-          <>Cuotas saldadas ({pagos.length}{totalCuotasPlan ? ` de ${totalCuotasPlan}` : ""})</>
+          <>Cuotas saldadas ({cantidadCuotasPagadas}{totalCuotasPlan ? ` de ${totalCuotasPlan}` : ""})</>
         ) : totalCuotasPlan ? (
           <>
-            Cuotas pagadas ({pagos.length} de {totalCuotasPlan} · quedan <strong style={{ color: cuotasPendientes > 0 ? "var(--stamp)" : "var(--sage)" }}>{cuotasPendientes}</strong>)
+            Cuotas pagadas ({cantidadCuotasPagadas} de {totalCuotasPlan} · quedan <strong style={{ color: cuotasPendientes > 0 ? "var(--stamp)" : "var(--sage)" }}>{cuotasPendientes}</strong>)
           </>
         ) : (
-          <>Cuotas pagadas ({pagos.length})</>
+          <>Cuotas pagadas ({cantidadCuotasPagadas})</>
         )}
         {abierto ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
       </button>
@@ -5165,12 +5392,14 @@ function HistorialCuotasPagadas({ prestamo, movimientos }) {
                       fontWeight: 700,
                       padding: "1px 6px",
                       borderRadius: 6,
-                      background: "var(--sage-bg)",
+                      background: pago.esAbonoCapital ? "rgba(16, 185, 129, 0.2)" : "var(--sage-bg)",
                       color: "var(--sage)",
                       whiteSpace: "nowrap",
                     }}
                   >
-                    Cuota #{pago.numeroCuota}{pago.totalCuotasPlan ? ` de ${pago.totalCuotasPlan}` : ""}
+                    {pago.esAbonoCapital
+                      ? "Abono capital"
+                      : `Cuota #${pago.numeroCuota}${pago.totalCuotasPlan ? ` de ${pago.totalCuotasPlan}` : ""}`}
                   </span>
                   <span style={{ color: "var(--ink-soft)", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
                     {formatDateDisplay(pago.date) || "Fecha no disponible"}
