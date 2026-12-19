@@ -85,6 +85,9 @@ export default function ChecklistPagos({
   ingresosPuntuales = [],
   vacaciones = [],
   metasAhorro = [],
+  renovaciones = [],
+  diezmoConfig = null,
+  ahorroConfig = null,
   asignacionesExtraordinarias = [],
   diasCobro,
   movimientos,
@@ -211,11 +214,16 @@ export default function ChecklistPagos({
       ingresosPuntuales,
       vacaciones,
       asignacionesExtraordinarias,
+      metasAhorro,
+      renovaciones,
+      diezmoConfig,
+      ahorroConfig,
+      cuentas,
       checklist,
       overridesLocales,
       diasCobro,
     });
-  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, checklist, overridesLocales]);
+  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, diezmoConfig, ahorroConfig, cuentas, checklist, overridesLocales]);
 
   // Ítems presupuestados en la otra quincena del mismo mes (para aviso rápido y navegación)
   const otraQuincena = periodo.quincena === "Q1" ? "Q2" : "Q1";
@@ -237,11 +245,16 @@ export default function ChecklistPagos({
       ingresosPuntuales,
       vacaciones,
       asignacionesExtraordinarias,
+      metasAhorro,
+      renovaciones,
+      diezmoConfig,
+      ahorroConfig,
+      cuentas,
       checklist: {},
       overridesLocales,
       diasCobro,
     }).filter((it) => !it.bloqueadoPagado && !it.pagadoPorMovimiento);
-  }, [periodo, otraQuincena, categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, overridesLocales]);
+  }, [periodo, otraQuincena, categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, diezmoConfig, ahorroConfig, cuentas, overridesLocales]);
 
   const esItemPagado = (it) => {
     if (it.bloqueadoPagado || it.pagadoPorMovimiento) return true;
@@ -542,7 +555,7 @@ export default function ChecklistPagos({
   };
 
   const eliminarGastoQuincena = async (it) => {
-    if (!it || it.esPrestamo || it.esTarjeta) return;
+    if (!it || it.esPrestamo || it.esTarjeta || it.esDiezmo || it.esMetaAhorro || it.esRenovacion) return;
     const nombre = it.nombre || it.key;
     const quincenaLabel = periodo.quincena === "Q1" ? "1ra" : "2da";
     const periodoTxt = `${quincenaLabel} quincena de ${MESES[periodo.month - 1]} ${periodo.year}`;
@@ -1085,7 +1098,15 @@ export default function ChecklistPagos({
     } else {
       await addMovimiento({
         type: "Gasto",
-        category: it.esContrato ? "Pago de servicio" : (it.esEvento ? (it.categoriaGasto || it.nombre) : it.nombre),
+        category: it.esContrato
+          ? "Pago de servicio"
+          : it.esDiezmo
+            ? "Diezmo"
+            : it.esMetaAhorro
+              ? "Ahorro"
+              : (it.esEvento || it.esRenovacion)
+                ? (it.categoriaGasto || it.nombre)
+                : it.nombre,
         amount: it.monto,
         description: it.nombre,
         date: todayStr(),
@@ -1110,7 +1131,7 @@ export default function ChecklistPagos({
       // para esta misma categoría (ej. cita odontológica: si faltó pagar
       // parte, se espera saldarlo en la próxima cita).
       const resto = (it.montoPresupuestado || 0) - (it.monto || 0);
-      if (resto > 0 && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esContrato) {
+      if (resto > 0 && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esContrato && !it.esDiezmo && !it.esMetaAhorro && !it.esRenovacion) {
         const siguiente = periodoAdyacente(periodo, 1);
         const yaPresupuestadoSiguiente = Number(presupuesto?.[it.nombre]?.[String(siguiente.month)]?.[siguiente.quincena]) || 0;
         await setPresupuestoCelda(siguiente.year, it.nombre, siguiente.month, siguiente.quincena, yaPresupuestadoSiguiente + resto);
@@ -1619,7 +1640,7 @@ export default function ChecklistPagos({
 
       {!presupuestoDisponible && (
         <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 12 }}>
-          Solo se muestran categorías presupuestadas del año {presupuestoYear} (el que estás usando en Presupuesto mensual).
+          No hay montos de categorías guardados aún para el año {periodo.year}; sí se muestran los préstamos, tarjetas, contratos y compromisos financieros proyectados.
         </div>
       )}
 
@@ -2469,7 +2490,7 @@ export default function ChecklistPagos({
                     )}
 
                     {/* Para gastos fijos y rubros presupuestados */}
-                    {!it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.bloqueadoPagado && (
+                    {!it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esDiezmo && !it.esMetaAhorro && !it.esRenovacion && !it.bloqueadoPagado && (
                       <div>
                         {transferenciasHaciaPeriodo.filter((t) => t.categoria === it.nombre).map((t) => (
                           <div key={t.id} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--sage)", background: "var(--sage-bg)", padding: "2px 7px", borderRadius: 6, marginBottom: 4 }}>

@@ -1982,6 +1982,9 @@ export default function App() {
             ingresosPuntuales={ingresosPuntuales}
             vacaciones={vacaciones}
             metasAhorro={metasAhorro}
+            renovaciones={renovaciones}
+            diezmoConfig={diezmoConfig}
+            ahorroConfig={ahorroAutoConfig}
             asignacionesExtraordinarias={asignacionesExtraordinarias}
             diasCobro={diasCobro}
             movimientos={movimientos}

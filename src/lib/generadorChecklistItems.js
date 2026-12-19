@@ -1,9 +1,27 @@
-import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark } from "lucide-react";
+import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark, PiggyBank, Heart, RefreshCw } from "lucide-react";
 import { consumoPresupuesto } from "./presupuestoConsumo";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 import { clasificarFecha } from "./quincenaConfig";
+import { esCuotaDivididaEnMes } from "./prestamoDivision";
+import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "./endeudamiento";
+
+const TIPOS_CUENTA_AHORRO_CL = ["Ahorro", "Inversión", "Corretaje"];
+
+function fechaEnMesChecklist(year, month, day) {
+  const maxDia = new Date(year, month, 0).getDate();
+  const d = Math.min(Math.max(Number(day) || 1, 1), maxDia);
+  return `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function periodoDeFechaStr(fechaStr) {
+  if (!fechaStr || typeof fechaStr !== "string") return null;
+  const parts = fechaStr.split("-").map(Number);
+  if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) return null;
+  const [y, m, d] = parts;
+  return { year: y, month: m, quincena: d && d >= 15 ? "Q2" : "Q1", day: d || 1 };
+}
 
 export function esCategoriaConsumoGradual(categoriaOItem) {
   if (!categoriaOItem) return false;
@@ -56,6 +74,11 @@ export function generarPlanChecklistPeriodo({
   ingresosPuntuales = [],
   vacaciones = [],
   asignacionesExtraordinarias = [],
+  metasAhorro = [],
+  renovaciones = [],
+  diezmoConfig = null,
+  ahorroConfig = null,
+  cuentas = [],
   checklist = {},
   overridesLocales = {},
   diasCobro = [15, 30],
@@ -399,7 +422,11 @@ export function generarPlanChecklistPeriodo({
     }
   }
 
-  // Préstamos formales abonados o saldados durante esta quincena (sincronizado desde Firestore en todos los dispositivos)
+  // Préstamos formales:
+  // 1) Si ya tienen abono/saldado/marca pagada en esta quincena → mostrar como pagado/abonado (bloqueado).
+  // 2) Si aún no se han pagado en esta quincena → proyectar la cuota presupuestada/programada
+  //    (overrides manuales, cuotas personalizadas, fecha límite, cuotas divididas Q1/Q2 o cuotas mensuales,
+  //    incluyendo cuotas movidas desde/hacia otros meses) para que también aparezcan en 2027 y meses futuros.
   for (const p of prestamos || []) {
     if (!p || esMicrocreditoPrestamo(p)) continue;
 
@@ -456,48 +483,315 @@ export function generarPlanChecklistPeriodo({
       }
     }
 
-    if (montoAbonadoEnPeriodo <= 0 && !saldadoEnPeriodo && !matchedSavedKey) {
+    const pagadoTotal = pagadoDePrestamo(p, movimientos);
+    const saldoPendiente = Math.max(calcularSaldoPendientePrestamo(p, pagadoTotal), 0);
+
+    if (montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo || matchedSavedKey) {
+      const loanKey = matchedSavedKey || `prestamo-${p.id}`;
+      if (checklist?.items?.[loanKey]?.eliminado === true) continue;
+
+      const esSaldado = p.estado === "Pagado" || saldoPendiente <= 0.01;
+      const montoItem =
+        montoAbonadoEnPeriodo > 0
+          ? montoAbonadoEnPeriodo
+          : Number(matchedSavedVal?.montoPagado) > 0
+            ? Number(matchedSavedVal.montoPagado)
+            : Number(p.cuota) > 0
+              ? Number(p.cuota)
+              : Number(p.montoAprobado) || 0;
+
+      list.push({
+        key: loanKey,
+        nombre: tituloPrestamo(p),
+        monto: Math.round(montoItem * 100) / 100,
+        icon: Landmark,
+        metodoDefault: ultimoMetodoMov || matchedSavedVal?.metodoPago || p.metodoPago || "Transferencia",
+        esPrestamo: true,
+        prestamo: p,
+        prestamoId: p.id,
+        prestamoNumero: p.numero || "",
+        entidadId: p.entidadId || null,
+        entidadName: p.entidadName || "",
+        clasificacion: "Fijo",
+        pagadoPorMovimiento: montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo,
+        bloqueadoPagado: true,
+        esSaldado,
+        esAbonadoPrestamo: !esSaldado,
+        montoAbonadoEnPeriodo: Math.round(montoAbonadoEnPeriodo * 100) / 100,
+        saldoPendiente: Math.round(saldoPendiente * 100) / 100,
+        fechaUltimoPago: ultimaFechaMov || (saldadoEnPeriodo ? fechaSaldadoStr : null),
+        cuentaDestinoBanco: p.cuentaDestinoBanco || "",
+        cuentaDestinoNumero: p.cuentaDestinoNumero || "",
+        cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
+      });
       continue;
     }
 
-    const loanKey = matchedSavedKey || `prestamo-${p.id}`;
-    if (checklist?.items?.[loanKey]?.eliminado === true) continue;
+    // Préstamo pendiente/programado en esta quincena (ej. meses futuros como 2027)
+    if (p.estado !== "Activo" && p.estado !== "En mora") continue;
+    const baseLoanKey = `prestamo-${p.id}`;
+    if (checklist?.items?.[baseLoanKey]?.eliminado === true) continue;
 
-    const pagadoTotal = pagadoDePrestamo(p, movimientos);
-    const saldoPendiente = Math.max(calcularSaldoPendientePrestamo(p, pagadoTotal), 0);
-    const esSaldado = p.estado === "Pagado" || saldoPendiente <= 0.01;
-    const montoItem =
-      montoAbonadoEnPeriodo > 0
-        ? montoAbonadoEnPeriodo
-        : Number(matchedSavedVal?.montoPagado) > 0
-          ? Number(matchedSavedVal.montoPagado)
-          : Number(p.cuota) > 0
-            ? Number(p.cuota)
-            : Number(p.montoAprobado) || 0;
+    const pushPendingLoan = (key, monto, extra = {}) => {
+      if (!(Number(monto) > 0)) return;
+      if (checklist?.items?.[key]?.eliminado === true) return;
+      list.push({
+        key,
+        nombre: tituloPrestamo(p),
+        monto: Math.round(Number(monto) * 100) / 100,
+        icon: Landmark,
+        metodoDefault: p.metodoPago || "Transferencia",
+        esPrestamo: true,
+        prestamo: p,
+        prestamoId: p.id,
+        prestamoNumero: p.numero || "",
+        entidadId: p.entidadId || null,
+        entidadName: p.entidadName || "",
+        clasificacion: "Fijo",
+        pagadoPorMovimiento: false,
+        bloqueadoPagado: false,
+        esSaldado: false,
+        esAbonadoPrestamo: false,
+        montoAbonadoEnPeriodo: 0,
+        saldoPendiente: Math.round(saldoPendiente * 100) / 100,
+        cuentaDestinoBanco: p.cuentaDestinoBanco || "",
+        cuentaDestinoNumero: p.cuentaDestinoNumero || "",
+        cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
+        ...extra,
+      });
+    };
 
+    const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    const tieneOvPresupuesto = Boolean(
+      p.presupuestoOverrides &&
+      Object.prototype.hasOwnProperty.call(p.presupuestoOverrides, ovKey)
+    );
+    if (tieneOvPresupuesto) {
+      const ovMonto = Number(p.presupuestoOverrides[ovKey]);
+      if (Number.isFinite(ovMonto) && ovMonto > 0) {
+        pushPendingLoan(baseLoanKey, ovMonto, { esPresupuestoOverride: true });
+      }
+      continue;
+    }
+
+    if (saldoPendiente <= 0.01) continue;
+
+    if (p.frecuenciaCuota === "Personalizado") {
+      const rowsValidas = (p.cuotasPersonalizadas || []).filter((c) => c && typeof c.fecha === "string" && c.fecha);
+      const sinMontoCount = rowsValidas.filter((c) => !(Number(c.monto) > 0)).length;
+      const sumExplicit = rowsValidas.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
+      const montoFallback =
+        sinMontoCount > 0 ? Math.max(saldoPendiente - Math.max(sumExplicit - pagadoTotal, 0), 0) / sinMontoCount : 0;
+
+      const overridesPers = {
+        ...(p.cuotasPersonalizadasOverrides || {}),
+        ...(overridesLocales?.[p.id]?.personalizadas || {}),
+      };
+
+      rowsValidas.forEach((c, idx) => {
+        const fechaOverride = overridesPers[c.fecha];
+        const fechaEfectiva = typeof fechaOverride === "string" && fechaOverride ? fechaOverride : c.fecha;
+        const info = periodoDeFechaStr(fechaEfectiva);
+        if (!info || info.year !== periodo.year || info.month !== periodo.month || info.quincena !== periodo.quincena) {
+          return;
+        }
+        const montoRow = Number(c.monto) > 0 ? Number(c.monto) : Math.round(montoFallback * 100) / 100;
+        if (montoRow <= 0) return;
+        const key = rowsValidas.length > 1 ? `prestamo-${p.id}-c${idx}-${c.fecha}` : baseLoanKey;
+        pushPendingLoan(key, montoRow, {
+          cuotaPersonalizada: true,
+          origenKey: c.fecha,
+          tieneOverride: Boolean(fechaOverride),
+          fechaCuota: fechaEfectiva,
+          diaCuota: info.day,
+        });
+      });
+      continue;
+    }
+
+    if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite && typeof p.fechaLimite === "string") {
+      const info = periodoDeFechaStr(p.fechaLimite);
+      if (info && info.year === periodo.year && info.month === periodo.month && info.quincena === periodo.quincena) {
+        pushPendingLoan(baseLoanKey, saldoPendiente, {
+          fechaCuota: p.fechaLimite,
+          diaCuota: info.day,
+        });
+      }
+      continue;
+    }
+
+    if (p.fechaInicio && typeof p.fechaInicio === "string" && Number(p.cuota) > 0) {
+      const parts = p.fechaInicio.split("-").map(Number);
+      const [sy, sm, sd] = parts;
+      const mesesTotales = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
+      if (!sy || !sm || !mesesTotales) continue;
+
+      const overridesMensuales = {
+        ...(p.quincenaOverrides || {}),
+        ...(overridesLocales?.[p.id]?.mensuales || {}),
+      };
+      const overrideEsteMesRaw = overridesMensuales[`${periodo.month}-${periodo.year}`];
+      const overrideEsteMes = overrideEsteMesRaw && typeof overrideEsteMesRaw === "object" ? overrideEsteMesRaw : null;
+
+      const offset = (periodo.year - sy) * 12 + (periodo.month - sm);
+      const activo = offset >= 0 && offset < mesesTotales;
+      const diaBase = sd || 1;
+      const quincenaCuota = diaBase >= 15 ? "Q2" : "Q1";
+      const dividida = esCuotaDivididaEnMes(p, periodo.month, periodo.year);
+      const q1Monto = p.cuotaQ1 != null ? Number(p.cuotaQ1) : Math.round((Number(p.cuota) || 0) / 2);
+      const q2Monto = p.cuotaQ2 != null ? Number(p.cuotaQ2) : (Number(p.cuota) || 0) - q1Monto;
+
+      // Cuota natural de este mes (si no fue movida a otra quincena)
+      if (activo && !overrideEsteMes) {
+        if (dividida) {
+          const montoQ = periodo.quincena === "Q1" ? q1Monto : q2Monto;
+          const fechaDef = fechaEnMesChecklist(periodo.year, periodo.month, periodo.quincena === "Q1" ? 1 : 15);
+          pushPendingLoan(`prestamo-${p.id}-${periodo.quincena}`, montoQ, {
+            origenKey: `${periodo.month}-${periodo.year}`,
+            tieneOverride: false,
+            fechaCuota: fechaDef,
+            diaCuota: periodo.quincena === "Q1" ? 1 : 15,
+          });
+        } else if (quincenaCuota === periodo.quincena) {
+          pushPendingLoan(baseLoanKey, Number(p.cuota), {
+            origenKey: `${periodo.month}-${periodo.year}`,
+            tieneOverride: false,
+            fechaCuota: fechaEnMesChecklist(periodo.year, periodo.month, diaBase),
+            diaCuota: diaBase,
+          });
+        }
+      }
+
+      // Cuotas movidas desde otros meses hacia esta quincena
+      for (const [origenKey, destino] of Object.entries(overridesMensuales)) {
+        if (!destino || typeof destino !== "object") continue;
+        if (destino.year !== periodo.year || destino.month !== periodo.month || destino.quincena !== periodo.quincena) {
+          continue;
+        }
+        const montoMov = dividida
+          ? (periodo.quincena === "Q1" ? q1Monto : q2Monto)
+          : Number(p.cuota);
+        const keyMov = `prestamo-${p.id}-mov-${origenKey}`;
+        pushPendingLoan(keyMov, montoMov, {
+          origenKey,
+          tieneOverride: true,
+          fechaCuota: destino.fecha || fechaEnMesChecklist(periodo.year, periodo.month, diaBase),
+          diaCuota: diaBase,
+        });
+      }
+    }
+  }
+
+  // Ingreso regular mensual del año para calcular diezmo y metas por % de ingreso
+  let ingresoRegularMensual = 0;
+  if ((diezmoConfig?.activo && (Number(diezmoConfig?.porcentaje) || 0) > 0) || (metasAhorro || []).some((m) => m?.estado === "Activa" && m?.tipoMeta === "Porcentaje de ingreso")) {
+    try {
+      const ing = calcularPresupuestoIngresosAnual({
+        fuentesIngreso: fuentesIngreso || [],
+        ingresosPuntuales: ingresosPuntuales || [],
+        vacaciones: vacaciones || [],
+        year: periodo.year,
+        diasCobro,
+      });
+      ingresoRegularMensual = Number(ing?.regularNetoMensual) || 0;
+    } catch {
+      ingresoRegularMensual = 0;
+    }
+  }
+
+  // Diezmo configurado (recurrente en Q1 y Q2)
+  if (diezmoConfig?.activo && ingresoRegularMensual > 0 && (Number(diezmoConfig?.porcentaje) || 0) > 0) {
+    const diezmoKey = "diezmo";
+    if (!checklist?.items?.[diezmoKey]?.eliminado) {
+      const montoDiezmoQ = (ingresoRegularMensual * (Number(diezmoConfig.porcentaje) / 100)) / 2;
+      if (montoDiezmoQ > 0) {
+        list.push({
+          key: diezmoKey,
+          nombre: `Diezmo (${diezmoConfig.porcentaje}%)`,
+          monto: Math.round(montoDiezmoQ * 100) / 100,
+          icon: Heart,
+          metodoDefault: "Transferencia",
+          esDiezmo: true,
+          clasificacion: "Fijo",
+        });
+      }
+    }
+  }
+
+  // Metas de ahorro activas (misma regla que Presupuesto Anual, repartido entre Q1 y Q2)
+  const aportadoPorCuenta = {};
+  for (const c of cuentas || []) {
+    if (!TIPOS_CUENTA_AHORRO_CL.includes(c.tipo)) continue;
+    let total = Number(c.saldoInicial) || 0;
+    for (const mv of movimientos || []) {
+      if (mv.cuentaId === c.id && mv.category === c.tipo) total += Number(mv.amount) || 0;
+    }
+    aportadoPorCuenta[c.id] = total;
+  }
+  const nowDate = new Date();
+  const currentYear = nowDate.getFullYear();
+  const currentMonth = nowDate.getMonth() + 1;
+  for (const meta of metasAhorro || []) {
+    if (!meta || meta.estado !== "Activa") continue;
+    const metaKey = `meta-${meta.id}`;
+    if (checklist?.items?.[metaKey]?.eliminado) continue;
+    let montoMensual = 0;
+    if (meta.tipoMeta === "Porcentaje de ingreso") {
+      if (meta.porcentaje && ingresoRegularMensual > 0) {
+        montoMensual = ingresoRegularMensual * (Number(meta.porcentaje) / 100);
+      }
+    } else if (meta.montoObjetivo && meta.fechaObjetivo && typeof meta.fechaObjetivo === "string") {
+      const [ey, em] = meta.fechaObjetivo.split("-").map(Number);
+      if (ey && em) {
+        const mesesRestantes = (ey - currentYear) * 12 + (em - currentMonth);
+        const offsetDesdeHoy = (periodo.year - currentYear) * 12 + (periodo.month - currentMonth);
+        const offsetHastaMeta = (ey - periodo.year) * 12 + (em - periodo.month);
+        if (mesesRestantes >= 0 && offsetDesdeHoy >= 0 && offsetHastaMeta >= 0) {
+          const aportado = meta.cuentaId ? aportadoPorCuenta[meta.cuentaId] || 0 : 0;
+          const faltante = Math.max(Number(meta.montoObjetivo) - aportado, 0);
+          montoMensual = faltante / Math.max(mesesRestantes + 1, 1);
+        }
+      }
+    }
+    const montoMetaQ = montoMensual / 2;
+    if (montoMetaQ > 0.01) {
+      list.push({
+        key: metaKey,
+        nombre: `Meta: ${meta.nombre || "Ahorro"}`,
+        monto: Math.round(montoMetaQ * 100) / 100,
+        icon: PiggyBank,
+        metodoDefault: "Transferencia",
+        esMetaAhorro: true,
+        metaId: meta.id,
+        clasificacion: "Fijo",
+      });
+    }
+  }
+
+  // Renovaciones y trámites programados con fecha y monto en esta quincena
+  for (const r of renovaciones || []) {
+    if (!r || r.estado === "Cancelado" || !r.monto || !r.fechaInicio) continue;
+    const info = periodoDeFechaStr(r.fechaInicio);
+    if (!info || info.year !== periodo.year || info.month !== periodo.month || info.quincena !== periodo.quincena) {
+      continue;
+    }
+    const renKey = `renovacion-${r.id}`;
+    if (checklist?.items?.[renKey]?.eliminado) continue;
+    const montoRen = Number(r.monto) || 0;
+    if (montoRen <= 0) continue;
     list.push({
-      key: loanKey,
-      nombre: tituloPrestamo(p),
-      monto: Math.round(montoItem * 100) / 100,
-      icon: Landmark,
-      metodoDefault: ultimoMetodoMov || matchedSavedVal?.metodoPago || p.metodoPago || "Transferencia",
-      esPrestamo: true,
-      prestamo: p,
-      prestamoId: p.id,
-      prestamoNumero: p.numero || "",
-      entidadId: p.entidadId || null,
-      entidadName: p.entidadName || "",
+      key: renKey,
+      nombre: `Renovación: ${r.nombre || r.tipo || "Trámite"}`,
+      monto: Math.round(montoRen * 100) / 100,
+      icon: RefreshCw,
+      metodoDefault: "Sin definir",
+      esRenovacion: true,
+      renovacionId: r.id,
+      categoriaGasto: r.categoriaGasto || "",
+      entidadId: r.entidadId || null,
+      entidadName: r.entidadName || "",
       clasificacion: "Fijo",
-      pagadoPorMovimiento: montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo,
-      bloqueadoPagado: true,
-      esSaldado,
-      esAbonadoPrestamo: !esSaldado,
-      montoAbonadoEnPeriodo: Math.round(montoAbonadoEnPeriodo * 100) / 100,
-      saldoPendiente: Math.round(saldoPendiente * 100) / 100,
-      fechaUltimoPago: ultimaFechaMov || (saldadoEnPeriodo ? fechaSaldadoStr : null),
-      cuentaDestinoBanco: p.cuentaDestinoBanco || "",
-      cuentaDestinoNumero: p.cuentaDestinoNumero || "",
-      cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
+      fechaEvento: r.fechaInicio,
     });
   }
 
