@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, Users, User, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift, Upload } from "lucide-react";
+import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, Sun, Users, User, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift, Upload } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
@@ -363,6 +363,7 @@ export default function Calendario({
   const [mostrarLista, setMostrarLista] = useState(false);
   const [turnosSabados, setTurnosSabados] = useState(() => cargarTurnosSabados());
   const [showPanelSabados, setShowPanelSabados] = useState(false);
+  const [tabSabados, setTabSabados] = useState("joan");
   const [agendandoSabados, setAgendandoSabados] = useState(false);
   const [mensajeSabados, setMensajeSabados] = useState(null);
   const [showImportSabados, setShowImportSabados] = useState(false);
@@ -391,9 +392,25 @@ export default function Calendario({
     return set;
   }, [eventos]);
 
+  const fechasLibresAgendadas = useMemo(() => {
+    const set = new Set();
+    for (const e of eventos || []) {
+      if (!e.fecha) continue;
+      const txt = `${e.titulo || ""} ${e.notas || ""}`.toLowerCase();
+      if ((txt.includes("sabado libre") || txt.includes("sábado libre")) && e.tipo !== "Trabajo") {
+        set.add(e.fecha);
+      }
+    }
+    return set;
+  }, [eventos]);
+
   const sabadosPendientesAgendar = useMemo(() => {
     return resumenSabados.enOficinaFuturos.filter((t) => !fechasTrabajoAgendadas.has(t.fecha));
   }, [resumenSabados.enOficinaFuturos, fechasTrabajoAgendadas]);
+
+  const libresPendientesAgendar = useMemo(() => {
+    return resumenSabados.libresFuturos.filter((t) => !fechasLibresAgendadas.has(t.fecha));
+  }, [resumenSabados.libresFuturos, fechasLibresAgendadas]);
 
   const agendarTurnosSabados = async (lista) => {
     if (!lista || lista.length === 0) return;
@@ -415,7 +432,38 @@ export default function Calendario({
       setMensajeSabados(
         lista.length === 1
           ? `Se agendó el sábado ${formatDateDisplay(lista[0].fecha)} en tu agenda.`
-          : `Se agendaron ${lista.length} sábados en tu agenda.`
+          : `Se agendaron ${lista.length} sábados en oficina en tu agenda.`
+      );
+    } catch (err) {
+      setMensajeSabados("Error: " + (err.message || String(err)));
+    } finally {
+      setAgendandoSabados(false);
+    }
+  };
+
+  const agendarSabadosLibres = async (lista) => {
+    if (!lista || lista.length === 0) return;
+    setAgendandoSabados(true);
+    setMensajeSabados(null);
+    try {
+      for (const t of lista) {
+        const companerosTxt =
+          t.companerosEnOficina.length > 0
+            ? `En oficina ese día: ${t.companerosEnOficina.join(", ")}${t.enOficinaJoan ? " (Joan en oficina)" : ""}.`
+            : "Nadie asignado en oficina este sábado.";
+        await addEvento({
+          titulo: "Sábado libre",
+          tipo: "Personal",
+          fecha: t.fecha,
+          diasAviso: 0,
+          estado: "Pendiente",
+          notas: `Sábado libre (InelsonV). ${companerosTxt}`,
+        });
+      }
+      setMensajeSabados(
+        lista.length === 1
+          ? `Se agendó el sábado libre ${formatDateDisplay(lista[0].fecha)} en tu agenda.`
+          : `Se agendaron ${lista.length} sábados libres en tu agenda.`
       );
     } catch (err) {
       setMensajeSabados("Error: " + (err.message || String(err)));
@@ -1438,12 +1486,18 @@ export default function Calendario({
               >
                 <Briefcase size={14} />
               </span>
-              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Sábados en oficina · InelsonV</span>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Sábados · InelsonV</span>
               <span
                 className="despensa-mono"
                 style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--blue-bg)", color: "var(--blue)" }}
               >
                 {resumenSabados.totalEnOficina} en oficina
+              </span>
+              <span
+                className="despensa-mono"
+                style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--amber-bg)", color: "var(--amber)", display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                <Sun size={11} /> {resumenSabados.totalLibres} libres
               </span>
               <span
                 className="despensa-mono"
@@ -1480,16 +1534,41 @@ export default function Calendario({
                 type="button"
                 onClick={() => irAFecha(resumenSabados.proximoOficina.fecha)}
                 style={{
-                  background: "var(--paper)",
-                  border: "1px solid var(--line)",
+                  background: "var(--blue-bg)",
+                  border: "1px solid var(--blue)",
                   borderRadius: 7,
                   padding: "4px 8px",
                   fontSize: 11.5,
-                  color: "var(--ink)",
+                  color: "var(--blue)",
                   cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
                 }}
               >
-                Próximo: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximoOficina.fecha)}</strong>
+                <Briefcase size={11} />
+                Próximo oficina: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximoOficina.fecha)}</strong>
+              </button>
+            )}
+            {resumenSabados.proximoLibre && (
+              <button
+                type="button"
+                onClick={() => irAFecha(resumenSabados.proximoLibre.fecha)}
+                style={{
+                  background: "var(--amber-bg)",
+                  border: "1px solid var(--amber)",
+                  borderRadius: 7,
+                  padding: "4px 8px",
+                  fontSize: 11.5,
+                  color: "var(--amber)",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <Sun size={11} />
+                Próximo libre: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximoLibre.fecha)}</strong>
               </button>
             )}
             {resumenSabados.proximaCoincidenciaJoan && (
@@ -1510,7 +1589,7 @@ export default function Calendario({
                 }}
               >
                 <Users size={11} />
-                Próximo con Joan: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximaCoincidenciaJoan.fecha)}</strong>
+                Con Joan: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximaCoincidenciaJoan.fecha)}</strong>
               </button>
             )}
             {sabadosPendientesAgendar.length > 0 && (
@@ -1534,7 +1613,7 @@ export default function Calendario({
                 }}
               >
                 <Briefcase size={12} />
-                {agendandoSabados ? "Agendando…" : `Agendar sábados (${sabadosPendientesAgendar.length})`}
+                {agendandoSabados ? "Agendando…" : `Agendar oficina (${sabadosPendientesAgendar.length})`}
               </button>
             )}
           </div>
@@ -1545,32 +1624,100 @@ export default function Calendario({
 
           {showPanelSabados && (
             <div style={{ marginTop: 11, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
-              <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink)", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
-                <Users size={12} style={{ color: "var(--sage)" }} />
-                Días que coincides con Joan ({resumenSabados.coincidenTodos.length})
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 9 }}>
+                {[
+                  { id: "joan", label: `Con Joan (${resumenSabados.coincidenTodos.length})`, color: "var(--sage)", bg: "var(--sage-bg)" },
+                  { id: "oficina", label: `En oficina (${resumenSabados.enOficinaTodos.length})`, color: "var(--blue)", bg: "var(--blue-bg)" },
+                  { id: "libres", label: `Libres (${resumenSabados.libresTodos.length})`, color: "var(--amber)", bg: "var(--amber-bg)" },
+                ].map((tab) => {
+                  const activo = tabSabados === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTabSabados(tab.id)}
+                      style={{
+                        padding: "5px 10px",
+                        fontSize: 11.5,
+                        fontWeight: activo ? 700 : 500,
+                        borderRadius: 7,
+                        border: activo ? `1.5px solid ${tab.color}` : "1px solid var(--line)",
+                        background: activo ? tab.bg : "var(--paper)",
+                        color: activo ? tab.color : "var(--ink-soft)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+                {tabSabados === "libres" && libresPendientesAgendar.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => agendarSabadosLibres(libresPendientesAgendar)}
+                    disabled={agendandoSabados}
+                    style={{
+                      marginLeft: "auto",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "5px 10px",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      background: "var(--amber)",
+                      color: "#1a1a1a",
+                      border: "none",
+                      borderRadius: 7,
+                      cursor: agendandoSabados ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <Sun size={12} />
+                    {agendandoSabados ? "Agendando…" : `Agendar libres (${libresPendientesAgendar.length})`}
+                  </button>
+                )}
               </div>
+
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                {resumenSabados.coincidenTodos.map((t) => {
+                {(tabSabados === "joan"
+                  ? resumenSabados.coincidenTodos
+                  : tabSabados === "oficina"
+                    ? resumenSabados.enOficinaTodos
+                    : resumenSabados.libresTodos
+                ).map((t) => {
                   const yaPaso = t.fecha < hoy;
+                  const chipColor =
+                    tabSabados === "joan" ? "var(--sage)" : tabSabados === "oficina" ? "var(--blue)" : "var(--amber)";
+                  const chipBg =
+                    tabSabados === "joan" ? "var(--sage-bg)" : tabSabados === "oficina" ? "var(--blue-bg)" : "var(--amber-bg)";
                   return (
                     <button
                       key={t.fecha}
                       type="button"
                       onClick={() => irAFecha(t.fecha)}
+                      title={
+                        tabSabados === "libres"
+                          ? t.companerosEnOficina.length > 0
+                            ? `Libre · En oficina: ${t.companerosEnOficina.join(", ")}`
+                            : "Libre · Sin equipo en oficina"
+                          : t.coincideConJoan
+                            ? "En oficina · Coincides con Joan"
+                            : "En oficina"
+                      }
                       style={{
                         padding: "4px 9px",
                         fontSize: 11,
                         fontWeight: 600,
                         borderRadius: 7,
-                        border: t.fecha === selectedDate ? "1.5px solid var(--sage)" : "1px solid var(--line)",
-                        background: yaPaso ? "var(--paper)" : "var(--sage-bg)",
-                        color: yaPaso ? "var(--ink-soft)" : "var(--sage)",
+                        border: t.fecha === selectedDate ? `1.5px solid ${chipColor}` : "1px solid var(--line)",
+                        background: yaPaso ? "var(--paper)" : chipBg,
+                        color: yaPaso ? "var(--ink-soft)" : chipColor,
                         opacity: yaPaso ? 0.7 : 1,
                         cursor: "pointer",
                       }}
                       className="despensa-mono"
                     >
                       {formatDateDisplay(t.fecha)}
+                      {tabSabados === "oficina" && t.coincideConJoan ? " · Joan" : ""}
                     </button>
                   );
                 })}
@@ -1906,11 +2053,17 @@ export default function Calendario({
               if (turnoSabado.companerosEnOficina.length > 0) {
                 tooltipParts.push(`Con: ${turnoSabado.companerosEnOficina.join(", ")}`);
               }
-            } else if (turnoSabado?.enOficinaJoan) {
-              tooltipParts.push("Sábado libre · Joan en oficina");
+            } else if (turnoSabado) {
+              tooltipParts.push("Sábado libre (InelsonV)");
+              if (turnoSabado.enOficinaJoan) tooltipParts.push("Joan en oficina");
+              if (turnoSabado.companerosEnOficina.length > 0) {
+                tooltipParts.push(`En oficina: ${turnoSabado.companerosEnOficina.join(", ")}`);
+              }
             }
             tooltipParts.push(...eventosDia.map((e) => e.titulo));
             tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
+
+            const yaMuestraLibre = eventosDia.some((e) => /s[aá]bado libre/i.test(e.titulo || ""));
 
             return (
               <button
@@ -1948,6 +2101,12 @@ export default function Calendario({
                       style={{ color: "var(--blue)", flexShrink: 0 }}
                     />
                   )}
+                  {turnoSabado && !turnoSabado.enOficinaInelson && !yaMuestraLibre && (
+                    <Sun
+                      size={12}
+                      style={{ color: "var(--amber)", flexShrink: 0 }}
+                    />
+                  )}
                   {turnoSabado?.coincideConJoan && (
                     <Users
                       size={11}
@@ -1981,12 +2140,23 @@ export default function Calendario({
                     {eventoDestacado.titulo}
                   </span>
                 ) : (
-                  turnoSabado?.enOficinaInelson && (
+                  turnoSabado && (
                     <span
                       className="calendario-desktop-preview"
-                      style={{ color: turnoSabado.coincideConJoan ? "var(--sage)" : "var(--blue)", fontWeight: 600 }}
+                      style={{
+                        color: turnoSabado.enOficinaInelson
+                          ? turnoSabado.coincideConJoan
+                            ? "var(--sage)"
+                            : "var(--blue)"
+                          : "var(--amber)",
+                        fontWeight: 600,
+                      }}
                     >
-                      {turnoSabado.coincideConJoan ? "Oficina · Joan" : "Oficina"}
+                      {turnoSabado.enOficinaInelson
+                        ? turnoSabado.coincideConJoan
+                          ? "Oficina · Joan"
+                          : "Oficina"
+                        : "Libre"}
                     </span>
                   )
                 )}
@@ -2105,8 +2275,8 @@ export default function Calendario({
                     gap: 10,
                     padding: "11px 13px",
                     marginBottom: 10,
-                    background: turnoSeleccionado.enOficinaInelson ? "var(--blue-bg)" : "var(--card)",
-                    border: turnoSeleccionado.enOficinaInelson ? "1.5px solid var(--blue)" : "1px solid var(--line)",
+                    background: turnoSeleccionado.enOficinaInelson ? "var(--blue-bg)" : "var(--amber-bg)",
+                    border: turnoSeleccionado.enOficinaInelson ? "1.5px solid var(--blue)" : "1.5px solid var(--amber)",
                     borderRadius: 10,
                     flexWrap: "wrap",
                   }}
@@ -2117,15 +2287,15 @@ export default function Calendario({
                         width: 32,
                         height: 32,
                         borderRadius: "50%",
-                        background: turnoSeleccionado.enOficinaInelson ? "var(--card)" : "var(--paper)",
-                        color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--ink-soft)",
+                        background: "var(--card)",
+                        color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--amber)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                         flexShrink: 0,
                       }}
                     >
-                      <Briefcase size={15} />
+                      {turnoSeleccionado.enOficinaInelson ? <Briefcase size={15} /> : <Sun size={15} />}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
@@ -2133,7 +2303,7 @@ export default function Calendario({
                           style={{
                             fontSize: 13.5,
                             fontWeight: 700,
-                            color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--ink)",
+                            color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--amber)",
                           }}
                         >
                           {turnoSeleccionado.enOficinaInelson ? "Trabajo en oficina · InelsonV" : "Sábado libre · InelsonV"}
@@ -2190,6 +2360,29 @@ export default function Calendario({
                       }}
                     >
                       <Plus size={12} /> Agendar turno
+                    </button>
+                  )}
+                  {!turnoSeleccionado.enOficinaInelson && !fechasLibresAgendadas.has(turnoSeleccionado.fecha) && (
+                    <button
+                      type="button"
+                      onClick={() => agendarSabadosLibres([turnoSeleccionado])}
+                      disabled={agendandoSabados}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "6px 11px",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        background: "var(--amber)",
+                        color: "#1a1a1a",
+                        border: "none",
+                        borderRadius: 7,
+                        cursor: agendandoSabados ? "not-allowed" : "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Plus size={12} /> Agendar día libre
                     </button>
                   )}
                 </div>

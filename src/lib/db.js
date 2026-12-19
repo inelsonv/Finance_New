@@ -25,6 +25,7 @@ import { deleteUser, reauthenticateWithPopup, signOut } from "firebase/auth";
 import { db, storage, functions, auth, isOwnerUser, OWNER_EMAIL, googleProvider } from "../firebase";
 import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
+import { responderAsistenteLocal } from "./asistenteLocal";
 import { esCategoriaNoEsencial } from "./noEsenciales";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import {
@@ -308,25 +309,21 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
     throw new Error(errorServidor || `Error del asistente (${statusServidor})`);
   }
 
-  // Fallback a Cloud Function cuando /api no está disponible (ej. GitHub Pages / hosting estático)
+  // Fallback 1: Cloud Function cuando /api no está disponible (ej. GitHub Pages / hosting estático)
   try {
     const fn = httpsCallable(functions, "preguntarAsistente");
-    const res = await fn({ pregunta, resumen, historial });
-    return res.data;
+    const res = await Promise.race([
+      fn({ pregunta, resumen, historial }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 6000)),
+    ]);
+    if (res?.data?.respuesta) return res.data;
   } catch (errFirebase) {
     console.warn("Fallo en asistente con Firebase:", errFirebase?.message || errFirebase);
-    if (statusServidor === 405 || statusServidor === 404) {
-      const detalleCf = errFirebase?.message ? ` (${errFirebase.message})` : "";
-      throw new Error(
-        `El asistente no está disponible en este hosting estático (error ${statusServidor} en /api y respaldo en la nube no disponible${detalleCf}). Úsalo desde la URL de la app con servidor activo.`
-      );
-    }
-    throw new Error(
-      errorServidor
-        ? `No se pudo consultar al asistente: ${errorServidor}`
-        : "No se pudo obtener respuesta del asistente financiero."
-    );
   }
+
+  // Fallback 2: Respuesta local determinista usando los datos reales de la cuenta
+  // (evita mostrar error 405 / internal [0] al usar la app desde hosting estático)
+  return responderAsistenteLocal(pregunta, resumen);
 }
 
 // Consulta al agente inteligente Gemini para diseñar un plan estratégico que lleve

@@ -220,17 +220,24 @@ export function resumirTurnosSabados(turnos = [], hoyStr = "") {
   const ref = hoyStr || new Date().toISOString().slice(0, 10);
   const enOficinaTodos = (turnos || []).filter((t) => t.enOficinaInelson);
   const enOficinaFuturos = enOficinaTodos.filter((t) => t.fecha >= ref);
+  const libresTodos = (turnos || []).filter((t) => !t.enOficinaInelson);
+  const libresFuturos = libresTodos.filter((t) => t.fecha >= ref);
   const coincidenTodos = enOficinaTodos.filter((t) => t.coincideConJoan);
   const coincidenFuturos = enOficinaFuturos.filter((t) => t.coincideConJoan);
 
   return {
     totalSabados: (turnos || []).length,
     totalEnOficina: enOficinaTodos.length,
+    totalLibres: libresTodos.length,
     totalCoincidenJoan: coincidenTodos.length,
+    enOficinaTodos,
     enOficinaFuturos,
+    libresTodos,
+    libresFuturos,
     coincidenTodos,
     coincidenFuturos,
     proximoOficina: enOficinaFuturos[0] || null,
+    proximoLibre: libresFuturos[0] || null,
     proximaCoincidenciaJoan: coincidenFuturos[0] || null,
   };
 }
