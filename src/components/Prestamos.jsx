@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User } from "lucide-react";
+import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User, Table2, MoreVertical } from "lucide-react";
 import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addMovimiento, watchBankBalances } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularProyeccionPago } from "../lib/proyeccionPrestamo";
@@ -22,6 +22,7 @@ import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 import { AppTooltip } from "./AppTooltip.jsx";
 import { auth } from "../firebase";
 import { findBankItemsForPrestamo } from "../lib/bankBalanceLink";
+import TablaAmortizacionPrestamo from "./TablaAmortizacionPrestamo.jsx";
 
 const PLAZO_UNIDADES = ["meses", "años"];
 const TIPOS_PRESTAMO = ["Vehículo", "Hipotecario / Vivienda", "Personal", "Estudiantil", "Consolidación de deuda", "Negocio", "Otro"];
@@ -1217,7 +1218,60 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   const [revolventeAbiertoId, setRevolventeAbiertoId] = useState(null);
   const [copiadoId, setCopiadoId] = useState(null);
   const [detallesAbiertos, setDetallesAbiertos] = useState({});
-  const toggleDetalles = (id) => setDetallesAbiertos((prev) => ({ ...prev, [id]: !prev[id] }));
+  const [amortizacionAbierta, setAmortizacionAbierta] = useState({});
+  const [menuAcciones, setMenuAcciones] = useState(null); // { prestamo, top, right, openUp }
+  const toggleDetalles = (id) => {
+    setDetallesAbiertos((prev) => {
+      const nextOpen = !prev[id];
+      if (nextOpen) setAmortizacionAbierta((a) => ({ ...a, [id]: false }));
+      return { ...prev, [id]: nextOpen };
+    });
+  };
+  const toggleAmortizacion = (id) => {
+    setAmortizacionAbierta((prev) => {
+      const nextOpen = !prev[id];
+      if (nextOpen) {
+        setDetallesAbiertos((d) => ({ ...d, [id]: false }));
+        setEditingId((cur) => (cur === id ? null : cur));
+      }
+      return { ...prev, [id]: nextOpen };
+    });
+  };
+
+  const abrirMenuAcciones = (event, prestamo) => {
+    event.stopPropagation();
+    if (menuAcciones?.prestamo?.id === prestamo.id) {
+      setMenuAcciones(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const estimatedHeight = 190;
+    const openUp = window.innerHeight - rect.bottom < estimatedHeight && rect.top > estimatedHeight;
+    setMenuAcciones({
+      prestamo,
+      top: openUp ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(window.innerWidth - rect.right, 12),
+      openUp,
+    });
+  };
+
+  useEffect(() => {
+    if (!menuAcciones) return undefined;
+    const cerrar = () => setMenuAcciones(null);
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") cerrar();
+    };
+    window.addEventListener("click", cerrar);
+    window.addEventListener("scroll", cerrar, true);
+    window.addEventListener("resize", cerrar);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("click", cerrar);
+      window.removeEventListener("scroll", cerrar, true);
+      window.removeEventListener("resize", cerrar);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuAcciones]);
 
   const [modalDividir, setModalDividir] = useState(null);
   const [modalPago, setModalPago] = useState(null);
@@ -3549,20 +3603,19 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             {
               key: "entidad",
               label: "Entidad / Tipo",
-              wrap: true,
               render: (p) => (
-                <div>
-                  <div style={{ fontWeight: 600, color: "var(--ink)" }}>
+                <div style={{ whiteSpace: "nowrap" }}>
+                  <div style={{ fontWeight: 600, color: "var(--ink)", whiteSpace: "nowrap" }}>
                     {p.entidadName || "Entidad no especificada"}
                   </div>
-                  <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 1 }}>
+                  <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", marginTop: 2, whiteSpace: "nowrap" }}>
                     <span>{p.tipo || "Préstamo"}</span>
                     {p.activoNombre && (
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3, whiteSpace: "nowrap" }}>
                         · <Car size={10} /> {p.activoNombre}
                       </span>
                     )}
-                    {p.notificarWhatsapp && <MessageCircle size={11} style={{ color: "var(--sage)" }} />}
+                    {p.notificarWhatsapp && <MessageCircle size={11} style={{ color: "var(--sage)", flexShrink: 0 }} />}
                     {findBankItemsForPrestamo(p, bankBalances?.items || [], prestamos).length > 0 && (
                       <span
                         className="despensa-tab-font"
@@ -3578,9 +3631,11 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                           background: "var(--sage-bg)",
                           color: "var(--sage)",
                           border: "1px solid rgba(16, 185, 129, 0.25)",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
                         }}
                       >
-                        <Landmark size={9} /> Enlazado · Balances Popular
+                        <Landmark size={9} /> Enlazado · Popular
                       </span>
                     )}
                   </div>
@@ -3693,59 +3748,74 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               ),
             },
           ]}
-          extraActions={(p) => (
-            <>
-              {p.estado !== "Pagado" && (
+          extraActions={(p) => {
+            const menuAbierto = menuAcciones?.prestamo?.id === p.id;
+            const hayPanelAbierto = !!amortizacionAbierta[p.id] || !!detallesAbiertos[p.id];
+            return (
+              <>
+                {p.estado !== "Pagado" && (
+                  <button
+                    type="button"
+                    onClick={() => abrirModalPago(p)}
+                    title="Registrar pago de cuota"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "5px 10px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 6,
+                      border: "none",
+                      background: "var(--sage)",
+                      color: "#fff",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <Wallet size={12} /> Pagar
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => abrirModalPago(p)}
-                  title="Registrar pago de cuota"
+                  onClick={(e) => abrirMenuAcciones(e, p)}
+                  title="Amortización, detalles, editar o eliminar"
+                  aria-label="Más acciones"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: 4,
-                    padding: "5px 10px",
+                    justifyContent: "center",
+                    gap: 3,
+                    padding: "5px 7px",
                     fontSize: 12,
                     fontWeight: 600,
                     borderRadius: 6,
-                    border: "none",
-                    background: "var(--sage)",
-                    color: "#fff",
+                    border: `1px solid ${menuAbierto || hayPanelAbierto ? "var(--accent, #3b82f6)" : "var(--line)"}`,
+                    background: menuAbierto || hayPanelAbierto ? "rgba(59, 130, 246, 0.14)" : "var(--card)",
+                    color: menuAbierto || hayPanelAbierto ? "var(--accent, #60a5fa)" : "var(--ink-soft)",
                     cursor: "pointer",
+                    whiteSpace: "nowrap",
                   }}
                 >
-                  <Wallet size={12} /> Pagar
+                  <MoreVertical size={13} />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => toggleDetalles(p.id)}
-                title={detallesAbiertos[p.id] ? "Ocultar detalles" : "Ver detalles e historial"}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 3,
-                  padding: "5px 9px",
-                  fontSize: 12,
-                  fontWeight: 500,
-                  borderRadius: 6,
-                  border: "1px solid var(--line)",
-                  background: detallesAbiertos[p.id] ? "var(--line-soft)" : "var(--card)",
-                  color: "var(--ink-soft)",
-                  cursor: "pointer",
-                }}
-              >
-                {detallesAbiertos[p.id] ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                {detallesAbiertos[p.id] ? "Menos" : "Detalles"}
-              </button>
-            </>
-          )}
-          onEdit={(p) => startEdit(p)}
-          onDelete={async (p) => {
-            if (await confirm("¿Eliminar este préstamo?")) deletePrestamo(p.id);
+              </>
+            );
           }}
-          isRowExpanded={(p) => editingId === p.id || !!detallesAbiertos[p.id]}
-          renderExpandedRow={(p) => (editingId === p.id ? renderEditForm(p) : renderDetallesPanel(p, true))}
+          isRowExpanded={(p) => editingId === p.id || !!detallesAbiertos[p.id] || !!amortizacionAbierta[p.id]}
+          renderExpandedRow={(p) =>
+            editingId === p.id ? (
+              renderEditForm(p)
+            ) : amortizacionAbierta[p.id] ? (
+              <TablaAmortizacionPrestamo
+                prestamo={p}
+                movimientos={movimientos}
+                onClose={() => toggleAmortizacion(p.id)}
+              />
+            ) : (
+              renderDetallesPanel(p, true)
+            )
+          }
         />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -3835,6 +3905,27 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                           Pagar
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => toggleAmortizacion(p.id)}
+                        title={amortizacionAbierta[p.id] ? "Ocultar tabla de amortización" : "Desplegar tabla de amortización"}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 3,
+                          padding: "3px 8px",
+                          background: amortizacionAbierta[p.id] ? "rgba(59, 130, 246, 0.14)" : "transparent",
+                          border: `1px solid ${amortizacionAbierta[p.id] ? "var(--accent, #3b82f6)" : "var(--line)"}`,
+                          borderRadius: 6,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: amortizacionAbierta[p.id] ? "var(--accent, #60a5fa)" : "var(--ink-soft)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Table2 size={11} />
+                        Tabla
+                      </button>
                       <button
                         onClick={() => toggleDetalles(p.id)}
                         title={detallesAbiertos[p.id] ? "Ocultar detalles secundarios" : "Ver detalles (plazo, tasa, proyección e historial)"}
@@ -4009,6 +4100,17 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                           </div>
                         )}
 
+                        {/* Tabla de amortización desplegable */}
+                        {amortizacionAbierta[p.id] && (
+                          <div style={{ marginTop: 10 }}>
+                            <TablaAmortizacionPrestamo
+                              prestamo={p}
+                              movimientos={movimientos}
+                              onClose={() => toggleAmortizacion(p.id)}
+                            />
+                          </div>
+                        )}
+
                         {/* Detalles secundarios plegables */}
                         {expandido && (
                           <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
@@ -4118,30 +4220,63 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                   },
                 ]}
                 extraActions={(p) => (
-                  <button
-                    type="button"
-                    onClick={() => toggleDetalles(p.id)}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 3,
-                      padding: "5px 9px",
-                      fontSize: 12,
-                      fontWeight: 500,
-                      borderRadius: 6,
-                      border: "1px solid var(--line)",
-                      background: detallesAbiertos[p.id] ? "var(--line-soft)" : "var(--card)",
-                      color: "var(--ink-soft)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {detallesAbiertos[p.id] ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                    {detallesAbiertos[p.id] ? "Menos" : "Historial"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => toggleAmortizacion(p.id)}
+                      title={amortizacionAbierta[p.id] ? "Ocultar tabla de amortización" : "Desplegar tabla de amortización"}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "5px 9px",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        borderRadius: 6,
+                        border: `1px solid ${amortizacionAbierta[p.id] ? "var(--accent, #3b82f6)" : "var(--line)"}`,
+                        background: amortizacionAbierta[p.id] ? "rgba(59, 130, 246, 0.14)" : "var(--card)",
+                        color: amortizacionAbierta[p.id] ? "var(--accent, #60a5fa)" : "var(--ink-soft)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Table2 size={12} />
+                      Amortización
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleDetalles(p.id)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
+                        padding: "5px 9px",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        borderRadius: 6,
+                        border: "1px solid var(--line)",
+                        background: detallesAbiertos[p.id] ? "var(--line-soft)" : "var(--card)",
+                        color: "var(--ink-soft)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {detallesAbiertos[p.id] ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                      {detallesAbiertos[p.id] ? "Menos" : "Historial"}
+                    </button>
+                  </>
                 )}
                 onEdit={(p) => startEdit(p)}
-                isRowExpanded={(p) => !!detallesAbiertos[p.id]}
-                renderExpandedRow={(p) => <HistorialCuotasPagadas prestamo={p} movimientos={movimientos} />}
+                isRowExpanded={(p) => !!detallesAbiertos[p.id] || !!amortizacionAbierta[p.id]}
+                renderExpandedRow={(p) =>
+                  amortizacionAbierta[p.id] ? (
+                    <TablaAmortizacionPrestamo
+                      prestamo={p}
+                      movimientos={movimientos}
+                      onClose={() => toggleAmortizacion(p.id)}
+                    />
+                  ) : (
+                    <HistorialCuotasPagadas prestamo={p} movimientos={movimientos} />
+                  )
+                }
               />
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
@@ -4292,6 +4427,129 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             <MessageCircle size={13} /> Enviar comprobante por WhatsApp a {whatsappAviso.entidadNombre}
           </a>
         </div>
+      )}
+
+      {menuAcciones && typeof document !== "undefined" && createPortal(
+        (() => {
+          const p = menuAcciones.prestamo;
+          const amortAbierta = !!amortizacionAbierta[p.id];
+          const detAbierto = !!detallesAbiertos[p.id];
+          const itemStyle = (opts = {}) => ({
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            width: "100%",
+            padding: "8px 10px",
+            borderRadius: 7,
+            border: "none",
+            background: opts.active ? "rgba(59, 130, 246, 0.14)" : "transparent",
+            color: opts.color || (opts.active ? "var(--accent, #60a5fa)" : "var(--ink)"),
+            fontSize: 12.5,
+            fontWeight: 500,
+            cursor: "pointer",
+            textAlign: "left",
+            whiteSpace: "nowrap",
+          });
+          return (
+            <div
+              role="menu"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: "fixed",
+                top: menuAcciones.top,
+                right: menuAcciones.right,
+                transform: menuAcciones.openUp ? "translateY(-100%)" : "none",
+                zIndex: 9999,
+                minWidth: 200,
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                borderRadius: 10,
+                padding: 5,
+                boxShadow: "0 12px 30px rgba(0, 0, 0, 0.35)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+              }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                style={itemStyle({ active: amortAbierta })}
+                onMouseEnter={(e) => {
+                  if (!amortAbierta) e.currentTarget.style.background = "var(--line-soft)";
+                }}
+                onMouseLeave={(e) => {
+                  if (!amortAbierta) e.currentTarget.style.background = "transparent";
+                }}
+                onClick={() => {
+                  setMenuAcciones(null);
+                  toggleAmortizacion(p.id);
+                }}
+              >
+                <Table2 size={14} />
+                {amortAbierta ? "Ocultar amortización" : "Tabla de amortización"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                style={itemStyle({ active: detAbierto })}
+                onMouseEnter={(e) => {
+                  if (!detAbierto) e.currentTarget.style.background = "var(--line-soft)";
+                }}
+                onMouseLeave={(e) => {
+                  if (!detAbierto) e.currentTarget.style.background = "transparent";
+                }}
+                onClick={() => {
+                  setMenuAcciones(null);
+                  toggleDetalles(p.id);
+                }}
+              >
+                {detAbierto ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                {detAbierto ? "Ocultar detalles" : "Detalles e historial"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                style={itemStyle()}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = "var(--line-soft)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "transparent";
+                }}
+                onClick={() => {
+                  setMenuAcciones(null);
+                  startEdit(p);
+                }}
+              >
+                <Pencil size={14} />
+                Editar
+              </button>
+              <div style={{ height: 1, background: "var(--line-soft)", margin: "4px 6px" }} />
+              <button
+                type="button"
+                role="menuitem"
+                style={itemStyle({ color: "var(--stamp)" })}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = "var(--stamp-bg)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "transparent";
+                }}
+                onClick={async () => {
+                  setMenuAcciones(null);
+                  if (await confirm("¿Eliminar este préstamo?")) {
+                    deletePrestamo(p.id);
+                  }
+                }}
+              >
+                <Trash2 size={14} />
+                Eliminar
+              </button>
+            </div>
+          );
+        })(),
+        document.body
       )}
     </div>
   );
