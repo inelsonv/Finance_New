@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, User, MapPin, Clock, ChevronLeft, ChevronRight, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift } from "lucide-react";
+import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, Users, User, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift, Upload } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
@@ -8,6 +8,13 @@ import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { esMicrocreditoPrestamo, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularResumenFuenteIngreso } from "../lib/presupuestoIngreso";
+import {
+  cargarTurnosSabados,
+  guardarTurnosSabadosCSV,
+  obtenerMapaTurnosSabados,
+  resumirTurnosSabados,
+  CSV_TURNOS_SABADOS_DEFAULT,
+} from "../lib/turnosSabados";
 
 const TIPOS = [
   "Cita médica",
@@ -354,6 +361,96 @@ export default function Calendario({
   const [editSaving, setEditSaving] = useState(false);
   const [mostrarPasados, setMostrarPasados] = useState(false);
   const [mostrarLista, setMostrarLista] = useState(false);
+  const [turnosSabados, setTurnosSabados] = useState(() => cargarTurnosSabados());
+  const [showPanelSabados, setShowPanelSabados] = useState(false);
+  const [agendandoSabados, setAgendandoSabados] = useState(false);
+  const [mensajeSabados, setMensajeSabados] = useState(null);
+  const [showImportSabados, setShowImportSabados] = useState(false);
+  const [csvTextoSabados, setCsvTextoSabados] = useState("");
+  const [errorImportSabados, setErrorImportSabados] = useState(null);
+
+  const mapaTurnosSabados = useMemo(() => obtenerMapaTurnosSabados(turnosSabados), [turnosSabados]);
+  const resumenSabados = useMemo(() => resumirTurnosSabados(turnosSabados, hoy), [turnosSabados, hoy]);
+
+  const irAFecha = (dateStr) => {
+    if (!dateStr) return;
+    const [y, m] = dateStr.split("-").map(Number);
+    if (y && m) setViewDate(new Date(y, m - 1, 1));
+    setSelectedDate(dateStr);
+  };
+
+  const fechasTrabajoAgendadas = useMemo(() => {
+    const set = new Set();
+    for (const e of eventos || []) {
+      if (e.tipo !== "Trabajo" || !e.fecha) continue;
+      const txt = `${e.titulo || ""} ${e.notas || ""}`.toLowerCase();
+      if (txt.includes("oficina") || txt.includes("inelson") || txt.includes("sabado") || txt.includes("sábado")) {
+        set.add(e.fecha);
+      }
+    }
+    return set;
+  }, [eventos]);
+
+  const sabadosPendientesAgendar = useMemo(() => {
+    return resumenSabados.enOficinaFuturos.filter((t) => !fechasTrabajoAgendadas.has(t.fecha));
+  }, [resumenSabados.enOficinaFuturos, fechasTrabajoAgendadas]);
+
+  const agendarTurnosSabados = async (lista) => {
+    if (!lista || lista.length === 0) return;
+    setAgendandoSabados(true);
+    setMensajeSabados(null);
+    try {
+      for (const t of lista) {
+        const companerosTxt =
+          t.companerosEnOficina.length > 0 ? `En oficina también: ${t.companerosEnOficina.join(", ")}.` : "Sin compañeros registrados.";
+        await addEvento({
+          titulo: t.coincideConJoan ? "Trabajo en oficina (con Joan)" : "Trabajo en oficina",
+          tipo: "Trabajo",
+          fecha: t.fecha,
+          diasAviso: 1,
+          estado: "Pendiente",
+          notas: `Turno sábado (InelsonV). ${t.coincideConJoan ? "Coincides con Joan (JoanU). " : ""}${companerosTxt}`,
+        });
+      }
+      setMensajeSabados(
+        lista.length === 1
+          ? `Se agendó el sábado ${formatDateDisplay(lista[0].fecha)} en tu agenda.`
+          : `Se agendaron ${lista.length} sábados en tu agenda.`
+      );
+    } catch (err) {
+      setMensajeSabados("Error: " + (err.message || String(err)));
+    } finally {
+      setAgendandoSabados(false);
+    }
+  };
+
+  const handleImportarSabadosCSV = (texto) => {
+    setErrorImportSabados(null);
+    setMensajeSabados(null);
+    try {
+      const parsed = guardarTurnosSabadosCSV(texto);
+      setTurnosSabados(parsed);
+      setCsvTextoSabados("");
+      setShowImportSabados(false);
+      setMensajeSabados(`Horario actualizado: ${parsed.length} sábados cargados.`);
+    } catch (err) {
+      setErrorImportSabados(err.message || String(err));
+    }
+  };
+
+  const handleArchivoSabados = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => handleImportarSabadosCSV(String(reader.result || ""));
+    reader.onerror = () => setErrorImportSabados("No se pudo leer el archivo seleccionado.");
+    reader.readAsText(file, "utf-8");
+    e.target.value = "";
+  };
+
+  const handleRestaurarSabados = () => {
+    handleImportarSabadosCSV(CSV_TURNOS_SABADOS_DEFAULT);
+  };
 
   // Convierte cada periodo de vacaciones en un "evento" por cada día del
   // rango, para que aparezcan en el calendario general (icono, día
@@ -1314,6 +1411,270 @@ export default function Calendario({
         </div>
       )}
 
+      {turnosSabados.length > 0 && (
+        <div
+          style={{
+            background: "var(--card)",
+            border: "1px solid var(--line)",
+            borderRadius: 10,
+            padding: 12,
+            marginBottom: 16,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 28,
+                  height: 28,
+                  borderRadius: 8,
+                  background: "var(--blue-bg)",
+                  color: "var(--blue)",
+                  flexShrink: 0,
+                }}
+              >
+                <Briefcase size={14} />
+              </span>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Sábados en oficina · InelsonV</span>
+              <span
+                className="despensa-mono"
+                style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--blue-bg)", color: "var(--blue)" }}
+              >
+                {resumenSabados.totalEnOficina} en oficina
+              </span>
+              <span
+                className="despensa-mono"
+                style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--sage-bg)", color: "var(--sage)", display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                <Users size={11} /> {resumenSabados.totalCoincidenJoan} con Joan
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPanelSabados((v) => !v)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "5px 10px",
+                fontSize: 11.5,
+                fontWeight: 500,
+                background: "var(--paper)",
+                color: "var(--ink-soft)",
+                border: "1px solid var(--line)",
+                borderRadius: 8,
+                cursor: "pointer",
+              }}
+            >
+              {showPanelSabados ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              {showPanelSabados ? "Ocultar" : "Ver detalle"}
+            </button>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 9, fontSize: 11.5, color: "var(--ink-soft)" }}>
+            {resumenSabados.proximoOficina && (
+              <button
+                type="button"
+                onClick={() => irAFecha(resumenSabados.proximoOficina.fecha)}
+                style={{
+                  background: "var(--paper)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 7,
+                  padding: "4px 8px",
+                  fontSize: 11.5,
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                Próximo: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximoOficina.fecha)}</strong>
+              </button>
+            )}
+            {resumenSabados.proximaCoincidenciaJoan && (
+              <button
+                type="button"
+                onClick={() => irAFecha(resumenSabados.proximaCoincidenciaJoan.fecha)}
+                style={{
+                  background: "var(--sage-bg)",
+                  border: "1px solid var(--sage)",
+                  borderRadius: 7,
+                  padding: "4px 8px",
+                  fontSize: 11.5,
+                  color: "var(--sage)",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <Users size={11} />
+                Próximo con Joan: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximaCoincidenciaJoan.fecha)}</strong>
+              </button>
+            )}
+            {sabadosPendientesAgendar.length > 0 && (
+              <button
+                type="button"
+                onClick={() => agendarTurnosSabados(sabadosPendientesAgendar)}
+                disabled={agendandoSabados}
+                style={{
+                  marginLeft: "auto",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  padding: "5px 10px",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  background: "var(--blue)",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 7,
+                  cursor: agendandoSabados ? "not-allowed" : "pointer",
+                }}
+              >
+                <Briefcase size={12} />
+                {agendandoSabados ? "Agendando…" : `Agendar sábados (${sabadosPendientesAgendar.length})`}
+              </button>
+            )}
+          </div>
+
+          {mensajeSabados && (
+            <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--sage)" }}>{mensajeSabados}</div>
+          )}
+
+          {showPanelSabados && (
+            <div style={{ marginTop: 11, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+              <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink)", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
+                <Users size={12} style={{ color: "var(--sage)" }} />
+                Días que coincides con Joan ({resumenSabados.coincidenTodos.length})
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+                {resumenSabados.coincidenTodos.map((t) => {
+                  const yaPaso = t.fecha < hoy;
+                  return (
+                    <button
+                      key={t.fecha}
+                      type="button"
+                      onClick={() => irAFecha(t.fecha)}
+                      style={{
+                        padding: "4px 9px",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        borderRadius: 7,
+                        border: t.fecha === selectedDate ? "1.5px solid var(--sage)" : "1px solid var(--line)",
+                        background: yaPaso ? "var(--paper)" : "var(--sage-bg)",
+                        color: yaPaso ? "var(--ink-soft)" : "var(--sage)",
+                        opacity: yaPaso ? 0.7 : 1,
+                        cursor: "pointer",
+                      }}
+                      className="despensa-mono"
+                    >
+                      {formatDateDisplay(t.fecha)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowImportSabados((v) => !v)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "5px 10px",
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    background: "var(--paper)",
+                    color: "var(--ink)",
+                    border: "1px solid var(--line)",
+                    borderRadius: 7,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Upload size={12} /> {showImportSabados ? "Cerrar importador" : "Actualizar desde CSV"}
+                </button>
+                <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                  {resumenSabados.totalSabados} sábados cargados · Haz clic en una fecha para saltar a ella.
+                </span>
+              </div>
+
+              {showImportSabados && (
+                <div style={{ marginTop: 9, background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "5px 10px",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        background: "var(--card)",
+                        color: "var(--ink)",
+                        border: "1px solid var(--line)",
+                        borderRadius: 7,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Upload size={12} /> Subir archivo CSV
+                      <input type="file" accept=".csv,.tsv,.txt" onChange={handleArchivoSabados} style={{ display: "none" }} />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleRestaurarSabados}
+                      style={{
+                        padding: "5px 10px",
+                        fontSize: 11.5,
+                        background: "transparent",
+                        color: "var(--ink-soft)",
+                        border: "1px solid var(--line)",
+                        borderRadius: 7,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Restaurar archivo original
+                    </button>
+                  </div>
+                  <textarea
+                    rows={4}
+                    placeholder="O pega aquí el contenido copiado de la hoja de Google Sheets (con encabezados)…"
+                    value={csvTextoSabados}
+                    onChange={(e) => setCsvTextoSabados(e.target.value)}
+                    style={{ width: "100%", padding: 8, border: "1px solid var(--line)", borderRadius: 7, fontSize: 11.5, background: "var(--card)", color: "var(--ink)", resize: "vertical" }}
+                  />
+                  {errorImportSabados && (
+                    <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--stamp)" }}>{errorImportSabados}</div>
+                  )}
+                  <div style={{ marginTop: 8, display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleImportarSabadosCSV(csvTextoSabados)}
+                      disabled={!csvTextoSabados.trim()}
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        background: "var(--sage)",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: 7,
+                        cursor: csvTextoSabados.trim() ? "pointer" : "not-allowed",
+                        opacity: csvTextoSabados.trim() ? 1 : 0.6,
+                      }}
+                    >
+                      Guardar horario
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {(
         <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
@@ -1525,6 +1886,8 @@ export default function Calendario({
               .join(" ");
 
             const tienePagoDeuda = eventosDia.some((e) => e.esTarjetaSintetica || e.esPrestamoSintetico);
+            const turnoSabado = mapaTurnosSabados[cell.dateStr];
+            const yaMuestraIconoTrabajo = eventoDestacado?.tipo === "Trabajo";
             const tooltipParts = [];
             if (cobroInfo) {
               const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
@@ -1536,6 +1899,15 @@ export default function Calendario({
               tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt}${planTxt} · Doble clic para abrir Checklist (${cobroInfo.labelCompleto})`);
             } else if (tienePagoDeuda) {
               tooltipParts.push("Día de pago · Doble clic para abrir Checklist de esta quincena");
+            }
+            if (turnoSabado?.enOficinaInelson) {
+              tooltipParts.push("Trabajo en oficina (InelsonV)");
+              if (turnoSabado.coincideConJoan) tooltipParts.push("Coincides con Joan (JoanU)");
+              if (turnoSabado.companerosEnOficina.length > 0) {
+                tooltipParts.push(`Con: ${turnoSabado.companerosEnOficina.join(", ")}`);
+              }
+            } else if (turnoSabado?.enOficinaJoan) {
+              tooltipParts.push("Sábado libre · Joan en oficina");
             }
             tooltipParts.push(...eventosDia.map((e) => e.titulo));
             tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
@@ -1570,6 +1942,18 @@ export default function Calendario({
                       style={{ color: "var(--cal-cobro-color)", flexShrink: 0 }}
                     />
                   )}
+                  {turnoSabado?.enOficinaInelson && !yaMuestraIconoTrabajo && (
+                    <Briefcase
+                      size={12}
+                      style={{ color: "var(--blue)", flexShrink: 0 }}
+                    />
+                  )}
+                  {turnoSabado?.coincideConJoan && (
+                    <Users
+                      size={11}
+                      style={{ color: "var(--sage)", flexShrink: 0 }}
+                    />
+                  )}
                   {IconDia && (
                     <IconDia
                       size={12}
@@ -1592,10 +1976,17 @@ export default function Calendario({
                   <span className="calendario-desktop-preview calendario-desktop-preview--cobro">
                     {cobroInfo.labelCorto}
                   </span>
+                ) : eventoDestacado ? (
+                  <span className="calendario-desktop-preview">
+                    {eventoDestacado.titulo}
+                  </span>
                 ) : (
-                  eventoDestacado && (
-                    <span className="calendario-desktop-preview">
-                      {eventoDestacado.titulo}
+                  turnoSabado?.enOficinaInelson && (
+                    <span
+                      className="calendario-desktop-preview"
+                      style={{ color: turnoSabado.coincideConJoan ? "var(--sage)" : "var(--blue)", fontWeight: 600 }}
+                    >
+                      {turnoSabado.coincideConJoan ? "Oficina · Joan" : "Oficina"}
                     </span>
                   )
                 )}
@@ -1623,6 +2014,8 @@ export default function Calendario({
 
         {(() => {
           const cobroSeleccionado = infoCobroParaFecha(selectedDate);
+          const turnoSeleccionado = mapaTurnosSabados[selectedDate];
+          const turnoYaAgendado = turnoSeleccionado ? fechasTrabajoAgendadas.has(turnoSeleccionado.fecha) : false;
           return (
             <>
               {cobroSeleccionado && (
@@ -1702,7 +2095,107 @@ export default function Calendario({
                 </div>
               )}
 
-              {eventosDelDiaSeleccionado.length === 0 && !showForm && !cobroSeleccionado ? (
+              {turnoSeleccionado && (
+                <div
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    padding: "11px 13px",
+                    marginBottom: 10,
+                    background: turnoSeleccionado.enOficinaInelson ? "var(--blue-bg)" : "var(--card)",
+                    border: turnoSeleccionado.enOficinaInelson ? "1.5px solid var(--blue)" : "1px solid var(--line)",
+                    borderRadius: 10,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: "50%",
+                        background: turnoSeleccionado.enOficinaInelson ? "var(--card)" : "var(--paper)",
+                        color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--ink-soft)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Briefcase size={15} />
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                        <span
+                          style={{
+                            fontSize: 13.5,
+                            fontWeight: 700,
+                            color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--ink)",
+                          }}
+                        >
+                          {turnoSeleccionado.enOficinaInelson ? "Trabajo en oficina · InelsonV" : "Sábado libre · InelsonV"}
+                        </span>
+                        {turnoSeleccionado.coincideConJoan && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              padding: "2px 8px",
+                              borderRadius: 12,
+                              background: "var(--sage-bg)",
+                              color: "var(--sage)",
+                              border: "1px solid var(--sage)",
+                            }}
+                          >
+                            <Users size={11} /> Coincides con Joan
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                        {turnoSeleccionado.companerosEnOficina.length > 0 ? (
+                          <>
+                            En oficina también: <strong>{turnoSeleccionado.companerosEnOficina.join(", ")}</strong>
+                            {!turnoSeleccionado.enOficinaInelson && turnoSeleccionado.enOficinaJoan && " (Joan está en oficina)"}
+                          </>
+                        ) : (
+                          "Nadie más del equipo está asignado este sábado."
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {turnoSeleccionado.enOficinaInelson && !turnoYaAgendado && (
+                    <button
+                      type="button"
+                      onClick={() => agendarTurnosSabados([turnoSeleccionado])}
+                      disabled={agendandoSabados}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "6px 11px",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        background: "var(--blue)",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: 7,
+                        cursor: agendandoSabados ? "not-allowed" : "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Plus size={12} /> Agendar turno
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {eventosDelDiaSeleccionado.length === 0 && !showForm && !cobroSeleccionado && !turnoSeleccionado ? (
                 <div style={{ textAlign: "center", padding: "1.5rem 1rem", color: "var(--ink-soft)", fontSize: 12.5, background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10 }}>
                   No tienes eventos este día.
                 </div>
