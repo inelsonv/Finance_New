@@ -287,6 +287,7 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
         cuentas: opciones.cuentas || [],
         ordenesCompra: opciones.ordenesCompra || [],
         products: opciones.products || [],
+        modelo: opciones.modelo || undefined,
       }),
     });
     statusServidor = resServer.status;
@@ -314,6 +315,12 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
     return res.data;
   } catch (errFirebase) {
     console.warn("Fallo en asistente con Firebase:", errFirebase?.message || errFirebase);
+    if (statusServidor === 405 || statusServidor === 404) {
+      const detalleCf = errFirebase?.message ? ` (${errFirebase.message})` : "";
+      throw new Error(
+        `El asistente no está disponible en este hosting estático (error ${statusServidor} en /api y respaldo en la nube no disponible${detalleCf}). Úsalo desde la URL de la app con servidor activo.`
+      );
+    }
     throw new Error(
       errorServidor
         ? `No se pudo consultar al asistente: ${errorServidor}`

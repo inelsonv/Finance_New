@@ -2160,86 +2160,6 @@ export default function App() {
               <Asistente {...asistenteProps} onClose={() => setShowAsistenteFlotante(false)} />
             </section>
           )}
-          {alertaGuardianBanner && guardianActivo && !showAsistenteFlotante && (
-            <div
-              style={{
-                background: "var(--card)",
-                border: "1.5px solid rgba(239, 68, 68, 0.45)",
-                borderRadius: 14,
-                padding: "10px 12px",
-                boxShadow: "0 10px 28px rgba(0,0,0,0.22)",
-                maxWidth: 295,
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                animation: "fadeUp 0.3s ease-out",
-                pointerEvents: "auto",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", display: "flex", alignItems: "center", gap: 6 }}>
-                  <AgenteAvatar size={22} estado="preocupado" guardianActivo={true} showBadge={false} />
-                  Alerta del Guardián
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAlertaGuardianBanner(null)}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink-soft)", padding: 2 }}
-                  aria-label="Cerrar alerta"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-              <div style={{ fontSize: 11.5, color: "var(--ink)", lineHeight: 1.35, fontWeight: 600 }}>
-                {alertaGuardianBanner.alertas?.[0]?.titulo || "Indicador fuera de rango"}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--ink-soft)", lineHeight: 1.35 }}>
-                {alertaGuardianBanner.alertas?.[0]?.valorActualTexto} · Meta: {alertaGuardianBanner.alertas?.[0]?.metaTexto}. Gemini tiene una estrategia lista.
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAlertaGuardianBanner(null);
-                    const esMovil = typeof window !== "undefined" && window.innerWidth <= 640;
-                    if (esMovil) {
-                      seleccionarTab("asistente");
-                    } else {
-                      setShowAsistenteFlotante(true);
-                    }
-                  }}
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    padding: "5px 9px",
-                    borderRadius: 7,
-                    background: "var(--sage)",
-                    color: "#fff",
-                    border: "none",
-                    cursor: "pointer",
-                  }}
-                >
-                  Ver estrategia en chat 💬
-                </button>
-                <button
-                  type="button"
-                  onClick={() => cambiarGuardianActivo(false)}
-                  style={{
-                    fontSize: 10.5,
-                    fontWeight: 600,
-                    padding: "5px 8px",
-                    borderRadius: 7,
-                    background: "var(--paper)",
-                    color: "var(--ink-soft)",
-                    border: "1px solid var(--line)",
-                    cursor: "pointer",
-                  }}
-                >
-                  Pausar
-                </button>
-              </div>
-            </div>
-          )}
           {notificacionAgentePago && !showAsistenteFlotante && (
             <div
               style={{
@@ -2259,7 +2179,7 @@ export default function App() {
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6 }}>
                   <AgenteAvatar size={22} estado="celebrando" showBadge={false} />
-                  Guardián Financiero
+                  Asistente Financiero
                 </span>
                 <button
                   type="button"
@@ -2295,7 +2215,7 @@ export default function App() {
                   marginTop: 2,
                 }}
               >
-                Consultar guardián 💬
+                Consultar asistente 💬
               </button>
             </div>
           )}
@@ -2303,16 +2223,10 @@ export default function App() {
             type="button"
             className="despensa-asistente-boton"
             onClick={() => setShowAsistenteFlotante((abierto) => !abierto)}
-            aria-label={showAsistenteFlotante ? "Cerrar asistente" : "Abrir guardián financiero"}
+            aria-label={showAsistenteFlotante ? "Cerrar asistente" : "Abrir asistente financiero"}
             aria-expanded={showAsistenteFlotante}
-            title={
-              !guardianActivo
-                ? "Consultor Gemini (Guardián Financiero en pausa)"
-                : evaluacionGuardian?.tieneAlertas
-                ? `Guardián Activo: ${evaluacionGuardian.alertas.length} indicador(es) fuera de rango`
-                : "Guardián Financiero Activo"
-            }
-            style={(notificacionAgentePago || (alertaGuardianBanner && guardianActivo)) && !showAsistenteFlotante ? {
+            title="Asistente Financiero"
+            style={notificacionAgentePago && !showAsistenteFlotante ? {
               boxShadow: "0 0 0 3px rgba(16, 185, 129, 0.4), 0 8px 24px rgba(16, 185, 129, 0.35)",
             } : undefined}
           >
@@ -2324,7 +2238,7 @@ export default function App() {
                 prestamos={prestamos}
                 movimientos={movimientos}
                 pagoDeudaDetectado={notificacionAgentePago}
-                guardianActivo={guardianActivo}
+                guardianActivo={false}
                 size={46}
                 showBadge={true}
               />

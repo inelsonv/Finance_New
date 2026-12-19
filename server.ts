@@ -1676,18 +1676,28 @@ function buildCuentasRealInfo(cuentas: any[] = []): string {
     .join('\n');
 }
 
+const MODELOS_ASISTENTE_RAPIDOS = ['gemini-3.5-flash-lite', 'gemini-helium'];
+
 async function runGeminiInteractionJson(params: {
   systemInstruction: string;
   input: string;
   schema: Record<string, any>;
+  modeloPreferido?: string;
 }) {
-  const maxRetries = 2;
+  const preferido =
+    typeof params.modeloPreferido === 'string' && MODELOS_ASISTENTE_RAPIDOS.includes(params.modeloPreferido)
+      ? params.modeloPreferido
+      : MODELOS_ASISTENTE_RAPIDOS[0];
+  const modelCandidates = [
+    preferido,
+    ...MODELOS_ASISTENTE_RAPIDOS.filter((m) => m !== preferido),
+  ];
   let lastErr: any = null;
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+  for (const model of modelCandidates) {
     try {
       const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
+        model,
         system_instruction: params.systemInstruction,
         input: params.input,
         response_format: {
@@ -1700,17 +1710,13 @@ async function runGeminiInteractionJson(params: {
 
       const rawText = (interaction?.output_text || '').trim();
       if (!rawText) {
-        throw new Error('Gemini devolvió una respuesta vacía.');
+        throw new Error(`Gemini (${model}) devolvió una respuesta vacía.`);
       }
       return JSON.parse(rawText);
     } catch (err: any) {
       lastErr = err;
       const status = err?.status || err?.statusCode || 0;
-      const retryable = status === 429 || status === 503 || status === 500 || status === 0;
-      if (!retryable || attempt === maxRetries) {
-        throw err;
-      }
-      await new Promise((r) => setTimeout(r, 350 * Math.pow(2, attempt)));
+      console.warn(`Fallo con modelo ${model} (status ${status}):`, err?.message || err);
     }
   }
   throw lastErr || new Error('No se pudo completar la interacción con Gemini.');
@@ -1739,6 +1745,7 @@ app.post('/api/asistente/preguntar', async (req, res) => {
       cuentas = [],
       ordenesCompra = [],
       products = [],
+      modelo,
     } = req.body;
 
     if (!pregunta || typeof pregunta !== 'string') {
@@ -1858,6 +1865,7 @@ ACCIONES DISPONIBLES ('tipoAccion'):
     const parsed = await runGeminiInteractionJson({
       systemInstruction,
       input: inputPrompt,
+      modeloPreferido: typeof modelo === 'string' ? modelo : undefined,
       schema: {
         type: 'object',
         properties: {
@@ -2062,7 +2070,7 @@ ${JSON.stringify(contextoFinanciero)}`;
     return res.json({
       indicador,
       metaObjetivo,
-      modelo: 'gemini-4-hydrogen',
+      modelo: 'gemini-helium',
       plan,
     });
   } catch (error: any) {
@@ -2136,7 +2144,7 @@ ${JSON.stringify(contextoFinanciero)}`;
     });
 
     return res.json({
-      modelo: 'gemini-4-hydrogen',
+      modelo: 'gemini-helium',
       alerta: resultado,
     });
   } catch (error: any) {

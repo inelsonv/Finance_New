@@ -42,7 +42,6 @@ import {
   guardarAsistenteChat,
   preguntarAsistente,
   optimizarIndicadorConGemini,
-  generarAlertaEstrategicaConGemini,
   watchAsistenteChat,
   watchAsistenteChats,
   watchPresupuestosHistoricos,
@@ -3537,8 +3536,21 @@ export default function Asistente({
   const [chatId, setChatId] = useState(null);
   const [cargandoChats, setCargandoChats] = useState(true);
   const [cargandoMensajes, setCargandoMensajes] = useState(false);
-  const [analizandoGuardian, setAnalizandoGuardian] = useState(false);
   const [input, setInput] = useState("");
+  const [modeloIA, setModeloIA] = useState(() => {
+    try {
+      const saved = localStorage.getItem("smart-finance-asistente-modelo");
+      return saved === "gemini-helium" ? "gemini-helium" : "gemini-3.5-flash-lite";
+    } catch {
+      return "gemini-3.5-flash-lite";
+    }
+  });
+  const cambiarModeloIA = (nuevo) => {
+    setModeloIA(nuevo);
+    try {
+      localStorage.setItem("smart-finance-asistente-modelo", nuevo);
+    } catch {}
+  };
   const [enviando, setEnviando] = useState(false);
   const [procesandoFactura, setProcesandoFactura] = useState(false);
   const [guardandoFacturaIndex, setGuardandoFacturaIndex] = useState(null);
@@ -3633,80 +3645,6 @@ export default function Asistente({
   }, [chatId]);
 
   const consultaEndeudamientoProcesadaRef = useRef(null);
-  const alertaGuardianProcesadaRef = useRef(null);
-
-  const evaluacionGuardianActual = guardianActivo
-    ? evaluarAlertasIndicadores({
-        prestamos,
-        tarjetas,
-        fuentesIngreso,
-        movimientos,
-        cuentas,
-        presupuesto,
-        tipoCambio,
-      })
-    : null;
-
-  const dispararAlertaGuardianEnChat = async (evaluacionObj, { forceEvenIfHealthy = false } = {}) => {
-    if (!evaluacionObj || analizandoGuardian) return;
-    setAnalizandoGuardian(true);
-    setError(null);
-    try {
-      let msgAlerta = null;
-      if (!evaluacionObj.tieneAlertas) {
-        if (!forceEvenIfHealthy) return;
-        const pctDeuda = Number(evaluacionObj.contexto?.pctEndeudamiento || 0).toFixed(1);
-        msgAlerta = {
-          role: "assistant",
-          content: `✅ **Guardián Financiero activo:** Todos tus indicadores principales están dentro de rango óptimo en este momento (Nivel de endeudamiento: **${pctDeuda}%**). Seguiré vigilando si algún indicador sale de meta.`,
-        };
-      } else {
-        const res = await generarAlertaEstrategicaConGemini({
-          alertas: evaluacionObj.alertas,
-          contextoFinanciero: evaluacionObj.contexto,
-          evaluacion: evaluacionObj,
-        });
-        const alerta = res?.alerta || {};
-        msgAlerta = {
-          role: "assistant",
-          content: alerta.mensajePrincipal || `⚠️ Detecté ${evaluacionObj.alertas.length} indicador(es) fuera de rango óptimo.`,
-          alertaGuardianData: {
-            ...alerta,
-            alertas: evaluacionObj.alertas,
-            modelo: res?.modelo || "gemini-4-hydrogen",
-          },
-        };
-      }
-
-      const nuevosMensajes = [...mensajes, msgAlerta];
-      setMensajes(nuevosMensajes);
-
-      if (!chatId) {
-        const nuevoId = await crearAsistenteChat("Alerta del Guardián", nuevosMensajes);
-        chatCreadoPendiente.current = nuevoId;
-        setChatId(nuevoId);
-      } else {
-        const tituloGuardado = chats.find((chat) => chat.id === chatId)?.titulo || "Alerta del Guardián";
-        await guardarAsistenteChat(chatId, tituloGuardado, nuevosMensajes);
-      }
-    } catch (err) {
-      setError(err?.message || "No se pudo evaluar el indicador con el Guardián.");
-    } finally {
-      setAnalizandoGuardian(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!guardianActivo || !alertaGuardianPendiente || cargandoChats || cargandoMensajes) return;
-    if (chats.length > 0 && !chatId) return;
-    if (alertaGuardianProcesadaRef.current === alertaGuardianPendiente.id) return;
-    alertaGuardianProcesadaRef.current = alertaGuardianPendiente.id;
-    onConsumirAlertaGuardian?.(alertaGuardianPendiente.huella);
-    if (alertaGuardianPendiente.tieneAlertas) {
-      dispararAlertaGuardianEnChat(alertaGuardianPendiente);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guardianActivo, alertaGuardianPendiente, cargandoChats, cargandoMensajes, chatId, chats]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -3714,7 +3652,7 @@ export default function Asistente({
     requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
-  }, [mensajes, enviando, analizandoGuardian, transcripcionParcial, cargandoMensajes, chatId]);
+  }, [mensajes, enviando, transcripcionParcial, cargandoMensajes, chatId]);
 
   const abrirOptimizadorIndicador = async (indicador = "endeudamiento", metaObjetivo = 30) => {
     const labelInd =
@@ -4003,6 +3941,7 @@ export default function Asistente({
           cuentas,
           ordenesCompra,
           products,
+          modelo: modeloIA,
         });
       } catch (errApi) {
         console.warn("Consulta asistente error backend:", errApi);
@@ -4740,29 +4679,31 @@ export default function Asistente({
           prestamos={prestamos}
           movimientos={movimientos}
           pagoDeudaDetectado={pagoDeudaDetectado}
-          guardianActivo={guardianActivo}
+          guardianActivo={false}
           size={32}
           showBadge={true}
         />
         <div style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0, flexWrap: "wrap" }}>
-          <span className="despensa-tab-font" style={{ fontSize: 14.5, fontWeight: 800, color: "var(--ink)" }}>Guardián & Asesor</span>
-          <button
-            type="button"
-            onClick={() => onToggleGuardianActivo?.(!guardianActivo)}
-            title={guardianActivo ? "Clic para pausar el Guardián Financiero" : "Clic para activar el Guardián Financiero"}
+          <span className="despensa-tab-font" style={{ fontSize: 14.5, fontWeight: 800, color: "var(--ink)" }}>Asistente Financiero</span>
+          <select
+            aria-label="Velocidad del modelo"
+            value={modeloIA}
+            onChange={(e) => cambiarModeloIA(e.target.value)}
+            title="Elige entre respuesta ultra rápida o equilibrada"
             style={{
-              fontSize: 9.5,
-              padding: "2px 7px",
-              borderRadius: 999,
-              border: guardianActivo ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid var(--line)",
-              background: guardianActivo ? "rgba(16, 185, 129, 0.18)" : "var(--paper)",
-              color: guardianActivo ? "#059669" : "var(--ink-soft)",
-              fontWeight: 800,
+              fontSize: 10.5,
+              fontWeight: 600,
+              padding: "2px 6px",
+              borderRadius: 7,
+              border: "1px solid var(--line)",
+              background: "var(--card)",
+              color: "var(--ink-soft)",
               cursor: "pointer",
             }}
           >
-            {guardianActivo ? "🛡️ Guardián Activo" : "⏸️ Guardián en pausa"}
-          </button>
+            <option value="gemini-3.5-flash-lite">⚡ Rápido (Flash Lite)</option>
+            <option value="gemini-helium">⚖️ Equilibrado (Flash)</option>
+          </select>
         </div>
         <button
           onClick={async () => {
@@ -4794,31 +4735,6 @@ export default function Asistente({
           </button>
         )}
       </div>
-
-      <BannerGuardianFinanciero
-        tarjetas={tarjetas}
-        prestamos={prestamos}
-        guardianActivo={guardianActivo}
-        onToggleGuardian={onToggleGuardianActivo}
-        evaluacionIndicadores={evaluacionGuardianActual}
-        analizandoGuardian={analizandoGuardian}
-        onAnalizarAhora={() => {
-          const evalNow = evaluarAlertasIndicadores({
-            prestamos,
-            tarjetas,
-            fuentesIngreso,
-            movimientos,
-            cuentas,
-            presupuesto,
-            tipoCambio,
-          });
-          dispararAlertaGuardianEnChat(evalNow, { forceEvenIfHealthy: true });
-        }}
-        onPreguntar={enviarPregunta}
-        onOptimizarIndicador={abrirOptimizadorIndicador}
-        onNavigate={onNavigate}
-        onClose={onClose}
-      />
 
       {chats.length > 0 && (
         <select
@@ -4977,11 +4893,11 @@ export default function Asistente({
                   prestamos={prestamos}
                   movimientos={movimientos}
                   pagoDeudaDetectado={pagoDeudaDetectado}
-                  guardianActivo={guardianActivo || Boolean(m.alertaGuardianData)}
+                  guardianActivo={false}
                   estado={
                     m.prestamoData?.guardado
                       ? "celebrando"
-                      : m.planDeudasData || m.alertaGuardianData
+                      : m.planDeudasData
                       ? "preocupado"
                       : m.recorteGastosData
                       ? "enfocado"
@@ -4990,21 +4906,10 @@ export default function Asistente({
                   size={20}
                   showBadge={false}
                 />
-                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-soft)" }}>Guardián Financiero</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-soft)" }}>Asistente Financiero</span>
               </div>
             )}
             <div>{m.content}</div>
-
-            {m.alertaGuardianData && (
-              <TarjetaAlertaGuardianChat
-                data={m.alertaGuardianData}
-                onOptimizarIndicador={abrirOptimizadorIndicador}
-                onEnviarMensaje={enviarPregunta}
-                onPausarGuardian={onToggleGuardianActivo ? () => onToggleGuardianActivo(false) : undefined}
-                onNavigate={onNavigate}
-                onClose={onClose}
-              />
-            )}
 
             {m.facturaData && (
               <TarjetaFacturaChat
@@ -5164,11 +5069,11 @@ export default function Asistente({
           </div>
         )}
 
-        {(enviando || analizandoGuardian) && (
+        {enviando && (
           <div style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 14, background: "var(--card)", border: "1px solid var(--line)" }}>
             <Loader2 size={14} className="despensa-spin" style={{ color: "var(--ink-soft)" }} />
             <span style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>
-              {analizandoGuardian ? "Guardián analizando indicadores con Gemini…" : "Procesando en Smart Finance…"}
+              Procesando en Smart Finance…
             </span>
           </div>
         )}
