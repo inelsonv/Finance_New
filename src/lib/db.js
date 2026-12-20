@@ -329,7 +329,7 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
     console.warn("Fallo en asistente con Firebase:", errFirebase?.code, errFirebase?.message || errFirebase);
     if (statusServidor === 405 || statusServidor === 404) {
       throw new Error(
-        "El servidor de IA no está activo en este hosting estático y la función de IA en la nube está devolviendo un error del servidor (500/503). Usa la URL publicada con servidor activo o redespliega la función `preguntarAsistente` en Firebase."
+        "El asistente con IA requiere el servidor activo. Abre la app desde su URL publicada para usar la IA sin activar facturación en Firebase."
       );
     }
     throw new Error(
