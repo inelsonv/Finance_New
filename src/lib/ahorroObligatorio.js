@@ -7,9 +7,10 @@ export const MONTO_MINIMO_AHORRO_DEFAULT = 1000;
 export const UMBRAL_ENDEUDAMIENTO_DEFAULT = 30;
 
 export function calcularIngresoMensualActivo(fuentesIngreso = []) {
-  return (fuentesIngreso || [])
-    .filter((f) => f && f.estado === "Activo" && f.frecuencia !== "Puntual")
-    .reduce((sum, f) => sum + (Number(ingresoMensualNeto(f)) || 0), 0);
+  const activas = (Array.isArray(fuentesIngreso) ? fuentesIngreso : []).filter(
+    (f) => f && f.estado !== "Inactivo" && f.estado !== "inactivo" && f.frecuencia !== "Puntual"
+  );
+  return Number(ingresoMensualNeto(activas)) || 0;
 }
 
 export function calcularNivelEndeudamientoActual({
