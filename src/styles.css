@@ -1604,6 +1604,7 @@ th.presupuesto-col-sticky {
   cursor: pointer;
   padding: 3px 2px;
   min-width: 0;
+  overflow: hidden;
   touch-action: manipulation;
   transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
@@ -1729,7 +1730,8 @@ th.presupuesto-col-sticky {
 
   .calendario-cell {
     aspect-ratio: auto;
-    min-height: 82px;
+    height: 86px;
+    overflow: hidden;
     padding: 9px 6px 7px;
     border-radius: 10px;
     justify-content: space-between;

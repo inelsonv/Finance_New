@@ -108,7 +108,7 @@ function construirGrilla(viewDate) {
     cells.push({ day: d, dateStr: toDateStr(year, month, d), currentMonth: true });
   }
   let nextDay = 1;
-  while (cells.length % 7 !== 0) {
+  while (cells.length < 42) {
     const m = month === 11 ? 0 : month + 1;
     const y = month === 11 ? year + 1 : year;
     cells.push({ day: nextDay, dateStr: toDateStr(y, m, nextDay), currentMonth: false });
