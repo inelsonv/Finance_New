@@ -1199,7 +1199,8 @@ export default function ListaDeseos({
                     position: "relative",
                     width: "100%",
                     aspectRatio: "4 / 3",
-                    background: "var(--paper)",
+                    background: "#ffffff",
+                    padding: 10,
                     overflow: "hidden",
                     display: "flex",
                     alignItems: "center",
@@ -1220,7 +1221,13 @@ export default function ListaDeseos({
                             setBrokenImages((prev) => ({ ...prev, [item.id]: true }));
                           }
                         }}
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "contain",
+                          objectPosition: "center",
+                          display: "block",
+                        }}
                       />
                     ) : (
                       <Package size={38} style={{ color: "var(--ink-soft)", opacity: 0.4 }} />
@@ -1568,7 +1575,8 @@ export default function ListaDeseos({
                       height: 72,
                       borderRadius: 10,
                       border: "1px solid var(--line)",
-                      background: "var(--paper)",
+                      background: "#ffffff",
+                      padding: 4,
                       overflow: "hidden",
                       display: "flex",
                       alignItems: "center",
@@ -1577,7 +1585,11 @@ export default function ListaDeseos({
                     }}
                   >
                     {fotoPreview ? (
-                      <img src={fotoPreview} alt="Vista previa" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <img
+                        src={fotoPreview}
+                        alt="Vista previa"
+                        style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "center", display: "block" }}
+                      />
                     ) : (
                       <Package size={26} style={{ color: "var(--ink-soft)", opacity: 0.45 }} />
                     )}
@@ -1914,9 +1926,13 @@ export default function ListaDeseos({
               </div>
 
               <div style={{ display: "flex", gap: 11, alignItems: "center", background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 10, padding: 10, marginBottom: 12 }}>
-                <div style={{ width: 54, height: 54, borderRadius: 8, overflow: "hidden", background: "var(--card)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ width: 54, height: 54, borderRadius: 8, overflow: "hidden", background: "#ffffff", padding: 3, border: "1px solid var(--line)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
                   {canjeItem.imgSrc ? (
-                    <img src={canjeItem.imgSrc} alt={canjeItem.producto} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    <img
+                      src={canjeItem.imgSrc}
+                      alt={canjeItem.producto}
+                      style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "center", display: "block" }}
+                    />
                   ) : (
                     <Package size={22} style={{ opacity: 0.4 }} />
                   )}
