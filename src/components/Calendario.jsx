@@ -1531,18 +1531,19 @@ export default function Calendario({
             const todasCompletadasEseDia =
               tareasDia.length > 0 &&
               tareasDia.every((h) => (registrosPorHabito[h.id] || []).includes(periodoDeEseDia));
+            const tienePagoDeuda = eventosDia.some((e) => e.esTarjetaSintetica || e.esPrestamoSintetico);
+            const turnoSabado = mapaTurnosSabados[cell.dateStr];
+            const esDiaTrabajo = Boolean(turnoSabado?.enOficinaInelson);
             const cellClassNames = [
               "calendario-cell",
               !cell.currentMonth ? "calendario-cell--outside" : "",
               esDiaCobro ? "calendario-cell--cobro" : "",
+              esDiaTrabajo ? "calendario-cell--trabajo" : "",
               esHoy ? "calendario-cell--today" : "",
               esSeleccionado ? "calendario-cell--selected" : "",
             ]
               .filter(Boolean)
               .join(" ");
-
-            const tienePagoDeuda = eventosDia.some((e) => e.esTarjetaSintetica || e.esPrestamoSintetico);
-            const turnoSabado = mapaTurnosSabados[cell.dateStr];
             const yaMuestraIconoTrabajo = eventoDestacado?.tipo === "Trabajo";
             const tooltipParts = [];
             if (cobroInfo) {
@@ -1607,7 +1608,8 @@ export default function Calendario({
                   {turnoSabado?.enOficinaInelson && !yaMuestraIconoTrabajo && (
                     <Briefcase
                       size={12}
-                      style={{ color: "var(--blue)", flexShrink: 0 }}
+                      className="calendario-trabajo-icon"
+                      strokeWidth={2.2}
                     />
                   )}
                   {turnoSabado && !turnoSabado.enOficinaInelson && !yaMuestraLibre && (
@@ -1654,9 +1656,7 @@ export default function Calendario({
                       className="calendario-desktop-preview"
                       style={{
                         color: turnoSabado.enOficinaInelson
-                          ? turnoSabado.coincideConJoan
-                            ? "var(--sage)"
-                            : "var(--blue)"
+                          ? "#9333ea"
                           : "var(--amber)",
                         fontWeight: 600,
                       }}
@@ -1672,6 +1672,30 @@ export default function Calendario({
               </button>
             );
           })}
+        </div>
+        <div className="calendario-legend" aria-label="Leyenda del calendario">
+          <span className="calendario-legend-item">
+            <span
+              className="calendario-legend-dot"
+              style={{ background: "rgba(147, 51, 234, 0.25)", border: "1.5px solid #9333ea" }}
+            />
+            Trabajo en oficina
+          </span>
+          <span className="calendario-legend-item">
+            <Sun size={11} style={{ color: "var(--amber)" }} />
+            Sábado libre
+          </span>
+          <span className="calendario-legend-item">
+            <Users size={11} style={{ color: "var(--sage)" }} />
+            Con Joan
+          </span>
+          <span className="calendario-legend-item">
+            <span
+              className="calendario-legend-dot"
+              style={{ background: "var(--cal-cobro-bg)", border: "1.5px solid var(--cal-cobro-border)" }}
+            />
+            Día de cobro
+          </span>
         </div>
       </div>
 
@@ -1722,8 +1746,8 @@ export default function Calendario({
                   width: 28,
                   height: 28,
                   borderRadius: 8,
-                  background: "var(--blue-bg)",
-                  color: "var(--blue)",
+                  background: "rgba(147, 51, 234, 0.14)",
+                  color: "#9333ea",
                   flexShrink: 0,
                 }}
               >
@@ -1732,7 +1756,7 @@ export default function Calendario({
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>Sábados · InelsonV</span>
               <span
                 className="despensa-mono"
-                style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--blue-bg)", color: "var(--blue)" }}
+                style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "rgba(147, 51, 234, 0.14)", color: "#9333ea" }}
               >
                 {resumenSabados.totalEnOficina} en oficina
               </span>

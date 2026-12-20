@@ -1636,6 +1636,76 @@ th.presupuesto-col-sticky {
   font-weight: 700;
 }
 
+.calendario-cell--trabajo {
+  border: 1.5px solid rgba(147, 51, 234, 0.72);
+  background: rgba(147, 51, 234, 0.16);
+}
+
+.calendario-cell--trabajo:hover {
+  background: rgba(147, 51, 234, 0.24);
+}
+
+.calendario-cell--trabajo.calendario-cell--outside {
+  opacity: 0.7;
+}
+
+.calendario-cell--trabajo .calendario-day-num:not(.calendario-day-num--today) {
+  color: #9333ea;
+  font-weight: 700;
+}
+
+.calendario-cell--trabajo.calendario-cell--selected {
+  border: 2px solid #9333ea;
+  background: rgba(147, 51, 234, 0.26);
+}
+
+.calendario-cell--trabajo.calendario-cell--selected:hover {
+  background: rgba(147, 51, 234, 0.3);
+}
+
+.calendario-cell--trabajo.calendario-cell--today {
+  border: 1.5px solid #9333ea;
+  background: rgba(147, 51, 234, 0.2);
+}
+
+.calendario-cell--trabajo .calendario-day-num--today {
+  background: #9333ea;
+  color: #ffffff;
+}
+
+.calendario-trabajo-icon {
+  color: #9333ea;
+  flex-shrink: 0;
+}
+
+.calendario-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.calendario-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.calendario-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
 .calendario-cell--today {
   border-color: var(--stamp);
   background: color-mix(in srgb, var(--stamp-bg) 45%, transparent);
