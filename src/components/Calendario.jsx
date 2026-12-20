@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, Sun, Users, User, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift, Upload } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
@@ -794,6 +794,50 @@ export default function Calendario({
     setSelectedDate(hoy);
   };
 
+  // Navegación táctil entre meses en móvil (deslizar derecha = siguiente mes, izquierda = mes anterior)
+  const touchSwipeRef = useRef({ active: false, x: 0, y: 0, dx: 0, locked: null });
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [swipeSettling, setSwipeSettling] = useState(false);
+
+  const handleCalendarTouchStart = (e) => {
+    if (!e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    setSwipeSettling(false);
+    touchSwipeRef.current = { active: true, x: t.clientX, y: t.clientY, dx: 0, locked: null };
+  };
+
+  const handleCalendarTouchMove = (e) => {
+    const st = touchSwipeRef.current;
+    if (!st.active || !e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (!st.locked) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return;
+      st.locked = Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
+    }
+    if (st.locked !== "horizontal") return;
+    st.dx = dx;
+    const clamped = Math.max(-90, Math.min(90, dx * 0.45));
+    setSwipeOffset(clamped);
+  };
+
+  const handleCalendarTouchEnd = () => {
+    const st = touchSwipeRef.current;
+    if (!st.active) return;
+    const { locked, dx } = st;
+    touchSwipeRef.current = { active: false, x: 0, y: 0, dx: 0, locked: null };
+    setSwipeSettling(true);
+    setSwipeOffset(0);
+    if (locked === "horizontal" && Math.abs(dx) >= 48) {
+      if (dx > 0) {
+        irMesSiguiente();
+      } else {
+        irMesAnterior();
+      }
+    }
+  };
+
   const seleccionarDia = (dateStr) => {
     setSelectedDate(dateStr);
     setShowForm(false);
@@ -1366,7 +1410,20 @@ export default function Calendario({
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 14 }}>
+      <div
+        onTouchStart={handleCalendarTouchStart}
+        onTouchMove={handleCalendarTouchMove}
+        onTouchEnd={handleCalendarTouchEnd}
+        onTouchCancel={handleCalendarTouchEnd}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          marginBottom: 14,
+          touchAction: "pan-y",
+        }}
+      >
         <button
           onClick={irMesAnterior}
           title="Mes anterior"
@@ -1994,7 +2051,19 @@ export default function Calendario({
         </div>
       )}
 
-      <div className="calendario-card">
+      <div
+        className="calendario-card"
+        onTouchStart={handleCalendarTouchStart}
+        onTouchMove={handleCalendarTouchMove}
+        onTouchEnd={handleCalendarTouchEnd}
+        onTouchCancel={handleCalendarTouchEnd}
+        style={{
+          touchAction: "pan-y",
+          transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined,
+          transition: swipeSettling ? "transform 0.22s ease-out" : "none",
+          willChange: swipeOffset ? "transform" : undefined,
+        }}
+      >
         <div className="calendario-weekdays">
           {DIAS_SEMANA.map((d) => (
             <div key={d} className="calendario-weekday">
