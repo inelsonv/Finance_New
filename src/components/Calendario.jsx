@@ -1490,6 +1490,192 @@ export default function Calendario({
         </button>
       </div>
 
+      <div
+        className="calendario-card"
+        onTouchStart={handleCalendarTouchStart}
+        onTouchMove={handleCalendarTouchMove}
+        onTouchEnd={handleCalendarTouchEnd}
+        onTouchCancel={handleCalendarTouchEnd}
+        style={{
+          touchAction: "pan-y",
+          marginBottom: 16,
+          transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined,
+          transition: swipeSettling ? "transform 0.22s ease-out" : "none",
+          willChange: swipeOffset ? "transform" : undefined,
+        }}
+      >
+        <div className="calendario-weekdays">
+          {DIAS_SEMANA.map((d) => (
+            <div key={d} className="calendario-weekday">
+              {d}
+            </div>
+          ))}
+        </div>
+        <div className="calendario-grid">
+          {grilla.map((cell) => {
+            const eventosDia = eventosPorFecha[cell.dateStr] || [];
+            const esHoy = cell.dateStr === hoy;
+            const esSeleccionado = cell.dateStr === selectedDate;
+            const cobroInfo = infoCobroParaFecha(cell.dateStr);
+            const esDiaCobro = !!cobroInfo;
+            const tieneEventoUrgente = eventosDia.some((e) => e.estado === "Pendiente");
+            const eventoDestacado = eventosDia.find((e) => e.estado === "Pendiente") || eventosDia[0];
+            const IconDia = eventoDestacado ? TIPO_ICONS[eventoDestacado.tipo] || Calendar : null;
+            const diaSemanaCell = new Date(cell.dateStr + "T00:00:00").getDay();
+            const tareasDia = tareasPorDiaSemana[diaSemanaCell] || [];
+            // Para el día que se está pintando, revisa si TODAS las tareas
+            // programadas ese día de la semana ya quedaron marcadas para la
+            // semana a la que pertenece esa fecha específica (no solo hoy) —
+            // así funciona igual de bien en celdas de semanas pasadas.
+            const periodoDeEseDia = tareasDia.length > 0 ? periodoDeFecha("Semanal", new Date(cell.dateStr + "T00:00:00")) : null;
+            const todasCompletadasEseDia =
+              tareasDia.length > 0 &&
+              tareasDia.every((h) => (registrosPorHabito[h.id] || []).includes(periodoDeEseDia));
+            const cellClassNames = [
+              "calendario-cell",
+              !cell.currentMonth ? "calendario-cell--outside" : "",
+              esDiaCobro ? "calendario-cell--cobro" : "",
+              esHoy ? "calendario-cell--today" : "",
+              esSeleccionado ? "calendario-cell--selected" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
+            const tienePagoDeuda = eventosDia.some((e) => e.esTarjetaSintetica || e.esPrestamoSintetico);
+            const turnoSabado = mapaTurnosSabados[cell.dateStr];
+            const yaMuestraIconoTrabajo = eventoDestacado?.tipo === "Trabajo";
+            const tooltipParts = [];
+            if (cobroInfo) {
+              const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
+              const extraTxt = cobroInfo.extraLabels?.length > 0 ? ` + ${cobroInfo.extraLabels.join(" y ")}` : "";
+              const planTxt =
+                cobroInfo.asignacionesDia?.length > 0
+                  ? ` · ${cobroInfo.asignacionesDia.length} apartado(s) planificados`
+                  : "";
+              tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt}${planTxt} · Doble clic para abrir Checklist (${cobroInfo.labelCompleto})`);
+            } else if (tienePagoDeuda) {
+              tooltipParts.push("Día de pago · Doble clic para abrir Checklist de esta quincena");
+            }
+            if (turnoSabado?.enOficinaInelson) {
+              tooltipParts.push("Trabajo en oficina (InelsonV)");
+              if (turnoSabado.coincideConJoan) tooltipParts.push("Coincides con Joan (JoanU)");
+              if (turnoSabado.companerosEnOficina.length > 0) {
+                tooltipParts.push(`Con: ${turnoSabado.companerosEnOficina.join(", ")}`);
+              }
+            } else if (turnoSabado) {
+              tooltipParts.push("Sábado libre (InelsonV)");
+              if (turnoSabado.enOficinaJoan) tooltipParts.push("Joan en oficina");
+              if (turnoSabado.companerosEnOficina.length > 0) {
+                tooltipParts.push(`En oficina: ${turnoSabado.companerosEnOficina.join(", ")}`);
+              }
+            }
+            tooltipParts.push(...eventosDia.map((e) => e.titulo));
+            tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
+
+            const yaMuestraLibre = eventosDia.some((e) => /s[aá]bado libre/i.test(e.titulo || ""));
+
+            return (
+              <button
+                key={cell.dateStr}
+                type="button"
+                onClick={() => handleClickCeldaDia(cell.dateStr)}
+                onDoubleClick={() => handleDobleClickCeldaDia(cell.dateStr, cobroInfo, tienePagoDeuda)}
+                className={cellClassNames}
+                aria-current={esHoy ? "date" : undefined}
+                aria-pressed={esSeleccionado}
+                title={tooltipParts.join(" · ") || undefined}
+              >
+                <span
+                  className={`despensa-mono calendario-day-num${esHoy ? " calendario-day-num--today" : ""}`}
+                >
+                  {cell.day}
+                </span>
+                {esHoy && <span className="calendario-hoy-tag">Hoy</span>}
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 13 }}>
+                  {esDiaCobro && (
+                    <Receipt
+                      className="calendario-cobro-icon"
+                      strokeWidth={2.2}
+                    />
+                  )}
+                  {cobroInfo?.extrasDia?.length > 0 && (
+                    <Gift
+                      size={12}
+                      style={{ color: "var(--cal-cobro-color)", flexShrink: 0 }}
+                    />
+                  )}
+                  {turnoSabado?.enOficinaInelson && !yaMuestraIconoTrabajo && (
+                    <Briefcase
+                      size={12}
+                      style={{ color: "var(--blue)", flexShrink: 0 }}
+                    />
+                  )}
+                  {turnoSabado && !turnoSabado.enOficinaInelson && !yaMuestraLibre && (
+                    <Sun
+                      size={12}
+                      style={{ color: "var(--amber)", flexShrink: 0 }}
+                    />
+                  )}
+                  {turnoSabado?.coincideConJoan && (
+                    <Users
+                      size={11}
+                      style={{ color: "var(--sage)", flexShrink: 0 }}
+                    />
+                  )}
+                  {IconDia && (
+                    <IconDia
+                      size={12}
+                      style={{ color: tieneEventoUrgente ? "var(--stamp)" : "var(--sage)", flexShrink: 0 }}
+                    />
+                  )}
+                  {eventosDia.length > 1 && (
+                    <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 700, color: tieneEventoUrgente ? "var(--stamp)" : "var(--sage)" }}>
+                      {eventosDia.length}
+                    </span>
+                  )}
+                  {tareasDia.length > 0 &&
+                    (todasCompletadasEseDia ? (
+                      <Check size={12} style={{ color: "var(--sage)", flexShrink: 0 }} />
+                    ) : (
+                      <ListTodo size={12} style={{ color: "var(--amber, #d9a441)", flexShrink: 0 }} />
+                    ))}
+                </div>
+                {cobroInfo ? (
+                  <span className="calendario-desktop-preview calendario-desktop-preview--cobro">
+                    {cobroInfo.labelCorto}
+                  </span>
+                ) : eventoDestacado ? (
+                  <span className="calendario-desktop-preview">
+                    {eventoDestacado.titulo}
+                  </span>
+                ) : (
+                  turnoSabado && (
+                    <span
+                      className="calendario-desktop-preview"
+                      style={{
+                        color: turnoSabado.enOficinaInelson
+                          ? turnoSabado.coincideConJoan
+                            ? "var(--sage)"
+                            : "var(--blue)"
+                          : "var(--amber)",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {turnoSabado.enOficinaInelson
+                        ? turnoSabado.coincideConJoan
+                          ? "Oficina · Joan"
+                          : "Oficina"
+                        : "Libre"}
+                    </span>
+                  )
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+
       {feriadosPendientes.length > 0 && (
         <div style={{ textAlign: "center", marginBottom: 16 }}>
           <button
@@ -2050,190 +2236,6 @@ export default function Calendario({
           </div>
         </div>
       )}
-
-      <div
-        className="calendario-card"
-        onTouchStart={handleCalendarTouchStart}
-        onTouchMove={handleCalendarTouchMove}
-        onTouchEnd={handleCalendarTouchEnd}
-        onTouchCancel={handleCalendarTouchEnd}
-        style={{
-          touchAction: "pan-y",
-          transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined,
-          transition: swipeSettling ? "transform 0.22s ease-out" : "none",
-          willChange: swipeOffset ? "transform" : undefined,
-        }}
-      >
-        <div className="calendario-weekdays">
-          {DIAS_SEMANA.map((d) => (
-            <div key={d} className="calendario-weekday">
-              {d}
-            </div>
-          ))}
-        </div>
-        <div className="calendario-grid">
-          {grilla.map((cell) => {
-            const eventosDia = eventosPorFecha[cell.dateStr] || [];
-            const esHoy = cell.dateStr === hoy;
-            const esSeleccionado = cell.dateStr === selectedDate;
-            const cobroInfo = infoCobroParaFecha(cell.dateStr);
-            const esDiaCobro = !!cobroInfo;
-            const tieneEventoUrgente = eventosDia.some((e) => e.estado === "Pendiente");
-            const eventoDestacado = eventosDia.find((e) => e.estado === "Pendiente") || eventosDia[0];
-            const IconDia = eventoDestacado ? TIPO_ICONS[eventoDestacado.tipo] || Calendar : null;
-            const diaSemanaCell = new Date(cell.dateStr + "T00:00:00").getDay();
-            const tareasDia = tareasPorDiaSemana[diaSemanaCell] || [];
-            // Para el día que se está pintando, revisa si TODAS las tareas
-            // programadas ese día de la semana ya quedaron marcadas para la
-            // semana a la que pertenece esa fecha específica (no solo hoy) —
-            // así funciona igual de bien en celdas de semanas pasadas.
-            const periodoDeEseDia = tareasDia.length > 0 ? periodoDeFecha("Semanal", new Date(cell.dateStr + "T00:00:00")) : null;
-            const todasCompletadasEseDia =
-              tareasDia.length > 0 &&
-              tareasDia.every((h) => (registrosPorHabito[h.id] || []).includes(periodoDeEseDia));
-            const cellClassNames = [
-              "calendario-cell",
-              !cell.currentMonth ? "calendario-cell--outside" : "",
-              esDiaCobro ? "calendario-cell--cobro" : "",
-              esHoy ? "calendario-cell--today" : "",
-              esSeleccionado ? "calendario-cell--selected" : "",
-            ]
-              .filter(Boolean)
-              .join(" ");
-
-            const tienePagoDeuda = eventosDia.some((e) => e.esTarjetaSintetica || e.esPrestamoSintetico);
-            const turnoSabado = mapaTurnosSabados[cell.dateStr];
-            const yaMuestraIconoTrabajo = eventoDestacado?.tipo === "Trabajo";
-            const tooltipParts = [];
-            if (cobroInfo) {
-              const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
-              const extraTxt = cobroInfo.extraLabels?.length > 0 ? ` + ${cobroInfo.extraLabels.join(" y ")}` : "";
-              const planTxt =
-                cobroInfo.asignacionesDia?.length > 0
-                  ? ` · ${cobroInfo.asignacionesDia.length} apartado(s) planificados`
-                  : "";
-              tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt}${planTxt} · Doble clic para abrir Checklist (${cobroInfo.labelCompleto})`);
-            } else if (tienePagoDeuda) {
-              tooltipParts.push("Día de pago · Doble clic para abrir Checklist de esta quincena");
-            }
-            if (turnoSabado?.enOficinaInelson) {
-              tooltipParts.push("Trabajo en oficina (InelsonV)");
-              if (turnoSabado.coincideConJoan) tooltipParts.push("Coincides con Joan (JoanU)");
-              if (turnoSabado.companerosEnOficina.length > 0) {
-                tooltipParts.push(`Con: ${turnoSabado.companerosEnOficina.join(", ")}`);
-              }
-            } else if (turnoSabado) {
-              tooltipParts.push("Sábado libre (InelsonV)");
-              if (turnoSabado.enOficinaJoan) tooltipParts.push("Joan en oficina");
-              if (turnoSabado.companerosEnOficina.length > 0) {
-                tooltipParts.push(`En oficina: ${turnoSabado.companerosEnOficina.join(", ")}`);
-              }
-            }
-            tooltipParts.push(...eventosDia.map((e) => e.titulo));
-            tooltipParts.push(...tareasDia.map((h) => `Tarea: ${h.nombre}`));
-
-            const yaMuestraLibre = eventosDia.some((e) => /s[aá]bado libre/i.test(e.titulo || ""));
-
-            return (
-              <button
-                key={cell.dateStr}
-                type="button"
-                onClick={() => handleClickCeldaDia(cell.dateStr)}
-                onDoubleClick={() => handleDobleClickCeldaDia(cell.dateStr, cobroInfo, tienePagoDeuda)}
-                className={cellClassNames}
-                aria-current={esHoy ? "date" : undefined}
-                aria-pressed={esSeleccionado}
-                title={tooltipParts.join(" · ") || undefined}
-              >
-                <span
-                  className={`despensa-mono calendario-day-num${esHoy ? " calendario-day-num--today" : ""}`}
-                >
-                  {cell.day}
-                </span>
-                {esHoy && <span className="calendario-hoy-tag">Hoy</span>}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 13 }}>
-                  {esDiaCobro && (
-                    <Receipt
-                      className="calendario-cobro-icon"
-                      strokeWidth={2.2}
-                    />
-                  )}
-                  {cobroInfo?.extrasDia?.length > 0 && (
-                    <Gift
-                      size={12}
-                      style={{ color: "var(--cal-cobro-color)", flexShrink: 0 }}
-                    />
-                  )}
-                  {turnoSabado?.enOficinaInelson && !yaMuestraIconoTrabajo && (
-                    <Briefcase
-                      size={12}
-                      style={{ color: "var(--blue)", flexShrink: 0 }}
-                    />
-                  )}
-                  {turnoSabado && !turnoSabado.enOficinaInelson && !yaMuestraLibre && (
-                    <Sun
-                      size={12}
-                      style={{ color: "var(--amber)", flexShrink: 0 }}
-                    />
-                  )}
-                  {turnoSabado?.coincideConJoan && (
-                    <Users
-                      size={11}
-                      style={{ color: "var(--sage)", flexShrink: 0 }}
-                    />
-                  )}
-                  {IconDia && (
-                    <IconDia
-                      size={12}
-                      style={{ color: tieneEventoUrgente ? "var(--stamp)" : "var(--sage)", flexShrink: 0 }}
-                    />
-                  )}
-                  {eventosDia.length > 1 && (
-                    <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 700, color: tieneEventoUrgente ? "var(--stamp)" : "var(--sage)" }}>
-                      {eventosDia.length}
-                    </span>
-                  )}
-                  {tareasDia.length > 0 &&
-                    (todasCompletadasEseDia ? (
-                      <Check size={12} style={{ color: "var(--sage)", flexShrink: 0 }} />
-                    ) : (
-                      <ListTodo size={12} style={{ color: "var(--amber, #d9a441)", flexShrink: 0 }} />
-                    ))}
-                </div>
-                {cobroInfo ? (
-                  <span className="calendario-desktop-preview calendario-desktop-preview--cobro">
-                    {cobroInfo.labelCorto}
-                  </span>
-                ) : eventoDestacado ? (
-                  <span className="calendario-desktop-preview">
-                    {eventoDestacado.titulo}
-                  </span>
-                ) : (
-                  turnoSabado && (
-                    <span
-                      className="calendario-desktop-preview"
-                      style={{
-                        color: turnoSabado.enOficinaInelson
-                          ? turnoSabado.coincideConJoan
-                            ? "var(--sage)"
-                            : "var(--blue)"
-                          : "var(--amber)",
-                        fontWeight: 600,
-                      }}
-                    >
-                      {turnoSabado.enOficinaInelson
-                        ? turnoSabado.coincideConJoan
-                          ? "Oficina · Joan"
-                          : "Oficina"
-                        : "Libre"}
-                    </span>
-                  )
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
       <div style={{ marginBottom: 16 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
