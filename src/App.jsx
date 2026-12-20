@@ -2101,6 +2101,7 @@ export default function App() {
             contratos={contratos}
             eventos={eventos}
             movimientos={movimientos}
+            fuentesIngreso={fuentesIngreso}
             presupuesto={presupuestoAnual}
             presupuestoYear={presupuestoYear}
             tipoCambio={tipoCambio}

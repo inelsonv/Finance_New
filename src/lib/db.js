@@ -5232,17 +5232,61 @@ export async function saveDiezmoConfig({ activo, porcentaje }) {
 export function watchAhorroAutoConfig(onChange, onError) {
   return onSnapshot(
     doc(db, "config", "ahorroAutomatico"),
-    (snap) => onChange(snap.exists() ? snap.data() : { activo: false, porcentaje: 10, condicionadoADeuda: true }),
+    (snap) =>
+      onChange(
+        snap.exists()
+          ? {
+              activo: false,
+              porcentaje: 10,
+              condicionadoADeuda: true,
+              obligatorio: false,
+              montoMinimoObligatorio: 1000,
+              umbralEndeudamientoMax: 30,
+              priorizarDeudasSobreUmbral: true,
+              ...snap.data(),
+            }
+          : {
+              activo: false,
+              porcentaje: 10,
+              condicionadoADeuda: true,
+              obligatorio: false,
+              montoMinimoObligatorio: 1000,
+              umbralEndeudamientoMax: 30,
+              priorizarDeudasSobreUmbral: true,
+            }
+      ),
     (err) => onError && onError(err)
   );
 }
 
-export async function saveAhorroAutoConfig({ activo, porcentaje, condicionadoADeuda }) {
-  await setDoc(doc(db, "config", "ahorroAutomatico"), {
-    activo: !!activo,
-    porcentaje: porcentaje ?? 10,
-    condicionadoADeuda: condicionadoADeuda !== false,
-  });
+export async function saveAhorroAutoConfig({
+  activo,
+  porcentaje,
+  condicionadoADeuda,
+  obligatorio,
+  montoMinimoObligatorio,
+  umbralEndeudamientoMax,
+  priorizarDeudasSobreUmbral,
+}) {
+  await setDoc(
+    doc(db, "config", "ahorroAutomatico"),
+    {
+      activo: !!activo,
+      porcentaje: Number.isFinite(Number(porcentaje)) ? Number(porcentaje) : 10,
+      condicionadoADeuda: condicionadoADeuda !== false,
+      ...(obligatorio !== undefined ? { obligatorio: !!obligatorio } : {}),
+      ...(montoMinimoObligatorio !== undefined
+        ? { montoMinimoObligatorio: Math.max(Number(montoMinimoObligatorio) || 0, 0) }
+        : {}),
+      ...(umbralEndeudamientoMax !== undefined
+        ? { umbralEndeudamientoMax: Math.min(Math.max(Number(umbralEndeudamientoMax) || 30, 5), 90) }
+        : {}),
+      ...(priorizarDeudasSobreUmbral !== undefined
+        ? { priorizarDeudasSobreUmbral: !!priorizarDeudasSobreUmbral }
+        : {}),
+    },
+    { merge: true }
+  );
 }
 
 export function watchCombustibleConfig(onChange, onError) {

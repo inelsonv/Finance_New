@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
 import { generarItemsPeriodo, generarPlanChecklistPeriodo } from "../lib/generadorChecklistItems";
 import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
@@ -15,6 +15,7 @@ import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { evaluarCuentasParaPago, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
+import { evaluarReglaAhorroObligatorio, esItemAhorro, esItemDeuda } from "../lib/ahorroObligatorio";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const METODOS = ["Efectivo", "Transferencia", "Tarjeta", "Descuento Nómina", "Otro"];
@@ -271,6 +272,77 @@ export default function ChecklistPagos({
     }
     return { itemsPendientes: pendientes, itemsPagados: pagados };
   }, [items, checklist]);
+
+  const reglaAhorro = useMemo(
+    () =>
+      evaluarReglaAhorroObligatorio({
+        ahorroConfig,
+        fuentesIngreso,
+        prestamos,
+        tarjetas,
+        movimientos,
+        periodo,
+        diasCobro,
+      }),
+    [ahorroConfig, fuentesIngreso, prestamos, tarjetas, movimientos, periodo, diasCobro]
+  );
+
+  const deudasPendientes = useMemo(() => itemsPendientes.filter(esItemDeuda), [itemsPendientes]);
+  const otrosPendientes = useMemo(() => itemsPendientes.filter((it) => !esItemDeuda(it)), [itemsPendientes]);
+  const ahorrosPendientes = useMemo(() => itemsPendientes.filter(esItemAhorro), [itemsPendientes]);
+  const noAhorrosPendientes = useMemo(() => itemsPendientes.filter((it) => !esItemAhorro(it)), [itemsPendientes]);
+  const totalDeudasPendientes = useMemo(
+    () => deudasPendientes.reduce((s, it) => s + (Number(it.monto) || 0), 0),
+    [deudasPendientes]
+  );
+  const [ahorroRapidoToast, setAhorroRapidoToast] = useState(null);
+  const [guardandoAhorroRapido, setGuardandoAhorroRapido] = useState(false);
+
+  const registrarAhorroObligatorioRapido = async () => {
+    const monto = Math.max(Math.round(reglaAhorro.faltanteAhorro || reglaAhorro.montoMinimo), 1);
+    const itemAhorroRapido = {
+      key: `ahorro-obligatorio-${periodoKey}`,
+      nombre: `Ahorro obligatorio (${periodo.quincena} ${MESES[periodo.month - 1]})`,
+      monto,
+      esMetaAhorro: true,
+      esAhorroObligatorioRapido: true,
+      clasificacion: "Fijo",
+      metodoDefault: "Transferencia",
+    };
+
+    if (cuentas && cuentas.length > 0) {
+      setModalTransferencia({
+        item: itemAhorroRapido,
+        itemsLote: null,
+        montoLote: monto,
+        cuentaOrigenId: null,
+      });
+      return;
+    }
+
+    const ok = await confirm(
+      `¿Registrar un ahorro de ${formatMoney(monto)} para cumplir tu ahorro obligatorio y desbloquear el Checklist?`,
+      { confirmLabel: "Registrar ahorro", danger: false }
+    );
+    if (!ok) return;
+    setGuardandoAhorroRapido(true);
+    try {
+      await addMovimiento({
+        type: "Gasto",
+        category: "Ahorro",
+        amount: monto,
+        description: itemAhorroRapido.nombre,
+        date: todayStr(),
+        clasificacion: "Fijo",
+        metodoPago: "Transferencia",
+        origenChecklist: { periodoKey, itemKey: itemAhorroRapido.key },
+      });
+      setAhorroRapidoToast(`Ahorro de ${formatMoney(monto)} registrado. ¡Checklist desbloqueado!`);
+      setTimeout(() => setAhorroRapidoToast(null), 5000);
+    } finally {
+      setGuardandoAhorroRapido(false);
+    }
+  };
 
   const totales = useMemo(() => {
     let total = 0;
@@ -1153,6 +1225,24 @@ export default function ChecklistPagos({
       return;
     }
 
+    // Regla 1: Ahorro obligatorio bloquea marcar gastos si endeudamiento <= límite y no se ha ahorrado el mínimo
+    if (reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it)) {
+      setAhorroRapidoToast(
+        `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear los gastos.`
+      );
+      setTimeout(() => setAhorroRapidoToast(null), 5500);
+      return;
+    }
+
+    // Regla 2: Endeudamiento > límite (default 30%) -> priorizar deudas antes de otros gastos
+    if (reglaAhorro.priorizarDeudas && !esItemDeuda(it) && deudasPendientes.length > 0) {
+      const seguir = await confirm(
+        `Tu endeudamiento está en ${reglaAhorro.nivelEndeudamiento.toFixed(1)}% (por encima del ${reglaAhorro.umbralMax}%) y tienes ${deudasPendientes.length} deuda(s) pendiente(s) por ${formatMoney(totalDeudasPendientes)}. ¿Deseas pagar "${it.nombre}" antes de cubrir tus deudas?`,
+        { confirmLabel: "Pagar de todos modos", danger: true }
+      );
+      if (!seguir) return;
+    }
+
     if ((cuentas && cuentas.length > 0) || it.esPrestamo) {
       setModalTransferencia({
         item: it,
@@ -1181,6 +1271,14 @@ export default function ChecklistPagos({
   const fuenteIngresoActiva = useMemo(() => (fuentesIngreso || []).find((f) => f.estado === "Activo"), [fuentesIngreso]);
 
   const toggleSeleccion = (key) => {
+    const targetItem = items.find((i) => i.key === key);
+    if (reglaAhorro.bloqueaGastosChecklist && targetItem && !esItemAhorro(targetItem)) {
+      setAhorroRapidoToast(
+        `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para seleccionar gastos.`
+      );
+      setTimeout(() => setAhorroRapidoToast(null), 5000);
+      return;
+    }
     setSeleccionados((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -1197,6 +1295,13 @@ export default function ChecklistPagos({
   const confirmarSeleccionados = async () => {
     const itemsSeleccionados = items.filter((it) => seleccionados.has(it.key));
     if (itemsSeleccionados.length === 0) return;
+    if (reglaAhorro.bloqueaGastosChecklist && itemsSeleccionados.some((it) => !esItemAhorro(it))) {
+      setAhorroRapidoToast(
+        `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para confirmar gastos.`
+      );
+      setTimeout(() => setAhorroRapidoToast(null), 5500);
+      return;
+    }
     const total = itemsSeleccionados.reduce((s, it) => s + (Number(it.monto) || 0), 0);
 
     if (cuentas && cuentas.length > 0) {
@@ -1638,6 +1743,141 @@ export default function ChecklistPagos({
         </div>
       )}
 
+      {/* Banner de Ahorro Obligatorio / Prioridad de Deudas (>30%) */}
+      {reglaAhorro.priorizarDeudas && (
+        <div
+          style={{
+            marginBottom: 14,
+            padding: "12px 14px",
+            borderRadius: 11,
+            background: "var(--stamp-bg, rgba(239,68,68,0.1))",
+            border: "1.5px solid var(--stamp)",
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <AlertTriangle size={18} style={{ color: "var(--stamp)", flexShrink: 0, marginTop: 2 }} />
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--stamp)" }}>
+              Prioridad #1: Reducir deudas (Endeudamiento {reglaAhorro.nivelEndeudamiento.toFixed(1)}% &gt; {reglaAhorro.umbralMax}%)
+            </div>
+            <div style={{ fontSize: 12, color: "var(--ink)", marginTop: 2, lineHeight: 1.45 }}>
+              {reglaAhorro.obligatorio
+                ? "El ahorro obligatorio está en pausa porque tu nivel de endeudamiento supera el límite recomendado. "
+                : ""}
+              Prioriza el pago de tus préstamos y tarjetas pendientes
+              {deudasPendientes.length > 0 ? ` (${formatMoney(totalDeudasPendientes)})` : ""} antes que otros gastos.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {reglaAhorro.obligatorio && !reglaAhorro.endeudamientoAlto && (
+        <div
+          style={{
+            marginBottom: 14,
+            padding: "12px 14px",
+            borderRadius: 11,
+            background: reglaAhorro.bloqueaGastosChecklist ? "var(--amber-bg)" : "var(--sage-bg)",
+            border: `1.5px solid ${reglaAhorro.bloqueaGastosChecklist ? "var(--amber)" : "var(--sage)"}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 210 }}>
+            {reglaAhorro.bloqueaGastosChecklist ? (
+              <Lock size={18} style={{ color: "var(--amber)", flexShrink: 0, marginTop: 2 }} />
+            ) : (
+              <PiggyBank size={18} style={{ color: "var(--sage)", flexShrink: 0, marginTop: 2 }} />
+            )}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: reglaAhorro.bloqueaGastosChecklist ? "var(--amber)" : "var(--sage)",
+                }}
+              >
+                {reglaAhorro.bloqueaGastosChecklist
+                  ? `Checklist bloqueado · Ahorra ${formatMoney(reglaAhorro.faltanteAhorro)} primero`
+                  : "Ahorro obligatorio cumplido en esta quincena"}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--ink)", marginTop: 2, lineHeight: 1.4 }}>
+                Endeudamiento {reglaAhorro.nivelEndeudamiento.toFixed(1)}% (≤{reglaAhorro.umbralMax}%) · Ahorrado:{" "}
+                <strong className="despensa-mono">{formatMoney(reglaAhorro.ahorradoPeriodo)}</strong> /{" "}
+                <strong className="despensa-mono">{formatMoney(reglaAhorro.montoMinimo)}</strong>
+              </div>
+              <div
+                style={{
+                  marginTop: 6,
+                  height: 6,
+                  borderRadius: 4,
+                  background: "var(--line)",
+                  overflow: "hidden",
+                  maxWidth: 280,
+                }}
+              >
+                <div
+                  style={{
+                    height: "100%",
+                    width: `${Math.min(100, Math.round((reglaAhorro.ahorradoPeriodo / Math.max(reglaAhorro.montoMinimo, 1)) * 100))}%`,
+                    background: reglaAhorro.bloqueaGastosChecklist ? "var(--amber)" : "var(--sage)",
+                    transition: "width 0.3s ease",
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {reglaAhorro.bloqueaGastosChecklist && (
+            <button
+              type="button"
+              disabled={guardandoAhorroRapido}
+              onClick={registrarAhorroObligatorioRapido}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "9px 14px",
+                fontSize: 12.5,
+                fontWeight: 700,
+                borderRadius: 9,
+                border: "none",
+                background: "var(--sage)",
+                color: "#fff",
+                cursor: guardandoAhorroRapido ? "wait" : "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <PiggyBank size={15} />
+              {guardandoAhorroRapido ? "Registrando…" : `Ahorrar ${formatMoney(reglaAhorro.faltanteAhorro)} ahora`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {ahorroRapidoToast && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: "9px 12px",
+            borderRadius: 9,
+            background: "var(--card)",
+            border: "1px solid var(--sage)",
+            color: "var(--ink)",
+            fontSize: 12.5,
+            fontWeight: 600,
+          }}
+        >
+          {ahorroRapidoToast}
+        </div>
+      )}
+
       {!presupuestoDisponible && (
         <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 12 }}>
           No hay montos de categorías guardados aún para el año {periodo.year}; sí se muestran los préstamos, tarjetas, contratos y compromisos financieros proyectados.
@@ -1789,28 +2029,46 @@ export default function ChecklistPagos({
               >
                 {/* Fila superior: Checkbox + Icono + Nombre/Badges (flex: 1) + Monto a la derecha */}
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, width: "100%", minWidth: 0 }}>
+                  {(() => {
+                    const bloqueadoPorAhorro = !estado.pagado && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+                    const disabledCheck =
+                      confirmandoKey === it.key ||
+                      it.bloqueadoPagado ||
+                      bloqueadoPorAhorro ||
+                      confirmandoLote ||
+                      (modoSeleccion && estado.pagado);
+                    return (
                   <button
                     onClick={() => {
                       if (it.bloqueadoPagado) return;
+                      if (bloqueadoPorAhorro) {
+                        setAhorroRapidoToast(
+                          `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear este gasto.`
+                        );
+                        setTimeout(() => setAhorroRapidoToast(null), 5000);
+                        return;
+                      }
                       if (modoSeleccion) {
                         if (!estado.pagado) toggleSeleccion(it.key);
                         return;
                       }
                       toggleItem(it);
                     }}
-                    disabled={confirmandoKey === it.key || it.bloqueadoPagado || confirmandoLote || (modoSeleccion && estado.pagado)}
+                    disabled={disabledCheck}
                     title={
-                      it.bloqueadoPagado
-                        ? it.esAbonadoPrestamo
-                          ? "Abono registrado en Movimientos / Préstamos"
-                          : "Préstamo saldado — pago completado"
-                        : modoSeleccion
-                          ? seleccionados.has(it.key)
-                            ? "Quitar de la selección"
-                            : "Seleccionar para pagar"
-                          : estado.pagado
-                            ? "Marcar como pendiente"
-                            : "Marcar como pagado"
+                      bloqueadoPorAhorro
+                        ? `Ahorro obligatorio activo: ahorra ${formatMoney(reglaAhorro.faltanteAhorro)} primero para desbloquear`
+                        : it.bloqueadoPagado
+                          ? it.esAbonadoPrestamo
+                            ? "Abono registrado en Movimientos / Préstamos"
+                            : "Préstamo saldado — pago completado"
+                          : modoSeleccion
+                            ? seleccionados.has(it.key)
+                              ? "Quitar de la selección"
+                              : "Seleccionar para pagar"
+                            : estado.pagado
+                              ? "Marcar como pendiente"
+                              : "Marcar como pagado"
                     }
                     style={{
                       display: "flex",
@@ -1819,37 +2077,41 @@ export default function ChecklistPagos({
                       width: 26,
                       height: 26,
                       borderRadius: 7,
-                      border: modoSeleccion
-                        ? seleccionados.has(it.key)
-                          ? "2px solid #10b981"
-                          : it.esTarjeta
-                            ? "2px solid #a855f7"
-                            : it.esPrestamo
-                              ? "2px solid var(--amber, #f59e0b)"
-                              : "2px solid var(--ink-soft, #94a3b8)"
-                        : estado.pagado
-                          ? "2px solid #059669"
-                          : it.esTarjeta
-                            ? "2px solid #a855f7"
-                            : it.esPrestamo
-                              ? "2px solid var(--amber, #f59e0b)"
-                              : "2px solid var(--ink-soft, #94a3b8)",
-                      background: modoSeleccion
-                        ? seleccionados.has(it.key)
-                          ? "#10b981"
-                          : it.esTarjeta
-                            ? "rgba(168, 85, 247, 0.22)"
-                            : it.esPrestamo
-                              ? "rgba(245, 158, 11, 0.16)"
-                              : "rgba(148, 163, 184, 0.15)"
-                        : estado.pagado
-                          ? "#10b981"
-                          : it.esTarjeta
-                            ? "rgba(168, 85, 247, 0.22)"
-                            : it.esPrestamo
-                              ? "rgba(245, 158, 11, 0.16)"
-                              : "rgba(148, 163, 184, 0.15)",
-                      color: "#ffffff",
+                      border: bloqueadoPorAhorro
+                        ? "2px solid var(--amber)"
+                        : modoSeleccion
+                          ? seleccionados.has(it.key)
+                            ? "2px solid #10b981"
+                            : it.esTarjeta
+                              ? "2px solid #a855f7"
+                              : it.esPrestamo
+                                ? "2px solid var(--amber, #f59e0b)"
+                                : "2px solid var(--ink-soft, #94a3b8)"
+                          : estado.pagado
+                            ? "2px solid #059669"
+                            : it.esTarjeta
+                              ? "2px solid #a855f7"
+                              : it.esPrestamo
+                                ? "2px solid var(--amber, #f59e0b)"
+                                : "2px solid var(--ink-soft, #94a3b8)",
+                      background: bloqueadoPorAhorro
+                        ? "var(--amber-bg)"
+                        : modoSeleccion
+                          ? seleccionados.has(it.key)
+                            ? "#10b981"
+                            : it.esTarjeta
+                              ? "rgba(168, 85, 247, 0.22)"
+                              : it.esPrestamo
+                                ? "rgba(245, 158, 11, 0.16)"
+                                : "rgba(148, 163, 184, 0.15)"
+                          : estado.pagado
+                            ? "#10b981"
+                            : it.esTarjeta
+                              ? "rgba(168, 85, 247, 0.22)"
+                              : it.esPrestamo
+                                ? "rgba(245, 158, 11, 0.16)"
+                                : "rgba(148, 163, 184, 0.15)",
+                      color: bloqueadoPorAhorro ? "var(--amber)" : "#ffffff",
                       boxShadow: (modoSeleccion ? seleccionados.has(it.key) : estado.pagado)
                         ? "0 2px 6px rgba(16, 185, 129, 0.45)"
                         : it.esTarjeta
@@ -1857,17 +2119,21 @@ export default function ChecklistPagos({
                           : it.esPrestamo
                             ? "0 0 0 1px rgba(245, 158, 11, 0.25)"
                             : "none",
-                      cursor: it.bloqueadoPagado || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
+                      cursor: it.bloqueadoPagado || bloqueadoPorAhorro || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
                       flexShrink: 0,
-                      opacity: modoSeleccion && estado.pagado ? 0.4 : 1,
+                      opacity: bloqueadoPorAhorro ? 0.75 : modoSeleccion && estado.pagado ? 0.4 : 1,
                       transition: "all 0.15s ease",
                       marginTop: 1,
                     }}
                   >
-                    {(modoSeleccion ? seleccionados.has(it.key) : estado.pagado) && (
+                    {bloqueadoPorAhorro ? (
+                      <Lock size={13} />
+                    ) : (modoSeleccion ? seleccionados.has(it.key) : estado.pagado) ? (
                       <Check size={16} strokeWidth={3.5} style={{ color: "#ffffff" }} />
-                    )}
+                    ) : null}
                   </button>
+                    );
+                  })()}
 
                   <Icon
                     size={16}
@@ -2639,9 +2905,98 @@ export default function ChecklistPagos({
               </div>
 
               {itemsPendientes.length > 0 ? (
-                <div className="checklist-items-grid">
-                  {itemsPendientes.map(renderChecklistItem)}
-                </div>
+                reglaAhorro.priorizarDeudas && deudasPendientes.length > 0 ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: "var(--stamp)",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.04em",
+                          marginBottom: 8,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <AlertTriangle size={13} /> Prioridad #1 · Pago de deudas ({deudasPendientes.length})
+                      </div>
+                      <div className="checklist-items-grid">
+                        {deudasPendientes.map(renderChecklistItem)}
+                      </div>
+                    </div>
+                    {otrosPendientes.length > 0 && (
+                      <div>
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: "var(--ink-soft)",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.04em",
+                            marginBottom: 8,
+                          }}
+                        >
+                          Otros gastos de la quincena ({otrosPendientes.length})
+                        </div>
+                        <div className="checklist-items-grid">
+                          {otrosPendientes.map(renderChecklistItem)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0 ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: "var(--sage)",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.04em",
+                          marginBottom: 8,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <PiggyBank size={13} /> Primero · Ahorro para desbloquear ({ahorrosPendientes.length})
+                      </div>
+                      <div className="checklist-items-grid">
+                        {ahorrosPendientes.map(renderChecklistItem)}
+                      </div>
+                    </div>
+                    {noAhorrosPendientes.length > 0 && (
+                      <div>
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: "var(--amber)",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.04em",
+                            marginBottom: 8,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                          }}
+                        >
+                          <Lock size={12} /> Bloqueados hasta ahorrar ({noAhorrosPendientes.length})
+                        </div>
+                        <div className="checklist-items-grid">
+                          {noAhorrosPendientes.map(renderChecklistItem)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="checklist-items-grid">
+                    {itemsPendientes.map(renderChecklistItem)}
+                  </div>
+                )
               ) : (
                 <div
                   style={{

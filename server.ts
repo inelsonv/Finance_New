@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import crypto from 'node:crypto';
 
 dotenv.config();
 
@@ -1549,6 +1550,199 @@ app.post('/api/gmail/enviar-reporte', async (req, res) => {
     console.error('Error en /api/gmail/enviar-reporte:', error);
     res.status(500).json({ error: error.message || 'Error al enviar correo vía Gmail' });
   }
+});
+
+// Almacén temporal en memoria para códigos OTP de verificación (solo hash SHA-256 + sal)
+const otpAhorroStore = new Map<
+  string,
+  { hash: Buffer; salt: string; expiresAt: number; intentosRestantes: number; sentAt: number }
+>();
+
+function hashOtpCode(code: string, salt: string): Buffer {
+  return crypto.createHash('sha256').update(`${salt}:${code}`).digest();
+}
+
+function escapeHtmlOtp(val: string): string {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+app.post('/api/seguridad/codigo-ahorro/enviar', async (req, res) => {
+  try {
+    const { email, accion = 'desactivar el ahorro obligatorio' } = req.body || {};
+    const to = String(email || '').trim().toLowerCase();
+    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      return res.status(400).json({ error: 'Correo de destino inválido.' });
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const gmailToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+
+    if (!gmailToken && !resendApiKey) {
+      return res.status(401).json({
+        error: 'Se requiere autorizar Gmail para enviarte el código de verificación por correo.',
+        code: 'GMAIL_TOKEN_REQUIRED',
+      });
+    }
+
+    const existente = otpAhorroStore.get(to);
+    const now = Date.now();
+    if (existente && now - existente.sentAt < 25000 && existente.expiresAt > now) {
+      const espera = Math.ceil((25000 - (now - existente.sentAt)) / 1000);
+      return res.status(429).json({ error: `Espera ${espera}s antes de pedir otro código.` });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = hashOtpCode(code, salt);
+    const expiresAt = now + 10 * 60 * 1000;
+
+    const subject = 'Código de verificación — Ahorro obligatorio';
+    const accionSegura = escapeHtmlOtp(String(accion).slice(0, 80));
+    const htmlBody = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #0f172a;">
+        <h2 style="margin: 0 0 8px; font-size: 18px;">Código de verificación</h2>
+        <p style="margin: 0 0 18px; font-size: 14px; color: #475569; line-height: 1.5;">
+          Solici&shy;taste un código para <strong>${accionSegura}</strong> en tu app de finanzas.
+        </p>
+        <div style="background: #f1f5f9; border-radius: 10px; padding: 16px; text-align: center; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0f172a; font-family: monospace;">
+          ${code}
+        </div>
+        <p style="margin: 16px 0 0; font-size: 12px; color: #64748b;">
+          Este código vence en <strong>10 minutos</strong>. Si no lo solicitaste, puedes ignorar este mensaje.
+        </p>
+      </div>
+    `;
+
+    let provider = '';
+    if (gmailToken) {
+      const utf8Subject = `=?utf-8?B?${Buffer.from(subject, 'utf-8').toString('base64')}?=`;
+      const emailLines = [
+        `To: ${to}`,
+        `Subject: ${utf8Subject}`,
+        `MIME-Version: 1.0`,
+        `Content-Type: text/html; charset=UTF-8`,
+        `Content-Transfer-Encoding: 8bit`,
+        ``,
+        htmlBody,
+      ];
+      const rawEmail = emailLines.join('\r\n');
+      const base64Url = Buffer.from(rawEmail, 'utf-8')
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+
+      const gmailRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${gmailToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ raw: base64Url }),
+      });
+
+      if (!gmailRes.ok) {
+        if (gmailRes.status === 401) {
+          return res.status(401).json({
+            error: 'Tu sesión de Gmail venció. Vuelve a autorizar para enviarte el código.',
+            code: 'GMAIL_TOKEN_EXPIRED',
+          });
+        }
+        return res.status(gmailRes.status).json({
+          error: `No se pudo enviar el código por Gmail (error ${gmailRes.status}).`,
+        });
+      }
+      provider = 'gmail';
+    } else if (resendApiKey) {
+      const resendRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: 'Smart Finance <onboarding@resend.dev>',
+          to: [to],
+          subject,
+          html: htmlBody,
+        }),
+      });
+      if (!resendRes.ok) {
+        return res.status(resendRes.status).json({
+          error: `No se pudo enviar el código por correo (error ${resendRes.status}).`,
+        });
+      }
+      provider = 'resend';
+    }
+
+    otpAhorroStore.set(to, {
+      hash,
+      salt,
+      expiresAt,
+      intentosRestantes: 5,
+      sentAt: now,
+    });
+
+    res.json({
+      success: true,
+      provider,
+      destinatario: to,
+      expiresInSeconds: 600,
+    });
+  } catch (error: any) {
+    console.error('Error en /api/seguridad/codigo-ahorro/enviar:', error?.message);
+    res.status(500).json({ error: error?.message || 'Error al enviar el código de verificación.' });
+  }
+});
+
+app.post('/api/seguridad/codigo-ahorro/verificar', (req, res) => {
+  const { email, codigo } = req.body || {};
+  const to = String(email || '').trim().toLowerCase();
+  const code = String(codigo || '').replace(/\D/g, '').trim();
+
+  if (!to || code.length !== 6) {
+    return res.status(400).json({ valid: false, error: 'Ingresa el código de 6 dígitos.' });
+  }
+
+  const record = otpAhorroStore.get(to);
+  if (!record) {
+    return res.status(400).json({ valid: false, error: 'Primero solicita un código de verificación.' });
+  }
+
+  if (Date.now() > record.expiresAt) {
+    otpAhorroStore.delete(to);
+    return res.status(400).json({ valid: false, error: 'El código expiró. Solicita uno nuevo.' });
+  }
+
+  if (record.intentosRestantes <= 0) {
+    otpAhorroStore.delete(to);
+    return res.status(429).json({ valid: false, error: 'Demasiados intentos fallidos. Solicita un nuevo código.' });
+  }
+
+  const candidateHash = hashOtpCode(code, record.salt);
+  const ok =
+    candidateHash.length === record.hash.length &&
+    crypto.timingSafeEqual(candidateHash, record.hash);
+
+  if (!ok) {
+    record.intentosRestantes -= 1;
+    if (record.intentosRestantes <= 0) {
+      otpAhorroStore.delete(to);
+      return res.status(429).json({ valid: false, error: 'Código incorrecto. Demasiados intentos, solicita uno nuevo.' });
+    }
+    return res.status(400).json({
+      valid: false,
+      error: `Código incorrecto. Te quedan ${record.intentosRestantes} intento(s).`,
+    });
+  }
+
+  otpAhorroStore.delete(to);
+  res.json({ valid: true });
 });
 
 // Endpoint de despacho con Remitente Genérico del Sistema (sin requerir Google OAuth personal)

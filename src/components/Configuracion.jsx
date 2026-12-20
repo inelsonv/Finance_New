@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff } from "lucide-react";
+import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, updateEntidad, updatePrestamo } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
@@ -7,13 +7,14 @@ import { esCategoriaNoEsencial } from "../lib/noEsenciales";
 import { evaluarEnvioUnDiaAntes } from "../lib/quincenaConfig";
 import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuincena, formatearEtiquetaPeriodo, formatearFechaLargaEs } from "../lib/presupuestoQuincenaReporte";
 import { generarHtmlDashboardEmail, enviarReportePorGmail } from "../lib/emailReporteQuincena";
-import { getOrRequestGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
+import { getOrRequestGmailAccessToken, getCachedGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
+import { calcularNivelEndeudamientoActual, MONTO_MINIMO_AHORRO_DEFAULT, UMBRAL_ENDEUDAMIENTO_DEFAULT } from "../lib/ahorroObligatorio";
 import Switch from "./Switch.jsx";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 
-export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], contratos = [], eventos = [], movimientos = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
+export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], contratos = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
@@ -42,7 +43,24 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
 
   const [ahorroConfig, setAhorroConfig] = useState(undefined);
   const [ahorroPorcentaje, setAhorroPorcentaje] = useState("10");
+  const [ahorroMontoMinimo, setAhorroMontoMinimo] = useState(String(MONTO_MINIMO_AHORRO_DEFAULT));
+  const [ahorroUmbralDeuda, setAhorroUmbralDeuda] = useState(String(UMBRAL_ENDEUDAMIENTO_DEFAULT));
   const [savingAhorro, setSavingAhorro] = useState(false);
+  const [ahorroAviso, setAhorroAviso] = useState(null);
+
+  // Modal de código de verificación (OTP por correo) para desactivar/relajar ahorro obligatorio
+  const [otpModal, setOtpModal] = useState(null); // { accionLabel, onVerified }
+  const [otpInput, setOtpInput] = useState("");
+  const [otpEnviado, setOtpEnviado] = useState(false);
+  const [otpEnviando, setOtpEnviando] = useState(false);
+  const [otpVerificando, setOtpVerificando] = useState(false);
+  const [otpError, setOtpError] = useState(null);
+  const [otpInfo, setOtpInfo] = useState(null);
+
+  const endeudamientoActual = useMemo(
+    () => calcularNivelEndeudamientoActual({ fuentesIngreso, prestamos, tarjetas, movimientos }),
+    [fuentesIngreso, prestamos, tarjetas, movimientos]
+  );
 
   const [categoriasPuntos, setCategoriasPuntos] = useState([]);
   const [savingCategoriasPuntos, setSavingCategoriasPuntos] = useState(false);
@@ -133,6 +151,8 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
 
   useEffect(() => {
     if (ahorroConfig?.porcentaje != null) setAhorroPorcentaje(String(ahorroConfig.porcentaje));
+    if (ahorroConfig?.montoMinimoObligatorio != null) setAhorroMontoMinimo(String(ahorroConfig.montoMinimoObligatorio));
+    if (ahorroConfig?.umbralEndeudamientoMax != null) setAhorroUmbralDeuda(String(ahorroConfig.umbralEndeudamientoMax));
   }, [ahorroConfig]);
 
   const handleSaveEmail = async () => {
@@ -541,14 +561,26 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     }
   };
 
+  const mostrarAvisoAhorro = (txt) => {
+    setAhorroAviso(txt);
+    setTimeout(() => setAhorroAviso((prev) => (prev === txt ? null : prev)), 4500);
+  };
+
+  const payloadAhorroActual = (overrides = {}) => ({
+    activo: !!ahorroConfig?.activo,
+    porcentaje: parseFloat(ahorroPorcentaje) || 10,
+    condicionadoADeuda: ahorroConfig?.condicionadoADeuda !== false,
+    obligatorio: !!ahorroConfig?.obligatorio,
+    montoMinimoObligatorio: Math.max(parseFloat(ahorroMontoMinimo) || MONTO_MINIMO_AHORRO_DEFAULT, 0),
+    umbralEndeudamientoMax: Math.min(Math.max(parseFloat(ahorroUmbralDeuda) || UMBRAL_ENDEUDAMIENTO_DEFAULT, 5), 90),
+    priorizarDeudasSobreUmbral: ahorroConfig?.priorizarDeudasSobreUmbral !== false,
+    ...overrides,
+  });
+
   const handleToggleAhorro = async () => {
     setSavingAhorro(true);
     try {
-      await saveAhorroAutoConfig({
-        activo: !ahorroConfig?.activo,
-        porcentaje: parseFloat(ahorroPorcentaje) || 10,
-        condicionadoADeuda: ahorroConfig?.condicionadoADeuda !== false,
-      });
+      await saveAhorroAutoConfig(payloadAhorroActual({ activo: !ahorroConfig?.activo }));
     } finally {
       setSavingAhorro(false);
     }
@@ -557,11 +589,7 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   const handleSaveAhorroPorcentaje = async () => {
     setSavingAhorro(true);
     try {
-      await saveAhorroAutoConfig({
-        activo: !!ahorroConfig?.activo,
-        porcentaje: parseFloat(ahorroPorcentaje) || 10,
-        condicionadoADeuda: ahorroConfig?.condicionadoADeuda !== false,
-      });
+      await saveAhorroAutoConfig(payloadAhorroActual());
     } finally {
       setSavingAhorro(false);
     }
@@ -570,11 +598,172 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   const handleToggleCondicionado = async () => {
     setSavingAhorro(true);
     try {
-      await saveAhorroAutoConfig({
-        activo: !!ahorroConfig?.activo,
-        porcentaje: parseFloat(ahorroPorcentaje) || 10,
-        condicionadoADeuda: !(ahorroConfig?.condicionadoADeuda !== false),
+      await saveAhorroAutoConfig(
+        payloadAhorroActual({ condicionadoADeuda: !(ahorroConfig?.condicionadoADeuda !== false) })
+      );
+    } finally {
+      setSavingAhorro(false);
+    }
+  };
+
+  const abrirVerificacionCodigo = (accionLabel, onVerified) => {
+    setOtpInput("");
+    setOtpEnviado(false);
+    setOtpError(null);
+    setOtpInfo(null);
+    setOtpModal({ accionLabel, onVerified });
+  };
+
+  const handleEnviarCodigoOtp = async () => {
+    const emailDestino = (user?.email || "").trim().toLowerCase();
+    if (!emailDestino) {
+      setOtpError("No hay un correo registrado en tu cuenta para enviar el código.");
+      return;
+    }
+    setOtpError(null);
+    setOtpInfo(null);
+    setOtpEnviando(true);
+    try {
+      let token = getCachedGmailAccessToken();
+      if (!token) {
+        try {
+          token = await getOrRequestGmailAccessToken(false);
+        } catch (authErr) {
+          const code = authErr?.code || "";
+          if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+            setOtpEnviando(false);
+            return;
+          }
+          // Si no se autoriza Gmail, intentamos sin token por si el servidor tiene RESEND_API_KEY
+          token = null;
+        }
+      }
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch("/api/seguridad/codigo-ahorro/enviar", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          email: emailDestino,
+          accion: otpModal?.accionLabel || "desactivar el ahorro obligatorio",
+        }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data?.code === "GMAIL_TOKEN_EXPIRED") {
+          clearCachedGmailAccessToken();
+        }
+        setOtpError(data?.error || "No se pudo enviar el código de verificación.");
+        return;
+      }
+      setOtpEnviado(true);
+      setOtpInfo(`Enviamos un código de 6 dígitos a ${emailDestino}. Revisa tu bandeja de entrada (o spam).`);
+    } catch (err) {
+      setOtpError(err?.message || "No se pudo conectar con el servidor para enviar el código.");
+    } finally {
+      setOtpEnviando(false);
+    }
+  };
+
+  const handleVerificarCodigoOtp = async (e) => {
+    e.preventDefault();
+    const emailDestino = (user?.email || "").trim().toLowerCase();
+    const codigo = otpInput.replace(/\D/g, "").trim();
+    if (codigo.length !== 6) {
+      setOtpError("Ingresa los 6 dígitos del código.");
+      return;
+    }
+    setOtpError(null);
+    setOtpVerificando(true);
+    try {
+      const res = await fetch("/api/seguridad/codigo-ahorro/verificar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: emailDestino, codigo }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.valid) {
+        setOtpError(data?.error || "Código incorrecto.");
+        return;
+      }
+      const fn = otpModal?.onVerified;
+      setOtpModal(null);
+      setOtpInput("");
+      if (fn) await fn();
+    } catch (err) {
+      setOtpError(err?.message || "Error al verificar el código.");
+    } finally {
+      setOtpVerificando(false);
+    }
+  };
+
+  const handleToggleAhorroObligatorio = async () => {
+    const yaActivo = !!ahorroConfig?.obligatorio;
+    if (yaActivo) {
+      abrirVerificacionCodigo("desactivar el ahorro obligatorio", async () => {
+        setSavingAhorro(true);
+        try {
+          await saveAhorroAutoConfig(payloadAhorroActual({ obligatorio: false }));
+          mostrarAvisoAhorro("Ahorro obligatorio desactivado.");
+        } finally {
+          setSavingAhorro(false);
+        }
+      });
+      return;
+    }
+    setSavingAhorro(true);
+    try {
+      const montoGuardar = Math.max(parseFloat(ahorroMontoMinimo) || MONTO_MINIMO_AHORRO_DEFAULT, 1);
+      await saveAhorroAutoConfig(payloadAhorroActual({ obligatorio: true, montoMinimoObligatorio: montoGuardar }));
+      mostrarAvisoAhorro(`Ahorro obligatorio activado (mínimo RD$ ${Math.round(montoGuardar).toLocaleString("es")}).`);
+    } finally {
+      setSavingAhorro(false);
+    }
+  };
+
+  const handleGuardarMontoMinimo = async () => {
+    const nuevo = Math.max(parseFloat(ahorroMontoMinimo) || 0, 0);
+    const actual = Number(ahorroConfig?.montoMinimoObligatorio ?? MONTO_MINIMO_AHORRO_DEFAULT);
+    if (ahorroConfig?.obligatorio && nuevo < actual) {
+      abrirVerificacionCodigo(`reducir el ahorro mínimo a RD$ ${Math.round(nuevo).toLocaleString("es")}`, async () => {
+        setSavingAhorro(true);
+        try {
+          await saveAhorroAutoConfig(payloadAhorroActual({ montoMinimoObligatorio: nuevo }));
+          mostrarAvisoAhorro("Monto mínimo actualizado.");
+        } finally {
+          setSavingAhorro(false);
+        }
+      });
+      setAhorroMontoMinimo(String(actual));
+      return;
+    }
+    setSavingAhorro(true);
+    try {
+      await saveAhorroAutoConfig(payloadAhorroActual({ montoMinimoObligatorio: nuevo }));
+      mostrarAvisoAhorro("Monto mínimo guardado.");
+    } finally {
+      setSavingAhorro(false);
+    }
+  };
+
+  const handleGuardarUmbralDeuda = async () => {
+    const nuevo = Math.min(Math.max(parseFloat(ahorroUmbralDeuda) || UMBRAL_ENDEUDAMIENTO_DEFAULT, 5), 90);
+    setAhorroUmbralDeuda(String(nuevo));
+    setSavingAhorro(true);
+    try {
+      await saveAhorroAutoConfig(payloadAhorroActual({ umbralEndeudamientoMax: nuevo }));
+      mostrarAvisoAhorro(`Límite de endeudamiento guardado (${nuevo}%).`);
+    } finally {
+      setSavingAhorro(false);
+    }
+  };
+
+  const handleTogglePriorizarDeudas = async () => {
+    const yaActivo = ahorroConfig?.priorizarDeudasSobreUmbral !== false;
+    setSavingAhorro(true);
+    try {
+      await saveAhorroAutoConfig(payloadAhorroActual({ priorizarDeudasSobreUmbral: !yaActivo }));
     } finally {
       setSavingAhorro(false);
     }
@@ -1422,6 +1611,136 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
             </div>
           </>
         )}
+
+        {/* Regla de ahorro obligatorio mínimo y prioridad de deudas */}
+        <div
+          style={{
+            marginTop: 14,
+            paddingTop: 14,
+            borderTop: "1px solid var(--line)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
+              <ShieldCheck size={15} style={{ color: ahorroConfig?.obligatorio ? "var(--sage)" : "var(--ink-soft)" }} />
+              Ahorro obligatorio mínimo
+            </div>
+            {(() => {
+              const umbral = Number(ahorroConfig?.umbralEndeudamientoMax ?? UMBRAL_ENDEUDAMIENTO_DEFAULT);
+              const pct = endeudamientoActual.nivelEndeudamiento;
+              const alto = pct > umbral;
+              return (
+                <span
+                  className="despensa-mono"
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "2px 8px",
+                    borderRadius: 6,
+                    background: alto ? "var(--stamp-bg, rgba(239,68,68,0.12))" : "var(--sage-bg)",
+                    color: alto ? "var(--stamp)" : "var(--sage)",
+                    border: `1px solid ${alto ? "var(--stamp)" : "var(--sage)"}`,
+                  }}
+                >
+                  Endeudamiento: {pct.toFixed(1)}% {alto ? `(>${umbral}%)` : `(≤${umbral}%)`}
+                </span>
+              );
+            })()}
+          </div>
+
+          <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.45 }}>
+            Si está activo y tu endeudamiento es igual o menor al límite configurado, <strong>el Checklist bloqueará todos los gastos</strong> hasta registrar el ahorro mínimo de la quincena. Si supera el límite, el ahorro obligatorio se pausa y se <strong>prioriza el pago de deudas</strong>.
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <span style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
+              {ahorroConfig?.obligatorio ? <Lock size={13} style={{ color: "var(--sage)" }} /> : null}
+              Activar ahorro obligatorio
+            </span>
+            <Switch
+              checked={!!ahorroConfig?.obligatorio}
+              onChange={handleToggleAhorroObligatorio}
+              disabled={savingAhorro}
+            />
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 10 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 4 }}>
+                Mínimo por quincena (RD$)
+              </label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="0"
+                  step="100"
+                  value={ahorroMontoMinimo}
+                  onChange={(e) => setAhorroMontoMinimo(e.target.value)}
+                  style={{ flex: 1, minWidth: 0, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--paper)", color: "var(--ink)" }}
+                />
+                <button
+                  type="button"
+                  disabled={savingAhorro}
+                  onClick={handleGuardarMontoMinimo}
+                  style={{ padding: "7px 11px", fontSize: 12, fontWeight: 600, borderRadius: 8, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", cursor: "pointer" }}
+                >
+                  Guardar
+                </button>
+              </div>
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 4 }}>
+                Límite endeudamiento (%)
+              </label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="5"
+                  max="90"
+                  step="1"
+                  value={ahorroUmbralDeuda}
+                  onChange={(e) => setAhorroUmbralDeuda(e.target.value)}
+                  style={{ flex: 1, minWidth: 0, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--paper)", color: "var(--ink)" }}
+                />
+                <button
+                  type="button"
+                  disabled={savingAhorro}
+                  onClick={handleGuardarUmbralDeuda}
+                  style={{ padding: "7px 11px", fontSize: 12, fontWeight: 600, borderRadius: 8, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)", cursor: "pointer" }}
+                >
+                  Guardar
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+            <span style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.45 }}>
+              Priorizar el pago de deudas (préstamos y tarjetas) antes que otros gastos cuando tu endeudamiento supere el límite.
+            </span>
+            <Switch
+              checked={ahorroConfig?.priorizarDeudasSobreUmbral !== false}
+              onChange={handleTogglePriorizarDeudas}
+              disabled={savingAhorro}
+            />
+          </div>
+
+          <div style={{ fontSize: 11, color: "var(--ink-soft)", background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px", lineHeight: 1.45 }}>
+            <Lock size={11} style={{ display: "inline", marginRight: 5, verticalAlign: "-1px" }} />
+            Para <strong>desactivar</strong> el ahorro obligatorio (o bajar el monto mínimo) te enviaremos un <strong>código de 6 dígitos a tu correo</strong> ({user?.email || "tu cuenta"}). El envío directo por SMS requiere un servicio externo de telefonía (ej. Twilio).
+          </div>
+
+          {ahorroAviso && (
+            <div style={{ fontSize: 12, color: "var(--sage)", background: "var(--sage-bg)", border: "1px solid var(--sage)", borderRadius: 8, padding: "7px 10px", fontWeight: 600 }}>
+              {ahorroAviso}
+            </div>
+          )}
+        </div>
       </Section>
 
       <Section icon={Trophy} title="Categorías que generan puntos">
@@ -1781,6 +2100,138 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
                 {deletingAccount ? "Eliminando cuenta…" : "Eliminar definitivamente"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de código de verificación para desactivar/reducir ahorro obligatorio */}
+      {otpModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.55)",
+            zIndex: 1300,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+          onClick={() => !otpVerificando && !otpEnviando && setOtpModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              background: "var(--card)",
+              border: "1px solid var(--line)",
+              borderRadius: 14,
+              padding: 20,
+              color: "var(--ink)",
+              boxShadow: "0 20px 45px rgba(0,0,0,0.3)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <Lock size={18} style={{ color: "var(--sage)" }} />
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Código de verificación</h3>
+            </div>
+            <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.5 }}>
+              Para <strong>{otpModal.accionLabel}</strong>, confirma tu identidad con el código de 6 dígitos enviado a{" "}
+              <strong>{user?.email || "tu correo"}</strong>.
+            </p>
+
+            <button
+              type="button"
+              disabled={otpEnviando}
+              onClick={handleEnviarCodigoOtp}
+              style={{
+                width: "100%",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 7,
+                padding: "9px 14px",
+                marginBottom: 12,
+                fontSize: 12.5,
+                fontWeight: 700,
+                borderRadius: 8,
+                border: "1px solid var(--sage)",
+                background: "var(--sage-bg)",
+                color: "var(--sage)",
+                cursor: otpEnviando ? "wait" : "pointer",
+              }}
+            >
+              {otpEnviando ? <Loader2 size={14} className="animate-spin" /> : <Mail size={14} />}
+              {otpEnviado ? "Reenviar código a mi correo" : "Enviar código a mi correo"}
+            </button>
+
+            {otpInfo && (
+              <div style={{ marginBottom: 10, fontSize: 12, color: "var(--sage)", background: "var(--sage-bg)", border: "1px solid var(--sage)", borderRadius: 8, padding: "8px 10px" }}>
+                {otpInfo}
+              </div>
+            )}
+
+            <form onSubmit={handleVerificarCodigoOtp} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 4 }}>
+                  Código de 6 dígitos
+                </label>
+                <input
+                  className="despensa-mono"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={otpInput}
+                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  style={{
+                    width: "100%",
+                    padding: "10px 12px",
+                    fontSize: 20,
+                    fontWeight: 700,
+                    letterSpacing: "0.35em",
+                    textAlign: "center",
+                    borderRadius: 8,
+                    border: "1px solid var(--line)",
+                    background: "var(--paper)",
+                    color: "var(--ink)",
+                  }}
+                />
+              </div>
+
+              {otpError && (
+                <div style={{ fontSize: 12, color: "var(--stamp)", background: "var(--stamp-bg, rgba(239,68,68,0.1))", borderRadius: 8, padding: "8px 10px" }}>
+                  {otpError}
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => setOtpModal(null)}
+                  style={{ padding: "8px 14px", fontSize: 12.5, borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink-soft)", cursor: "pointer" }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={otpVerificando || otpInput.replace(/\D/g, "").length !== 6}
+                  style={{
+                    padding: "8px 16px",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    borderRadius: 8,
+                    border: "none",
+                    background: otpInput.replace(/\D/g, "").length === 6 ? "var(--stamp)" : "var(--line)",
+                    color: otpInput.replace(/\D/g, "").length === 6 ? "#fff" : "var(--ink-soft)",
+                    cursor: otpInput.replace(/\D/g, "").length === 6 && !otpVerificando ? "pointer" : "not-allowed",
+                  }}
+                >
+                  {otpVerificando ? "Verificando…" : "Verificar y confirmar"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
