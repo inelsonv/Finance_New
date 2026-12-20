@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
 import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
@@ -56,6 +56,7 @@ import Ahorro from "./components/Ahorro.jsx";
 import Seguros from "./components/Seguros.jsx";
 import Renovaciones from "./components/Renovaciones.jsx";
 import OrdenesCompra from "./components/OrdenesCompra.jsx";
+import ListaDeseos from "./components/ListaDeseos.jsx";
 import ChecklistPagos from "./components/ChecklistPagos.jsx";
 import Configuracion from "./components/Configuracion.jsx";
 import EscanearFactura from "./components/EscanearFactura.jsx";
@@ -119,6 +120,7 @@ const TITLES = {
   asistente: "Consultor Financiero",
   "mapa-progreso": "Mapa de progreso",
   "ordenes-compra": "Órdenes de compra",
+  "lista-deseos": "Lista de deseos",
   recetas: "Sugeridor de platos",
   configuracion: "Configuración",
   "escanear-factura": "Registrar compra (factura)",
@@ -247,6 +249,8 @@ export default function App() {
   const [asignacionesExtraordinarias, setAsignacionesExtraordinarias] = useState([]);
   const [historialCompras, setHistorialCompras] = useState([]);
   const [ordenesCompra, setOrdenesCompra] = useState([]);
+  const [listaDeseos, setListaDeseos] = useState([]);
+  const [listaDeseosLoaded, setListaDeseosLoaded] = useState(false);
   const [vacaciones, setVacaciones] = useState([]);
   const [diezmoConfig, setDiezmoConfig] = useState(undefined);
   const [ahorroAutoConfig, setAhorroAutoConfig] = useState(undefined);
@@ -590,6 +594,8 @@ export default function App() {
     setAsignacionesExtraordinarias([]);
     setHistorialCompras([]);
     setOrdenesCompra([]);
+    setListaDeseos([]);
+    setListaDeseosLoaded(false);
     setVacaciones([]);
     setSaludMedicos([]);
     setSaludControles([]);
@@ -769,6 +775,10 @@ export default function App() {
     const unsubAsignacionesExtraordinarias = watchAsignacionesExtraordinarias(setAsignacionesExtraordinarias, handleError);
     const unsubHistorialCompras = watchHistorialCompras(setHistorialCompras, handleError);
     const unsubOrdenesCompra = watchOrdenesCompra(setOrdenesCompra, handleError);
+    const unsubListaDeseos = watchListaDeseos((items) => {
+      setListaDeseos(items);
+      setListaDeseosLoaded(true);
+    }, handleError);
     const unsubVacaciones = watchVacaciones(setVacaciones, handleError);
     const unsubDiezmo = watchDiezmoConfig(setDiezmoConfig, handleError);
     const unsubAhorroAuto = watchAhorroAutoConfig(setAhorroAutoConfig, handleError);
@@ -854,6 +864,7 @@ export default function App() {
       unsubAsignacionesExtraordinarias();
       unsubHistorialCompras();
       unsubOrdenesCompra();
+      unsubListaDeseos();
       unsubVacaciones();
       unsubDiezmo();
       unsubAhorroAuto();
@@ -1723,6 +1734,19 @@ export default function App() {
             checklistTodos={checklistTodos}
             saludControles={saludControles}
             bravoSyncConfig={bravoSyncConfig}
+          />
+        )}
+        {tab === "lista-deseos" && (
+          <ListaDeseos
+            deseos={listaDeseos}
+            deseosLoaded={listaDeseosLoaded}
+            puntos={puntos}
+            categoriasGasto={categoriasGasto}
+            categoriasPuntos={categoriasPuntos}
+            fuentesIngreso={fuentesIngreso}
+            topesAjuste={topesAjuste}
+            diasCobro={diasCobro}
+            tipoCambio={tipoCambio}
           />
         )}
         {tab === "puntos" && (

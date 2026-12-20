@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Route,
   HeartPulse,
+  Heart,
   Zap,
 } from "lucide-react";
 import QuickGasto from "./QuickGasto.jsx";
@@ -581,6 +582,53 @@ export default function BottomNav({
                   </div>
                   <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.35 }}>
                     Préstamos personales o consumos fiados sin código PT
+                  </div>
+                </div>
+                <ChevronRight size={18} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
+              </button>
+
+              {/* Opción 6: Lista de deseos */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOpciones(false);
+                  setTab("lista-deseos");
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 14,
+                  padding: "14px 14px",
+                  borderRadius: 14,
+                  border: "1px solid var(--line)",
+                  background: "var(--paper)",
+                  color: "var(--ink)",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  width: "100%",
+                }}
+              >
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: "rgba(239, 68, 68, 0.12)",
+                    color: "var(--stamp, #ef4444)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Heart size={22} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--ink)", marginBottom: 2 }}>
+                    Lista de deseos
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.35 }}>
+                    Productos de Amazon, envío FigiBox y canje con puntos
                   </div>
                 </div>
                 <ChevronRight size={18} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />

@@ -25,7 +25,6 @@ import { deleteUser, reauthenticateWithPopup, signOut } from "firebase/auth";
 import { db, storage, functions, auth, isOwnerUser, OWNER_EMAIL, googleProvider } from "../firebase";
 import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
-import { responderAsistenteLocal } from "./asistenteLocal";
 import { esCategoriaNoEsencial } from "./noEsenciales";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import {
@@ -309,21 +308,36 @@ export async function preguntarAsistente(pregunta, resumen, historial, opciones 
     throw new Error(errorServidor || `Error del asistente (${statusServidor})`);
   }
 
-  // Fallback 1: Cloud Function cuando /api no está disponible (ej. GitHub Pages / hosting estático)
+  // Fallback a Cloud Function de IA cuando /api no está disponible (ej. GitHub Pages / hosting estático)
   try {
-    const fn = httpsCallable(functions, "preguntarAsistente");
-    const res = await Promise.race([
-      fn({ pregunta, resumen, historial }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 6000)),
-    ]);
+    const fn = httpsCallable(functions, "preguntarAsistente", { timeout: 25000 });
+    const res = await fn({
+      pregunta,
+      resumen,
+      historial,
+      categorias: opciones.categorias || [],
+      tarjetas: opciones.tarjetas || [],
+      prestamos: opciones.prestamos || [],
+      cuentas: opciones.cuentas || [],
+      ordenesCompra: opciones.ordenesCompra || [],
+      products: opciones.products || [],
+      modelo: opciones.modelo || undefined,
+    });
     if (res?.data?.respuesta) return res.data;
+    throw new Error("La función de IA en la nube no devolvió una respuesta válida.");
   } catch (errFirebase) {
-    console.warn("Fallo en asistente con Firebase:", errFirebase?.message || errFirebase);
+    console.warn("Fallo en asistente con Firebase:", errFirebase?.code, errFirebase?.message || errFirebase);
+    if (statusServidor === 405 || statusServidor === 404) {
+      throw new Error(
+        "El servidor de IA no está activo en este hosting estático y la función de IA en la nube está devolviendo un error del servidor (500/503). Usa la URL publicada con servidor activo o redespliega la función `preguntarAsistente` en Firebase."
+      );
+    }
+    throw new Error(
+      errorServidor
+        ? `No se pudo consultar al asistente de IA: ${errorServidor}`
+        : `No se pudo obtener respuesta de la IA (${errFirebase?.message || "error de conexión"}).`
+    );
   }
-
-  // Fallback 2: Respuesta local determinista usando los datos reales de la cuenta
-  // (evita mostrar error 405 / internal [0] al usar la app desde hosting estático)
-  return responderAsistenteLocal(pregunta, resumen);
 }
 
 // Consulta al agente inteligente Gemini para diseñar un plan estratégico que lleve
@@ -5736,6 +5750,81 @@ export async function deleteOrdenCompra(id) {
   await deleteDoc(doc(db, "ordenesCompra", id));
 }
 
+export function watchListaDeseos(onChange, onError) {
+  return onSnapshot(
+    collection(db, "listaDeseos"),
+    (snap) => {
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => {
+        const estadoA = a.estado === "canjeado" || a.estado === "comprado" ? 1 : 0;
+        const estadoB = b.estado === "canjeado" || b.estado === "comprado" ? 1 : 0;
+        if (estadoA !== estadoB) return estadoA - estadoB;
+        const idA = Number(a.idOriginal) || 999999;
+        const idB = Number(b.idOriginal) || 999999;
+        if (idA !== idB) return idA - idB;
+        return (a.producto || "").localeCompare(b.producto || "");
+      });
+      onChange(docs);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function addDeseo(data) {
+  const docRef = await addDoc(collection(db, "listaDeseos"), {
+    idOriginal: data.idOriginal != null ? String(data.idOriginal) : "",
+    producto: String(data.producto || "").trim(),
+    precioOfertaUSD: Number(data.precioOfertaUSD) || 0,
+    precioListaUSD:
+      data.precioListaUSD != null && data.precioListaUSD !== "" && Number.isFinite(Number(data.precioListaUSD))
+        ? Number(data.precioListaUSD)
+        : null,
+    enlace: String(data.enlace || "").trim(),
+    pesoLb: Number(data.pesoLb) || 0,
+    tarifaFigiBox: Number(data.tarifaFigiBox) > 0 ? Number(data.tarifaFigiBox) : 3.98,
+    envioEstimadoUSD: Number(data.envioEstimadoUSD) || 0,
+    costoTotalUSD: Number(data.costoTotalUSD) || 0,
+    imagenUrl: String(data.imagenUrl || "").trim(),
+    estado: data.estado || "deseado",
+    notas: String(data.notas || "").trim(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return docRef.id;
+}
+
+export async function updateDeseo(id, fields) {
+  await updateDoc(doc(db, "listaDeseos", id), {
+    ...fields,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteDeseo(id) {
+  await deleteDoc(doc(db, "listaDeseos", id));
+}
+
+export async function uploadDeseoImagen(id, file) {
+  const imgRef = ref(storage, `listaDeseos/${id}`);
+  await uploadBytes(imgRef, file, { contentType: file.type || "image/jpeg" });
+  const url = await getDownloadURL(imgRef);
+  await updateDoc(doc(db, "listaDeseos", id), {
+    imagenUrl: url,
+    updatedAt: serverTimestamp(),
+  });
+  return url;
+}
+
+export async function importarDeseosBatch(items = []) {
+  const creados = [];
+  for (const item of items) {
+    if (!item?.producto) continue;
+    const id = await addDeseo(item);
+    creados.push(id);
+  }
+  return creados;
+}
+
 export function watchVacaciones(onChange, onError) {
   return onSnapshot(
     collection(db, "vacaciones"),
@@ -6966,6 +7055,7 @@ export async function eliminarCuentaUsuario(user) {
     "list",
     "ordenesCompra",
     "historialCompras",
+    "listaDeseos",
     "activos",
     "seguros",
     "renovaciones",

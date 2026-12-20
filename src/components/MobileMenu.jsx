@@ -1,5 +1,5 @@
 import React from "react";
-import { X, Home, ArrowLeftRight, Wallet, Banknote, Car, Landmark, Settings, LogOut, Coins, WalletCards, HeartPulse, Stethoscope, Bot, Map as MapIcon, UtensilsCrossed, CheckSquare, Target, Route, BookUser } from "lucide-react";
+import { X, Home, ArrowLeftRight, Wallet, Banknote, Car, Landmark, Settings, LogOut, Coins, WalletCards, HeartPulse, Stethoscope, Bot, Map as MapIcon, UtensilsCrossed, CheckSquare, Target, Route, BookUser, Heart } from "lucide-react";
 import { confirm } from "../lib/confirm";
 import SmartFinanceLogo from "./SmartFinanceLogo.jsx";
 
@@ -8,6 +8,7 @@ const OPCIONES = [
   { id: "movimientos", label: "Movimientos", icon: ArrowLeftRight },
   { id: "dinero-cuentas", label: "Finanzas", icon: Coins },
   { id: "presupuesto-mensual", label: "Presupuesto", icon: Wallet },
+  { id: "lista-deseos", label: "Lista de deseos", icon: Heart },
   { id: "presupuesto-flujo", label: "Ruta de flujo", icon: Route },
   { id: "checklist-pagos", label: "Checklist de pagos", icon: CheckSquare },
   { id: "prestamos", label: "Préstamos", icon: Landmark },

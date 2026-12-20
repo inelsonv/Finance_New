@@ -1584,67 +1584,139 @@ exports.registrarGastoDesdeCorreo = onRequest({ secrets: [emailWebhookSecret] },
   }
 });
 
-// ---- Asistente conversacional de finanzas ----
-// Recibe un resumen financiero compacto y un historial corto. Responde con
-// Groq GPT-OSS 20B; el cliente conserva las conversaciones en Firestore.
-exports.preguntarAsistente = onCall({ secrets: [groqApiKey] }, async (request) => {
-  if (!request.auth || request.auth.token.email !== ALLOWED_EMAIL) {
-    throw new HttpsError("permission-denied", "No autorizado");
-  }
-  const { pregunta, resumen, historial } = request.data || {};
-  if (!pregunta || !resumen) {
-    throw new HttpsError("invalid-argument", "Falta la pregunta o el resumen financiero");
-  }
-
-  const systemPrompt = `Eres el asistente financiero personal dentro de Smart Finance, una app de finanzas personales para una persona en República Dominicana. Respondes preguntas SOLO basándote en el resumen de datos que se te da a continuación — nunca inventes cifras que no estén ahí. Si algo no está en el resumen, dilo claramente en vez de adivinar. Sé conciso (2-4 oraciones normalmente, más solo si piden detalle). Usa RD$ para los montos. Habla en español, con un tono cercano pero directo y motivador.
-
-Tienes acceso completo a todos los módulos:
-1. Préstamos y Deudas: Tienes 'todosLosPrestamos', 'prestamosActivos' y 'deudasPrestamos'. Cada préstamo tiene su código identificador (ej: PT01, PT02, ..., PT09), entidad, monto aprobado, total pagado, saldo pendiente exacto, cuota mensual y estado. Si el usuario pide pagar o saldar un préstamo (ej: "PT09 paga el total de este prestamo" o "abona a PT09") o pregunta cuánto le falta para saldarlo, identifícalo de inmediato por su código o entidad y responde con las cifras exactas y una felicitación por amortizar su deuda.
-2. Órdenes de Compra y Catálogo: Tienes 'ordenDeCompraAbierta' (con folio, items y total). Si pide agregar un producto a la orden de compra abierta, confirma con amabilidad que el producto ha sido añadido al borrador.
-3. Movimientos de cualquier tipo: Gastos (combustible, comida, servicios como luz, agua, internet, etc.), pagos de préstamos, pagos de tarjeta, ingresos y transferencias. Confirma con claridad que el movimiento está preparado y registrado.
-4. Presupuesto, quincena, cuentas y estrategia de deudas (bola de nieve y avalancha).
-
-Resumen de datos financieros actuales del usuario:
-${JSON.stringify(resumen)}`;
-
-  const historialSeguro = (Array.isArray(historial) ? historial : [])
-    .filter((mensaje) => ["user", "assistant"].includes(mensaje?.role) && typeof mensaje?.content === "string")
-    .slice(-8)
-    .map(({ role, content }) => ({ role, content }));
-  const mensajes = [
-    { role: "system", content: systemPrompt },
-    ...historialSeguro,
-    { role: "user", content: pregunta },
-  ];
-
-  try {
-    let resp;
-    let data;
-    for (let intento = 0; intento < 2; intento++) {
-      resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${groqApiKey.value()}`,
-        },
-        body: JSON.stringify({
-          model: "openai/gpt-oss-20b",
-          max_tokens: 500,
-          messages: mensajes,
-        }),
-      });
-      data = await resp.json();
-      if (resp.status !== 429 || intento === 1) break;
-      const esperaIndicada = Number(resp.headers.get("retry-after")) * 1000;
-      const esperaMs = Math.min(Math.max(esperaIndicada || 1500, 1000), 5000);
-      await new Promise((resolve) => setTimeout(resolve, esperaMs));
+// ---- Asistente conversacional de finanzas (IA real: Gemini o Groq) ----
+// Recibe un resumen financiero compacto y un historial corto. Devuelve JSON
+// estructurado con { respuesta, tipoAccion, accion, intencionGasto, gasto }.
+exports.preguntarAsistente = onCall(
+  {
+    region: "us-central1",
+    cors: true,
+    invoker: "public",
+    timeoutSeconds: 60,
+    secrets: [groqApiKey],
+  },
+  async (request) => {
+    if (!request.auth || request.auth.token.email !== ALLOWED_EMAIL) {
+      throw new HttpsError("permission-denied", "No autorizado");
     }
-    if (!resp.ok) {
-      throw new HttpsError("internal", data?.error?.message || `Error de la API de Groq (HTTP ${resp.status})`);
+    const { pregunta, resumen, historial, categorias, tarjetas, prestamos, cuentas, ordenesCompra } = request.data || {};
+    if (!pregunta || !resumen) {
+      throw new HttpsError("invalid-argument", "Falta la pregunta o el resumen financiero");
     }
-    return { respuesta: data?.choices?.[0]?.message?.content || "No obtuve una respuesta clara, intenta de nuevo." };
-  } catch (err) {
-    if (err instanceof HttpsError) throw err;
-    throw new HttpsError("internal", err.message || String(err));
+
+    const systemPrompt = `Eres el asistente financiero personal dentro de Smart Finance, una app de finanzas personales para una persona en República Dominicana. Respondes preguntas SOLO basándote en los datos reales que se te dan a continuación — nunca inventes cifras que no estén ahí. Si algo no está en los datos, dilo claramente en vez de adivinar. Sé conciso (2-4 oraciones normalmente, más solo si piden detalle). Usa RD$ para los montos. Habla en español, con un tono cercano, claro y práctico.
+
+Responde ÚNICAMENTE con un objeto JSON válido (sin markdown alrededor ni texto extra) con esta estructura:
+{"respuesta":"texto en Markdown","tipoAccion":"ninguna|consulta_prestamo|pago_prestamo|registrar_gasto|pago_tarjeta|agregar_orden_compra|optimizar_indicador|plan_deudas|recorte_gastos","accion":{},"intencionGasto":false,"gasto":{}}
+
+Datos reales del usuario:
+- Resumen: ${JSON.stringify(resumen)}
+- Categorías válidas: ${JSON.stringify(Array.isArray(categorias) ? categorias : [])}
+- Tarjetas: ${JSON.stringify(Array.isArray(tarjetas) ? tarjetas.slice(0, 15) : [])}
+- Préstamos: ${JSON.stringify(Array.isArray(prestamos) ? prestamos.slice(0, 20) : [])}
+- Cuentas: ${JSON.stringify(Array.isArray(cuentas) ? cuentas.slice(0, 15) : [])}
+- Órdenes de compra: ${JSON.stringify(Array.isArray(ordenesCompra) ? ordenesCompra.slice(0, 3) : [])}`;
+
+    const historialSeguro = (Array.isArray(historial) ? historial : [])
+      .filter((mensaje) => ["user", "assistant"].includes(mensaje?.role) && typeof mensaje?.content === "string")
+      .slice(-8)
+      .map(({ role, content }) => ({ role, content: content.slice(0, 600) }));
+
+    const parsearRespuestaIA = (textoBruto) => {
+      const txt = String(textoBruto || "").trim();
+      const matchJson = txt.match(/\{[\s\S]*\}/);
+      if (matchJson) {
+        try {
+          const parsed = JSON.parse(matchJson[0]);
+          if (parsed && typeof parsed.respuesta === "string") {
+            return {
+              respuesta: parsed.respuesta,
+              tipoAccion: parsed.tipoAccion || (parsed.intencionGasto ? "registrar_gasto" : "ninguna"),
+              accion: parsed.accion || undefined,
+              intencionGasto: Boolean(parsed.intencionGasto),
+              gasto: parsed.gasto || undefined,
+            };
+          }
+        } catch {}
+      }
+      return {
+        respuesta: txt || "No obtuve una respuesta clara, intenta de nuevo.",
+        tipoAccion: "ninguna",
+      };
+    };
+
+    try {
+      // 1. Preferir Gemini si GEMINI_API_KEY está configurada en el entorno de la función
+      const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+      if (geminiKey) {
+        const contents = [
+          ...historialSeguro.map((m) => ({
+            role: m.role === "assistant" ? "model" : "user",
+            parts: [{ text: m.content }],
+          })),
+          { role: "user", parts: [{ text: pregunta }] },
+        ];
+        const respGemini = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents,
+              generationConfig: { responseMimeType: "application/json", temperature: 0.3 },
+            }),
+          }
+        );
+        if (respGemini.ok) {
+          const dataG = await respGemini.json();
+          const textoG = dataG?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          if (textoG) return parsearRespuestaIA(textoG);
+        }
+      }
+
+      // 2. Groq GPT-OSS 20B con el secreto existente GROQ_API_KEY
+      const keyGroq = groqApiKey.value();
+      if (!keyGroq) {
+        throw new HttpsError("failed-precondition", "No hay clave de IA configurada en la Cloud Function (GROQ_API_KEY o GEMINI_API_KEY).");
+      }
+
+      const mensajes = [
+        { role: "system", content: systemPrompt },
+        ...historialSeguro,
+        { role: "user", content: pregunta },
+      ];
+
+      let resp;
+      let data;
+      for (let intento = 0; intento < 2; intento++) {
+        resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${keyGroq}`,
+          },
+          body: JSON.stringify({
+            model: "openai/gpt-oss-20b",
+            max_tokens: 700,
+            response_format: { type: "json_object" },
+            messages: mensajes,
+          }),
+        });
+        data = await resp.json().catch(() => ({}));
+        if (resp.status !== 429 || intento === 1) break;
+        const esperaIndicada = Number(resp.headers.get("retry-after")) * 1000;
+        const esperaMs = Math.min(Math.max(esperaIndicada || 1500, 1000), 5000);
+        await new Promise((resolve) => setTimeout(resolve, esperaMs));
+      }
+      if (!resp.ok) {
+        throw new HttpsError("internal", data?.error?.message || `Error de la API de Groq (HTTP ${resp.status})`);
+      }
+      const contenido = data?.choices?.[0]?.message?.content || "";
+      return parsearRespuestaIA(contenido);
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError("internal", err.message || String(err));
+    }
   }
-});
+);

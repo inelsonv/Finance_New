@@ -43,9 +43,10 @@ export const storage = getStorage(app);
 export const WORKSPACE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/contacts",
+  "https://www.googleapis.com/auth/spreadsheets.readonly",
 ];
 
-// App de Workspace provisionada para OAuth Client ID y permisos de Google Workspace (Gmail y Contacts)
+// App de Workspace provisionada para OAuth Client ID y permisos de Google Workspace (Gmail, Contacts y Sheets)
 export const workspaceApp =
   getApps().find((a) => a.name === "workspace-app") ||
   initializeApp(firebaseAppletConfig, "workspace-app");
@@ -61,6 +62,12 @@ export const workspaceContactsProvider = new GoogleAuthProvider();
 workspaceContactsProvider.addScope("https://www.googleapis.com/auth/contacts");
 workspaceContactsProvider.setCustomParameters({
   prompt: "consent",
+});
+
+export const workspaceSheetsProvider = new GoogleAuthProvider();
+workspaceSheetsProvider.addScope("https://www.googleapis.com/auth/spreadsheets.readonly");
+workspaceSheetsProvider.setCustomParameters({
+  prompt: "select_account",
 });
 
 // Caché para token de autenticación de login general
@@ -164,4 +171,44 @@ export const triggerContactsRedirectAuth = async () => {
     sessionStorage.setItem("smart-finance-redirect-tab", "contactos");
   } catch {}
   await signInWithRedirect(workspaceAuth, workspaceContactsProvider);
+};
+
+// Caché en memoria exclusivo para el token de acceso de Google Sheets (https://www.googleapis.com/auth/spreadsheets.readonly)
+let cachedSheetsAccessToken = null;
+
+export const setCachedSheetsAccessToken = (token) => {
+  cachedSheetsAccessToken = token;
+};
+
+export const getCachedSheetsAccessToken = () => {
+  return cachedSheetsAccessToken;
+};
+
+export const clearCachedSheetsAccessToken = () => {
+  cachedSheetsAccessToken = null;
+};
+
+// Obtiene o solicita un token OAuth específico para leer Google Sheets (Lista de deseos)
+export const getOrRequestSheetsAccessToken = async (forcePrompt = false) => {
+  if (cachedSheetsAccessToken && !forcePrompt) {
+    return cachedSheetsAccessToken;
+  }
+
+  // Llamar signInWithPopup directamente dentro del clic del usuario para evitar auth/popup-blocked
+  try {
+    const result = await signInWithPopup(workspaceAuth, workspaceSheetsProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (credential?.accessToken) {
+      cachedSheetsAccessToken = credential.accessToken;
+      return cachedSheetsAccessToken;
+    }
+  } catch (workspaceErr) {
+    const code = workspaceErr?.code || "";
+    if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+      console.warn("Autorización Google Sheets con popup no completada:", code || workspaceErr?.message);
+    }
+    throw workspaceErr;
+  }
+
+  throw new Error("No se pudo obtener el token de acceso para Google Sheets.");
 };
