@@ -2349,6 +2349,104 @@ ${JSON.stringify(contextoFinanciero)}`;
   }
 });
 
+// Lectura segura de Google Sheets públicos (export CSV) para sincronizar Lista de Deseos al abrir la app
+app.get('/api/deseos/google-sheet-csv', async (req, res) => {
+  try {
+    const spreadsheetId = typeof req.query.spreadsheetId === 'string' ? req.query.spreadsheetId.trim() : '';
+    const gidRaw = typeof req.query.gid === 'string' ? req.query.gid.trim() : '';
+    if (!/^[a-zA-Z0-9-_]{10,128}$/.test(spreadsheetId)) {
+      return res.status(400).json({ ok: false, error: 'ID de Google Sheets inválido.' });
+    }
+    if (gidRaw && !/^[0-9]{1,20}$/.test(gidRaw)) {
+      return res.status(400).json({ ok: false, error: 'gid inválido.' });
+    }
+
+    const ALLOWED_HOSTS = ['docs.google.com', 'drive.google.com'];
+    const isAllowedGoogleHost = (hostname: string) => {
+      const h = hostname.toLowerCase();
+      return ALLOWED_HOSTS.includes(h) || h.endsWith('.googleusercontent.com');
+    };
+
+    let currentUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/export?format=csv${gidRaw ? `&gid=${encodeURIComponent(gidRaw)}` : ''}`;
+    let finalResp: Response | null = null;
+
+    for (let hop = 0; hop <= 4; hop++) {
+      const parsed = new URL(currentUrl);
+      if (parsed.protocol !== 'https:') {
+        return res.status(400).json({ ok: false, error: 'Protocolo no permitido.' });
+      }
+      if (parsed.hostname.toLowerCase() === 'accounts.google.com') {
+        return res.status(403).json({
+          ok: false,
+          code: 'SHEET_PRIVATE',
+          error: 'La hoja de Google Sheets es privada. Conecta tu cuenta de Google o compártela como lector por enlace.',
+        });
+      }
+      if (!isAllowedGoogleHost(parsed.hostname)) {
+        return res.status(400).json({ ok: false, error: 'Redirección no permitida.' });
+      }
+
+      const resp = await fetch(parsed.toString(), {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          'User-Agent': 'SmartFinanceApp/1.0',
+          'Accept': 'text/csv,text/plain;q=0.9,*/*;q=0.1',
+        },
+      });
+
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers.get('location');
+        if (!loc) break;
+        currentUrl = new URL(loc, parsed).toString();
+        continue;
+      }
+      finalResp = resp;
+      break;
+    }
+
+    if (!finalResp) {
+      return res.status(502).json({ ok: false, error: 'Demasiadas redirecciones al leer Google Sheets.' });
+    }
+    if (finalResp.status === 401 || finalResp.status === 403) {
+      return res.status(403).json({
+        ok: false,
+        code: 'SHEET_PRIVATE',
+        error: 'La hoja de Google Sheets es privada. Conecta tu cuenta de Google o compártela como lector por enlace.',
+      });
+    }
+    if (finalResp.status === 404) {
+      return res.status(404).json({ ok: false, error: 'No se encontró ese archivo de Google Sheets.' });
+    }
+    if (!finalResp.ok) {
+      return res.status(502).json({ ok: false, error: `No se pudo leer Google Sheets (HTTP ${finalResp.status}).` });
+    }
+
+    const contentLength = Number(finalResp.headers.get('content-length') || 0);
+    const maxBytes = 2 * 1024 * 1024;
+    if (contentLength > maxBytes) {
+      return res.status(413).json({ ok: false, error: 'La hoja es demasiado grande.' });
+    }
+
+    const csvText = await finalResp.text();
+    if (Buffer.byteLength(csvText, 'utf8') > maxBytes) {
+      return res.status(413).json({ ok: false, error: 'La hoja es demasiado grande.' });
+    }
+    const sample = csvText.trimStart().slice(0, 120).toLowerCase();
+    if (sample.startsWith('<!doctype html') || sample.startsWith('<html')) {
+      return res.status(403).json({
+        ok: false,
+        code: 'SHEET_PRIVATE',
+        error: 'La hoja de Google Sheets requiere permiso de acceso.',
+      });
+    }
+
+    return res.json({ ok: true, csv: csvText });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Error consultando Google Sheets.' });
+  }
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 

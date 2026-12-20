@@ -1,5 +1,10 @@
-// Helper para leer la Lista de Deseos desde Google Sheets API v4 usando OAuth de usuario.
-import { parsearListaDeseosFilas } from "./listaDeseos";
+// Helper para leer la Lista de Deseos desde Google Sheets API v4 (OAuth) o export CSV público.
+import { parsearListaDeseosFilas, parsearListaDeseosCSV, TARIFA_FIGIBOX_DEFAULT } from "./listaDeseos";
+
+function buildApiUrl(path) {
+  const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  return base ? `${base}${path}` : path;
+}
 
 export const STORAGE_KEY_DESEOS_SHEET = "smart-finance-deseos-sheet-config-v1";
 
@@ -124,3 +129,87 @@ export async function fetchDeseosFromGoogleSheet({ spreadsheetId, gid = null, ac
     items,
   };
 }
+
+// Intento automático silencioso para hojas compartidas como "Cualquier persona con el enlace (lector)"
+export async function fetchDeseosPublicoCSV({ spreadsheetId, gid = null }) {
+  if (!spreadsheetId) {
+    throw new Error("Enlace o ID de Google Sheets inválido.");
+  }
+  const params = new URLSearchParams({ spreadsheetId });
+  if (gid != null && String(gid).trim() !== "") {
+    params.set("gid", String(gid).trim());
+  }
+  const res = await fetch(buildApiUrl(`/api/deseos/google-sheet-csv?${params.toString()}`), {
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || typeof data.csv !== "string") {
+    const err = new Error(data?.error || "No se pudo leer la hoja pública.");
+    err.code = data?.code || (res.status === 403 ? "SHEET_PRIVATE" : "SHEET_CSV_ERROR");
+    throw err;
+  }
+  const items = parsearListaDeseosCSV(data.csv);
+  return {
+    titulo: "",
+    hoja: "",
+    items,
+  };
+}
+
+// Upsert compartido entre App.jsx (al abrir la app) y ListaDeseos.jsx (manual/CSV)
+export async function sincronizarItemsListaDeseos({
+  parsed = [],
+  listaActual = [],
+  soloSiCambio = true,
+  updateDeseoFn,
+  importarDeseosBatchFn,
+}) {
+  let actualizados = 0;
+  const nuevos = [];
+  for (const item of parsed) {
+    const nombreNorm = (item.producto || "").trim().toLowerCase();
+    const idNorm = item.idOriginal != null ? String(item.idOriginal).trim() : "";
+    const existente = (listaActual || []).find(
+      (d) =>
+        (idNorm && String(d.idOriginal || "").trim() === idNorm) ||
+        (nombreNorm && (d.producto || "").trim().toLowerCase() === nombreNorm)
+    );
+    if (existente) {
+      const patch = {
+        producto: item.producto,
+        precioOfertaUSD: item.precioOfertaUSD,
+        precioListaUSD: item.precioListaUSD,
+        enlace: item.enlace || existente.enlace || "",
+        pesoLb: item.pesoLb,
+        tarifaFigiBox: item.tarifaFigiBox,
+        envioEstimadoUSD: item.envioEstimadoUSD,
+        costoTotalUSD: item.costoTotalUSD,
+      };
+      if (item.imagenUrl) patch.imagenUrl = item.imagenUrl;
+
+      const cambio =
+        !soloSiCambio ||
+        (existente.producto || "") !== patch.producto ||
+        Number(existente.precioOfertaUSD ?? 0) !== Number(patch.precioOfertaUSD ?? 0) ||
+        (existente.precioListaUSD ?? null) !== (patch.precioListaUSD ?? null) ||
+        (existente.enlace || "") !== patch.enlace ||
+        Number(existente.pesoLb ?? 0) !== Number(patch.pesoLb ?? 0) ||
+        Number(existente.tarifaFigiBox ?? TARIFA_FIGIBOX_DEFAULT) !== Number(patch.tarifaFigiBox ?? TARIFA_FIGIBOX_DEFAULT) ||
+        Number(existente.envioEstimadoUSD ?? 0) !== Number(patch.envioEstimadoUSD ?? 0) ||
+        Number(existente.costoTotalUSD ?? 0) !== Number(patch.costoTotalUSD ?? 0) ||
+        (patch.imagenUrl && (existente.imagenUrl || "") !== patch.imagenUrl);
+
+      if (cambio) {
+        await updateDeseoFn(existente.id, patch);
+        actualizados++;
+      }
+    } else {
+      nuevos.push(item);
+    }
+  }
+  if (nuevos.length > 0) {
+    await importarDeseosBatchFn(nuevos);
+  }
+  return { actualizados, nuevos: nuevos.length };
+}
+

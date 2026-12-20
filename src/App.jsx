@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
-import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { cargarConfigSheetDeseos, guardarConfigSheetDeseos, fetchDeseosFromGoogleSheet, fetchDeseosPublicoCSV, sincronizarItemsListaDeseos } from "./lib/googleSheetsDeseos";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
 import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
@@ -251,6 +252,16 @@ export default function App() {
   const [ordenesCompra, setOrdenesCompra] = useState([]);
   const [listaDeseos, setListaDeseos] = useState([]);
   const [listaDeseosLoaded, setListaDeseosLoaded] = useState(false);
+  const [deseosSheetConfig, setDeseosSheetConfig] = useState(() => cargarConfigSheetDeseos());
+  const [deseosSheetConfigLoaded, setDeseosSheetConfigLoaded] = useState(false);
+  const [deseosSheetSyncing, setDeseosSheetSyncing] = useState(false);
+  const [deseosSheetNeedsAuth, setDeseosSheetNeedsAuth] = useState(false);
+  const [deseosSheetError, setDeseosSheetError] = useState(null);
+  const [deseosToast, setDeseosToast] = useState(null);
+  const listaDeseosRef = useRef([]);
+  const deseosSheetSyncEnCursoRef = useRef(false);
+  const deseosUltimoCheckRef = useRef(0);
+  const deseosAvisoPrivadoMostradoRef = useRef(false);
   const [vacaciones, setVacaciones] = useState([]);
   const [diezmoConfig, setDiezmoConfig] = useState(undefined);
   const [ahorroAutoConfig, setAhorroAutoConfig] = useState(undefined);
@@ -320,6 +331,10 @@ export default function App() {
   useEffect(() => {
     productsRef.current = products || [];
   }, [products]);
+
+  useEffect(() => {
+    listaDeseosRef.current = listaDeseos || [];
+  }, [listaDeseos]);
 
   const scrollToTop = () => {
     if (mainRef.current) {
@@ -596,6 +611,11 @@ export default function App() {
     setOrdenesCompra([]);
     setListaDeseos([]);
     setListaDeseosLoaded(false);
+    setDeseosSheetConfigLoaded(false);
+    setDeseosSheetError(null);
+    setDeseosSheetNeedsAuth(false);
+    deseosUltimoCheckRef.current = 0;
+    deseosAvisoPrivadoMostradoRef.current = false;
     setVacaciones([]);
     setSaludMedicos([]);
     setSaludControles([]);
@@ -626,6 +646,7 @@ export default function App() {
           if (cred?.accessToken) {
             setCachedContactsAccessToken(cred.accessToken);
             setCachedGmailAccessToken(cred.accessToken);
+            setCachedSheetsAccessToken(cred.accessToken);
           }
           try {
             const redirectTab = sessionStorage.getItem("smart-finance-redirect-tab");
@@ -645,6 +666,7 @@ export default function App() {
         clearCachedAccessToken();
         clearCachedGmailAccessToken();
         clearCachedContactsAccessToken();
+        clearCachedSheetsAccessToken();
         setCurrentDbUser(null);
         setDuoSharedMemberStatus(false);
         setDuoInfo({ esDuo: false, titularEmail: null });
@@ -779,6 +801,24 @@ export default function App() {
       setListaDeseos(items);
       setListaDeseosLoaded(true);
     }, handleError);
+    const unsubDeseosSheetConfig = watchListaDeseosSheetConfig((remoteCfg) => {
+      if (remoteCfg?.spreadsheetId) {
+        setDeseosSheetConfig(remoteCfg);
+        guardarConfigSheetDeseos(remoteCfg);
+      } else {
+        const localCfg = cargarConfigSheetDeseos();
+        if (localCfg?.spreadsheetId) {
+          setDeseosSheetConfig(localCfg);
+          saveListaDeseosSheetConfig(localCfg).catch(() => {});
+        } else {
+          setDeseosSheetConfig(null);
+        }
+      }
+      setDeseosSheetConfigLoaded(true);
+    }, () => {
+      setDeseosSheetConfig(cargarConfigSheetDeseos());
+      setDeseosSheetConfigLoaded(true);
+    });
     const unsubVacaciones = watchVacaciones(setVacaciones, handleError);
     const unsubDiezmo = watchDiezmoConfig(setDiezmoConfig, handleError);
     const unsubAhorroAuto = watchAhorroAutoConfig(setAhorroAutoConfig, handleError);
@@ -865,6 +905,7 @@ export default function App() {
       unsubHistorialCompras();
       unsubOrdenesCompra();
       unsubListaDeseos();
+      unsubDeseosSheetConfig();
       unsubVacaciones();
       unsubDiezmo();
       unsubAhorroAuto();
@@ -999,6 +1040,189 @@ export default function App() {
     const timer = setInterval(revisarYSincronizar, 6 * 60 * 60 * 1000);
     return () => clearInterval(timer);
   }, [authorized, esPropietario, loading, bravoSyncConfig?.ultimaActualizacionMs, bravoSyncConfig?.autoSyncSemanal, bravoSyncConfig?.frecuenciaDias]);
+
+  // Sincronización automática de la Lista de Deseos desde Google Sheets al abrir la app o volver a ella
+  const ejecutarSincronizacionDeseosSheet = async ({
+    configObjetivo = null,
+    interactivo = false,
+    silencioso = false,
+  } = {}) => {
+    const cfg = configObjetivo || deseosSheetConfig;
+    if (!cfg?.spreadsheetId || deseosSheetSyncEnCursoRef.current) return null;
+
+    let accessToken = getCachedSheetsAccessToken();
+    if (!accessToken && interactivo) {
+      try {
+        accessToken = await getOrRequestSheetsAccessToken(false);
+        setDeseosSheetNeedsAuth(false);
+      } catch (authErr) {
+        const code = authErr?.code || "";
+        if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+          setDeseosSheetError("No se pudo autorizar el acceso a Google Sheets. Intenta nuevamente.");
+        }
+        return null;
+      }
+    }
+
+    deseosSheetSyncEnCursoRef.current = true;
+    deseosUltimoCheckRef.current = Date.now();
+    setDeseosSheetSyncing(true);
+    if (!silencioso) setDeseosSheetError(null);
+
+    try {
+      let resultado;
+      if (accessToken) {
+        try {
+          resultado = await fetchDeseosFromGoogleSheet({
+            spreadsheetId: cfg.spreadsheetId,
+            gid: cfg.gid,
+            accessToken,
+          });
+        } catch (oauthErr) {
+          if (oauthErr?.code === "SHEETS_AUTH_EXPIRED" || oauthErr?.code === "SHEETS_AUTH_REQUIRED") {
+            clearCachedSheetsAccessToken();
+            resultado = await fetchDeseosPublicoCSV({
+              spreadsheetId: cfg.spreadsheetId,
+              gid: cfg.gid,
+            });
+          } else {
+            throw oauthErr;
+          }
+        }
+      } else {
+        resultado = await fetchDeseosPublicoCSV({
+          spreadsheetId: cfg.spreadsheetId,
+          gid: cfg.gid,
+        });
+      }
+
+      const items = resultado?.items || [];
+      if (items.length === 0) {
+        if (!silencioso) {
+          setDeseosSheetError("La hoja se leyó correctamente, pero no se encontraron productos válidos.");
+        }
+        return { actualizados: 0, nuevos: 0, total: 0 };
+      }
+
+      const { actualizados, nuevos } = await sincronizarItemsListaDeseos({
+        parsed: items,
+        listaActual: listaDeseosRef.current || [],
+        soloSiCambio: true,
+        updateDeseoFn: updateDeseo,
+        importarDeseosBatchFn: importarDeseosBatch,
+      });
+
+      const nuevaConfig = {
+        ...cfg,
+        titulo: resultado.titulo || cfg.titulo || "Lista de deseos",
+        hoja: resultado.hoja || cfg.hoja || "",
+        lastSyncAt: new Date().toISOString(),
+        totalFilas: items.length,
+        autoSyncAlAbrir: true,
+      };
+      guardarConfigSheetDeseos(nuevaConfig);
+      setDeseosSheetConfig(nuevaConfig);
+      saveListaDeseosSheetConfig(nuevaConfig).catch(() => {});
+      setDeseosSheetNeedsAuth(false);
+      setDeseosSheetError(null);
+
+      if (nuevos > 0 || actualizados > 0) {
+        const partes = [];
+        if (nuevos > 0) partes.push(`${nuevos} nuevo(s)`);
+        if (actualizados > 0) partes.push(`${actualizados} actualizado(s)`);
+        setDeseosToast({
+          titulo: "Lista de deseos actualizada",
+          cuerpo: `Se detectaron ${partes.join(" y ")} desde Google Sheets.`,
+          needsAuth: false,
+          timestamp: Date.now(),
+        });
+      } else if (!silencioso) {
+        setDeseosToast({
+          titulo: "Lista de deseos al día",
+          cuerpo: `Se verificaron ${items.length} productos en Google Sheets sin cambios.`,
+          needsAuth: false,
+          timestamp: Date.now(),
+        });
+      }
+
+      return { actualizados, nuevos, total: items.length };
+    } catch (err) {
+      if (err?.code === "SHEET_PRIVATE" || err?.code === "SHEETS_AUTH_EXPIRED" || err?.code === "SHEETS_AUTH_REQUIRED") {
+        setDeseosSheetNeedsAuth(true);
+        if (!silencioso) {
+          setDeseosSheetError("Tu hoja de Google Sheets es privada. Pulsa «Reconectar y sincronizar» para leer los cambios.");
+        } else if (!deseosAvisoPrivadoMostradoRef.current) {
+          deseosAvisoPrivadoMostradoRef.current = true;
+          setDeseosToast({
+            titulo: "Actualizar lista de deseos",
+            cuerpo: "Tu Google Sheet requiere autorización para revisar si agregaste nuevos productos.",
+            needsAuth: true,
+            timestamp: Date.now(),
+          });
+        }
+      } else if (!silencioso) {
+        setDeseosSheetError(err?.message || "No se pudo sincronizar con Google Sheets.");
+      }
+      return null;
+    } finally {
+      deseosSheetSyncEnCursoRef.current = false;
+      setDeseosSheetSyncing(false);
+    }
+  };
+
+  const guardarConfigDeseosSheet = async (nuevaConfig) => {
+    guardarConfigSheetDeseos(nuevaConfig);
+    setDeseosSheetConfig(nuevaConfig);
+    try {
+      await saveListaDeseosSheetConfig(nuevaConfig);
+    } catch {}
+  };
+
+  const desconectarDeseosSheet = async () => {
+    guardarConfigSheetDeseos(null);
+    setDeseosSheetConfig(null);
+    setDeseosSheetError(null);
+    setDeseosSheetNeedsAuth(false);
+    setDeseosToast(null);
+    try {
+      await saveListaDeseosSheetConfig(null);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!deseosToast || deseosToast.needsAuth) return;
+    const t = setTimeout(() => setDeseosToast(null), 9000);
+    return () => clearTimeout(t);
+  }, [deseosToast]);
+
+  // Ejecutar al abrir la app, al volver a la pestaña (>60s) y cada 5 min en primer plano
+  useEffect(() => {
+    if (!authorized || !listaDeseosLoaded || !deseosSheetConfigLoaded || !deseosSheetConfig?.spreadsheetId) return;
+    if (deseosSheetConfig.autoSyncAlAbrir === false) return;
+
+    const verificar = (forzar = false) => {
+      if (deseosSheetSyncEnCursoRef.current) return;
+      if (!forzar && Date.now() - deseosUltimoCheckRef.current < 60000) return;
+      ejecutarSincronizacionDeseosSheet({
+        configObjetivo: deseosSheetConfig,
+        interactivo: false,
+        silencioso: true,
+      });
+    };
+
+    verificar(true);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") verificar(true);
+    }, 5 * 60 * 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") verificar(false);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [authorized, listaDeseosLoaded, deseosSheetConfigLoaded, deseosSheetConfig?.spreadsheetId, deseosSheetConfig?.gid, deseosSheetConfig?.autoSyncAlAbrir]);
 
   // Envío automático 1 DÍA ANTES de cada día de cobro configurado (config/diasCobro)
   // con todo lo presupuestado para esa quincena hacia iventuramena@gmail.com.
@@ -1747,6 +1971,14 @@ export default function App() {
             topesAjuste={topesAjuste}
             diasCobro={diasCobro}
             tipoCambio={tipoCambio}
+            sheetConfigProp={deseosSheetConfig}
+            sheetSyncingProp={deseosSheetSyncing}
+            sheetNeedsAuthProp={deseosSheetNeedsAuth}
+            sheetErrorProp={deseosSheetError}
+            onSyncSheet={ejecutarSincronizacionDeseosSheet}
+            onSaveSheetConfig={guardarConfigDeseosSheet}
+            onDisconnectSheet={desconectarDeseosSheet}
+            onClearSheetError={() => setDeseosSheetError(null)}
           />
         )}
         {tab === "puntos" && (
@@ -2176,6 +2408,86 @@ export default function App() {
           >
             Ver catálogo Bravo
           </button>
+        </div>
+      )}
+      {deseosToast && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            bottom: bravoToast ? 196 : 78,
+            left: 16,
+            zIndex: 260,
+            maxWidth: 330,
+            background: "var(--card)",
+            border: "1.5px solid var(--sage)",
+            borderRadius: 12,
+            padding: "10px 12px",
+            boxShadow: "0 10px 26px rgba(0,0,0,0.18)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--sage)" }}>
+              {deseosToast.titulo}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDeseosToast(null)}
+              aria-label="Cerrar aviso"
+              style={{ background: "none", border: "none", color: "var(--ink-soft)", cursor: "pointer", padding: 2 }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.35, marginBottom: 7 }}>
+            {deseosToast.cuerpo}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {deseosToast.needsAuth ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  setDeseosToast(null);
+                  const res = await ejecutarSincronizacionDeseosSheet({ interactivo: true, silencioso: false });
+                  if (res && (res.nuevos > 0 || res.actualizados > 0)) {
+                    seleccionarTab("lista-deseos");
+                  }
+                }}
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  cursor: "pointer",
+                }}
+              >
+                Actualizar ahora
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeseosToast(null);
+                  seleccionarTab("lista-deseos");
+                }}
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  cursor: "pointer",
+                }}
+              >
+                Ver lista de deseos
+              </button>
+            )}
+          </div>
         </div>
       )}
       {asistenteFlotanteActivo && tab !== "asistente" && (

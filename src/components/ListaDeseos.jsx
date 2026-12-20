@@ -33,6 +33,8 @@ import {
   guardarConfigSheetDeseos,
   extraerGoogleSheetInfo,
   fetchDeseosFromGoogleSheet,
+  fetchDeseosPublicoCSV,
+  sincronizarItemsListaDeseos,
 } from "../lib/googleSheetsDeseos";
 import {
   addDeseo,
@@ -98,6 +100,14 @@ export default function ListaDeseos({
   topesAjuste = {},
   diasCobro = null,
   tipoCambio = null,
+  sheetConfigProp = undefined,
+  sheetSyncingProp = undefined,
+  sheetNeedsAuthProp = undefined,
+  sheetErrorProp = undefined,
+  onSyncSheet = null,
+  onSaveSheetConfig = null,
+  onDisconnectSheet = null,
+  onClearSheetError = null,
 }) {
   const tasaStorageKey = "smart-finance-deseos-tasa-usd";
   const [tasaManual, setTasaManual] = useState(() => {
@@ -140,13 +150,21 @@ export default function ListaDeseos({
   const [importError, setImportError] = useState(null);
   const [brokenImages, setBrokenImages] = useState({});
 
-  // Sincronización automática con Google Sheets
-  const [sheetConfig, setSheetConfig] = useState(() => cargarConfigSheetDeseos());
+  // Sincronización automática con Google Sheets (compartida con App.jsx cuando está disponible)
+  const [sheetConfigLocal, setSheetConfigLocal] = useState(() => cargarConfigSheetDeseos());
   const [showSheetModal, setShowSheetModal] = useState(false);
-  const [sheetUrlInput, setSheetUrlInput] = useState(() => cargarConfigSheetDeseos()?.url || "");
-  const [sheetSyncing, setSheetSyncing] = useState(false);
-  const [sheetError, setSheetError] = useState(null);
-  const [sheetNeedsAuth, setSheetNeedsAuth] = useState(() => !getCachedSheetsAccessToken());
+  const [sheetUrlInput, setSheetUrlInput] = useState(() => (sheetConfigProp ?? cargarConfigSheetDeseos())?.url || "");
+  const [sheetSyncingLocal, setSheetSyncingLocal] = useState(false);
+  const [sheetErrorLocal, setSheetErrorLocal] = useState(null);
+  const [sheetNeedsAuthLocal, setSheetNeedsAuthLocal] = useState(() => !getCachedSheetsAccessToken());
+  const sheetConfig = sheetConfigProp !== undefined ? sheetConfigProp : sheetConfigLocal;
+  const sheetSyncing = sheetSyncingProp !== undefined ? sheetSyncingProp : sheetSyncingLocal;
+  const sheetNeedsAuth = sheetNeedsAuthProp !== undefined ? sheetNeedsAuthProp : sheetNeedsAuthLocal;
+  const sheetError = sheetErrorProp !== undefined ? sheetErrorProp : sheetErrorLocal;
+  const setSheetError = (val) => {
+    setSheetErrorLocal(val);
+    if (!val && onClearSheetError) onClearSheetError();
+  };
   const deseosRef = useRef(deseos);
   useEffect(() => {
     deseosRef.current = deseos;
@@ -485,72 +503,31 @@ export default function ListaDeseos({
   };
 
   const aplicarItemsSincronizados = async (parsed, { soloSiCambio = false } = {}) => {
-    const listaActual = deseosRef.current || [];
-    let actualizados = 0;
-    const nuevos = [];
-    for (const item of parsed) {
-      const nombreNorm = (item.producto || "").trim().toLowerCase();
-      const idNorm = item.idOriginal != null ? String(item.idOriginal).trim() : "";
-      const existente = listaActual.find(
-        (d) =>
-          (idNorm && String(d.idOriginal || "").trim() === idNorm) ||
-          (nombreNorm && (d.producto || "").trim().toLowerCase() === nombreNorm)
-      );
-      if (existente) {
-        const patch = {
-          producto: item.producto,
-          precioOfertaUSD: item.precioOfertaUSD,
-          precioListaUSD: item.precioListaUSD,
-          enlace: item.enlace || existente.enlace || "",
-          pesoLb: item.pesoLb,
-          tarifaFigiBox: item.tarifaFigiBox,
-          envioEstimadoUSD: item.envioEstimadoUSD,
-          costoTotalUSD: item.costoTotalUSD,
-        };
-        if (item.imagenUrl) patch.imagenUrl = item.imagenUrl;
-
-        const cambio =
-          !soloSiCambio ||
-          (existente.producto || "") !== patch.producto ||
-          Number(existente.precioOfertaUSD ?? 0) !== Number(patch.precioOfertaUSD ?? 0) ||
-          (existente.precioListaUSD ?? null) !== (patch.precioListaUSD ?? null) ||
-          (existente.enlace || "") !== patch.enlace ||
-          Number(existente.pesoLb ?? 0) !== Number(patch.pesoLb ?? 0) ||
-          Number(existente.tarifaFigiBox ?? TARIFA_FIGIBOX_DEFAULT) !== Number(patch.tarifaFigiBox ?? TARIFA_FIGIBOX_DEFAULT) ||
-          Number(existente.envioEstimadoUSD ?? 0) !== Number(patch.envioEstimadoUSD ?? 0) ||
-          Number(existente.costoTotalUSD ?? 0) !== Number(patch.costoTotalUSD ?? 0) ||
-          (patch.imagenUrl && (existente.imagenUrl || "") !== patch.imagenUrl);
-
-        if (cambio) {
-          await updateDeseo(existente.id, patch);
-          actualizados++;
-        }
-      } else {
-        nuevos.push(item);
-      }
-    }
-    if (nuevos.length > 0) {
-      await importarDeseosBatch(nuevos);
-    }
-    if (actualizados > 0 || nuevos.length > 0) {
+    const res = await sincronizarItemsListaDeseos({
+      parsed,
+      listaActual: deseosRef.current || [],
+      soloSiCambio,
+      updateDeseoFn: updateDeseo,
+      importarDeseosBatchFn: importarDeseosBatch,
+    });
+    if (res.actualizados > 0 || res.nuevos > 0) {
       setBrokenImages({});
     }
-    return { actualizados, nuevos: nuevos.length };
+    return res;
   };
 
   const sincronizarGoogleSheet = async (configObjetivo, { interactivo = false, silencioso = false } = {}) => {
+    if (onSyncSheet) {
+      return onSyncSheet({ configObjetivo: configObjetivo || sheetConfig, interactivo, silencioso });
+    }
     const cfg = configObjetivo || sheetConfig;
     if (!cfg?.spreadsheetId || syncingRef.current) return;
 
     let accessToken = getCachedSheetsAccessToken();
-    if (!accessToken) {
-      if (!interactivo) {
-        setSheetNeedsAuth(true);
-        return;
-      }
+    if (!accessToken && interactivo) {
       try {
         accessToken = await getOrRequestSheetsAccessToken(false);
-        setSheetNeedsAuth(false);
+        setSheetNeedsAuthLocal(false);
       } catch (authErr) {
         const code = authErr?.code || "";
         if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
@@ -561,34 +538,33 @@ export default function ListaDeseos({
     }
 
     syncingRef.current = true;
-    setSheetSyncing(true);
+    setSheetSyncingLocal(true);
     if (!silencioso) setSheetError(null);
 
     try {
-      const { titulo, hoja, items } = await fetchDeseosFromGoogleSheet({
-        spreadsheetId: cfg.spreadsheetId,
-        gid: cfg.gid,
-        accessToken,
-      });
+      const resultado = accessToken
+        ? await fetchDeseosFromGoogleSheet({ spreadsheetId: cfg.spreadsheetId, gid: cfg.gid, accessToken })
+        : await fetchDeseosPublicoCSV({ spreadsheetId: cfg.spreadsheetId, gid: cfg.gid });
 
-      if (items.length === 0) {
+      if (!resultado?.items?.length) {
         if (!silencioso) {
           setSheetError("La hoja se leyó correctamente, pero no se encontraron productos válidos.");
         }
         return;
       }
 
-      const { actualizados, nuevos } = await aplicarItemsSincronizados(items, { soloSiCambio: true });
+      const { actualizados, nuevos } = await aplicarItemsSincronizados(resultado.items, { soloSiCambio: true });
       const nuevaConfig = {
         ...cfg,
-        titulo,
-        hoja,
+        titulo: resultado.titulo || cfg.titulo || "Lista de deseos",
+        hoja: resultado.hoja || cfg.hoja || "",
         lastSyncAt: new Date().toISOString(),
-        totalFilas: items.length,
+        totalFilas: resultado.items.length,
+        autoSyncAlAbrir: true,
       };
       guardarConfigSheetDeseos(nuevaConfig);
-      setSheetConfig(nuevaConfig);
-      setSheetNeedsAuth(false);
+      setSheetConfigLocal(nuevaConfig);
+      setSheetNeedsAuthLocal(false);
       setSheetError(null);
 
       if (!silencioso) {
@@ -598,7 +574,7 @@ export default function ListaDeseos({
         mostrarAviso(
           partes.length > 0
             ? `Google Sheets sincronizado: ${partes.join(" y ")}.`
-            : `Google Sheets al día (${items.length} productos verificados).`
+            : `Google Sheets al día (${resultado.items.length} productos verificados).`
         );
       } else if (nuevos > 0 || actualizados > 0) {
         const partes = [];
@@ -607,32 +583,31 @@ export default function ListaDeseos({
         mostrarAviso(`Lista actualizada desde Google Sheets: ${partes.join(" y ")}.`);
       }
     } catch (err) {
-      if (err?.code === "SHEETS_AUTH_EXPIRED" || err?.code === "SHEETS_AUTH_REQUIRED") {
+      if (err?.code === "SHEET_PRIVATE" || err?.code === "SHEETS_AUTH_EXPIRED" || err?.code === "SHEETS_AUTH_REQUIRED") {
         clearCachedSheetsAccessToken();
-        setSheetNeedsAuth(true);
-        if (!silencioso) setSheetError("Tu sesión de Google Sheets venció. Pulsa «Sincronizar» para reconectar.");
+        setSheetNeedsAuthLocal(true);
+        if (!silencioso) setSheetError("Tu hoja de Google Sheets es privada. Pulsa «Sincronizar» para reconectar.");
       } else if (!silencioso) {
         setSheetError(err?.message || "No se pudo sincronizar con Google Sheets.");
       }
     } finally {
       syncingRef.current = false;
-      setSheetSyncing(false);
+      setSheetSyncingLocal(false);
     }
   };
 
-  // Auto-sincronización al abrir la vista, al volver a la pestaña y cada 2 minutos mientras haya permiso activo
+  // Auto-sincronización al abrir la pestaña Lista de Deseos (si App.jsx no la coordina ya)
   useEffect(() => {
     if (!sheetConfig?.spreadsheetId || !deseosLoaded) return;
-    if (getCachedSheetsAccessToken()) {
-      sincronizarGoogleSheet(sheetConfig, { interactivo: false, silencioso: true });
-    }
+    if (onSyncSheet) return;
+    sincronizarGoogleSheet(sheetConfig, { interactivo: false, silencioso: true });
     const intervalId = setInterval(() => {
-      if (document.visibilityState === "visible" && getCachedSheetsAccessToken()) {
+      if (document.visibilityState === "visible") {
         sincronizarGoogleSheet(sheetConfig, { interactivo: false, silencioso: true });
       }
     }, 120000);
     const onVisibility = () => {
-      if (document.visibilityState === "visible" && getCachedSheetsAccessToken()) {
+      if (document.visibilityState === "visible") {
         sincronizarGoogleSheet(sheetConfig, { interactivo: false, silencioso: true });
       }
     };
@@ -641,7 +616,7 @@ export default function ListaDeseos({
       clearInterval(intervalId);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [sheetConfig?.spreadsheetId, sheetConfig?.gid, deseosLoaded]);
+  }, [sheetConfig?.spreadsheetId, sheetConfig?.gid, deseosLoaded, Boolean(onSyncSheet)]);
 
   const handleConectarGoogleSheet = async (e) => {
     e.preventDefault();
@@ -656,7 +631,7 @@ export default function ListaDeseos({
     if (!accessToken) {
       try {
         accessToken = await getOrRequestSheetsAccessToken(false);
-        setSheetNeedsAuth(false);
+        setSheetNeedsAuthLocal(false);
       } catch (authErr) {
         const code = authErr?.code || "";
         if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
@@ -672,9 +647,14 @@ export default function ListaDeseos({
       titulo: sheetConfig?.spreadsheetId === info.spreadsheetId ? sheetConfig.titulo : "",
       hoja: sheetConfig?.spreadsheetId === info.spreadsheetId ? sheetConfig.hoja : "",
       lastSyncAt: null,
+      autoSyncAlAbrir: true,
     };
-    guardarConfigSheetDeseos(nuevaConfig);
-    setSheetConfig(nuevaConfig);
+    if (onSaveSheetConfig) {
+      await onSaveSheetConfig(nuevaConfig);
+    } else {
+      guardarConfigSheetDeseos(nuevaConfig);
+      setSheetConfigLocal(nuevaConfig);
+    }
     setShowSheetModal(false);
     await sincronizarGoogleSheet(nuevaConfig, { interactivo: false, silencioso: false });
   };
@@ -685,8 +665,12 @@ export default function ListaDeseos({
       { confirmText: "Desconectar" }
     );
     if (!ok) return;
-    guardarConfigSheetDeseos(null);
-    setSheetConfig(null);
+    if (onDisconnectSheet) {
+      await onDisconnectSheet();
+    } else {
+      guardarConfigSheetDeseos(null);
+      setSheetConfigLocal(null);
+    }
     setSheetUrlInput("");
     setSheetError(null);
     mostrarAviso("Hoja de Google Sheets desconectada.");
@@ -2128,7 +2112,7 @@ export default function ListaDeseos({
                 </button>
               </div>
               <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.45 }}>
-                Pega el enlace de tu archivo de Google Sheets. La app leerá automáticamente tus productos, precios, envío y la columna <strong>URL foto del producto</strong> cada vez que abras la lista o cada 2 minutos.
+                Pega el enlace de tu archivo de Google Sheets. La app revisará automáticamente si agregaste o actualizaste productos <strong>cada vez que abras la app</strong> y al volver a ella. Si compartes la hoja como <em>Cualquier persona con el enlace (lector)</em>, se actualizará en silencio sin pedir permiso cada vez; si es privada, te mostrará un botón de un toque.
               </p>
               <form onSubmit={handleConectarGoogleSheet} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <div>

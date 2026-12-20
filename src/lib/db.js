@@ -5869,6 +5869,38 @@ export async function importarDeseosBatch(items = []) {
   return creados;
 }
 
+export function watchListaDeseosSheetConfig(onChange, onError) {
+  return onSnapshot(
+    doc(db, "config", "listaDeseosSheet"),
+    (snap) => {
+      onChange(snap.exists() ? snap.data() : null);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function saveListaDeseosSheetConfig(config) {
+  if (!config) {
+    await deleteDoc(doc(db, "config", "listaDeseosSheet"));
+    return;
+  }
+  await setDoc(
+    doc(db, "config", "listaDeseosSheet"),
+    {
+      url: config.url || "",
+      spreadsheetId: config.spreadsheetId || "",
+      gid: config.gid != null ? String(config.gid) : null,
+      titulo: config.titulo || "",
+      hoja: config.hoja || "",
+      lastSyncAt: config.lastSyncAt || null,
+      totalFilas: Number(config.totalFilas) || 0,
+      autoSyncAlAbrir: config.autoSyncAlAbrir !== false,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
 export function watchVacaciones(onChange, onError) {
   return onSnapshot(
     collection(db, "vacaciones"),
