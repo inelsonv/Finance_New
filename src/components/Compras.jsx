@@ -4,6 +4,7 @@ import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import { updateOrdenCompra } from "../lib/db";
 import ProductoImagen from "./ProductoImagen.jsx";
 import { AppTooltip } from "./AppTooltip.jsx";
+import ListaSupermercado from "./ListaSupermercado.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -28,7 +29,14 @@ function totalOrden(orden) {
   return (orden.items || []).reduce((s, it) => s + (Number(it.precioUnitario) || 0) * (Number(it.cantidad) || 0), 0);
 }
 
-export default function Compras({ products, ordenesCompra, historialCompras, onNavigate }) {
+export default function Compras({
+  products,
+  ordenesCompra,
+  historialCompras,
+  onNavigate,
+  listaSupermercado = [],
+  supermercadoConfig = null,
+}) {
   const ordenesVigentes = useMemo(
     () => (ordenesCompra || []).filter((o) => o.estado !== "Completada" && o.estado !== "Cancelada"),
     [ordenesCompra]
@@ -145,6 +153,13 @@ export default function Compras({ products, ordenesCompra, historialCompras, onN
           <UtensilsCrossed size={14} /> Sugerir platos con IA <ArrowRight size={12} />
         </button>
       </div>
+
+      {/* Lista de supermercado replicada de SupermercadosRD */}
+      <ListaSupermercado
+        items={listaSupermercado}
+        config={supermercadoConfig}
+        onNavigate={onNavigate}
+      />
 
       {/* Primero: Orden de compra habilitada */}
       <div style={{ marginBottom: 22 }}>

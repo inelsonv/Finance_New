@@ -5901,6 +5901,96 @@ export async function saveListaDeseosSheetConfig(config) {
   );
 }
 
+export function watchListaSupermercado(onChange, onError) {
+  return onSnapshot(
+    collection(db, "listaSupermercado"),
+    (snap) => {
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => {
+        const ca = a.checked ? 1 : 0;
+        const cb = b.checked ? 1 : 0;
+        if (ca !== cb) return ca - cb;
+        const cat = String(a.categoria || "Otros").localeCompare(String(b.categoria || "Otros"));
+        if (cat !== 0) return cat;
+        return String(a.nombre || "").localeCompare(String(b.nombre || ""));
+      });
+      onChange(docs);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function addItemSupermercado(data) {
+  const docRef = await addDoc(collection(db, "listaSupermercado"), {
+    codigoRef: data.codigoRef != null ? String(data.codigoRef) : "",
+    nombre: String(data.nombre || "").trim(),
+    presentacion: String(data.presentacion || "").trim(),
+    cantidad: Math.max(Number(data.cantidad) || 1, 0.01),
+    precioUnitario: Math.max(Number(data.precioUnitario) || 0, 0),
+    categoria: String(data.categoria || "Alimentos").trim(),
+    tienda: String(data.tienda || "Bravo").trim(),
+    enlace: String(data.enlace || "").trim(),
+    imagenUrl: String(data.imagenUrl || "").trim(),
+    notas: String(data.notas || "").trim(),
+    checked: Boolean(data.checked),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return docRef.id;
+}
+
+export async function updateItemSupermercado(id, fields) {
+  await updateDoc(doc(db, "listaSupermercado", id), {
+    ...fields,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteItemSupermercado(id) {
+  await deleteDoc(doc(db, "listaSupermercado", id));
+}
+
+export async function importarItemsSupermercadoBatch(items = []) {
+  const creados = [];
+  for (const item of items) {
+    if (!item?.nombre || !String(item.nombre).trim()) continue;
+    const id = await addItemSupermercado(item);
+    creados.push(id);
+  }
+  return creados;
+}
+
+export function watchSupermercadoListConfig(onChange, onError) {
+  return onSnapshot(
+    doc(db, "config", "supermercadoList"),
+    (snap) => {
+      onChange(
+        snap.exists()
+          ? snap.data()
+          : {
+              url: "https://supermercadosrd.com/lists/1623",
+              nombre: "Listado de compras",
+              tiendaDefault: "Bravo",
+            }
+      );
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function saveSupermercadoListConfig(config) {
+  await setDoc(
+    doc(db, "config", "supermercadoList"),
+    {
+      url: String(config?.url || "https://supermercadosrd.com/lists/1623").trim(),
+      nombre: String(config?.nombre || "Listado de compras").trim(),
+      tiendaDefault: String(config?.tiendaDefault || "Bravo").trim(),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
 export function watchVacaciones(onChange, onError) {
   return onSnapshot(
     collection(db, "vacaciones"),

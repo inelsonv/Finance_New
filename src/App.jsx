@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, watchListaSupermercado, watchSupermercadoListConfig, saveSupermercadoListConfig, deleteItemSupermercado, importarItemsSupermercadoBatch, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { cargarConfigSheetDeseos, guardarConfigSheetDeseos, fetchDeseosFromGoogleSheet, fetchDeseosPublicoCSV, sincronizarItemsListaDeseos } from "./lib/googleSheetsDeseos";
+import { DESEOS_INICIALES, STORAGE_KEY_DESEOS_SYNC_V2 } from "./lib/listaDeseos";
+import { LISTADO_COMPRA_ACTUAL, STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE } from "./lib/parseListaSupermercado";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
 import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
@@ -252,6 +254,9 @@ export default function App() {
   const [ordenesCompra, setOrdenesCompra] = useState([]);
   const [listaDeseos, setListaDeseos] = useState([]);
   const [listaDeseosLoaded, setListaDeseosLoaded] = useState(false);
+  const [listaSupermercado, setListaSupermercado] = useState([]);
+  const [listaSupermercadoLoaded, setListaSupermercadoLoaded] = useState(false);
+  const [supermercadoConfig, setSupermercadoConfig] = useState(null);
   const [deseosSheetConfig, setDeseosSheetConfig] = useState(() => cargarConfigSheetDeseos());
   const [deseosSheetConfigLoaded, setDeseosSheetConfigLoaded] = useState(false);
   const [deseosSheetSyncing, setDeseosSheetSyncing] = useState(false);
@@ -611,6 +616,9 @@ export default function App() {
     setOrdenesCompra([]);
     setListaDeseos([]);
     setListaDeseosLoaded(false);
+    setListaSupermercado([]);
+    setListaSupermercadoLoaded(false);
+    setSupermercadoConfig(null);
     setDeseosSheetConfigLoaded(false);
     setDeseosSheetError(null);
     setDeseosSheetNeedsAuth(false);
@@ -801,6 +809,11 @@ export default function App() {
       setListaDeseos(items);
       setListaDeseosLoaded(true);
     }, handleError);
+    const unsubListaSupermercado = watchListaSupermercado((items) => {
+      setListaSupermercado(items);
+      setListaSupermercadoLoaded(true);
+    }, handleError);
+    const unsubSupermercadoConfig = watchSupermercadoListConfig(setSupermercadoConfig, handleError);
     const unsubDeseosSheetConfig = watchListaDeseosSheetConfig((remoteCfg) => {
       if (remoteCfg?.spreadsheetId) {
         setDeseosSheetConfig(remoteCfg);
@@ -905,6 +918,8 @@ export default function App() {
       unsubHistorialCompras();
       unsubOrdenesCompra();
       unsubListaDeseos();
+      unsubListaSupermercado();
+      unsubSupermercadoConfig();
       unsubDeseosSheetConfig();
       unsubVacaciones();
       unsubDiezmo();
@@ -1223,6 +1238,79 @@ export default function App() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [authorized, listaDeseosLoaded, deseosSheetConfigLoaded, deseosSheetConfig?.spreadsheetId, deseosSheetConfig?.gid, deseosSheetConfig?.autoSyncAlAbrir]);
+
+  // Importación única del archivo adjunto más reciente (Lista_Deseos_c54966c9, incluye producto #5 TRAVELISIMO)
+  useEffect(() => {
+    if (!authorized || !listaDeseosLoaded) return;
+    let yaAplicado = false;
+    try {
+      yaAplicado = localStorage.getItem(STORAGE_KEY_DESEOS_SYNC_V2) === "1";
+    } catch {}
+    if (yaAplicado) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_DESEOS_SYNC_V2, "1");
+    } catch {}
+
+    const actuales = listaDeseosRef.current || [];
+    const faltantes = DESEOS_INICIALES.filter((item) => {
+      const idNorm = String(item.idOriginal || "").trim();
+      const nombreNorm = String(item.producto || "").trim().toLowerCase();
+      return !actuales.some(
+        (d) =>
+          (idNorm && String(d.idOriginal || "").trim() === idNorm) ||
+          (nombreNorm && String(d.producto || "").trim().toLowerCase() === nombreNorm)
+      );
+    });
+    if (faltantes.length === 0) return;
+
+    importarDeseosBatch(faltantes)
+      .then(() => {
+        setDeseosToast({
+          titulo: "Lista de deseos actualizada",
+          cuerpo: `Se agregó ${faltantes.length} producto nuevo desde tu archivo (${faltantes[0].producto.slice(0, 42)}…).`,
+          needsAuth: false,
+          timestamp: Date.now(),
+        });
+      })
+      .catch(() => {
+        try {
+          localStorage.removeItem(STORAGE_KEY_DESEOS_SYNC_V2);
+        } catch {}
+      });
+  }, [authorized, listaDeseosLoaded]);
+
+  // Carga única del archivo oficial Listado_Compra_cfbd21fe (reemplaza cualquier listado previo)
+  useEffect(() => {
+    if (!authorized || !listaSupermercadoLoaded) return;
+    let yaAplicado = false;
+    try {
+      yaAplicado = localStorage.getItem(STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE) === "1";
+    } catch {}
+    if (yaAplicado) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE, "1");
+    } catch {}
+
+    const aplicarListado = async () => {
+      try {
+        if (Array.isArray(listaSupermercado) && listaSupermercado.length > 0) {
+          await Promise.all(listaSupermercado.map((it) => deleteItemSupermercado(it.id)));
+        }
+        await importarItemsSupermercadoBatch(LISTADO_COMPRA_ACTUAL);
+        await saveSupermercadoListConfig({
+          url: "https://supermercadosrd.com/lists/1623",
+          nombre: "Listado de compras",
+          tiendaDefault: "Bravo",
+        });
+      } catch (err) {
+        try {
+          localStorage.removeItem(STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE);
+        } catch {}
+        console.warn("No se pudo cargar Listado_Compra_cfbd21fe:", err);
+      }
+    };
+    aplicarListado();
+  }, [authorized, listaSupermercadoLoaded]);
 
   // Envío automático 1 DÍA ANTES de cada día de cobro configurado (config/diasCobro)
   // con todo lo presupuestado para esa quincena hacia iventuramena@gmail.com.
@@ -2044,6 +2132,8 @@ export default function App() {
             entidades={entidades}
             categoriasGasto={categoriasGasto}
             comprasProrateadas={comprasProrateadas}
+            listaSupermercado={listaSupermercado}
+            supermercadoConfig={supermercadoConfig}
           />
         )}
         {tab === "dinero-cuentas" && (

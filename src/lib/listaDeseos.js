@@ -3,8 +3,10 @@ import imgGoolooA3 from "../assets/images/gooloo_a3_jumpstarter_1797762543527.jp
 import imgEvoloopEgg from "../assets/images/evoloop_egg_cooker_1797762543896.jpg";
 import imgObdLink from "../assets/images/obdlink_mx_scanner_1797762543913.jpg";
 import imgSkullcandy from "../assets/images/skullcandy_indy_evo_1797762544543.jpg";
+import imgTravelisimo from "../assets/images/travelisimo_lunchbox_1797846369706.jpg";
 
 export const STORAGE_KEY_DESEOS_SEEDED = "smart-finance-lista-deseos-seeded-v1";
+export const STORAGE_KEY_DESEOS_SYNC_V2 = "smart-finance-lista-deseos-sync-c54966c9-v1";
 export const TARIFA_FIGIBOX_DEFAULT = 3.98;
 export const ENVIO_MINIMO_FIGIBOX_DEFAULT = 1.99;
 
@@ -20,6 +22,7 @@ const IMAGENES_DEFAULT_POR_ID = {
   "2": imgEvoloopEgg,
   "3": imgObdLink,
   "4": imgSkullcandy,
+  "5": imgTravelisimo,
 };
 
 const IMAGENES_DEFAULT_POR_CLAVE = [
@@ -27,6 +30,7 @@ const IMAGENES_DEFAULT_POR_CLAVE = [
   { match: /evoloop|egg\s*cooker/i, img: imgEvoloopEgg, amazon: IMAGENES_AMAZON_DEFAULT_POR_ID["2"] },
   { match: /obdlink|obd2/i, img: imgObdLink, amazon: IMAGENES_AMAZON_DEFAULT_POR_ID["3"] },
   { match: /skullcandy|indy\s*evo/i, img: imgSkullcandy, amazon: IMAGENES_AMAZON_DEFAULT_POR_ID["4"] },
+  { match: /travelisimo|lonchera\s*el[eé]ctrica/i, img: imgTravelisimo, amazon: "" },
 ];
 
 // Respaldo exacto del archivo Lista_Deseos_2837b90c adjuntado por el usuario.
@@ -87,6 +91,20 @@ export const DESEOS_INICIALES = [
     costoTotalUSD: 31.98,
     estado: "deseado",
     imagenUrl: IMAGENES_AMAZON_DEFAULT_POR_ID["4"],
+    notas: "",
+  },
+  {
+    idOriginal: "5",
+    producto: "TRAVELISIMO Lonchera eléctrica 100 W, 1.5 L, 12/24/110 V (incluye bolsa)",
+    precioOfertaUSD: 39.99,
+    precioListaUSD: null,
+    enlace: "https://www.amazon.com/dp/B0D22TGD88",
+    pesoLb: 2.2,
+    tarifaFigiBox: 3.98,
+    envioEstimadoUSD: 8.76,
+    costoTotalUSD: 48.75,
+    estado: "deseado",
+    imagenUrl: "",
     notas: "",
   },
 ];

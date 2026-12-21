@@ -182,10 +182,10 @@ export default function ListaDeseos({
   const [canjeSaving, setCanjeSaving] = useState(false);
   const [canjeError, setCanjeError] = useState(null);
 
-  // Carga automática inicial de los 4 productos del archivo adjuntado (solo una vez)
+  // Carga automática inicial de los 5 productos del archivo adjuntado (delegada a App.jsx si está activo)
   const seedAttemptedRef = useRef(false);
   useEffect(() => {
-    if (!deseosLoaded || seedAttemptedRef.current) return;
+    if (!deseosLoaded || seedAttemptedRef.current || onSyncSheet) return;
     if (deseos.length > 0) {
       try {
         localStorage.setItem(STORAGE_KEY_DESEOS_SEEDED, "1");
@@ -716,7 +716,7 @@ export default function ListaDeseos({
       const existentes = new Set((deseos || []).map((d) => (d.producto || "").trim().toLowerCase()));
       const faltantes = DESEOS_INICIALES.filter((d) => !existentes.has(d.producto.trim().toLowerCase()));
       if (faltantes.length === 0) {
-        setImportError("Los 4 productos del archivo original ya están en tu lista.");
+        setImportError("Los 5 productos del archivo original ya están en tu lista.");
         return;
       }
       await importarDeseosBatch(faltantes);
