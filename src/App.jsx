@@ -299,6 +299,7 @@ export default function App() {
   const [showConsejoModal, setShowConsejoModal] = useState(false);
   const [showModalGastosNoPresupuestados, setShowModalGastosNoPresupuestados] = useState(false);
   const [checklistPeriodoInicial, setChecklistPeriodoInicial] = useState(() => leerParamsURL()?.periodo || null);
+  const [autoOpenOrdenId, setAutoOpenOrdenId] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
   const [prestamosFiltroEndeudamiento, setPrestamosFiltroEndeudamiento] = useState(false);
   const [consultaEndeudamientoAsistente, setConsultaEndeudamientoAsistente] = useState(null);
@@ -2129,6 +2130,10 @@ export default function App() {
             ordenesCompra={ordenesCompra}
             historialCompras={historialCompras}
             onNavigate={setTab}
+            onOpenOrdenChecklist={(ordenId) => {
+              setAutoOpenOrdenId(ordenId);
+              setTab("ordenes-compra");
+            }}
             entidades={entidades}
             categoriasGasto={categoriasGasto}
             comprasProrateadas={comprasProrateadas}
@@ -2401,6 +2406,8 @@ export default function App() {
             cuentas={cuentas}
             movimientos={movimientos}
             prestamos={prestamos}
+            autoOpenOrdenId={autoOpenOrdenId}
+            onAutoOpenDone={() => setAutoOpenOrdenId(null)}
           />
         )}
         {tab === "configuracion" && (

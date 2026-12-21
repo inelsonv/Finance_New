@@ -5720,13 +5720,13 @@ async function siguienteFolioOC() {
   return `OC${String(nuevoNumero).padStart(5, "0")}`;
 }
 
-export async function addOrdenCompra({ items, proveedorId, proveedorNombre, notas, categoriaGasto, fechaPlaneada }) {
+export async function addOrdenCompra({ items, proveedorId, proveedorNombre, notas, categoriaGasto, fechaPlaneada, estado, modalidad }) {
   const folio = await siguienteFolioOC();
   const docRef = await addDoc(collection(db, "ordenesCompra"), {
     folio,
     fecha: new Date().toISOString().slice(0, 10),
-    estado: "Borrador",
-    modalidad: null,
+    estado: estado || "Borrador",
+    modalidad: modalidad ?? null,
     proveedorId: proveedorId || null,
     proveedorNombre: proveedorNombre || "",
     items: items || [],

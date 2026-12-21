@@ -15,6 +15,10 @@ import {
   AlertCircle,
   Search,
   Settings2,
+  ClipboardCheck,
+  CheckSquare,
+  Square,
+  ArrowRight,
 } from "lucide-react";
 import {
   addItemSupermercado,
@@ -59,6 +63,7 @@ export default function ListaSupermercado({
   items = [],
   config = null,
   onNavigate,
+  onOpenOrdenChecklist,
 }) {
   const urlLista = config?.url || SUPERMERCADOS_RD_URL_DEFAULT;
   const nombreLista = config?.nombre || "Listado de compras";
@@ -69,6 +74,7 @@ export default function ListaSupermercado({
   const [aviso, setAviso] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [seleccionadosIds, setSeleccionadosIds] = useState(() => new Set());
 
   // Modal agregar / editar item
   const [showItemModal, setShowItemModal] = useState(false);
@@ -121,6 +127,44 @@ export default function ListaSupermercado({
       return true;
     });
   }, [items, filtroCategoria, busqueda]);
+
+  const itemsSeleccionados = useMemo(
+    () => items.filter((it) => seleccionadosIds.has(it.id)),
+    [items, seleccionadosIds]
+  );
+
+  const totalSeleccionado = useMemo(
+    () => itemsSeleccionados.reduce((s, i) => s + (Number(i.precioUnitario) || 0) * (Number(i.cantidad) || 1), 0),
+    [itemsSeleccionados]
+  );
+
+  const todosVisiblesSeleccionados = useMemo(
+    () => itemsFiltrados.length > 0 && itemsFiltrados.every((it) => seleccionadosIds.has(it.id)),
+    [itemsFiltrados, seleccionadosIds]
+  );
+
+  const toggleSeleccionItem = (id) => {
+    setSeleccionadosIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSeleccionarTodos = () => {
+    setSeleccionadosIds((prev) => {
+      const next = new Set(prev);
+      if (todosVisiblesSeleccionados) {
+        itemsFiltrados.forEach((it) => next.delete(it.id));
+      } else {
+        itemsFiltrados.forEach((it) => next.add(it.id));
+      }
+      return next;
+    });
+  };
+
+  const limpiarSeleccion = () => setSeleccionadosIds(new Set());
 
   const abrirNuevo = () => {
     setEditItem(null);
@@ -243,28 +287,59 @@ export default function ListaSupermercado({
     }
   };
 
-  const handleEnviarAOrdenCompra = async () => {
-    const pendientes = items.filter((i) => !i.checked);
-    const fuente = pendientes.length > 0 ? pendientes : items;
+  const construirItemsOrden = (fuente) =>
+    fuente.map((i) => ({
+      productId: null,
+      productName: i.nombre,
+      presentacion: i.presentacion || "",
+      cantidad: Number(i.cantidad) || 1,
+      precioUnitario: Number(i.precioUnitario) || 0,
+      imagenUrl: resolverImagenSupermercado(i) || "",
+      enlace: i.enlace || "",
+      codigoRef: i.codigoRef || "",
+      comprado: false,
+    }));
+
+  const handleCrearOrden = async ({ irAChecklist = false } = {}) => {
+    const fuente =
+      itemsSeleccionados.length > 0
+        ? itemsSeleccionados
+        : items.filter((i) => !i.checked).length > 0
+          ? items.filter((i) => !i.checked)
+          : items;
     if (fuente.length === 0) return;
-    if (!(await confirm(`¿Crear una orden de compra con ${fuente.length} producto(s) de esta lista?`))) return;
+
+    const totalFuente = fuente.reduce(
+      (s, i) => s + (Number(i.precioUnitario) || 0) * (Number(i.cantidad) || 1),
+      0
+    );
+    const accionTxt = irAChecklist
+      ? `¿Crear una orden de compra con ${fuente.length} producto(s) (${fmtDOP(totalFuente)}) y abrir el checklist ahora?`
+      : `¿Crear una orden de compra en borrador con ${fuente.length} producto(s) (${fmtDOP(totalFuente)})?`;
+    if (!(await confirm(accionTxt, { confirmText: irAChecklist ? "Ir al checklist" : "Crear orden" }))) return;
+
     setBusy(true);
     try {
-      const ordenItems = fuente.map((i) => ({
-        productId: null,
-        productName: i.nombre,
-        cantidad: Number(i.cantidad) || 1,
-        precioUnitario: Number(i.precioUnitario) || 0,
-        comprado: Boolean(i.checked),
-      }));
+      const ordenItems = construirItemsOrden(fuente);
       const res = await addOrdenCompra({
         items: ordenItems,
         proveedorNombre: tiendaDefault,
         notas: `Replicada desde ${nombreLista} (${urlLista})`,
         categoriaGasto: "Supermercado",
+        estado: irAChecklist ? "Compra presencial" : "Borrador",
+        modalidad: irAChecklist ? "Presencial" : null,
       });
-      mostrarAviso(`Orden de compra ${res.folio} creada con ${ordenItems.length} producto(s).`);
-      if (onNavigate) onNavigate("ordenes-compra");
+      limpiarSeleccion();
+      mostrarAviso(
+        irAChecklist
+          ? `Orden ${res.folio} lista. Abriendo checklist con ${ordenItems.length} producto(s)…`
+          : `Orden de compra ${res.folio} creada con ${ordenItems.length} producto(s).`
+      );
+      if (irAChecklist && onOpenOrdenChecklist) {
+        onOpenOrdenChecklist(res.id);
+      } else if (onNavigate) {
+        onNavigate("ordenes-compra");
+      }
     } catch (err) {
       setError(err?.message || "No se pudo crear la orden de compra.");
     } finally {
@@ -500,30 +575,111 @@ export default function ListaSupermercado({
 
       {/* Resumen / barra de progreso */}
       {items.length > 0 && (
-        <div style={{ marginBottom: 14 }}>
+        <div style={{ marginBottom: 12 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginBottom: 10 }}>
             <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 9, padding: "8px 11px" }}>
-              <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Total estimado</div>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Total estimado ({resumen.totalItems})</div>
               <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>{fmtDOP(resumen.totalEstimado)}</div>
             </div>
-            <div style={{ background: "var(--sage-bg)", border: "1px solid var(--sage)", borderRadius: 9, padding: "8px 11px" }}>
-              <div style={{ fontSize: 10.5, color: "var(--sage)" }}>En carrito ({resumen.marcados}/{resumen.totalItems})</div>
-              <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--sage)" }}>{fmtDOP(resumen.totalMarcado)}</div>
+            <div style={{ background: itemsSeleccionados.length > 0 ? "var(--sage-bg)" : "var(--paper)", border: itemsSeleccionados.length > 0 ? "1px solid var(--sage)" : "1px solid var(--line)", borderRadius: 9, padding: "8px 11px" }}>
+              <div style={{ fontSize: 10.5, color: itemsSeleccionados.length > 0 ? "var(--sage)" : "var(--ink-soft)" }}>Seleccionados ({itemsSeleccionados.length}/{resumen.totalItems})</div>
+              <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: itemsSeleccionados.length > 0 ? "var(--sage)" : "var(--ink)" }}>{fmtDOP(totalSeleccionado)}</div>
             </div>
             <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 9, padding: "8px 11px" }}>
               <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Pendiente</div>
               <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--stamp)" }}>{fmtDOP(resumen.pendiente)}</div>
             </div>
           </div>
-          <div style={{ height: 6, borderRadius: 99, background: "var(--line-soft)", overflow: "hidden" }}>
-            <div
-              style={{
-                width: `${resumen.progresoPct}%`,
-                height: "100%",
-                background: "var(--sage)",
-                transition: "width 0.25s ease",
-              }}
-            />
+
+          {/* Flujo guiado en 3 pasos */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+              padding: "9px 11px",
+              borderRadius: 9,
+              border: "1px solid var(--line)",
+              background: "var(--paper)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, color: "var(--ink-soft)" }}>
+              <span style={{ fontWeight: 700, color: itemsSeleccionados.length > 0 ? "var(--sage)" : "var(--ink)" }}>1. Selecciona</span>
+              <ArrowRight size={11} />
+              <span style={{ fontWeight: 600 }}>2. Orden de compra</span>
+              <ArrowRight size={11} />
+              <span style={{ fontWeight: 600 }}>3. Checklist</span>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={toggleSeleccionarTodos}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  padding: "6px 10px",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  borderRadius: 7,
+                  border: todosVisiblesSeleccionados ? "1px solid var(--sage)" : "1px solid var(--line)",
+                  background: todosVisiblesSeleccionados ? "var(--sage-bg)" : "var(--card)",
+                  color: todosVisiblesSeleccionados ? "var(--sage)" : "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                {todosVisiblesSeleccionados ? <CheckSquare size={13} /> : <Square size={13} />}
+                {todosVisiblesSeleccionados ? `Quitar selección (${itemsFiltrados.length})` : `Seleccionar todos (${itemsFiltrados.length})`}
+              </button>
+
+              {itemsSeleccionados.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleCrearOrden({ irAChecklist: false })}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "6px 11px",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      borderRadius: 7,
+                      border: "1px solid var(--sage)",
+                      background: "var(--card)",
+                      color: "var(--sage)",
+                      cursor: busy ? "wait" : "pointer",
+                    }}
+                  >
+                    <Send size={12} /> Crear orden ({itemsSeleccionados.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleCrearOrden({ irAChecklist: true })}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "6px 12px",
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      borderRadius: 7,
+                      border: "none",
+                      background: "var(--sage)",
+                      color: "#fff",
+                      cursor: busy ? "wait" : "pointer",
+                    }}
+                  >
+                    <ClipboardCheck size={13} /> Orden + Checklist
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -646,6 +802,7 @@ export default function ListaSupermercado({
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {itemsFiltrados.map((item) => {
               const subtotal = (Number(item.precioUnitario) || 0) * (Number(item.cantidad) || 1);
+              const seleccionado = seleccionadosIds.has(item.id);
               return (
                 <div
                   key={item.id}
@@ -655,22 +812,23 @@ export default function ListaSupermercado({
                     gap: 10,
                     padding: "9px 11px",
                     borderRadius: 9,
-                    border: "1px solid var(--line)",
-                    background: item.checked ? "var(--line-soft)" : "var(--paper)",
-                    opacity: item.checked ? 0.72 : 1,
+                    border: seleccionado ? "1.5px solid var(--sage)" : "1px solid var(--line)",
+                    background: seleccionado ? "var(--sage-bg)" : item.checked ? "var(--line-soft)" : "var(--paper)",
+                    opacity: !seleccionado && item.checked ? 0.75 : 1,
                     flexWrap: "wrap",
                   }}
                 >
                   <button
                     type="button"
-                    onClick={() => handleToggle(item)}
-                    aria-label={item.checked ? "Marcar pendiente" : "Marcar comprado"}
+                    onClick={() => toggleSeleccionItem(item.id)}
+                    aria-label={seleccionado ? "Quitar de la orden" : "Seleccionar para la orden"}
+                    title={seleccionado ? "Seleccionado para orden de compra" : "Seleccionar para orden de compra"}
                     style={{
                       width: 22,
                       height: 22,
                       borderRadius: 6,
-                      border: item.checked ? "none" : "1.5px solid var(--muted-line)",
-                      background: item.checked ? "var(--sage)" : "var(--card)",
+                      border: seleccionado ? "none" : "1.5px solid var(--muted-line)",
+                      background: seleccionado ? "var(--sage)" : "var(--card)",
                       color: "#fff",
                       display: "flex",
                       alignItems: "center",
@@ -680,7 +838,7 @@ export default function ListaSupermercado({
                       padding: 0,
                     }}
                   >
-                    {item.checked && <Check size={13} strokeWidth={3} />}
+                    {seleccionado && <Check size={13} strokeWidth={3} />}
                   </button>
 
                   {(() => {
@@ -831,14 +989,24 @@ export default function ListaSupermercado({
                 </>
               )}
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleEnviarAOrdenCompra}
-              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 11.5, fontWeight: 600, borderRadius: 7, border: "1px solid var(--sage)", background: "var(--sage-bg)", color: "var(--sage)", cursor: "pointer" }}
-            >
-              <Send size={12} /> Enviar a Orden de compra
-            </button>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleCrearOrden({ irAChecklist: false })}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 11.5, fontWeight: 600, borderRadius: 7, border: "1px solid var(--sage)", background: "var(--card)", color: "var(--sage)", cursor: busy ? "wait" : "pointer" }}
+              >
+                <Send size={12} /> {itemsSeleccionados.length > 0 ? `Crear orden (${itemsSeleccionados.length})` : "Crear orden con todos"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleCrearOrden({ irAChecklist: true })}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 11.5, fontWeight: 700, borderRadius: 7, border: "none", background: "var(--sage)", color: "#fff", cursor: busy ? "wait" : "pointer" }}
+              >
+                <ClipboardCheck size={13} /> {itemsSeleccionados.length > 0 ? `Pasar al checklist (${itemsSeleccionados.length})` : "Pasar todos al checklist"}
+              </button>
+            </div>
           </div>
         </>
       )}

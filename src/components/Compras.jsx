@@ -34,6 +34,7 @@ export default function Compras({
   ordenesCompra,
   historialCompras,
   onNavigate,
+  onOpenOrdenChecklist,
   listaSupermercado = [],
   supermercadoConfig = null,
 }) {
@@ -159,6 +160,7 @@ export default function Compras({
         items={listaSupermercado}
         config={supermercadoConfig}
         onNavigate={onNavigate}
+        onOpenOrdenChecklist={onOpenOrdenChecklist}
       />
 
       {/* Primero: Orden de compra habilitada */}
@@ -277,6 +279,8 @@ export default function Compras({
                     ) : (
                       items.map((it, idx) => {
                         const producto = it.productId ? productMap.get(it.productId) : null;
+                        const imgSrc = it.imagenUrl || producto?.imageUrl || "";
+                        const esImgExterna = Boolean(it.imagenUrl);
                         return (
                           <div
                             key={idx}
@@ -300,18 +304,20 @@ export default function Compras({
                                 height: 34,
                                 borderRadius: 6,
                                 flexShrink: 0,
-                                background: "var(--line-soft)",
+                                background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                                border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
+                                padding: imgSrc && esImgExterna ? 2 : 0,
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
                                 overflow: "hidden",
                               }}
                             >
-                              {producto?.imageUrl ? (
+                              {imgSrc ? (
                                 <ProductoImagen
-                                  src={producto.imageUrl}
+                                  src={imgSrc}
                                   alt={it.productName || ""}
-                                  fit="cover"
+                                  fit={esImgExterna ? "contain" : "cover"}
                                   fallback={<Package size={15} style={{ color: "var(--ink-soft)" }} />}
                                 />
                               ) : (

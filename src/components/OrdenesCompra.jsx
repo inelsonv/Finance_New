@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Plus,
@@ -16,6 +16,7 @@ import {
   Pencil,
   Package,
   ShoppingCart,
+  ExternalLink,
 } from "lucide-react";
 import { addOrdenCompra, updateOrdenCompra, deleteOrdenCompra, registrarCompraProducto, deleteHistorialCompra, addMovimiento, deleteMovimiento, agregarItemABorrador } from "../lib/db";
 import { confirm } from "../lib/confirm";
@@ -70,7 +71,17 @@ function descargarCSV(orden) {
   URL.revokeObjectURL(url);
 }
 
-export default function OrdenesCompra({ ordenes, products, entidades, categoriasGasto, cuentas = [], movimientos = [], prestamos = [] }) {
+export default function OrdenesCompra({
+  ordenes,
+  products,
+  entidades,
+  categoriasGasto,
+  cuentas = [],
+  movimientos = [],
+  prestamos = [],
+  autoOpenOrdenId = null,
+  onAutoOpenDone = null,
+}) {
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
   const [seleccion, setSeleccion] = useState({}); // { productId: cantidad }
@@ -86,6 +97,16 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
   const [modoCompraId, setModoCompraId] = useState(null);
   const [verHistorial, setVerHistorial] = useState(false);
   const [modalPagoOrden, setModalPagoOrden] = useState(null);
+
+  useEffect(() => {
+    if (!autoOpenOrdenId) return;
+    const target = (ordenes || []).find((o) => o.id === autoOpenOrdenId);
+    if (target) {
+      setVerHistorial(false);
+      setModoCompraId(target.id);
+      if (onAutoOpenDone) onAutoOpenDone();
+    }
+  }, [autoOpenOrdenId, ordenes, onAutoOpenDone]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -430,10 +451,20 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
           )}
           {items.map((it, idx) => {
             const producto = it.productId ? (products || []).find((p) => p.id === it.productId) : null;
+            const imgSrc = it.imagenUrl || producto?.imageUrl || "";
+            const esImgExterna = Boolean(it.imagenUrl);
             return (
-              <button
+              <div
                 key={idx}
                 onClick={() => toggleCompradoItem(ordenEnModoCompra, idx)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggleCompradoItem(ordenEnModoCompra, idx);
+                  }
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -453,18 +484,20 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
                     height: 56,
                     borderRadius: 10,
                     flexShrink: 0,
-                    background: "var(--line-soft)",
+                    background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                    border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
+                    padding: imgSrc && esImgExterna ? 3 : 0,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     overflow: "hidden",
                   }}
                 >
-                  {producto?.imageUrl ? (
+                  {imgSrc ? (
                     <ProductoImagen
-                      src={producto.imageUrl}
+                      src={imgSrc}
                       alt={it.productName || ""}
-                      fit="cover"
+                      fit={esImgExterna ? "contain" : "cover"}
                       fallback={<Package size={24} style={{ color: "var(--ink-soft)" }} />}
                     />
                   ) : (
@@ -472,11 +505,23 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
                   )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 15, fontWeight: 600, textDecoration: it.comprado ? "line-through" : "none", color: it.comprado ? "var(--ink-soft)" : "var(--ink)" }}>
-                    {it.productName}
+                  <div style={{ fontSize: 15, fontWeight: 600, textDecoration: it.comprado ? "line-through" : "none", color: it.comprado ? "var(--ink-soft)" : "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span>{it.productName}</span>
+                    {it.enlace && (
+                      <a
+                        href={it.enlace}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Ver en SupermercadosRD"
+                        style={{ color: "var(--sage)", display: "inline-flex", alignItems: "center" }}
+                      >
+                        <ExternalLink size={13} />
+                      </a>
+                    )}
                   </div>
                   <div className="despensa-mono" style={{ fontSize: 12.5, color: "var(--ink-soft)", marginTop: 2 }}>
-                    x{it.cantidad}
+                    {it.presentacion ? `${it.presentacion} · ` : ""}x{it.cantidad}
                     {it.precioUnitario != null && ` · ${formatMoney(it.precioUnitario * it.cantidad)}`}
                   </div>
                 </div>
@@ -496,7 +541,7 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
                 >
                   {it.comprado && <Check size={22} />}
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -904,6 +949,8 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
                     )}
                     {(o.items || []).map((it, idx) => {
                       const producto = it.productId ? (products || []).find((p) => p.id === it.productId) : null;
+                      const imgSrc = it.imagenUrl || producto?.imageUrl || "";
+                      const esImgExterna = Boolean(it.imagenUrl);
                       const modoCompra = o.estado === "Compra presencial" && editandoId !== o.id;
                       return (
                         <div
@@ -925,18 +972,20 @@ export default function OrdenesCompra({ ordenes, products, entidades, categorias
                                 height: 36,
                                 borderRadius: 6,
                                 flexShrink: 0,
-                                background: "var(--line-soft)",
+                                background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                                border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
+                                padding: imgSrc && esImgExterna ? 2 : 0,
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
                                 overflow: "hidden",
                               }}
                             >
-                              {producto?.imageUrl ? (
+                              {imgSrc ? (
                                 <ProductoImagen
-                                  src={producto.imageUrl}
+                                  src={imgSrc}
                                   alt={it.productName || ""}
-                                  fit="cover"
+                                  fit={esImgExterna ? "contain" : "cover"}
                                   fallback={<Package size={16} style={{ color: "var(--ink-soft)" }} />}
                                 />
                               ) : (
