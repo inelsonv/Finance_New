@@ -1,17 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, watchListaSupermercado, watchSupermercadoListConfig, saveSupermercadoListConfig, deleteItemSupermercado, importarItemsSupermercadoBatch, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { cargarConfigSheetDeseos, guardarConfigSheetDeseos, fetchDeseosFromGoogleSheet, fetchDeseosPublicoCSV, sincronizarItemsListaDeseos } from "./lib/googleSheetsDeseos";
 import { DESEOS_INICIALES, STORAGE_KEY_DESEOS_SYNC_V2 } from "./lib/listaDeseos";
-import { LISTADO_COMPRA_ACTUAL, STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE } from "./lib/parseListaSupermercado";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
 import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchBravoSyncConfig, saveBravoSyncConfig, batchUpdateBravoPrices, watchNotifConfig, watchReportesQuincenaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena } from "./lib/db";
-import { sincronizarCatalogoBravo, dispararNotificacionNavegadorBravo, enviarCorreoActualizacionBravo, BRAVO_SYNC_INTERVAL_DAYS } from "./lib/supermercadosRd";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena } from "./lib/db";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
@@ -257,9 +255,6 @@ export default function App() {
   const [listaDeseos, setListaDeseos] = useState([]);
   const [listaDeseosLoaded, setListaDeseosLoaded] = useState(false);
   const [listaRegalos, setListaRegalos] = useState([]);
-  const [listaSupermercado, setListaSupermercado] = useState([]);
-  const [listaSupermercadoLoaded, setListaSupermercadoLoaded] = useState(false);
-  const [supermercadoConfig, setSupermercadoConfig] = useState(null);
   const [deseosSheetConfig, setDeseosSheetConfig] = useState(() => cargarConfigSheetDeseos());
   const [deseosSheetConfigLoaded, setDeseosSheetConfigLoaded] = useState(false);
   const [deseosSheetSyncing, setDeseosSheetSyncing] = useState(false);
@@ -326,20 +321,11 @@ export default function App() {
   const [planActual, setPlanActual] = useState(null);
   const [duoSyncVersion, setDuoSyncVersion] = useState(0);
   const [duoInfo, setDuoInfo] = useState({ esDuo: false, titularEmail: null });
-  const [bravoSyncConfig, setBravoSyncConfig] = useState(undefined);
   const [notifEmailConfig, setNotifEmailConfig] = useState(null);
   const [reportesQuincenaConfig, setReportesQuincenaConfig] = useState(undefined);
-  const [bravoSyncBusy, setBravoSyncBusy] = useState(false);
-  const [bravoToast, setBravoToast] = useState(null);
-  const bravoSyncEnCursoRef = useRef(false);
   const envioPresupuestoEnCursoRef = useRef(false);
-  const productsRef = useRef([]);
   const mainRef = useRef(null);
   const [mobileHeaderScrolled, setMobileHeaderScrolled] = useState(false);
-
-  useEffect(() => {
-    productsRef.current = products || [];
-  }, [products]);
 
   useEffect(() => {
     listaDeseosRef.current = listaDeseos || [];
@@ -621,9 +607,6 @@ export default function App() {
     setListaDeseos([]);
     setListaDeseosLoaded(false);
     setListaRegalos([]);
-    setListaSupermercado([]);
-    setListaSupermercadoLoaded(false);
-    setSupermercadoConfig(null);
     setDeseosSheetConfigLoaded(false);
     setDeseosSheetError(null);
     setDeseosSheetNeedsAuth(false);
@@ -815,11 +798,6 @@ export default function App() {
       setListaDeseosLoaded(true);
     }, handleError);
     const unsubListaRegalos = watchListaRegalos(setListaRegalos, handleError);
-    const unsubListaSupermercado = watchListaSupermercado((items) => {
-      setListaSupermercado(items);
-      setListaSupermercadoLoaded(true);
-    }, handleError);
-    const unsubSupermercadoConfig = watchSupermercadoListConfig(setSupermercadoConfig, handleError);
     const unsubDeseosSheetConfig = watchListaDeseosSheetConfig((remoteCfg) => {
       if (remoteCfg?.spreadsheetId) {
         setDeseosSheetConfig(remoteCfg);
@@ -894,7 +872,6 @@ export default function App() {
         }
       }
     }, handleError);
-    const unsubBravoSync = watchBravoSyncConfig(setBravoSyncConfig, handleError);
     const unsubNotifEmail = watchNotifConfig(setNotifEmailConfig, handleError);
     const unsubReportesQuincena = watchReportesQuincenaConfig(setReportesQuincenaConfig, handleError);
     const unsubStatus = watchConnectionStatus(setSynced);
@@ -925,8 +902,6 @@ export default function App() {
       unsubOrdenesCompra();
       unsubListaDeseos();
       unsubListaRegalos();
-      unsubListaSupermercado();
-      unsubSupermercadoConfig();
       unsubDeseosSheetConfig();
       unsubVacaciones();
       unsubDiezmo();
@@ -954,114 +929,11 @@ export default function App() {
       unsubVersiculoHoy();
       unsubCofresGanados();
       unsubPlan();
-      unsubBravoSync();
       unsubNotifEmail();
       unsubReportesQuincena();
       unsubStatus();
     };
   }, [authorized, duoSyncVersion]);
-
-  const ejecutarSincronizacionBravo = async ({ manual = false } = {}) => {
-    if (bravoSyncEnCursoRef.current) return null;
-    bravoSyncEnCursoRef.current = true;
-    setBravoSyncBusy(true);
-    try {
-      const resultado = await sincronizarCatalogoBravo({ productosUsuario: productsRef.current || [] });
-      if (Array.isArray(resultado.actualizacionesUsuario) && resultado.actualizacionesUsuario.length > 0) {
-        await batchUpdateBravoPrices(resultado.actualizacionesUsuario);
-      }
-
-      const frecuenciaDias = Math.max(1, Math.min(7, Number(bravoSyncConfig?.frecuenciaDias) || BRAVO_SYNC_INTERVAL_DAYS));
-      const nextConfig = {
-        autoSyncSemanal: bravoSyncConfig?.autoSyncSemanal !== false,
-        frecuenciaDias,
-        notificarPorCorreo: bravoSyncConfig?.notificarPorCorreo !== false,
-        ultimaActualizacionMs: resultado.ultimaActualizacionMs,
-        proximaActualizacionMs: resultado.ultimaActualizacionMs + frecuenciaDias * 86400000,
-        totalCatalogo: resultado.totalCatalogo,
-        coincidenciasUsuario: resultado.coincidenciasUsuario,
-        actualizacionesCount: resultado.actualizacionesUsuario.length,
-        cambiosRecientes: resultado.actualizacionesUsuario.slice(0, 10),
-        cambiosCatalogoCount: (resultado.cambiosCatalogo || []).length,
-      };
-      await saveBravoSyncConfig(nextConfig);
-
-      try {
-        localStorage.setItem("smart-finance-bravo-last-auto-check", String(resultado.ultimaActualizacionMs));
-      } catch {}
-
-      const cambiosCount = resultado.actualizacionesUsuario.length;
-      const tituloNotif =
-        cambiosCount > 0
-          ? `Precios de Bravo actualizados (${cambiosCount} cambio${cambiosCount === 1 ? "" : "s"})`
-          : `Catálogo Bravo actualizado (${resultado.totalCatalogo} productos)`;
-      const cuerpoNotif =
-        cambiosCount > 0
-          ? resultado.actualizacionesUsuario
-              .slice(0, 3)
-              .map((c) => `${c.nombre}: RD$${Number(c.precioAnterior || 0).toLocaleString("es-DO")} → RD$${Number(c.precioNuevo || 0).toLocaleString("es-DO")}`)
-              .join(" · ")
-          : `Revisión semanal completada · ${resultado.coincidenciasUsuario || 0} producto(s) vinculados al día.`;
-
-      dispararNotificacionNavegadorBravo({
-        titulo: tituloNotif,
-        cuerpo: cuerpoNotif,
-        tag: `bravo-sync-${resultado.ultimaActualizacionMs}`,
-      }).catch(() => {});
-
-      const correoDestino = notifEmailConfig?.email || authUser?.email;
-      if (nextConfig.notificarPorCorreo !== false && correoDestino) {
-        enviarCorreoActualizacionBravo({ to: correoDestino, resultadoSync: resultado }).catch(() => {});
-      }
-
-      setBravoToast({
-        titulo: tituloNotif,
-        cuerpo: cuerpoNotif,
-        manual,
-        timestamp: resultado.ultimaActualizacionMs,
-      });
-
-      return resultado;
-    } catch (err) {
-      console.warn("Error en sincronización semanal Bravo:", err);
-      if (manual) throw err;
-      return null;
-    } finally {
-      bravoSyncEnCursoRef.current = false;
-      setBravoSyncBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!bravoToast) return;
-    const t = setTimeout(() => setBravoToast(null), 9000);
-    return () => clearTimeout(t);
-  }, [bravoToast]);
-
-  // Sincronización automática al menos una vez cada semana para precios de Supermercados Bravo
-  useEffect(() => {
-    if (!authorized || !esPropietario || loading || bravoSyncConfig === undefined) return;
-    if (bravoSyncConfig?.autoSyncSemanal === false) return;
-
-    const revisarYSincronizar = () => {
-      if (bravoSyncEnCursoRef.current) return;
-      const frecuenciaDias = Math.max(1, Math.min(7, Number(bravoSyncConfig?.frecuenciaDias) || BRAVO_SYNC_INTERVAL_DAYS));
-      const umbralMs = frecuenciaDias * 86400000;
-      const lastFs = Number(bravoSyncConfig?.ultimaActualizacionMs) || 0;
-      let lastLocal = 0;
-      try {
-        lastLocal = Number(localStorage.getItem("smart-finance-bravo-last-auto-check") || 0);
-      } catch {}
-      const ultimoSync = Math.max(lastFs, lastLocal);
-      if (!ultimoSync || Date.now() - ultimoSync >= umbralMs) {
-        ejecutarSincronizacionBravo({ manual: false });
-      }
-    };
-
-    revisarYSincronizar();
-    const timer = setInterval(revisarYSincronizar, 6 * 60 * 60 * 1000);
-    return () => clearInterval(timer);
-  }, [authorized, esPropietario, loading, bravoSyncConfig?.ultimaActualizacionMs, bravoSyncConfig?.autoSyncSemanal, bravoSyncConfig?.frecuenciaDias]);
 
   // Sincronización automática de la Lista de Deseos desde Google Sheets al abrir la app o volver a ella
   const ejecutarSincronizacionDeseosSheet = async ({
@@ -1285,39 +1157,6 @@ export default function App() {
         } catch {}
       });
   }, [authorized, listaDeseosLoaded]);
-
-  // Carga única del archivo oficial Listado_Compra_cfbd21fe (reemplaza cualquier listado previo)
-  useEffect(() => {
-    if (!authorized || !listaSupermercadoLoaded) return;
-    let yaAplicado = false;
-    try {
-      yaAplicado = localStorage.getItem(STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE) === "1";
-    } catch {}
-    if (yaAplicado) return;
-    try {
-      localStorage.setItem(STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE, "1");
-    } catch {}
-
-    const aplicarListado = async () => {
-      try {
-        if (Array.isArray(listaSupermercado) && listaSupermercado.length > 0) {
-          await Promise.all(listaSupermercado.map((it) => deleteItemSupermercado(it.id)));
-        }
-        await importarItemsSupermercadoBatch(LISTADO_COMPRA_ACTUAL);
-        await saveSupermercadoListConfig({
-          url: "https://supermercadosrd.com/lists/1623",
-          nombre: "Listado de compras",
-          tiendaDefault: "Bravo",
-        });
-      } catch (err) {
-        try {
-          localStorage.removeItem(STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE);
-        } catch {}
-        console.warn("No se pudo cargar Listado_Compra_cfbd21fe:", err);
-      }
-    };
-    aplicarListado();
-  }, [authorized, listaSupermercadoLoaded]);
 
   // Envío automático 1 DÍA ANTES de cada día de cobro configurado (config/diasCobro)
   // con todo lo presupuestado para esa quincena hacia iventuramena@gmail.com.
@@ -1784,7 +1623,6 @@ export default function App() {
         puntosHistorial={puntosHistorial}
         checklistTodos={checklistTodos}
         saludControles={saludControles}
-        bravoSyncConfig={bravoSyncConfig}
       />
       <PullToRefresh disabled={tab === "asistente"} />
       <main ref={mainRef} className={`despensa-main${tab === "asistente" ? " despensa-main--assistant" : ""}`}>
@@ -1917,7 +1755,6 @@ export default function App() {
                   isOwner={esPropietario}
                   checklistTodos={checklistTodos}
                   saludControles={saludControles}
-                  bravoSyncConfig={bravoSyncConfig}
                 />
               </div>
               <AccountMenu
@@ -2052,7 +1889,6 @@ export default function App() {
             isOwner={esPropietario}
             checklistTodos={checklistTodos}
             saludControles={saludControles}
-            bravoSyncConfig={bravoSyncConfig}
           />
         )}
         {tab === "lista-deseos" && (
@@ -2154,8 +1990,6 @@ export default function App() {
             entidades={entidades}
             categoriasGasto={categoriasGasto}
             comprasProrateadas={comprasProrateadas}
-            listaSupermercado={listaSupermercado}
-            supermercadoConfig={supermercadoConfig}
           />
         )}
         {tab === "dinero-cuentas" && (
@@ -2175,11 +2009,6 @@ export default function App() {
             comprasProrateadas={comprasProrateadas}
             focusProductId={focusProductId}
             onClearFocus={() => setFocusProductId(null)}
-            bravoSyncConfig={bravoSyncConfig}
-            onSincronizarBravoAhora={() => ejecutarSincronizacionBravo({ manual: true })}
-            bravoSyncBusy={bravoSyncBusy}
-            notifEmailConfig={notifEmailConfig}
-            userEmail={authUser?.email || ""}
           />
         )}
         {esPropietario && tab === "recetas" && (
@@ -2471,65 +2300,12 @@ export default function App() {
         </div>
         </ErrorBoundary>
       </main>
-      {bravoToast && (
-        <div
-          role="status"
-          style={{
-            position: "fixed",
-            bottom: 78,
-            left: 16,
-            zIndex: 260,
-            maxWidth: 330,
-            background: "var(--card)",
-            border: "1.5px solid var(--sage)",
-            borderRadius: 12,
-            padding: "10px 12px",
-            boxShadow: "0 10px 26px rgba(0,0,0,0.18)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--sage)" }}>
-              {bravoToast.titulo}
-            </span>
-            <button
-              type="button"
-              onClick={() => setBravoToast(null)}
-              aria-label="Cerrar aviso"
-              style={{ background: "none", border: "none", color: "var(--ink-soft)", cursor: "pointer", padding: 2 }}
-            >
-              <X size={14} />
-            </button>
-          </div>
-          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.35, marginBottom: 6 }}>
-            {bravoToast.cuerpo}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setBravoToast(null);
-              seleccionarTab("catalogo");
-            }}
-            style={{
-              fontSize: 11.5,
-              fontWeight: 600,
-              padding: "4px 10px",
-              borderRadius: 6,
-              background: "var(--sage)",
-              color: "#fff",
-              border: "none",
-              cursor: "pointer",
-            }}
-          >
-            Ver catálogo Bravo
-          </button>
-        </div>
-      )}
       {deseosToast && (
         <div
           role="status"
           style={{
             position: "fixed",
-            bottom: bravoToast ? 196 : 78,
+            bottom: 78,
             left: 16,
             zIndex: 260,
             maxWidth: 330,

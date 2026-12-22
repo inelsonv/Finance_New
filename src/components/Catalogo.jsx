@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Minus, Trash2, Search, X, Image as ImageIcon, Camera, Package, Clock, Sparkles, ShoppingCart, ScanLine, Link as LinkIcon, UtensilsCrossed, Pill, MessageCircle, Send, RotateCcw, Store, Check, ChevronLeft, ChevronRight, RefreshCw, Bell } from "lucide-react";
+import { Plus, Minus, Trash2, Search, X, Image as ImageIcon, Camera, Package, Clock, Sparkles, ShoppingCart, ScanLine, Link as LinkIcon, UtensilsCrossed, Pill, MessageCircle, Send, RotateCcw, Check } from "lucide-react";
 import {
   addProduct,
   deleteProduct,
@@ -17,7 +17,6 @@ import {
   setProductImageUrl,
   addEntidad,
   registrarPedidoFarmacia,
-  saveBravoSyncConfig,
 } from "../lib/db";
 import { diasRestantesProducto, unidadesRestantesProducto, ajustarInventarioProducto, diasTranscurridosDesde, todayStr, formatWhatsappUrl, construirMensajePedidoFarmacia, FARMACIA_LOS_HIDALGOS } from "../lib/inventario";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
@@ -25,7 +24,7 @@ import { confirm } from "../lib/confirm";
 import BarcodeScanner from "./BarcodeScanner.jsx";
 import ComprasProrateadas from "./ComprasProrateadas.jsx";
 import ProductoImagen from "./ProductoImagen.jsx";
-import { buscarImagenParaProducto, buscarProductosSupermercadosRd, buscarPrecioParaProducto, formatearPrecioRD, obtenerCatalogoBravo, resolverImagenesProductos, normalizarTexto } from "../lib/supermercadosRd";
+import { buscarImagenParaProducto, buscarProductosSupermercadosRd, formatearPrecioRD, resolverImagenesProductos } from "../lib/supermercadosRd";
 
 const CATEGORIES = ["Limpieza", "Higiene personal", "Alimentos", "Bebidas", "Otros"];
 const UNITS = ["unidad", "kg", "g", "l", "ml", "paquete", "rollo"];
@@ -47,7 +46,7 @@ async function buscarProductoPorCodigo(codigo) {
   return null;
 }
 
-export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus, bravoSyncConfig = null, onSincronizarBravoAhora, bravoSyncBusy = false, notifEmailConfig = null, userEmail = "" }) {
+export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus }) {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "" });
@@ -78,35 +77,22 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   const handleAutoBuscarFoto = async (p) => {
     setUploadingId(p.id);
     try {
-      const infoBravo = buscarPrecioParaProducto(p.name);
       let cambios = [];
-
-      if (infoBravo?.imagenUrl && !p.imageUrl) {
-        await uploadProductImageFromUrl(p.id, infoBravo.imagenUrl).catch(() => setProductImageUrl(p.id, infoBravo.imagenUrl));
+      const resultados = await buscarProductosSupermercadosRd(p.name);
+      const primero = resultados?.[0];
+      if (primero?.imagenUrl && !p.imageUrl) {
+        await uploadProductImageFromUrl(p.id, primero.imagenUrl).catch(() => setProductImageUrl(p.id, primero.imagenUrl));
         cambios.push("foto");
-      }
-      if (infoBravo?.precio && (!p.price || Number(p.price) === 0)) {
-        await updateProductPrice(p.id, infoBravo.precio);
-        cambios.push(`precio Bravo ${formatearPrecioRD(infoBravo.precio)}`);
-      }
-
-      if (cambios.length === 0) {
-        const resultados = await buscarProductosSupermercadosRd(p.name);
-        const primero = resultados?.[0];
-        if (primero?.imagenUrl && !p.imageUrl) {
-          await uploadProductImageFromUrl(p.id, primero.imagenUrl).catch(() => setProductImageUrl(p.id, primero.imagenUrl));
+      } else if (!p.imageUrl) {
+        const img = await buscarImagenParaProducto(p.name);
+        if (img) {
+          await uploadProductImageFromUrl(p.id, img).catch(() => setProductImageUrl(p.id, img));
           cambios.push("foto");
-        } else if (!p.imageUrl) {
-          const img = await buscarImagenParaProducto(p.name);
-          if (img) {
-            await uploadProductImageFromUrl(p.id, img).catch(() => setProductImageUrl(p.id, img));
-            cambios.push("foto");
-          }
         }
-        if (primero?.precio && Number(primero.precio) > 0 && (!p.price || Number(p.price) === 0)) {
-          await updateProductPrice(p.id, Number(primero.precio));
-          cambios.push(`precio ${formatearPrecioRD(primero.precio)}`);
-        }
+      }
+      if (primero?.precio && Number(primero.precio) > 0 && (!p.price || Number(p.price) === 0)) {
+        await updateProductPrice(p.id, Number(primero.precio));
+        cambios.push(`precio ${formatearPrecioRD(primero.precio)}`);
       }
 
       if (cambios.length > 0) {
@@ -158,10 +144,10 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
     setBuscandoPorNombre(true);
     setImportarUrlMsg(null);
     try {
-      // 1. Intenta primero en supermercadosrd.com / catálogo de Bravo
-      const resBravo = await buscarProductosSupermercadosRd(nombreBusqueda.trim());
-      if (resBravo.length > 0 && resBravo[0].imagenUrl) {
-        const mejor = resBravo[0];
+      // 1. Intenta primero en supermercadosrd.com
+      const resTienda = await buscarProductosSupermercadosRd(nombreBusqueda.trim());
+      if (resTienda.length > 0 && resTienda[0].imagenUrl) {
+        const mejor = resTienda[0];
         setForm((f) => ({
           ...f,
           name: mejor.nombre || f.name,
@@ -222,174 +208,11 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   const [agregandoSeleccionados, setAgregandoSeleccionados] = useState(false);
   const [creandoOrdenSeleccion, setCreandoOrdenSeleccion] = useState(false);
   const [errorSeleccion, setErrorSeleccion] = useState(null);
-  const [showBravoCatalog, setShowBravoCatalog] = useState(false);
-  const [bravoQuery, setBravoQuery] = useState("");
-  const [bravoCategoria, setBravoCategoria] = useState("Todas");
-  const [bravoPage, setBravoPage] = useState(1);
-  const [bravoLoading, setBravoLoading] = useState(false);
-  const [bravoError, setBravoError] = useState(null);
-  const [bravoData, setBravoData] = useState({ total: 0, totalCatalogo: 0, categorias: ["Todas"], productos: [] });
-  const [bravoImagenes, setBravoImagenes] = useState({});
-  const [bravoImportandoId, setBravoImportandoId] = useState(null);
-  const [bravoImportandoLote, setBravoImportandoLote] = useState(false);
   const [completandoFotos, setCompletandoFotos] = useState(false);
-  const [bravoRefreshTick, setBravoRefreshTick] = useState(0);
-  const [notifPermission, setNotifPermission] = useState(() =>
-    typeof Notification !== "undefined" ? Notification.permission : "unsupported"
-  );
   const formFileRef = useRef(null);
   const rowFileRefs = useRef({});
 
-  const nombresExistentesSet = useMemo(() => {
-    const s = new Set();
-    (products || []).forEach((p) => {
-      if (p?.name) s.add(normalizarTexto(p.name));
-    });
-    return s;
-  }, [products]);
-
   const productosSinFoto = useMemo(() => (products || []).filter((p) => !p.imageUrl), [products]);
-
-  useEffect(() => {
-    if (!showBravoCatalog) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setBravoLoading(true);
-      setBravoError(null);
-      try {
-        const res = await obtenerCatalogoBravo({
-          q: bravoQuery,
-          categoria: bravoCategoria,
-          page: bravoPage,
-          limit: 18,
-          refresh: bravoRefreshTick > 0,
-        });
-        if (cancelled) return;
-        setBravoData(res);
-        const faltantes = (res.productos || [])
-          .filter((item) => !item.imagenUrl && !bravoImagenes[item.nombre])
-          .map((item) => item.nombre);
-        if (faltantes.length > 0) {
-          const mapa = await resolverImagenesProductos(faltantes);
-          if (!cancelled && mapa) {
-            setBravoImagenes((prev) => ({ ...prev, ...mapa }));
-          }
-        }
-      } catch (err) {
-        if (!cancelled) setBravoError(err?.message || "No se pudo cargar el catálogo de Bravo");
-      } finally {
-        if (!cancelled) setBravoLoading(false);
-      }
-    }, 220);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [showBravoCatalog, bravoQuery, bravoCategoria, bravoPage, bravoRefreshTick]);
-
-  const handleToggleAutoBravoSync = async (checked) => {
-    await saveBravoSyncConfig({
-      autoSyncSemanal: Boolean(checked),
-      frecuenciaDias: 7,
-    }).catch(() => {});
-  };
-
-  const handleToggleCorreoBravo = async (checked) => {
-    await saveBravoSyncConfig({
-      notificarPorCorreo: Boolean(checked),
-    }).catch(() => {});
-  };
-
-  const handleActivarNotifNavegador = async () => {
-    if (typeof Notification === "undefined") return;
-    try {
-      const res = await Notification.requestPermission();
-      setNotifPermission(res);
-      if (res === "granted") {
-        setScanMsg({ tipo: "ok", texto: "Alertas del navegador activadas para la actualización semanal de Bravo." });
-      }
-    } catch {}
-  };
-
-  const handleActualizarBravoAhora = async () => {
-    if (!onSincronizarBravoAhora || bravoSyncBusy) return;
-    try {
-      const res = await onSincronizarBravoAhora();
-      setBravoRefreshTick((t) => t + 1);
-      if (res) {
-        const cambios = res.actualizacionesUsuario?.length || 0;
-        setScanMsg({
-          tipo: "ok",
-          texto:
-            cambios > 0
-              ? `Catálogo Bravo actualizado (${res.totalCatalogo} productos): se actualizaron ${cambios} precio(s) en tu catálogo y se envió notificación.`
-              : `Catálogo Bravo verificado (${res.totalCatalogo} productos): tus precios coinciden al 100% y se generó la notificación.`,
-        });
-      }
-    } catch (err) {
-      setScanMsg({ tipo: "error", texto: err?.message || "No se pudo actualizar el catálogo de Bravo." });
-    }
-  };
-
-  const importarProductoBravo = async (item) => {
-    const clave = normalizarTexto(item.nombre);
-    if (!clave || nombresExistentesSet.has(clave)) return false;
-    const imgUrl = item.imagenUrl || bravoImagenes[item.nombre] || null;
-    const category = CATEGORIES.includes(item.categoria) ? item.categoria : "Otros";
-    const unit = UNITS.includes(item.unidad) ? item.unidad : "unidad";
-    const docRef = await addProduct({
-      name: item.nombre,
-      category,
-      unit,
-      price: Number(item.precio) || 0,
-      imageUrl: imgUrl,
-      tienda: "Supermercados Bravo",
-      urlReferencia: item.fuente || "https://superbravo.com.do/productosalcosto/",
-    });
-    if (imgUrl) {
-      uploadProductImageFromUrl(docRef.id, imgUrl).catch(() => {});
-    }
-    return true;
-  };
-
-  const handleImportarUnoBravo = async (item) => {
-    setBravoImportandoId(item.id);
-    try {
-      const ok = await importarProductoBravo(item);
-      if (ok) {
-        setScanMsg({ tipo: "ok", texto: `"${item.nombre}" agregado a tu catálogo con precio Bravo (${formatearPrecioRD(item.precio)}).` });
-      }
-    } catch (err) {
-      setScanMsg({ tipo: "error", texto: err?.message || "No se pudo agregar el producto." });
-    } finally {
-      setBravoImportandoId(null);
-    }
-  };
-
-  const bravoNuevosVisibles = useMemo(
-    () => (bravoData.productos || []).filter((item) => !nombresExistentesSet.has(normalizarTexto(item.nombre))),
-    [bravoData.productos, nombresExistentesSet]
-  );
-
-  const handleImportarVisiblesBravo = async () => {
-    if (bravoNuevosVisibles.length === 0) return;
-    setBravoImportandoLote(true);
-    try {
-      let agregados = 0;
-      for (const item of bravoNuevosVisibles) {
-        const ok = await importarProductoBravo(item);
-        if (ok) agregados++;
-      }
-      setScanMsg({
-        tipo: "ok",
-        texto: `Se agregaron ${agregados} producto${agregados === 1 ? "" : "s"} con precios de Bravo y sin borrar ninguno de los tuyos.`,
-      });
-    } catch (err) {
-      setScanMsg({ tipo: "error", texto: err?.message || "Error importando productos." });
-    } finally {
-      setBravoImportandoLote(false);
-    }
-  };
 
   const handleCompletarFotosFaltantes = async () => {
     if (productosSinFoto.length === 0) return;
@@ -1031,26 +854,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
             }}
           />
         </div>
-        <button
-          type="button"
-          onClick={() => setShowBravoCatalog((s) => !s)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 13,
-            fontWeight: 600,
-            background: showBravoCatalog ? "var(--sage)" : "var(--sage-bg)",
-            color: showBravoCatalog ? "#fff" : "var(--sage)",
-            border: "1px solid var(--sage)",
-            borderRadius: 8,
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-        >
-          <Store size={14} /> {showBravoCatalog ? "Ocultar Bravo" : "Catálogo Bravo"}
-        </button>
         {productosSinFoto.length > 0 && (
           <button
             type="button"
@@ -1120,369 +923,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         </button>
 
       </div>
-
-      {showBravoCatalog && (
-        <div
-          style={{
-            background: "var(--card)",
-            border: "1px solid var(--sage)",
-            borderRadius: 12,
-            padding: 14,
-            marginBottom: 18,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-                <Store size={16} style={{ color: "var(--sage)" }} />
-                <span className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 700 }}>
-                  Catálogo Supermercados Bravo
-                </span>
-                <span
-                  className="despensa-mono"
-                  style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: "var(--sage-bg)", color: "var(--sage)" }}
-                >
-                  Precios reales RD$ · {bravoData.totalCatalogo || 0} productos
-                </span>
-              </div>
-              <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 3 }}>
-                Agrega los productos que quieras a tu catálogo con precio de Bravo e imagen automática — los productos que ya tienes no se modifican ni se eliminan.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowBravoCatalog(false)}
-              aria-label="Cerrar catálogo Bravo"
-              style={{ background: "transparent", border: "none", color: "var(--ink-soft)", cursor: "pointer", padding: 4 }}
-            >
-              <X size={18} />
-            </button>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-              padding: "9px 11px",
-              marginBottom: 10,
-              borderRadius: 9,
-              background: "var(--paper)",
-              border: "1px solid var(--line)",
-            }}
-          >
-            <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: "1 1 250px" }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <Clock size={13} style={{ color: "var(--sage)" }} />
-                <span>
-                  {bravoSyncConfig?.ultimaActualizacionMs
-                    ? `Última revisión: ${new Date(bravoSyncConfig.ultimaActualizacionMs).toLocaleDateString("es-DO", { day: "2-digit", month: "2-digit", year: "numeric" })}`
-                    : "Revisión semanal lista para ejecutarse"}
-                </span>
-                {bravoSyncConfig?.proximaActualizacionMs && (
-                  <span style={{ fontSize: 11, fontWeight: 500, color: "var(--ink-soft)" }}>
-                    · Próxima semanal: {new Date(bravoSyncConfig.proximaActualizacionMs).toLocaleDateString("es-DO", { day: "2-digit", month: "2-digit", year: "numeric" })}
-                  </span>
-                )}
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", fontSize: 11.5, color: "var(--ink-soft)" }}>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={bravoSyncConfig?.autoSyncSemanal !== false}
-                    onChange={(e) => handleToggleAutoBravoSync(e.target.checked)}
-                    style={{ accentColor: "var(--sage)" }}
-                  />
-                  Actualizar cada semana
-                </label>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={bravoSyncConfig?.notificarPorCorreo !== false}
-                    onChange={(e) => handleToggleCorreoBravo(e.target.checked)}
-                    style={{ accentColor: "var(--sage)" }}
-                  />
-                  Avisar por correo ({notifEmailConfig?.email || userEmail || "configurado"})
-                </label>
-              </div>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-              {notifPermission === "default" && (
-                <button
-                  type="button"
-                  onClick={handleActivarNotifNavegador}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "6px 10px",
-                    borderRadius: 7,
-                    border: "1px solid var(--line)",
-                    background: "var(--card)",
-                    color: "var(--ink)",
-                    fontSize: 11.5,
-                    fontWeight: 500,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Bell size={13} style={{ color: "var(--amber)" }} /> Activar alertas
-                </button>
-              )}
-              {notifPermission === "granted" && (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--sage)", fontWeight: 600 }}>
-                  <Bell size={12} /> Alertas activas
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={handleActualizarBravoAhora}
-                disabled={bravoSyncBusy}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "6px 12px",
-                  borderRadius: 7,
-                  border: "1px solid var(--sage)",
-                  background: "var(--sage-bg)",
-                  color: "var(--sage)",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: bravoSyncBusy ? "wait" : "pointer",
-                }}
-              >
-                <RefreshCw size={13} />
-                {bravoSyncBusy ? "Actualizando…" : "Actualizar precios ahora"}
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-            <div style={{ position: "relative", flex: "1 1 200px" }}>
-              <Search size={14} style={{ position: "absolute", left: 10, top: 10, color: "var(--ink-soft)" }} />
-              <input
-                value={bravoQuery}
-                onChange={(e) => {
-                  setBravoQuery(e.target.value);
-                  setBravoPage(1);
-                }}
-                placeholder="Buscar en Bravo (ej. arroz, pollo, aceite, leche…)"
-                style={{
-                  width: "100%",
-                  padding: "7px 10px 7px 30px",
-                  border: "1px solid var(--line)",
-                  borderRadius: 8,
-                  background: "var(--paper)",
-                  color: "var(--ink)",
-                  fontSize: 12.5,
-                  boxSizing: "border-box",
-                }}
-              />
-            </div>
-            <select
-              value={bravoCategoria}
-              onChange={(e) => {
-                setBravoCategoria(e.target.value);
-                setBravoPage(1);
-              }}
-              style={{
-                padding: "7px 10px",
-                border: "1px solid var(--line)",
-                borderRadius: 8,
-                background: "var(--paper)",
-                color: "var(--ink)",
-                fontSize: 12.5,
-              }}
-            >
-              {(bravoData.categorias || ["Todas"]).map((cat) => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
-            {bravoNuevosVisibles.length > 0 && (
-              <button
-                type="button"
-                onClick={handleImportarVisiblesBravo}
-                disabled={bravoImportandoLote}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "7px 12px",
-                  border: "none",
-                  borderRadius: 8,
-                  background: "var(--sage)",
-                  color: "#fff",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: bravoImportandoLote ? "wait" : "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <Plus size={14} />
-                {bravoImportandoLote ? "Importando…" : `Agregar visibles (${bravoNuevosVisibles.length})`}
-              </button>
-            )}
-          </div>
-
-          {bravoError ? (
-            <div style={{ fontSize: 12.5, color: "var(--stamp)", padding: "12px 0" }}>{bravoError}</div>
-          ) : bravoLoading && (bravoData.productos || []).length === 0 ? (
-            <div style={{ fontSize: 12.5, color: "var(--ink-soft)", padding: "18px 0", textAlign: "center" }}>
-              Cargando productos y precios oficiales de Supermercados Bravo…
-            </div>
-          ) : (bravoData.productos || []).length === 0 ? (
-            <div style={{ fontSize: 12.5, color: "var(--ink-soft)", padding: "18px 0", textAlign: "center" }}>
-              No se encontraron productos en Bravo con ese filtro.
-            </div>
-          ) : (
-            <>
-              <div className="despensa-catalogo-grid" style={{ opacity: bravoLoading ? 0.65 : 1 }}>
-                {bravoData.productos.map((item) => {
-                  const yaExiste = nombresExistentesSet.has(normalizarTexto(item.nombre));
-                  const imgSrc = item.imagenUrl || bravoImagenes[item.nombre] || null;
-                  return (
-                    <div key={item.id} className="despensa-catalogo-card" style={{ background: "var(--paper)" }}>
-                      <div
-                        style={{
-                          width: "100%",
-                          aspectRatio: "1 / 1",
-                          borderBottom: "1px solid var(--line-soft)",
-                          backgroundColor: imgSrc ? "#ffffff" : "var(--card)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          overflow: "hidden",
-                        }}
-                      >
-                        {imgSrc ? (
-                          <ProductoImagen
-                            src={imgSrc}
-                            alt={item.nombre}
-                            fit="contain"
-                            fallback={
-                              <span style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--card)", color: "var(--ink-soft)" }}>
-                                <ImageIcon size={24} />
-                              </span>
-                            }
-                          />
-                        ) : (
-                          <ImageIcon size={24} style={{ color: "var(--ink-soft)", opacity: 0.6 }} />
-                        )}
-                      </div>
-                      <div style={{ padding: "8px 10px 10px", display: "flex", flexDirection: "column", flex: 1 }}>
-                        <div
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            lineHeight: 1.25,
-                            minHeight: 31,
-                            display: "-webkit-box",
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: "vertical",
-                            overflow: "hidden",
-                          }}
-                        >
-                          {item.nombre}
-                        </div>
-                        <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2, marginBottom: 6 }}>
-                          {item.categoria} · por {item.unidad}
-                        </div>
-                        <div className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--sage)", marginTop: "auto", marginBottom: 8 }}>
-                          {formatearPrecioRD(item.precio)}
-                        </div>
-                        {yaExiste ? (
-                          <div
-                            style={{
-                              height: 30,
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              gap: 4,
-                              borderRadius: 7,
-                              background: "var(--sage-bg)",
-                              color: "var(--sage)",
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                            }}
-                          >
-                            <Check size={13} /> En tu catálogo
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleImportarUnoBravo(item)}
-                            disabled={bravoImportandoId === item.id}
-                            className="despensa-catalogo-btn-add"
-                            style={{ width: "100%" }}
-                          >
-                            <Plus size={13} />
-                            <span>{bravoImportandoId === item.id ? "Agregando…" : "Agregar"}</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {bravoData.total > 18 && (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 12, gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-                    Mostrando {(bravoPage - 1) * 18 + 1}–{Math.min(bravoPage * 18, bravoData.total)} de {bravoData.total}
-                  </span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <button
-                      type="button"
-                      disabled={bravoPage <= 1}
-                      onClick={() => setBravoPage((p) => Math.max(1, p - 1))}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "5px 10px",
-                        borderRadius: 7,
-                        border: "1px solid var(--line)",
-                        background: "var(--paper)",
-                        color: "var(--ink)",
-                        fontSize: 12,
-                        cursor: bravoPage <= 1 ? "not-allowed" : "pointer",
-                        opacity: bravoPage <= 1 ? 0.5 : 1,
-                      }}
-                    >
-                      <ChevronLeft size={14} /> Anterior
-                    </button>
-                    <span className="despensa-mono" style={{ fontSize: 12 }}>
-                      {bravoPage} / {Math.max(1, Math.ceil(bravoData.total / 18))}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={bravoPage * 18 >= bravoData.total}
-                      onClick={() => setBravoPage((p) => p + 1)}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "5px 10px",
-                        borderRadius: 7,
-                        border: "1px solid var(--line)",
-                        background: "var(--paper)",
-                        color: "var(--ink)",
-                        fontSize: 12,
-                        cursor: bravoPage * 18 >= bravoData.total ? "not-allowed" : "pointer",
-                        opacity: bravoPage * 18 >= bravoData.total ? 0.5 : 1,
-                      }}
-                    >
-                      Siguiente <ChevronRight size={14} />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
 
       {scanBusy && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 12 }}>

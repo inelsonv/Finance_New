@@ -66,7 +66,6 @@ export default function BottomNav({
   puntosHistorial = [],
   checklistTodos,
   saludControles = [],
-  bravoSyncConfig = null,
 }) {
   const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
@@ -96,7 +95,6 @@ export default function BottomNav({
     isOwner,
     checklistTodos,
     saludControles,
-    bravoSyncConfig,
   });
   const noLeidas = contarNoLeidas(notificaciones);
 

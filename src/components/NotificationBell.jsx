@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope, Store } from "lucide-react";
+import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope } from "lucide-react";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuestados.jsx";
 import { obtenerGastosNoPresupuestados } from "../lib/gastosNoPresupuestados";
@@ -100,7 +100,7 @@ function yaPagadoEsteMes(movimientos, category, idField, id, today) {
   return movimientos.some((m) => m.category === category && m[idField] === id && (m.date || "").startsWith(prefix));
 }
 
-export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], bravoSyncConfig = null }) {
+export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [] }) {
   const [inflacionRD, setInflacionRD] = useState(null);
   useEffect(() => {
     let cancelado = false;
@@ -863,45 +863,11 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       });
     }
 
-    if (isOwner && bravoSyncConfig?.ultimaActualizacionMs) {
-      const ultimaMs = Number(bravoSyncConfig.ultimaActualizacionMs);
-      const diasDesdeSync = Math.floor((Date.now() - ultimaMs) / 86400000);
-      if (diasDesdeSync <= 7) {
-        const cambiosCount = Number(bravoSyncConfig.actualizacionesCount) || 0;
-        const cambiosRecientes = Array.isArray(bravoSyncConfig.cambiosRecientes) ? bravoSyncConfig.cambiosRecientes : [];
-        const proximaTxt = bravoSyncConfig.proximaActualizacionMs
-          ? new Date(bravoSyncConfig.proximaActualizacionMs).toLocaleDateString("es-DO", { day: "2-digit", month: "2-digit", year: "numeric" })
-          : "";
-        const resumenPrecios = cambiosRecientes
-          .slice(0, 2)
-          .map((c) => `${c.nombre}: RD$${Number(c.precioAnterior || 0).toLocaleString("es-DO")} → RD$${Number(c.precioNuevo || 0).toLocaleString("es-DO")}`)
-          .join(" · ");
-
-        list.push({
-          id: `bravo-sync-${ultimaMs}`,
-          icon: Store,
-          color: "var(--sage)",
-          tipoNotif: "bravo",
-          titulo:
-            cambiosCount > 0
-              ? `Precios de Bravo actualizados (${cambiosCount} cambio${cambiosCount === 1 ? "" : "s"})`
-              : `Catálogo Bravo actualizado (${Number(bravoSyncConfig.totalCatalogo || 0)} productos)`,
-          subtitulo:
-            cambiosCount > 0 && resumenPrecios
-              ? `${resumenPrecios}${cambiosCount > 2 ? ` (+${cambiosCount - 2} más)` : ""}${proximaTxt ? ` · Próx: ${proximaTxt}` : ""}`
-              : `Revisión semanal completada · ${Number(bravoSyncConfig.coincidenciasUsuario || 0)} producto(s) vinculado(s) al día${proximaTxt ? ` · Próx: ${proximaTxt}` : ""}`,
-          dias: 0,
-          tab: "catalogo",
-        });
-      }
-    }
-
     return list.sort((a, b) => a.dias - b.dias);
-  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, bravoSyncConfig]);
+  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles]);
 }
 
 export function etiquetaDias(dias, tipoNotif) {
-  if (tipoNotif === "bravo") return { label: "Bravo", color: "var(--sage)", bg: "var(--sage-bg)" };
   if (tipoNotif === "exito") return { label: "Completado", color: "var(--sage)", bg: "var(--sage-bg)" };
   if (dias <= 0) return { label: "Hoy", color: "var(--stamp)", bg: "var(--stamp-bg)" };
   if (dias === 1) return { label: "Mañana", color: "var(--stamp)", bg: "var(--stamp-bg)" };
@@ -909,7 +875,7 @@ export function etiquetaDias(dias, tipoNotif) {
   return { label: `En ${dias} días`, color: "var(--ink-soft)", bg: "var(--line-soft)" };
 }
 
-export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], bravoSyncConfig = null }) {
+export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [] }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [emailConfig, setEmailConfig] = useState(undefined);
@@ -925,7 +891,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const ref = useRef(null);
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
-  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles, bravoSyncConfig });
+  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles });
 
   const firma = (n) => `${n.id}:${n.dias}`;
   const noLeidas = notificaciones.filter((n) => !leidas.has(firma(n)));
