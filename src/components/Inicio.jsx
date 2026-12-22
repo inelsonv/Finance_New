@@ -646,7 +646,7 @@ function GastosPorCategoriaMesActual({ movimientos, onNavigate }) {
 
   const cx = 90;
   const cy = 90;
-  const r = 74;
+  const r = 72;
   const strokeWidth = 14;
   const gapDeg = slices.length > 1 ? 2.5 : 0;
 
@@ -663,9 +663,18 @@ function GastosPorCategoriaMesActual({ movimientos, onNavigate }) {
   });
 
   const activeArc = arcs[safeIndex] || arcs[0];
+  const pctDisplay = activeArc.pct * 100;
   const iconKey = iconoParaCategoria(activeArc.category);
   const CatIcon = ICONOS_CATEGORIA_GASTO[iconKey] || Receipt;
-  const pctDisplay = activeArc.pct * 100;
+
+  const etiquetaRank =
+    safeIndex === 0
+      ? "Mayor gasto"
+      : safeIndex === 1
+        ? "Segundo gasto"
+        : safeIndex === 2
+          ? "Tercer gasto"
+          : `Gasto #${safeIndex + 1}`;
 
   return (
     <div
@@ -680,82 +689,75 @@ function GastosPorCategoriaMesActual({ movimientos, onNavigate }) {
         justifyContent: "space-between",
       }}
     >
-      {/* Botones de navegación de slide (arriba a la izquierda) */}
-      {slices.length > 1 && (
-        <div style={{ position: "absolute", top: 12, left: 12, display: "flex", alignItems: "center", gap: 3, zIndex: 2 }}>
-          <button
-            onClick={prevSlide}
-            title="Categoría anterior"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 22,
-              height: 22,
-              border: "1px solid var(--line)",
-              borderRadius: 6,
-              background: "var(--paper)",
-              color: "var(--ink-soft)",
-              cursor: "pointer",
-            }}
-          >
-            <ChevronLeftIcon size={12} />
-          </button>
-          <span className="despensa-mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--ink-soft)", minWidth: 26, textAlign: "center" }}>
-            {safeIndex + 1}/{slices.length}
-          </span>
-          <button
-            onClick={nextSlide}
-            title="Siguiente categoría"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 22,
-              height: 22,
-              border: "1px solid var(--line)",
-              borderRadius: 6,
-              background: "var(--paper)",
-              color: "var(--ink-soft)",
-              cursor: "pointer",
-            }}
-          >
-            <ChevronRightIcon size={12} />
-          </button>
-        </div>
-      )}
-
-      {/* Botón "Ver todas" e InfoTooltip (arriba a la derecha) */}
-      <div style={{ position: "absolute", top: 12, right: 12, display: "flex", alignItems: "center", gap: 6, zIndex: 2 }}>
-        <button
-          onClick={() => onNavigate && onNavigate("presupuesto-categoria-gasto")}
-          title="Ver categorías en Presupuesto"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            padding: "3px 8px",
-            fontSize: 11,
-            border: "1px solid var(--line)",
-            borderRadius: 6,
-            background: "var(--paper)",
-            color: "var(--ink-soft)",
-            cursor: "pointer",
-          }}
-        >
-          Ver todas
-        </button>
-        <InfoTooltip>
-          Distribución de gastos del mes actual por categoría. Pasa el cursor o pulsa en cualquier segmento o flecha para ver el importe y porcentaje de cada rubro.
-        </InfoTooltip>
-      </div>
-
-      {/* Título de la tarjeta e indicador de categoría activa */}
       <div>
-        <div className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600, marginBottom: 2 }}>
+        {/* Navegación de categoría (arriba a la izquierda) */}
+        {slices.length > 1 && (
+          <div style={{ position: "absolute", top: 12, left: 12, display: "flex", alignItems: "center", gap: 3, zIndex: 2 }}>
+            <button
+              type="button"
+              onClick={prevSlide}
+              title="Categoría anterior"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 22,
+                height: 22,
+                border: "1px solid var(--line)",
+                borderRadius: 6,
+                background: "var(--paper)",
+                color: "var(--ink-soft)",
+                cursor: "pointer",
+              }}
+            >
+              <ChevronLeftIcon size={12} />
+            </button>
+            <span className="despensa-mono" style={{ fontSize: 11, fontWeight: 600, color: "var(--ink-soft)", minWidth: 26, textAlign: "center" }}>
+              {safeIndex + 1}/{slices.length}
+            </span>
+            <button
+              type="button"
+              onClick={nextSlide}
+              title="Siguiente categoría"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 22,
+                height: 22,
+                border: "1px solid var(--line)",
+                borderRadius: 6,
+                background: "var(--paper)",
+                color: "var(--ink-soft)",
+                cursor: "pointer",
+              }}
+            >
+              <ChevronRightIcon size={12} />
+            </button>
+          </div>
+        )}
+
+        {/* InfoTooltip en su esquina natural sin solaparse con botones */}
+        <InfoTooltip>
+          Distribución de gastos del mes actual por categoría. Pulsa en cualquier segmento del anillo, flecha o punto para ver el monto y porcentaje de cada rubro.
+        </InfoTooltip>
+
+        {/* Título e indicador de categoría activa */}
+        <div className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>
           Gastos por categoría
         </div>
-        <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap" }}>
+        <div
+          style={{
+            fontSize: 11,
+            color: "var(--ink-soft)",
+            marginBottom: 8,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            flexWrap: "wrap",
+          }}
+        >
           <span
             style={{
               padding: "1px 8px",
@@ -767,178 +769,188 @@ function GastosPorCategoriaMesActual({ movimientos, onNavigate }) {
               display: "inline-flex",
               alignItems: "center",
               gap: 4,
+              maxWidth: "100%",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
             }}
           >
-            <CatIcon size={11} /> {activeArc.category}
+            <CatIcon size={11} style={{ flexShrink: 0 }} /> {activeArc.category}
           </span>
-          <span>· {formatMoney(activeArc.value)}</span>
         </div>
-      </div>
 
-      {/* Gráfico circular con el disco e ícono temático en el centro exacto */}
-      <div style={{ position: "relative", width: 175, height: 175, margin: "0 auto" }}>
-        <svg
-          width={175}
-          height={175}
-          viewBox="0 0 180 180"
-          style={{ display: "block" }}
-        >
-          {/* Pista de fondo con el mismo tono que el gráfico de Metas / Fondo de emergencia */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r}
-            fill="none"
-            stroke="var(--line-soft)"
-            strokeWidth={strokeWidth}
-          />
-
-          {/* Segmentos de categoría: el activo se resalta y los demás permanecen con opacidad sutil */}
-          {arcs.map((a, idx) => {
-            const isSelected = idx === safeIndex;
-            return (
-              <path
-                key={a.category}
-                d={a.pathD}
-                fill="none"
-                stroke={a.color}
-                strokeWidth={isSelected ? 16 : 13}
-                strokeLinecap="butt"
-                opacity={isSelected ? 1 : 0.38}
-                style={{
-                  cursor: "pointer",
-                  transition: "stroke-width 0.2s ease, opacity 0.2s ease",
-                }}
-                onClick={() => setSlideIndex(idx)}
-              />
-            );
-          })}
-        </svg>
-
-        {/* Disco interior con ícono temático idéntico al diseño de la captura */}
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "none",
-          }}
-        >
+        {/* Gráfico tipo anillo proporcionado al diseño de Capacidad de ahorro */}
+        <div style={{ position: "relative", width: 150, height: 150, margin: "0 auto" }}>
+          <svg
+            width={150}
+            height={150}
+            viewBox="0 0 180 180"
+            style={{ display: "block" }}
+          >
+            <circle
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              stroke="var(--line-soft)"
+              strokeWidth={strokeWidth}
+            />
+            {arcs.map((a, idx) => {
+              const isSelected = idx === safeIndex;
+              return (
+                <path
+                  key={a.category}
+                  d={a.pathD}
+                  fill="none"
+                  stroke={a.color}
+                  strokeWidth={isSelected ? 17 : 13}
+                  strokeLinecap="butt"
+                  opacity={isSelected ? 1 : 0.35}
+                  style={{
+                    cursor: "pointer",
+                    transition: "stroke-width 0.2s ease, opacity 0.2s ease",
+                  }}
+                  onClick={() => setSlideIndex(idx)}
+                >
+                  <title>{`${a.category}: ${formatMoney(a.value)} (${(a.pct * 100).toFixed(1)}%)`}</title>
+                </path>
+              );
+            })}
+          </svg>
           <div
             style={{
-              width: 86,
-              height: 86,
-              borderRadius: "50%",
-              background: `${activeArc.color}15`,
-              border: `1.5px solid ${activeArc.color}45`,
+              position: "absolute",
+              inset: 0,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: activeArc.color,
-              boxShadow: "0 2px 10px rgba(0,0,0,0.06)",
-              transition: "all 0.25s ease",
+              pointerEvents: "none",
             }}
           >
-            <CatIcon size={40} />
-          </div>
-        </div>
-      </div>
-
-      {/* Porcentaje en tamaño grande idéntico a la captura (32px, bold, despensa-mono) */}
-      <div style={{ marginTop: 8, marginBottom: 6 }}>
-        <span className="despensa-mono" style={{ fontSize: 32, fontWeight: 700, color: activeArc.color }}>
-          {pctDisplay.toFixed(1)}%
-        </span>
-      </div>
-
-      {/* Badge de estado del progreso */}
-      <span
-        className="despensa-tab-font"
-        style={{
-          fontSize: 12,
-          fontWeight: 600,
-          padding: "3px 12px",
-          borderRadius: 20,
-          background: `${activeArc.color}20`,
-          color: activeArc.color,
-          display: "inline-block",
-          margin: "0 auto",
-        }}
-      >
-        {safeIndex === 0
-          ? "Mayor gasto"
-          : safeIndex === 1
-          ? "Segundo gasto"
-          : safeIndex === 2
-          ? "Tercer gasto"
-          : `Gasto #${safeIndex + 1}`}
-      </span>
-
-      {/* Paginación de puntos idéntica a la captura */}
-      {slices.length > 1 && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 10 }}>
-          {slices.map((s, idx) => (
-            <button
-              key={s.category || idx}
-              onClick={() => setSlideIndex(idx)}
-              title={`Ver ${s.category}`}
+            <div
               style={{
-                width: idx === safeIndex ? 18 : 6,
-                height: 6,
-                borderRadius: 3,
-                background: idx === safeIndex ? activeArc.color : "var(--line)",
-                border: "none",
-                padding: 0,
-                cursor: "pointer",
+                width: 68,
+                height: 68,
+                borderRadius: "50%",
+                background: `${activeArc.color}18`,
+                border: `1.5px solid ${activeArc.color}48`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: activeArc.color,
                 transition: "all 0.25s ease",
               }}
-            />
-          ))}
+            >
+              <CatIcon size={30} />
+            </div>
+          </div>
         </div>
-      )}
 
-      {/* Fila de 4 MiniStats en cuadrícula inferior idéntica a la captura */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(4, 1fr)",
-          gap: 6,
-          borderTop: "1px solid var(--line-soft)",
-          marginTop: 20,
-          paddingTop: 16,
-          textAlign: "left",
-        }}
-      >
-        <MiniStat
-          icon={CatIcon}
-          label="Gasto"
-          value={formatMoney(activeArc.value)}
-          color={activeArc.color}
-          compact
-        />
-        <MiniStat
-          icon={TrendingDown}
-          label="% Mes"
-          value={`${pctDisplay.toFixed(1)}%`}
-          color="var(--sage)"
-          compact
-        />
-        <MiniStat
-          icon={Banknote}
-          label="Total Mes"
-          value={formatMoney(total)}
-          color="var(--ink)"
-          compact
-        />
-        <MiniStat
-          icon={PieChartIcon}
-          label="Categorías"
-          value={`${slices.length}`}
-          color="var(--blue)"
-          compact
-        />
+        {/* Porcentaje grande igual que Capacidad de ahorro */}
+        <div style={{ marginTop: 6, marginBottom: 6 }}>
+          <span className="despensa-mono" style={{ fontSize: 32, fontWeight: 700, color: activeArc.color }}>
+            {pctDisplay.toFixed(1)}%
+          </span>
+        </div>
+
+        {/* Badge de posición */}
+        <span
+          className="despensa-tab-font"
+          style={{
+            fontSize: 12,
+            fontWeight: 600,
+            padding: "3px 10px",
+            borderRadius: 20,
+            background: `${activeArc.color}20`,
+            color: activeArc.color,
+          }}
+        >
+          {etiquetaRank}
+        </span>
+
+        {/* Paginación de puntos */}
+        {slices.length > 1 && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, marginTop: 10 }}>
+            {slices.map((s, idx) => (
+              <button
+                key={s.category || idx}
+                type="button"
+                onClick={() => setSlideIndex(idx)}
+                title={`Ver ${s.category}`}
+                style={{
+                  width: idx === safeIndex ? 16 : 6,
+                  height: 6,
+                  borderRadius: 3,
+                  background: idx === safeIndex ? activeArc.color : "var(--line)",
+                  border: "none",
+                  padding: 0,
+                  cursor: "pointer",
+                  transition: "all 0.2s ease",
+                }}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Botón de acción en el mismo estilo que Capacidad de ahorro */}
+        {onNavigate && (
+          <div style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              onClick={() => onNavigate("presupuesto-categoria-gasto")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "5px 11px",
+                borderRadius: 9,
+                border: "1px solid var(--line)",
+                background: "var(--paper)",
+                color: "var(--ink-soft)",
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <PieChartIcon size={12} /> Ver todas las categorías
+            </button>
+          </div>
+        )}
+
+        {/* Fila inferior de 3 MiniStats igual que Capacidad de ahorro (evita truncar montos) */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: 6,
+            borderTop: "1px solid var(--line-soft)",
+            marginTop: 14,
+            paddingTop: 14,
+            textAlign: "left",
+          }}
+        >
+          <MiniStat
+            icon={CatIcon}
+            label="Gasto"
+            value={formatMoney(activeArc.value)}
+            color={activeArc.color}
+            compact
+          />
+          <MiniStat
+            icon={Banknote}
+            label="Total mes"
+            value={formatMoney(total)}
+            color="var(--ink)"
+            compact
+          />
+          <MiniStat
+            icon={PieChartIcon}
+            label="Categorías"
+            value={`${slices.length}`}
+            color="var(--sage)"
+            compact
+          />
+        </div>
       </div>
     </div>
   );
