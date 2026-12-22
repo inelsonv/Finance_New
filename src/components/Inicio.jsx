@@ -3,11 +3,12 @@ import { createPortal } from "react-dom";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, Clock, ChefHat, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, SlidersHorizontal, Eye, EyeOff, LayoutGrid, Check, Shield, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight, Columns2 } from "lucide-react";
+import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, Clock, ChefHat, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, SlidersHorizontal, Eye, EyeOff, LayoutGrid, Check, Shield, ShieldCheck, Smartphone, FileText, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight, Columns2 } from "lucide-react";
 import { watchAcciones, addAccion, deleteAccion, watchAccionesConfig, saveAccionesConfig, watchAccionesPrecios, saveAccionesPrecios, watchCombustibleConfig, saveCombustibleConfig, watchInicioOrden, saveInicioOrden, watchTipoCambioCache, saveTipoCambioCache, addMovimiento, addHabito, toggleHabitoRegistro, watchPagoRapido, watchBankBalances, saveBankBalances } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { fetchInflacionRD } from "../lib/inflacionRD";
+import { evaluarServicios } from "../lib/estadoServicios";
 import { confirm } from "../lib/confirm";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
@@ -3493,6 +3494,7 @@ const SECTION_IDS_DEFAULT = [
   "capacidadAhorro",
   "salud",
   "habitos",
+  "estadoServicios",
   "metas",
   "clima",
   "gastoMes",
@@ -3594,6 +3596,12 @@ export const MODULOS_INFO = {
     descripcion: "Oración, consumo de agua, lectura y rachas diarias.",
     icon: HeartPulse,
     categoria: "Bienestar",
+  },
+  estadoServicios: {
+    nombre: "Estado de servicios",
+    descripcion: "Estatus de agua, internet, plan móvil y luz (al día, pendiente o vencido).",
+    icon: ShieldCheck,
+    categoria: "Servicios",
   },
   acciones: {
     nombre: "Acciones e Inversiones",
@@ -4701,6 +4709,321 @@ function HabitosHoyCard({ habitos = [], habitosRegistro = [], onNavigate }) {
   );
 }
 
+const ICONOS_SERVICIO_INICIO = {
+  agua: Droplet,
+  internet: Wifi,
+  movil: Smartphone,
+  luz: Zap,
+  gas: Flame,
+  tv: Tv,
+  alquiler: Home,
+  seguro: Shield,
+  otro: FileText,
+};
+
+const ESTILOS_ESTADO_SERVICIO = {
+  al_dia: {
+    color: "#22c55e",
+    border: "rgba(34, 197, 94, 0.45)",
+    bg: "rgba(34, 197, 94, 0.10)",
+    iconBg: "#22c55e",
+    iconColor: "#ffffff",
+  },
+  pendiente: {
+    color: "#f59e0b",
+    border: "rgba(245, 158, 11, 0.55)",
+    bg: "rgba(245, 158, 11, 0.10)",
+    iconBg: "rgba(245, 158, 11, 0.18)",
+    iconColor: "#f59e0b",
+  },
+  vencido: {
+    color: "#ef4444",
+    border: "rgba(239, 68, 68, 0.58)",
+    bg: "rgba(239, 68, 68, 0.12)",
+    iconBg: "#ef4444",
+    iconColor: "#ffffff",
+  },
+  inactivo: {
+    color: "var(--ink-soft)",
+    border: "var(--line-soft)",
+    bg: "var(--paper)",
+    iconBg: "var(--card)",
+    iconColor: "var(--ink-soft)",
+  },
+};
+
+function EstadoServiciosCard({ contratos = [], movimientos = [], checklistTodos = {}, onNavigate }) {
+  const { lista, resumen } = useMemo(
+    () => evaluarServicios(contratos, { movimientos, checklistTodos }),
+    [contratos, movimientos, checklistTodos]
+  );
+
+  const visibles = useMemo(() => lista.slice(0, 5), [lista]);
+  const colorHeaderIcon =
+    resumen.vencidos > 0 ? "#ef4444" : resumen.pendientes > 0 ? "#f59e0b" : "#22c55e";
+
+  return (
+    <div
+      className="despensa-dashboard-card"
+      style={{
+        padding: "1.35rem",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      <div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <ShieldCheck size={16} style={{ color: colorHeaderIcon, flexShrink: 0 }} />
+            <span className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600 }}>
+              Estado de servicios
+            </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {resumen.activos > 0 && (
+              <span
+                className="despensa-mono"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: "2px 8px",
+                  borderRadius: 12,
+                  background:
+                    resumen.vencidos > 0
+                      ? "rgba(239, 68, 68, 0.16)"
+                      : resumen.pendientes > 0
+                        ? "rgba(245, 158, 11, 0.16)"
+                        : "rgba(34, 197, 94, 0.16)",
+                  color: colorHeaderIcon,
+                }}
+                title={
+                  resumen.vencidos > 0
+                    ? `${resumen.vencidos} servicio(s) vencido(s)`
+                    : resumen.pendientes > 0
+                      ? `${resumen.pendientes} servicio(s) pendiente(s)`
+                      : "Todos los servicios activos están al día"
+                }
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: "50%",
+                    background: colorHeaderIcon,
+                    flexShrink: 0,
+                  }}
+                />
+                {resumen.vencidos > 0
+                  ? `${resumen.vencidos} venc.`
+                  : resumen.pendientes > 0
+                    ? `${resumen.pendientes} pend.`
+                    : `${resumen.alDia}/${resumen.activos}`}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate("contratos")}
+              style={{
+                padding: "3px 8px",
+                fontSize: 11,
+                border: "1px solid var(--line)",
+                borderRadius: 6,
+                background: "var(--paper)",
+                color: "var(--ink-soft)",
+                cursor: "pointer",
+              }}
+            >
+              Ver todos
+            </button>
+          </div>
+        </div>
+
+        {lista.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "0.75rem 0.25rem" }}>
+            <div style={{ fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 14 }}>
+              Registra tus servicios de <strong>Agua</strong>, <strong>Internet</strong>, <strong>Plan móvil</strong>, <strong>Luz</strong> y más para ver aquí si están al día, pendientes o vencidos.
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate("contratos")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                padding: "9px 14px",
+                fontSize: 12.5,
+                fontWeight: 600,
+                background: "#22c55e",
+                color: "#fff",
+                border: "none",
+                borderRadius: 8,
+                cursor: "pointer",
+              }}
+            >
+              <Plus size={14} /> Agregar servicios
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {visibles.map((item) => {
+              const { contrato, categoriaIcono, nivel, estadoTexto, detalle } = item;
+              const IconS = ICONOS_SERVICIO_INICIO[categoriaIcono] || FileText;
+              const est = ESTILOS_ESTADO_SERVICIO[nivel] || ESTILOS_ESTADO_SERVICIO.inactivo;
+              return (
+                <button
+                  key={contrato.id}
+                  type="button"
+                  onClick={() => onNavigate && onNavigate("contratos")}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: 9,
+                    border: `1px solid ${est.border}`,
+                    background: est.bg,
+                    color: "var(--ink)",
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: "50%",
+                      background: est.iconBg,
+                      color: est.iconColor,
+                      border: nivel === "al_dia" || nivel === "vencido" ? "none" : `1px solid ${est.border}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <IconS size={14} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        opacity: nivel === "inactivo" ? 0.72 : 1,
+                      }}
+                    >
+                      {contrato.nombre}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: "var(--ink-soft)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {detalle}
+                    </div>
+                  </div>
+                  <span
+                    className="despensa-mono"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      color: est.color,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        background: est.color,
+                        flexShrink: 0,
+                      }}
+                    />
+                    {estadoTexto}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {lista.length > 0 && (
+        <div
+          style={{
+            borderTop: "1px solid var(--line-soft)",
+            marginTop: 12,
+            paddingTop: 10,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            fontSize: 11,
+            color: "var(--ink-soft)",
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span>
+              Al día:{" "}
+              <strong
+                className="despensa-mono"
+                style={{ color: resumen.activos > 0 && resumen.alDia === resumen.activos ? "#22c55e" : "var(--ink)" }}
+              >
+                {resumen.alDia}/{resumen.activos}
+              </strong>
+            </span>
+            {resumen.pendientes > 0 && (
+              <span className="despensa-mono" style={{ color: "#f59e0b", fontWeight: 600 }}>
+                · {resumen.pendientes} pend.
+              </span>
+            )}
+            {resumen.vencidos > 0 && (
+              <span className="despensa-mono" style={{ color: "#ef4444", fontWeight: 700 }}>
+                · {resumen.vencidos} venc.
+              </span>
+            )}
+          </span>
+          {lista.length > 5 ? (
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate("contratos")}
+              style={{ background: "none", border: "none", padding: 0, color: colorHeaderIcon, fontWeight: 600, fontSize: 11, cursor: "pointer" }}
+            >
+              +{lista.length - 5} más →
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate("contratos")}
+              style={{ background: "none", border: "none", padding: 0, color: "var(--ink-soft)", fontWeight: 500, fontSize: 11, cursor: "pointer" }}
+            >
+              Ir a Contratos →
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SaludChequeosCard({ saludControles = [], saludIndicadores = [], saludMedicos = [], onNavigate }) {
   const proximos = useMemo(() => {
     return (saludControles || [])
@@ -5567,6 +5890,16 @@ export default function Inicio({
             cambio = true;
           }
         }
+        const yaMigradoServicios = localStorage.getItem("smart-finance-estado-servicios-v1") === "1";
+        if (!yaMigradoServicios) {
+          localStorage.setItem("smart-finance-estado-servicios-v1", "1");
+          if (Array.isArray(o) && o.length > 0 && !normalizado.includes("estadoServicios")) {
+            normalizado = [...normalizado];
+            const idxHabitos = normalizado.indexOf("habitos");
+            normalizado.splice(idxHabitos >= 0 ? idxHabitos + 1 : Math.min(4, normalizado.length), 0, "estadoServicios");
+            cambio = true;
+          }
+        }
         const yaMigradoCuentas = localStorage.getItem("smart-finance-disponible-cuentas-v1") === "1";
         if (!yaMigradoCuentas) {
           localStorage.setItem("smart-finance-disponible-cuentas-v1", "1");
@@ -6047,6 +6380,14 @@ export default function Inicio({
   const platoSugeridoContent = <PlatoSugeridoCard products={products} onNavigate={onNavigate} />;
   const saludContent = <SaludChequeosCard saludControles={saludControles} saludIndicadores={saludIndicadores} saludMedicos={saludMedicos} onNavigate={onNavigate} />;
   const habitosContent = <HabitosHoyCard habitos={habitos} habitosRegistro={habitosRegistro} onNavigate={onNavigate} />;
+  const estadoServiciosContent = (
+    <EstadoServiciosCard
+      contratos={contratos}
+      movimientos={movimientos}
+      checklistTodos={checklistTodos}
+      onNavigate={onNavigate}
+    />
+  );
   const accionesContent = <StocksCard cuentas={cuentas} onNavigate={onNavigate} />;
 
   const disponibleCuentasContent = (
@@ -6902,6 +7243,7 @@ export default function Inicio({
     capacidadAhorro: capacidadAhorroContent,
     salud: saludContent,
     habitos: habitosContent,
+    estadoServicios: estadoServiciosContent,
     metas: metasContent,
     clima: climaContent,
     dolar: dolarContent,
