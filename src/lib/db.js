@@ -5913,6 +5913,7 @@ export async function addRegalo(data) {
     presupuestoMonth: data.presupuestoMonth ? Number(data.presupuestoMonth) : null,
     presupuestoQuincena: data.presupuestoQuincena || null,
     presupuestoCategoria: data.presupuestoCategoria || "Regalos",
+    margenDiasPresupuesto: Number(data.margenDiasPresupuesto) > 0 ? Number(data.margenDiasPresupuesto) : 30,
     gastoRegistradoId: data.gastoRegistradoId || null,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

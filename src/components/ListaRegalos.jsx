@@ -35,10 +35,14 @@ import {
   OCASIONES_REGALO,
   MESES_CAP_ES,
   TARIFA_FIGIBOX_REGALO_DEFAULT,
+  MARGEN_PRESUPUESTO_REGALO_DEFAULT,
+  OPCIONES_MARGEN_REGALO,
   esContactoPersonaFisica,
   formatearCumpleanosCorto,
   formatearFechaRegalo,
   calcularFechaOcasion,
+  calcularPeriodoPresupuestoRegalo,
+  esPeriodoPosterior,
   etiquetaDiasRestantes,
   diasHastaFecha,
   calcularEnvioRegaloUSD,
@@ -47,7 +51,6 @@ import {
   proximosCumpleanosDeContactos,
   hoyLocalISO,
 } from "../lib/listaRegalos";
-import { clasificarFecha } from "../lib/quincenaConfig";
 import { confirm } from "../lib/confirm";
 import ProductoImagen from "./ProductoImagen.jsx";
 
@@ -78,6 +81,7 @@ function emptyForm() {
     imagenUrl: "",
     notas: "",
     incluirEnPresupuesto: true,
+    margenDiasPresupuesto: MARGEN_PRESUPUESTO_REGALO_DEFAULT,
   };
 }
 
@@ -151,7 +155,15 @@ export default function ListaRegalos({
     return (regalos || []).map((item) => {
       const totalDOP = calcularTotalRegaloDOP(item, tasaUSD);
       const totalUSD = item.moneda === "USD" ? calcularTotalRegaloUSD(item) : 0;
-      const periodoPrevisto = item.fechaEvento ? clasificarFecha(item.fechaEvento, diasCobro) : null;
+      const margenDias = Number(item.margenDiasPresupuesto) > 0 ? Number(item.margenDiasPresupuesto) : MARGEN_PRESUPUESTO_REGALO_DEFAULT;
+      const periodoPrevisto = item.fechaEvento ? calcularPeriodoPresupuestoRegalo(item.fechaEvento, diasCobro, margenDias) : null;
+      const periodoActualGuardado =
+        item.presupuestado && item.presupuestoYear && item.presupuestoMonth && item.presupuestoQuincena
+          ? { year: item.presupuestoYear, month: item.presupuestoMonth, quincena: item.presupuestoQuincena }
+          : null;
+      const necesitaAnticipar = Boolean(
+        periodoActualGuardado && periodoPrevisto && esPeriodoPosterior(periodoActualGuardado, periodoPrevisto)
+      );
       const dias = diasHastaFecha(item.fechaEvento);
       const etiquetaTiempo = etiquetaDiasRestantes(item.fechaEvento);
       const contactoObj = item.contactoId ? (contactos || []).find((c) => c.id === item.contactoId) : null;
@@ -159,7 +171,9 @@ export default function ListaRegalos({
         ...item,
         totalDOP,
         totalUSD,
+        margenDias,
         periodoPrevisto,
+        necesitaAnticipar,
         dias,
         etiquetaTiempo,
         contactoObj,
@@ -219,8 +233,16 @@ export default function ListaRegalos({
   }, [itemsConCalculos, filtroEstado, filtroContacto, filtroOcasion, busqueda]);
 
   const periodoPreviewForm = useMemo(
-    () => (form.fechaEvento ? clasificarFecha(form.fechaEvento, diasCobro) : null),
-    [form.fechaEvento, diasCobro]
+    () =>
+      form.fechaEvento
+        ? calcularPeriodoPresupuestoRegalo(form.fechaEvento, diasCobro, form.margenDiasPresupuesto)
+        : null,
+    [form.fechaEvento, diasCobro, form.margenDiasPresupuesto]
+  );
+
+  const regalosPorAnticipar = useMemo(
+    () => itemsConCalculos.filter((it) => it.necesitaAnticipar),
+    [itemsConCalculos]
   );
 
   const totalPreviewFormDOP = useMemo(() => {
@@ -286,6 +308,8 @@ export default function ListaRegalos({
       imagenUrl: item.imagenUrl || "",
       notas: item.notas || "",
       incluirEnPresupuesto: Boolean(item.presupuestado),
+      margenDiasPresupuesto:
+        Number(item.margenDiasPresupuesto) > 0 ? Number(item.margenDiasPresupuesto) : MARGEN_PRESUPUESTO_REGALO_DEFAULT,
     });
     setFotoFile(null);
     setFotoPreview(item.imagenUrl || null);
@@ -371,7 +395,8 @@ export default function ListaRegalos({
 
     const totalDOP = moneda === "USD" ? Math.round((precioOfertaUSD + envioEstimadoUSD) * tasaUSD) : Math.round(precioDOP);
     const deseaPresupuestar = Boolean(form.incluirEnPresupuesto && form.fechaEvento && totalDOP > 0);
-    const periodoNuevo = deseaPresupuestar ? clasificarFecha(form.fechaEvento, diasCobro) : null;
+    const margenDias = Number(form.margenDiasPresupuesto) > 0 ? Number(form.margenDiasPresupuesto) : MARGEN_PRESUPUESTO_REGALO_DEFAULT;
+    const periodoNuevo = deseaPresupuestar ? calcularPeriodoPresupuestoRegalo(form.fechaEvento, diasCobro, margenDias) : null;
 
     setSavingForm(true);
     setFormError(null);
@@ -446,6 +471,7 @@ export default function ListaRegalos({
         presupuestoMonth: deseaPresupuestar ? periodoNuevo.month : null,
         presupuestoQuincena: deseaPresupuestar ? periodoNuevo.quincena : null,
         presupuestoCategoria: catFinal,
+        margenDiasPresupuesto: margenDias,
       };
 
       let targetId = editItem?.id;
@@ -504,7 +530,8 @@ export default function ListaRegalos({
           setErrorGlobal("Agrega un monto estimado al regalo (Editar) antes de incluirlo en el presupuesto.");
           return;
         }
-        const periodo = clasificarFecha(item.fechaEvento, diasCobro);
+        const margen = Number(item.margenDiasPresupuesto) > 0 ? Number(item.margenDiasPresupuesto) : MARGEN_PRESUPUESTO_REGALO_DEFAULT;
+        const periodo = calcularPeriodoPresupuestoRegalo(item.fechaEvento, diasCobro, margen);
         const res = await ajustarPresupuestoRegalos({
           year: periodo.year,
           month: periodo.month,
@@ -520,11 +547,90 @@ export default function ListaRegalos({
           presupuestoMonth: periodo.month,
           presupuestoQuincena: periodo.quincena,
           presupuestoCategoria: catFinal,
+          margenDiasPresupuesto: margen,
         });
-        mostrarAviso(`Agregado a "${catFinal}" en ${periodoTexto(periodo)} (${fmtDOP(monto)}).`);
+        mostrarAviso(`Agregado a "${catFinal}" en ${periodoTexto(periodo)} (${margen} días antes · ${fmtDOP(monto)}).`);
       }
     } catch (err) {
       setErrorGlobal(err?.message || "No se pudo actualizar el presupuesto.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAnticiparRegalo = async (item) => {
+    if (!item?.periodoPrevisto || !item?.presupuestado) return;
+    setBusyId(item.id);
+    setErrorGlobal(null);
+    try {
+      const monto = Number(item.presupuestoMontoDOP) || item.totalDOP;
+      const oldCat = item.presupuestoCategoria || CATEGORIA_REGALOS_NOMBRE;
+      await ajustarPresupuestoRegalos({
+        year: item.presupuestoYear,
+        month: item.presupuestoMonth,
+        quincena: item.presupuestoQuincena,
+        delta: -monto,
+        categoria: oldCat,
+      });
+      const res = await ajustarPresupuestoRegalos({
+        year: item.periodoPrevisto.year,
+        month: item.periodoPrevisto.month,
+        quincena: item.periodoPrevisto.quincena,
+        delta: monto,
+        categoria: CATEGORIA_REGALOS_NOMBRE,
+      });
+      await updateRegalo(item.id, {
+        presupuestoYear: item.periodoPrevisto.year,
+        presupuestoMonth: item.periodoPrevisto.month,
+        presupuestoQuincena: item.periodoPrevisto.quincena,
+        presupuestoCategoria: res?.categoria || CATEGORIA_REGALOS_NOMBRE,
+        margenDiasPresupuesto: item.margenDias || MARGEN_PRESUPUESTO_REGALO_DEFAULT,
+      });
+      mostrarAviso(`"${item.producto}" movido a ${periodoTexto(item.periodoPrevisto)} (${item.margenDias} días antes).`);
+    } catch (err) {
+      setErrorGlobal(err?.message || "No se pudo reajustar la quincena.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAnticiparTodos = async () => {
+    if (regalosPorAnticipar.length === 0) return;
+    const ok = await confirm(
+      `¿Mover ${regalosPorAnticipar.length} regalo(s) presupuestado(s) a una quincena con al menos 30 días de anticipación?`,
+      { confirmText: "Reajustar todos" }
+    );
+    if (!ok) return;
+    setBusyId("bulk-anticipar");
+    try {
+      for (const item of regalosPorAnticipar) {
+        const monto = Number(item.presupuestoMontoDOP) || item.totalDOP;
+        const oldCat = item.presupuestoCategoria || CATEGORIA_REGALOS_NOMBRE;
+        await ajustarPresupuestoRegalos({
+          year: item.presupuestoYear,
+          month: item.presupuestoMonth,
+          quincena: item.presupuestoQuincena,
+          delta: -monto,
+          categoria: oldCat,
+        });
+        const res = await ajustarPresupuestoRegalos({
+          year: item.periodoPrevisto.year,
+          month: item.periodoPrevisto.month,
+          quincena: item.periodoPrevisto.quincena,
+          delta: monto,
+          categoria: CATEGORIA_REGALOS_NOMBRE,
+        });
+        await updateRegalo(item.id, {
+          presupuestoYear: item.periodoPrevisto.year,
+          presupuestoMonth: item.periodoPrevisto.month,
+          presupuestoQuincena: item.periodoPrevisto.quincena,
+          presupuestoCategoria: res?.categoria || CATEGORIA_REGALOS_NOMBRE,
+          margenDiasPresupuesto: item.margenDias || MARGEN_PRESUPUESTO_REGALO_DEFAULT,
+        });
+      }
+      mostrarAviso(`Se reajustaron ${regalosPorAnticipar.length} regalo(s) a su quincena anticipada.`);
+    } catch (err) {
+      setErrorGlobal(err?.message || "No se pudieron reajustar todos los regalos.");
     } finally {
       setBusyId(null);
     }
@@ -856,6 +962,52 @@ export default function ListaRegalos({
           <AlertCircle size={15} /> {errorGlobal}
         </div>
       )}
+      {regalosPorAnticipar.length > 0 && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: "10px 12px",
+            borderRadius: 9,
+            background: "rgba(217,119,6,0.10)",
+            border: "1px solid var(--amber, #d97706)",
+            color: "var(--ink)",
+            fontSize: 12.5,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+            <AlertCircle size={15} style={{ color: "var(--amber, #d97706)", flexShrink: 0 }} />
+            <span>
+              {regalosPorAnticipar.length === 1
+                ? "Tienes 1 regalo presupuestado"
+                : `Tienes ${regalosPorAnticipar.length} regalos presupuestados`}{" "}
+              sin el margen de anticipación (mín. 30 días antes del evento).
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={busyId === "bulk-anticipar"}
+            onClick={handleAnticiparTodos}
+            style={{
+              padding: "6px 11px",
+              fontSize: 12,
+              fontWeight: 600,
+              borderRadius: 7,
+              border: "1px solid var(--amber, #d97706)",
+              background: "var(--card)",
+              color: "var(--amber, #d97706)",
+              cursor: busyId === "bulk-anticipar" ? "wait" : "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {busyId === "bulk-anticipar" ? "Reajustando…" : "Mover al mes anterior"}
+          </button>
+        </div>
+      )}
 
       {/* Filtros */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
@@ -1170,6 +1322,26 @@ export default function ListaRegalos({
                               quincena: item.presupuestoQuincena,
                             })} · {fmtDOP(item.presupuestoMontoDOP)}
                           </div>
+                          {item.necesitaAnticipar && item.periodoPrevisto && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleAnticiparRegalo(item)}
+                              style={{
+                                marginTop: 4,
+                                padding: "2px 7px",
+                                fontSize: 10.5,
+                                fontWeight: 600,
+                                borderRadius: 5,
+                                border: "1px solid var(--amber, #d97706)",
+                                background: "var(--card)",
+                                color: "var(--amber, #d97706)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Anticipar a {periodoTexto(item.periodoPrevisto)}
+                            </button>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -1184,7 +1356,7 @@ export default function ListaRegalos({
                     ) : (
                       <>
                         <span style={{ color: "var(--ink-soft)" }}>
-                          {item.periodoPrevisto ? `Para ${periodoTexto(item.periodoPrevisto)}` : "No presupuestado"}
+                          {item.periodoPrevisto ? `Sugerido: ${periodoTexto(item.periodoPrevisto)}` : "No presupuestado"}
                         </span>
                         <button
                           type="button"
@@ -1503,35 +1675,50 @@ export default function ListaRegalos({
                 </div>
 
                 {/* Inclusión en presupuesto */}
-                <label
+                <div
                   style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 8,
                     padding: "9px 11px",
                     borderRadius: 9,
                     border: form.incluirEnPresupuesto ? "1px solid var(--sage)" : "1px solid var(--line)",
                     background: form.incluirEnPresupuesto ? "var(--sage-bg)" : "var(--paper)",
-                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
                   }}
                 >
-                  <input
-                    type="checkbox"
-                    checked={form.incluirEnPresupuesto}
-                    onChange={(e) => setForm((f) => ({ ...f, incluirEnPresupuesto: e.target.checked }))}
-                    style={{ marginTop: 2 }}
-                  />
-                  <div style={{ fontSize: 12 }}>
-                    <div style={{ fontWeight: 600, color: "var(--ink)" }}>
-                      Incluir en el presupuesto (categoría «Regalos»)
+                  <label style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={form.incluirEnPresupuesto}
+                      onChange={(e) => setForm((f) => ({ ...f, incluirEnPresupuesto: e.target.checked }))}
+                      style={{ marginTop: 2 }}
+                    />
+                    <div style={{ fontSize: 12 }}>
+                      <div style={{ fontWeight: 600, color: "var(--ink)" }}>
+                        Incluir en el presupuesto (categoría «Regalos»)
+                      </div>
+                      <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>
+                        {periodoPreviewForm && totalPreviewFormDOP > 0
+                          ? `Se sumará ${fmtDOP(totalPreviewFormDOP)} en ${periodoTexto(periodoPreviewForm)} (${form.margenDiasPresupuesto} días antes).`
+                          : "Selecciona una fecha y un monto para ver en qué quincena entrará."}
+                      </div>
                     </div>
-                    <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>
-                      {periodoPreviewForm && totalPreviewFormDOP > 0
-                        ? `Se sumará ${fmtDOP(totalPreviewFormDOP)} en ${periodoTexto(periodoPreviewForm)}.`
-                        : "Selecciona una fecha y un monto para ver en qué quincena entrará."}
+                  </label>
+                  {form.incluirEnPresupuesto && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, paddingLeft: 22 }}>
+                      <label style={{ fontSize: 11.5, color: "var(--ink-soft)", whiteSpace: "nowrap" }}>Anticipación:</label>
+                      <select
+                        value={form.margenDiasPresupuesto}
+                        onChange={(e) => setForm((f) => ({ ...f, margenDiasPresupuesto: Number(e.target.value) || MARGEN_PRESUPUESTO_REGALO_DEFAULT }))}
+                        style={{ flex: 1, padding: "5px 8px", fontSize: 12, borderRadius: 7, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink)" }}
+                      >
+                        {OPCIONES_MARGEN_REGALO.map((op) => (
+                          <option key={op.dias} value={op.dias}>{op.label}</option>
+                        ))}
+                      </select>
                     </div>
-                  </div>
-                </label>
+                  )}
+                </div>
 
                 {/* Enlace y Foto */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>

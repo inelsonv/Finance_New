@@ -1,8 +1,17 @@
 // Helpers puros para la Lista de regalos (vinculada a contactos persona física,
 // fechas especiales y la categoría "Regalos" del presupuesto).
+import { clasificarFecha, periodoAdyacenteConfigurado } from "./quincenaConfig";
 
 export const CATEGORIA_REGALOS_NOMBRE = "Regalos";
 export const TARIFA_FIGIBOX_REGALO_DEFAULT = 3.98;
+export const MARGEN_PRESUPUESTO_REGALO_DEFAULT = 30;
+
+export const OPCIONES_MARGEN_REGALO = [
+  { dias: 15, label: "Quincena anterior (15 días antes)" },
+  { dias: 30, label: "1 mes antes (30 días — recomendado)" },
+  { dias: 45, label: "45 días antes" },
+  { dias: 60, label: "2 meses antes (60 días)" },
+];
 
 export const OCASIONES_REGALO = [
   "Cumpleaños",
@@ -169,6 +178,51 @@ export function calcularTotalRegaloDOP(item, tasaUSD = 60) {
     return Math.round(calcularTotalRegaloUSD(item) * tasa);
   }
   return Math.round(Math.max(Number(item.precioDOP) || 0, 0));
+}
+
+export function restarDiasFechaStr(fechaStr, dias) {
+  const p = parseFechaPartes(fechaStr);
+  if (!p || !p.year) return "";
+  const dt = new Date(Date.UTC(p.year, p.month - 1, p.day - (Number(dias) || 0)));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+export function esMismoPeriodo(a, b) {
+  if (!a || !b) return false;
+  return (
+    Number(a.year) === Number(b.year) &&
+    Number(a.month) === Number(b.month) &&
+    String(a.quincena) === String(b.quincena)
+  );
+}
+
+export function esPeriodoPosterior(a, b) {
+  if (!a || !b) return false;
+  const keyA = Number(a.year) * 10000 + Number(a.month) * 100 + Number(String(a.quincena || "Q1").replace("Q", ""));
+  const keyB = Number(b.year) * 10000 + Number(b.month) * 100 + Number(String(b.quincena || "Q1").replace("Q", ""));
+  return keyA > keyB;
+}
+
+/**
+ * Calcula la quincena de presupuesto recomendada para un regalo, restando
+ * un margen de anticipación (por defecto 30 días / 1 mes) a la fecha del evento
+ * y asegurando que nunca caiga en la misma quincena del evento.
+ */
+export function calcularPeriodoPresupuestoRegalo(fechaEvento, diasCobro = null, margenDias = MARGEN_PRESUPUESTO_REGALO_DEFAULT) {
+  if (!fechaEvento) return null;
+  const margen = Math.max(Number(margenDias) || MARGEN_PRESUPUESTO_REGALO_DEFAULT, 1);
+  const periodoEvento = clasificarFecha(fechaEvento, diasCobro);
+  if (!periodoEvento) return null;
+  const fechaObjetivo = restarDiasFechaStr(fechaEvento, margen);
+  let periodo = fechaObjetivo ? clasificarFecha(fechaObjetivo, diasCobro) : null;
+  if (!periodo || esMismoPeriodo(periodo, periodoEvento) || esPeriodoPosterior(periodo, periodoEvento)) {
+    periodo = periodoAdyacenteConfigurado(periodoEvento, diasCobro, -1);
+  }
+  return {
+    ...periodo,
+    fechaObjetivo,
+    margenDias: margen,
+  };
 }
 
 export function proximosCumpleanosDeContactos(contactos = [], limite = 5, hoy = new Date()) {
