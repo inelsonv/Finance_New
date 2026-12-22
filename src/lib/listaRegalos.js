@@ -26,6 +26,34 @@ export const OCASIONES_REGALO = [
   "Otro",
 ];
 
+export const PARENTESCOS_CONTACTO = [
+  "Madre",
+  "Padre",
+  "Esposo/a",
+  "Pareja",
+  "Hijo",
+  "Hija",
+  "Hermano",
+  "Hermana",
+  "Abuelo/a",
+  "Tío/a",
+  "Primo/a",
+  "Sobrino/a",
+  "Suegro/a",
+  "Cuñado/a",
+  "Amigo/a",
+  "Compañero/a",
+  "Otro",
+];
+
+export function etiquetaContactoConParentesco(contacto) {
+  if (!contacto) return "";
+  const nombre = (contacto.nombre || "").trim();
+  const parentesco = (contacto.parentesco || "").trim();
+  if (!nombre) return "";
+  return parentesco ? `${nombre} (${parentesco})` : nombre;
+}
+
 export const MESES_ES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",

@@ -69,6 +69,7 @@ function emptyForm() {
     producto: "",
     contactoId: "",
     contactoNombre: "",
+    contactoParentesco: "",
     ocasion: "Cumpleaños",
     fechaEvento: "",
     moneda: "DOP",
@@ -144,6 +145,16 @@ export default function ListaRegalos({
     [contactos]
   );
 
+  const otrosContactos = useMemo(
+    () => (contactos || []).filter((c) => !esContactoPersonaFisica(c)).sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "")),
+    [contactos]
+  );
+
+  const todosLosContactos = useMemo(
+    () => [...personasFisicas, ...otrosContactos],
+    [personasFisicas, otrosContactos]
+  );
+
   const cumpleanosProximos = useMemo(() => proximosCumpleanosDeContactos(contactos, 5), [contactos]);
 
   const tieneCategoriaRegalos = useMemo(
@@ -206,7 +217,9 @@ export default function ListaRegalos({
     for (const r of itemsConCalculos) {
       const key = r.contactoId || (r.contactoNombre ? `nombre:${r.contactoNombre}` : null);
       if (key && !map.has(key)) {
-        map.set(key, r.contactoNombre || r.contactoObj?.nombre || "Sin nombre");
+        const nombre = r.contactoObj?.nombre || r.contactoNombre || "Sin nombre";
+        const parentesco = r.contactoObj?.parentesco || r.contactoParentesco || "";
+        map.set(key, parentesco ? `${nombre} (${parentesco})` : nombre);
       }
     }
     return Array.from(map.entries()).map(([key, nombre]) => ({ key, nombre }));
@@ -225,7 +238,8 @@ export default function ListaRegalos({
       }
       if (filtroOcasion !== "todas" && item.ocasion !== filtroOcasion) return false;
       if (q) {
-        const hay = `${item.producto || ""} ${item.contactoNombre || ""} ${item.ocasion || ""} ${item.notas || ""}`.toLowerCase();
+        const parentesco = item.contactoObj?.parentesco || item.contactoParentesco || "";
+        const hay = `${item.producto || ""} ${item.contactoNombre || ""} ${parentesco} ${item.ocasion || ""} ${item.notas || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -244,6 +258,16 @@ export default function ListaRegalos({
     () => itemsConCalculos.filter((it) => it.necesitaAnticipar),
     [itemsConCalculos]
   );
+
+  const contactosSugeridosOcasion = useMemo(() => {
+    if (form.ocasion === "Día de las Madres") {
+      return todosLosContactos.filter((c) => (c.parentesco || "").toLowerCase() === "madre");
+    }
+    if (form.ocasion === "Día de los Padres") {
+      return todosLosContactos.filter((c) => (c.parentesco || "").toLowerCase() === "padre");
+    }
+    return [];
+  }, [form.ocasion, todosLosContactos]);
 
   const totalPreviewFormDOP = useMemo(() => {
     if (form.moneda === "USD") {
@@ -276,6 +300,7 @@ export default function ListaRegalos({
     if (preset?.contacto) {
       base.contactoId = preset.contacto.id;
       base.contactoNombre = preset.contacto.nombre || "";
+      base.contactoParentesco = preset.contacto.parentesco || "";
     }
     if (preset?.ocasion) base.ocasion = preset.ocasion;
     if (preset?.fechaEvento) {
@@ -295,7 +320,8 @@ export default function ListaRegalos({
     setForm({
       producto: item.producto || "",
       contactoId: item.contactoId || "",
-      contactoNombre: item.contactoNombre || "",
+      contactoNombre: item.contactoObj?.nombre || item.contactoNombre || "",
+      contactoParentesco: item.contactoObj?.parentesco || item.contactoParentesco || "",
       ocasion: item.ocasion || "Cumpleaños",
       fechaEvento: item.fechaEvento || "",
       moneda: item.moneda === "USD" ? "USD" : "DOP",
@@ -318,12 +344,13 @@ export default function ListaRegalos({
   };
 
   const handleSeleccionContacto = (contactoId) => {
-    const c = personasFisicas.find((p) => p.id === contactoId) || null;
+    const c = todosLosContactos.find((p) => p.id === contactoId) || null;
     setForm((prev) => {
       const next = {
         ...prev,
         contactoId,
         contactoNombre: c ? c.nombre : "",
+        contactoParentesco: c ? (c.parentesco || "") : "",
       };
       if (next.ocasion === "Cumpleaños" && c?.cumpleanos) {
         next.fechaEvento = calcularFechaOcasion("Cumpleaños", c);
@@ -333,7 +360,7 @@ export default function ListaRegalos({
   };
 
   const handleSeleccionOcasion = (ocasion) => {
-    const c = personasFisicas.find((p) => p.id === form.contactoId) || null;
+    const c = todosLosContactos.find((p) => p.id === form.contactoId) || null;
     const autoFecha = calcularFechaOcasion(ocasion, c);
     setForm((prev) => ({
       ...prev,
@@ -370,10 +397,11 @@ export default function ListaRegalos({
       setFormError("Escribe qué regalo deseas planificar.");
       return;
     }
-    const contactoObj = personasFisicas.find((p) => p.id === form.contactoId) || null;
+    const contactoObj = todosLosContactos.find((p) => p.id === form.contactoId) || null;
     const contactoNombre = (contactoObj?.nombre || form.contactoNombre || "").trim();
+    const contactoParentesco = (contactoObj?.parentesco || (contactoObj ? "" : form.contactoParentesco) || "").trim();
     if (!contactoNombre) {
-      setFormError("Selecciona a qué persona física va dirigido el regalo.");
+      setFormError("Selecciona a qué contacto va dirigido el regalo.");
       return;
     }
     if (form.incluirEnPresupuesto && !form.fechaEvento) {
@@ -454,6 +482,7 @@ export default function ListaRegalos({
         producto,
         contactoId: contactoObj?.id || form.contactoId || null,
         contactoNombre,
+        contactoParentesco,
         ocasion: form.ocasion || "Cumpleaños",
         fechaEvento: form.fechaEvento || "",
         moneda,
@@ -724,7 +753,7 @@ export default function ListaRegalos({
         type: "Gasto",
         category: catFinal,
         amount: gastoItem.totalDOP,
-        description: `Regalo para ${gastoItem.contactoNombre} (${gastoItem.ocasion}): ${gastoItem.producto}`,
+        description: `Regalo para ${gastoItem.contactoNombre}${gastoItem.contactoObj?.parentesco || gastoItem.contactoParentesco ? ` (${gastoItem.contactoObj?.parentesco || gastoItem.contactoParentesco})` : ""} (${gastoItem.ocasion}): ${gastoItem.producto}`,
         date: gastoFecha || hoyLocalISO(),
         clasificacion: "Variable",
         metodoPago: cta ? "Transferencia" : "Efectivo",
@@ -893,7 +922,12 @@ export default function ListaRegalos({
                   }}
                 >
                   <div>
-                    <div style={{ fontWeight: 600, color: "var(--ink)" }}>{contacto.nombre}</div>
+                    <div style={{ fontWeight: 600, color: "var(--ink)" }}>
+                      {contacto.nombre}
+                      {contacto.parentesco && (
+                        <span style={{ fontWeight: 500, fontSize: 11, color: "var(--ink-soft)" }}> · {contacto.parentesco}</span>
+                      )}
+                    </div>
                     <div style={{ fontSize: 11, color: dias <= 15 ? "#db2777" : "var(--ink-soft)" }}>
                       {etiquetaCorto} · {dias === 0 ? "¡Hoy!" : dias === 1 ? "Mañana" : `en ${dias} días`}
                     </div>
@@ -1258,9 +1292,37 @@ export default function ListaRegalos({
                 {/* Cuerpo */}
                 <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8, flex: 1 }}>
                   <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600, color: "#db2777", marginBottom: 3 }}>
-                      <User size={12} />
-                      <span>Para: {item.contactoNombre || "Sin asignar"}</span>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap", marginBottom: 3 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600, color: "#db2777", minWidth: 0 }}>
+                        <User size={12} style={{ flexShrink: 0 }} />
+                        <span>
+                          Para: {item.contactoObj?.nombre || item.contactoNombre || "Sin asignar"}
+                          {(item.contactoObj?.parentesco || item.contactoParentesco) && (
+                            <span style={{ fontWeight: 500, color: "var(--ink-soft)" }}>
+                              {" "}· {item.contactoObj?.parentesco || item.contactoParentesco}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      {!item.contactoId && todosLosContactos.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => abrirEditar(item)}
+                          style={{
+                            padding: "1px 7px",
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            borderRadius: 5,
+                            border: "1px solid #ec4899",
+                            background: "rgba(236,72,153,0.08)",
+                            color: "#db2777",
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Asociar contacto
+                        </button>
+                      )}
                     </div>
                     <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "var(--ink)", lineHeight: 1.3 }}>
                       {item.producto}
@@ -1523,35 +1585,96 @@ export default function ListaRegalos({
               </div>
 
               <form onSubmit={handleGuardarForm} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {/* Persona física */}
+                {/* Contacto (destinatario) */}
                 <div>
-                  <label style={{ display: "block", fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 4 }}>
-                    Persona física (destinatario)
-                  </label>
-                  {personasFisicas.length > 0 ? (
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                    <label style={{ display: "block", fontSize: 11.5, color: "var(--ink-soft)" }}>
+                      Contacto (destinatario)
+                    </label>
+                    {onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowFormModal(false);
+                          onNavigate("contactos");
+                        }}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          padding: 0,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: "var(--sage)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        + Ir a Contactos
+                      </button>
+                    )}
+                  </div>
+                  {todosLosContactos.length > 0 ? (
                     <select
                       value={form.contactoId}
                       onChange={(e) => handleSeleccionContacto(e.target.value)}
                       style={{ width: "100%", padding: "8px 10px", fontSize: 13, borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)" }}
                     >
-                      <option value="">— Seleccionar contacto persona física —</option>
-                      {personasFisicas.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.nombre}
-                          {c.cumpleanos ? ` (Cumple: ${formatearCumpleanosCorto(c.cumpleanos)})` : ""}
-                        </option>
-                      ))}
+                      <option value="">— Seleccionar contacto —</option>
+                      {personasFisicas.length > 0 && (
+                        <optgroup label="Personas físicas">
+                          {personasFisicas.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.nombre}
+                              {c.parentesco ? ` — ${c.parentesco}` : ""}
+                              {c.cumpleanos ? ` (Cumple: ${formatearCumpleanosCorto(c.cumpleanos)})` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otrosContactos.length > 0 && (
+                        <optgroup label="Otros contactos">
+                          {otrosContactos.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.nombre}
+                              {c.parentesco ? ` — ${c.parentesco}` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   ) : (
                     <input
                       type="text"
-                      placeholder="Nombre de la persona (ej. Mamá)"
+                      placeholder="Nombre de la persona (ej. Ana Cándida)"
                       value={form.contactoNombre}
                       onChange={(e) => setForm((f) => ({ ...f, contactoNombre: e.target.value }))}
                       style={{ width: "100%", padding: "8px 10px", fontSize: 13, borderRadius: 8, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)" }}
                     />
                   )}
-                  {personasFisicas.length > 0 && !form.contactoId && (
+                  {contactosSugeridosOcasion.length > 0 && !form.contactoId && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                      <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>Sugerido:</span>
+                      {contactosSugeridosOcasion.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => handleSeleccionContacto(c.id)}
+                          style={{
+                            padding: "2px 8px",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            borderRadius: 6,
+                            border: "1px solid #ec4899",
+                            background: "rgba(236,72,153,0.08)",
+                            color: "#db2777",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {c.nombre}{c.parentesco ? ` (${c.parentesco})` : ""}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {todosLosContactos.length > 0 && !form.contactoId && (
                     <input
                       type="text"
                       placeholder="O escribe el nombre si aún no está en Contactos"
@@ -1831,7 +1954,8 @@ export default function ListaRegalos({
                 </button>
               </div>
               <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--ink-soft)" }}>
-                <strong>{gastoItem.producto}</strong> para {gastoItem.contactoNombre} ·{" "}
+                <strong>{gastoItem.producto}</strong> para {gastoItem.contactoObj?.nombre || gastoItem.contactoNombre}
+                {(gastoItem.contactoObj?.parentesco || gastoItem.contactoParentesco) ? ` (${gastoItem.contactoObj?.parentesco || gastoItem.contactoParentesco})` : ""} ·{" "}
                 <span className="despensa-mono" style={{ fontWeight: 700, color: "var(--ink)" }}>{fmtDOP(gastoItem.totalDOP)}</span>
               </p>
               <form onSubmit={handleRegistrarGasto} style={{ display: "flex", flexDirection: "column", gap: 10 }}>

@@ -5910,6 +5910,7 @@ export async function addRegalo(data) {
     producto: String(data.producto || "").trim(),
     contactoId: data.contactoId || null,
     contactoNombre: String(data.contactoNombre || "").trim(),
+    contactoParentesco: String(data.contactoParentesco || "").trim(),
     ocasion: String(data.ocasion || "Cumpleaños").trim(),
     fechaEvento: String(data.fechaEvento || "").trim(),
     moneda: data.moneda === "USD" ? "USD" : "DOP",
@@ -7507,6 +7508,7 @@ export async function addContacto(data) {
     tipoPersona: data.tipoPersona === "fisica" || data.tipoPersona === "juridica"
       ? data.tipoPersona
       : (data.categoria === "Personal" ? "fisica" : "juridica"),
+    parentesco: data.tipoPersona === "juridica" ? "" : (data.parentesco || "").trim(),
     cumpleanos: (data.cumpleanos || "").trim(),
     favorito: Boolean(data.favorito),
     googleResourceName: data.googleResourceName || null,
@@ -7560,6 +7562,7 @@ export async function syncGoogleContactsToLocal(googleContacts, existingContacto
         notas: existing.notas || gc.notas || "",
         fotoUrl: gc.fotoUrl || existing.fotoUrl || "",
         tipoPersona: existing.tipoPersona || (gc.categoria === "Personal" ? "fisica" : "juridica"),
+        parentesco: existing.parentesco || "",
         cumpleanos: existing.cumpleanos || "",
         googleResourceName: gc.googleResourceName || existing.googleResourceName || null,
         googleEtag: gc.googleEtag || existing.googleEtag || null,
@@ -7580,6 +7583,7 @@ export async function syncGoogleContactsToLocal(googleContacts, existingContacto
         notas: gc.notas || "",
         fotoUrl: gc.fotoUrl || "",
         tipoPersona: (gc.categoria || "Personal") === "Personal" ? "fisica" : "juridica",
+        parentesco: "",
         cumpleanos: "",
         favorito: false,
         googleResourceName: gc.googleResourceName || null,
