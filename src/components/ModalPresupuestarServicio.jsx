@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { X, Zap, DollarSign, Check, Calendar, AlertCircle } from "lucide-react";
 import { updateContrato, setPresupuestoCelda } from "../lib/db";
+import { calcularQuincenaEfectivaContrato } from "./Contratos.jsx";
 
 const MONTOS_RAPIDOS = [300, 500, 800, 1000, 1500, 2000, 3000];
 
@@ -41,11 +42,15 @@ export default function ModalPresupuestarServicio({
       if (tambienEnMatriz) {
         const catNombre = contrato.nombre || contrato.tipo || "Servicios";
         const mesActual = new Date().getMonth() + 1;
-        const quincena = Number(contrato.diaPago) <= 15 ? "Q1" : "Q2";
 
-        // Asignar en la quincena correspondiente de todos los meses restantes del año
+        // Asignar en la quincena efectiva (incluyendo días de gracia) de los meses restantes del año
         for (let m = mesActual; m <= 12; m++) {
-          await setPresupuestoCelda(year, catNombre, m, quincena, num);
+          const eff = contrato.diaPago
+            ? calcularQuincenaEfectivaContrato(contrato.diaPago, contrato.diasGracia, year, m)
+            : { year, month: m, quincena: "Q1" };
+          if (eff) {
+            await setPresupuestoCelda(eff.year, catNombre, eff.month, eff.quincena, num);
+          }
         }
       }
 

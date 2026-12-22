@@ -60,15 +60,22 @@ export function calcularQuincenaEfectivaContrato(diaPago, diasGracia, year, mont
 // fechas de inicio y fin (si no tiene fecha de fin, se asume activo
 // indefinidamente desde su inicio).
 export function contratoActivoEnMes(contrato, year, month) {
-  if (!contrato.fechaInicio) return contrato.estado === "Activo";
+  if (!contrato) return false;
+  const estadoNorm = String(contrato.estado || "Activo").trim().toLowerCase();
+  if (estadoNorm !== "activo") return false;
+  if (!contrato.fechaInicio) return true;
   const inicioMes = year * 12 + (month - 1);
-  const [iy, im] = contrato.fechaInicio.split("-").map(Number);
-  const inicioContrato = iy * 12 + (im - 1);
-  if (inicioMes < inicioContrato) return false;
+  const partsIni = String(contrato.fechaInicio).trim().slice(0, 10).split("-").map(Number);
+  if (partsIni.length >= 2 && Number.isFinite(partsIni[0]) && Number.isFinite(partsIni[1])) {
+    const inicioContrato = partsIni[0] * 12 + (partsIni[1] - 1);
+    if (inicioMes < inicioContrato) return false;
+  }
   if (contrato.fechaFin) {
-    const [fy, fm] = contrato.fechaFin.split("-").map(Number);
-    const finContrato = fy * 12 + (fm - 1);
-    if (inicioMes > finContrato) return false;
+    const partsFin = String(contrato.fechaFin).trim().slice(0, 10).split("-").map(Number);
+    if (partsFin.length >= 2 && Number.isFinite(partsFin[0]) && Number.isFinite(partsFin[1])) {
+      const finContrato = partsFin[0] * 12 + (partsFin[1] - 1);
+      if (inicioMes > finContrato) return false;
+    }
   }
   return true;
 }

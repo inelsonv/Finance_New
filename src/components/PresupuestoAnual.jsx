@@ -862,6 +862,7 @@ export default function PresupuestoAnual({
     return Math.max(ingresoQuincenal - resumenQuincena.presupuestado - minimoTarjetasQuincena, 0);
   };
   const [mostrarPrestamos, setMostrarPrestamos] = useState(false);
+  const [mostrarContratos, setMostrarContratos] = useState(true);
   const [gruposExpandidos, setGruposExpandidos] = useState(() => new Set());
 
   const toggleExpandirGrupo = (nombreGrupo) => {
@@ -964,7 +965,7 @@ export default function PresupuestoAnual({
   );
 
   const contratosActivos = useMemo(
-    () => (contratos || []).filter((c) => c.estado === "Activo"),
+    () => (contratos || []).filter((c) => String(c?.estado || "Activo").trim().toLowerCase() === "activo"),
     [contratos]
   );
 
@@ -1105,7 +1106,6 @@ export default function PresupuestoAnual({
   const todosCompromisosKeys = useMemo(() => {
     const keys = [];
     for (const p of prestamosActivos) keys.push(`prestamo:${p.id}`);
-    for (const c of contratosActivos) keys.push(`contrato:${c.id}`);
     for (let idx = 0; idx < tarjetasConPagoMinimo.length; idx++) {
       const t = tarjetasConPagoMinimo[idx];
       if (tarjetaTieneFilaRD(t)) keys.push(`tarjeta:${t.id || idx}-rd`);
@@ -1114,9 +1114,31 @@ export default function PresupuestoAnual({
       }
     }
     return keys;
-  }, [prestamosActivos, contratosActivos, tarjetasConPagoMinimo]);
+  }, [prestamosActivos, tarjetasConPagoMinimo]);
+
+  const todosContratosKeys = useMemo(
+    () => contratosActivos.map((c) => `contrato:${c.id}`),
+    [contratosActivos]
+  );
 
   const algunCompromisoActivo = todosCompromisosKeys.some((k) => !desactivadasEmulacion.has(k));
+  const algunContratoActivo = todosContratosKeys.some((k) => !desactivadasEmulacion.has(k));
+
+  const toggleTodosContratos = () => {
+    const desactivar = algunContratoActivo;
+    setDesactivadasEmulacion((prev) => {
+      const next = new Set(prev);
+      if (desactivar) {
+        for (const k of todosContratosKeys) next.add(k);
+      } else {
+        for (const k of todosContratosKeys) next.delete(k);
+      }
+      try {
+        localStorage.setItem(`smart-finance-emulacion-desactivadas-${year}`, JSON.stringify([...next]));
+      } catch (e) {}
+      return next;
+    });
+  };
 
   const toggleTodosCompromisos = () => {
     const anios = [2025, 2026, 2027, 2028, 2029, 2030];
@@ -4088,7 +4110,7 @@ export default function PresupuestoAnual({
                 );
               })
             )}
-            {(prestamosActivos.length > 0 || contratosActivos.length > 0 || tarjetasConPagoMinimo.length > 0) && (
+            {(prestamosActivos.length > 0 || tarjetasConPagoMinimo.length > 0) && (
               <tr style={{ background: "transparent" }}>
                 <td
                   className="presupuesto-col-sticky"
@@ -4143,13 +4165,13 @@ export default function PresupuestoAnual({
                   const mes = i + 1;
                   const trimestre = obtenerTrimestreMes(i);
                   return QUINCENAS.map((q) => {
-                    const val = getCeldaPrestamosTodos(mes, q) + getCeldaContratosTodos(mes, q) + getCeldaTarjetasTodas(mes, q);
+                    const val = getCeldaPrestamosTodos(mes, q) + getCeldaTarjetasTodas(mes, q);
                     const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                     return (
                       <td
                         key={`prestamos-resumen-${mes}-${q}`}
                         onClick={() => setMostrarPrestamos((s) => !s)}
-                        title={mostrarPrestamos ? "Clic para recoger Compromisos financieros" : "Clic para desplegar préstamos, contratos y tarjetas y editar sus montos"}
+                        title={mostrarPrestamos ? "Clic para recoger Compromisos financieros" : "Clic para desplegar préstamos y tarjetas y editar sus montos"}
                         style={{
                           borderBottom: "1px solid var(--line-soft)",
                           borderLeft: esInicioTrimestre
@@ -4184,7 +4206,7 @@ export default function PresupuestoAnual({
                     textDecoration: !algunCompromisoActivo ? "line-through" : "none",
                   }}
                 >
-                  {formatMoney(totalPrestamosTodos() + totalContratosTodos() + totalTarjetasTodas()) || "0"}
+                  {formatMoney(totalPrestamosTodos() + totalTarjetasTodas()) || "0"}
                 </td>
               </tr>
             )}
@@ -4441,7 +4463,106 @@ export default function PresupuestoAnual({
                 </tr>
               );
             })}
-            {mostrarPrestamos &&
+            {contratosActivos.length > 0 && (
+              <tr style={{ background: "transparent" }}>
+                <td
+                  className="presupuesto-col-sticky"
+                  style={{
+                    position: "sticky",
+                    left: 0,
+                    background: "var(--card)",
+                    padding: "6px 8px",
+                    borderRight: "1px solid var(--line)",
+                    borderBottom: "1px solid var(--line-soft)",
+                    fontFamily: "Inter, sans-serif",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color: "var(--amber)",
+                    minWidth: COL_CATEGORIA_WIDTH,
+                    width: COL_CATEGORIA_WIDTH,
+                    maxWidth: COL_CATEGORIA_WIDTH,
+                    boxSizing: "border-box",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                  title="Contratos y servicios activos (clic para desplegar o recoger)"
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <MiniSwitch
+                      checked={algunContratoActivo}
+                      onChange={toggleTodosContratos}
+                      title={algunContratoActivo ? "Desactivar todos los contratos de la simulación" : "Activar todos los contratos"}
+                    />
+                    <div
+                      onClick={() => setMostrarContratos((s) => !s)}
+                      style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}
+                    >
+                      {mostrarContratos ? <ChevronUp size={12} style={{ flexShrink: 0 }} /> : <ChevronDown size={12} style={{ flexShrink: 0 }} />}
+                      <FileText size={11} style={{ flexShrink: 0 }} />
+                      <span
+                        style={{
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          textDecoration: !algunContratoActivo ? "line-through" : "none",
+                        }}
+                      >
+                        Contratos y servicios
+                      </span>
+                    </div>
+                  </div>
+                </td>
+                {MESES.map((_, i) => {
+                  const mes = i + 1;
+                  const trimestre = obtenerTrimestreMes(i);
+                  return QUINCENAS.map((q) => {
+                    const val = getCeldaContratosTodos(mes, q);
+                    const esInicioTrimestre = i % 3 === 0 && q === "Q1";
+                    return (
+                      <td
+                        key={`contratos-resumen-${mes}-${q}`}
+                        onClick={() => setMostrarContratos((s) => !s)}
+                        title={mostrarContratos ? "Clic para recoger Contratos y servicios" : "Clic para desplegar contratos y servicios"}
+                        style={{
+                          borderBottom: "1px solid var(--line-soft)",
+                          borderLeft: esInicioTrimestre
+                            ? `2.5px solid ${trimestre.bordeColor}55`
+                            : q === "Q1"
+                            ? "1px solid var(--line-soft)"
+                            : "none",
+                          padding: "6px 4px",
+                          textAlign: "right",
+                          fontWeight: 600,
+                          color: "var(--amber)",
+                          opacity: !algunContratoActivo ? 0.25 : (val ? 1 : 0.35),
+                          textDecoration: !algunContratoActivo ? "line-through" : "none",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {formatMoney(val) || "—"}
+                      </td>
+                    );
+                  });
+                })}
+                <td
+                  style={{
+                    borderLeft: "1px solid var(--line)",
+                    borderBottom: "1px solid var(--line-soft)",
+                    padding: "7px 10px",
+                    textAlign: "right",
+                    fontWeight: 700,
+                    background: "var(--amber-bg)",
+                    color: "var(--amber)",
+                    opacity: !algunContratoActivo ? 0.45 : 1,
+                    textDecoration: !algunContratoActivo ? "line-through" : "none",
+                  }}
+                >
+                  {formatMoney(totalContratosTodos()) || "0"}
+                </td>
+              </tr>
+            )}
+            {mostrarContratos &&
               contratosActivos.map((c, idx) => {
               const rowIdx = categorias.length + prestamosActivos.length + idx;
               const desactivada = desactivadasEmulacion.has(`contrato:${c.id}`);

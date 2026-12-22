@@ -4929,18 +4929,33 @@ export async function addContrato({
   numeroContrato,
   montoEstimado,
   diaPago,
+  diasGracia,
+  fechaInicio,
+  fechaFin,
   estado,
   notas,
 }) {
+  const montoNum = montoEstimado != null && Number.isFinite(Number(montoEstimado)) && Number(montoEstimado) > 0
+    ? Number(montoEstimado)
+    : null;
+  const diaNum = diaPago != null && Number.isFinite(Number(diaPago)) && Number(diaPago) > 0
+    ? Number(diaPago)
+    : null;
+  const graciaNum = diasGracia != null && Number.isFinite(Number(diasGracia))
+    ? Math.max(Math.round(Number(diasGracia)), 0)
+    : 0;
   await addDoc(collection(db, "contratos"), {
     nombre,
     tipo,
     entidadId: entidadId || null,
     entidadName: entidadName || "",
     numeroContrato: numeroContrato || "",
-    montoEstimado: montoEstimado ?? null,
-    diaPago: diaPago ?? null,
-    estado,
+    montoEstimado: montoNum,
+    diaPago: diaNum,
+    diasGracia: graciaNum,
+    fechaInicio: fechaInicio || null,
+    fechaFin: fechaFin || null,
+    estado: estado || "Activo",
     notas: notas || "",
     createdAt: serverTimestamp(),
   });
