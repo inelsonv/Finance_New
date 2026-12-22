@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   AlertCircle,
   BookUser,
+  Cake,
+  User,
 } from "lucide-react";
 import {
   addContacto,
@@ -42,6 +44,7 @@ import { confirm } from "../lib/confirm";
 import Pagination from "./Pagination.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
+import { esContactoPersonaFisica, formatearCumpleanosCorto } from "../lib/listaRegalos";
 
 const PAGE_SIZE = 12;
 
@@ -57,7 +60,9 @@ const CATEGORIAS_CONTACTO = [
 
 const EMPTY_FORM = {
   nombre: "",
-  categoria: "Médico / Consultorio",
+  categoria: "Personal",
+  tipoPersona: "fisica",
+  cumpleanos: "",
   especialidad: "",
   organizacion: "",
   telefono: "",
@@ -383,6 +388,8 @@ export default function Contactos({ contactos = [] }) {
     setEditForm({
       nombre: c.nombre || "",
       categoria: c.categoria || "Personal",
+      tipoPersona: esContactoPersonaFisica(c) ? "fisica" : "juridica",
+      cumpleanos: c.cumpleanos || "",
       especialidad: c.especialidad || "",
       organizacion: c.organizacion || "",
       telefono: c.telefono || "",
@@ -442,6 +449,8 @@ export default function Contactos({ contactos = [] }) {
       await updateContacto(editingId, {
         nombre,
         categoria: editForm.categoria || "Personal",
+        tipoPersona: editForm.tipoPersona === "fisica" ? "fisica" : "juridica",
+        cumpleanos: editForm.tipoPersona === "fisica" ? (editForm.cumpleanos || "").trim() : "",
         especialidad: (editForm.especialidad || "").trim(),
         organizacion: (editForm.organizacion || "").trim(),
         telefono: (editForm.telefono || "").trim(),
@@ -514,13 +523,45 @@ export default function Contactos({ contactos = [] }) {
         />
         <select
           value={editForm.categoria}
-          onChange={(e) => setEditForm({ ...editForm, categoria: e.target.value })}
+          onChange={(e) => {
+            const cat = e.target.value;
+            setEditForm({
+              ...editForm,
+              categoria: cat,
+            });
+          }}
           style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
         >
           {CATEGORIAS_CONTACTO.map((cat) => (
             <option key={cat} value={cat}>{cat}</option>
           ))}
         </select>
+      </div>
+      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: editForm.tipoPersona === "fisica" ? "1fr 1fr" : "1fr", gap: 8, marginBottom: 8 }}>
+        <div>
+          <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>Tipo de contacto</label>
+          <select
+            value={editForm.tipoPersona || "juridica"}
+            onChange={(e) => setEditForm({ ...editForm, tipoPersona: e.target.value })}
+            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+          >
+            <option value="fisica">Persona física</option>
+            <option value="juridica">Empresa / Consultorio / Servicio</option>
+          </select>
+        </div>
+        {editForm.tipoPersona === "fisica" && (
+          <div>
+            <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>
+              <Cake size={12} style={{ color: "#ec4899" }} /> Día de cumpleaños
+            </label>
+            <input
+              type="date"
+              value={editForm.cumpleanos || ""}
+              onChange={(e) => setEditForm({ ...editForm, cumpleanos: e.target.value })}
+              style={{ width: "100%", padding: "7px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)", color: "var(--ink)" }}
+            />
+          </div>
+        )}
       </div>
       <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
         <input
@@ -915,13 +956,43 @@ export default function Contactos({ contactos = [] }) {
             />
             <select
               value={form.categoria}
-              onChange={(e) => setForm({ ...form, categoria: e.target.value })}
+              onChange={(e) => {
+                const cat = e.target.value;
+                const tipoSugerido = cat === "Personal" || cat === "Emergencia" ? "fisica" : "juridica";
+                setForm({ ...form, categoria: cat, tipoPersona: tipoSugerido });
+              }}
               style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
             >
               {CATEGORIAS_CONTACTO.map((cat) => (
                 <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
+          </div>
+          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: form.tipoPersona === "fisica" ? "1fr 1fr" : "1fr", gap: 8, marginBottom: 8 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>Tipo de contacto</label>
+              <select
+                value={form.tipoPersona}
+                onChange={(e) => setForm({ ...form, tipoPersona: e.target.value, cumpleanos: e.target.value === "fisica" ? form.cumpleanos : "" })}
+                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+              >
+                <option value="fisica">Persona física</option>
+                <option value="juridica">Empresa / Consultorio / Servicio</option>
+              </select>
+            </div>
+            {form.tipoPersona === "fisica" && (
+              <div>
+                <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>
+                  <Cake size={12} style={{ color: "#ec4899" }} /> Día de cumpleaños (opcional)
+                </label>
+                <input
+                  type="date"
+                  value={form.cumpleanos}
+                  onChange={(e) => setForm({ ...form, cumpleanos: e.target.value })}
+                  style={{ width: "100%", padding: "7px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)", color: "var(--ink)" }}
+                />
+              </div>
+            )}
           </div>
           <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
             <input
@@ -1054,6 +1125,22 @@ export default function Contactos({ contactos = [] }) {
                 <div>
                   <div style={{ fontWeight: 600, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span>{c.nombre}</span>
+                    {esContactoPersonaFisica(c) && (
+                      <span
+                        title="Persona física"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10.5, fontWeight: 600, padding: "1px 6px", borderRadius: 6, background: "var(--paper)", border: "1px solid var(--line)", color: "var(--ink-soft)" }}
+                      >
+                        <User size={10} /> Persona física
+                      </span>
+                    )}
+                    {c.cumpleanos && (
+                      <span
+                        title="Día de cumpleaños"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10.5, fontWeight: 600, padding: "1px 6px", borderRadius: 6, background: "rgba(236,72,153,0.1)", color: "#db2777" }}
+                      >
+                        <Cake size={10} /> {formatearCumpleanosCorto(c.cumpleanos)}
+                      </span>
+                    )}
                   </div>
                   {(c.organizacion || c.notas) && (
                     <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 1 }}>
@@ -1256,6 +1343,16 @@ export default function Contactos({ contactos = [] }) {
                         {c.especialidad && (
                           <span style={{ fontSize: 11, fontWeight: 600, color: "var(--sage)" }}>
                             · {c.especialidad}
+                          </span>
+                        )}
+                        {esContactoPersonaFisica(c) && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10.5, fontWeight: 600, padding: "1px 6px", borderRadius: 6, background: "var(--paper)", border: "1px solid var(--line)", color: "var(--ink-soft)" }}>
+                            <User size={10} /> Persona física
+                          </span>
+                        )}
+                        {c.cumpleanos && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 10.5, fontWeight: 600, padding: "1px 6px", borderRadius: 6, background: "rgba(236,72,153,0.1)", color: "#db2777" }}>
+                            <Cake size={10} /> {formatearCumpleanosCorto(c.cumpleanos)}
                           </span>
                         )}
                       </div>

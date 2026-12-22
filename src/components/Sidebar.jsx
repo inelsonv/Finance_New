@@ -29,6 +29,7 @@ import {
   ChevronsRight,
   BookUser,
   Heart,
+  Gift,
 } from "lucide-react";
 import SmartFinanceLogo, { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
 
@@ -52,6 +53,7 @@ const NAV_ITEMS = [
   { id: "movimientos", label: "Movimientos", icon: ArrowLeftRight },
   { id: "calendario", label: "Calendario", icon: CalendarDays },
   { id: "lista-deseos", label: "Lista de deseos", icon: Heart },
+  { id: "lista-regalos", label: "Lista de regalos", icon: Gift },
   {
     id: "dinero-cuentas",
     label: "Finanzas",

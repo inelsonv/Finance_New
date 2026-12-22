@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, watchListaSupermercado, watchSupermercadoListConfig, saveSupermercadoListConfig, deleteItemSupermercado, importarItemsSupermercadoBatch, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, watchListaSupermercado, watchSupermercadoListConfig, saveSupermercadoListConfig, deleteItemSupermercado, importarItemsSupermercadoBatch, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { cargarConfigSheetDeseos, guardarConfigSheetDeseos, fetchDeseosFromGoogleSheet, fetchDeseosPublicoCSV, sincronizarItemsListaDeseos } from "./lib/googleSheetsDeseos";
 import { DESEOS_INICIALES, STORAGE_KEY_DESEOS_SYNC_V2 } from "./lib/listaDeseos";
 import { LISTADO_COMPRA_ACTUAL, STORAGE_KEY_SUPERMERCADO_SEED_CFBD21FE } from "./lib/parseListaSupermercado";
@@ -60,6 +60,7 @@ import Seguros from "./components/Seguros.jsx";
 import Renovaciones from "./components/Renovaciones.jsx";
 import OrdenesCompra from "./components/OrdenesCompra.jsx";
 import ListaDeseos from "./components/ListaDeseos.jsx";
+import ListaRegalos from "./components/ListaRegalos.jsx";
 import ChecklistPagos from "./components/ChecklistPagos.jsx";
 import Configuracion from "./components/Configuracion.jsx";
 import EscanearFactura from "./components/EscanearFactura.jsx";
@@ -124,6 +125,7 @@ const TITLES = {
   "mapa-progreso": "Mapa de progreso",
   "ordenes-compra": "Órdenes de compra",
   "lista-deseos": "Lista de deseos",
+  "lista-regalos": "Lista de regalos",
   recetas: "Sugeridor de platos",
   configuracion: "Configuración",
   "escanear-factura": "Registrar compra (factura)",
@@ -254,6 +256,7 @@ export default function App() {
   const [ordenesCompra, setOrdenesCompra] = useState([]);
   const [listaDeseos, setListaDeseos] = useState([]);
   const [listaDeseosLoaded, setListaDeseosLoaded] = useState(false);
+  const [listaRegalos, setListaRegalos] = useState([]);
   const [listaSupermercado, setListaSupermercado] = useState([]);
   const [listaSupermercadoLoaded, setListaSupermercadoLoaded] = useState(false);
   const [supermercadoConfig, setSupermercadoConfig] = useState(null);
@@ -617,6 +620,7 @@ export default function App() {
     setOrdenesCompra([]);
     setListaDeseos([]);
     setListaDeseosLoaded(false);
+    setListaRegalos([]);
     setListaSupermercado([]);
     setListaSupermercadoLoaded(false);
     setSupermercadoConfig(null);
@@ -810,6 +814,7 @@ export default function App() {
       setListaDeseos(items);
       setListaDeseosLoaded(true);
     }, handleError);
+    const unsubListaRegalos = watchListaRegalos(setListaRegalos, handleError);
     const unsubListaSupermercado = watchListaSupermercado((items) => {
       setListaSupermercado(items);
       setListaSupermercadoLoaded(true);
@@ -919,6 +924,7 @@ export default function App() {
       unsubHistorialCompras();
       unsubOrdenesCompra();
       unsubListaDeseos();
+      unsubListaRegalos();
       unsubListaSupermercado();
       unsubSupermercadoConfig();
       unsubDeseosSheetConfig();
@@ -2068,6 +2074,17 @@ export default function App() {
             onSaveSheetConfig={guardarConfigDeseosSheet}
             onDisconnectSheet={desconectarDeseosSheet}
             onClearSheetError={() => setDeseosSheetError(null)}
+          />
+        )}
+        {tab === "lista-regalos" && (
+          <ListaRegalos
+            regalos={listaRegalos}
+            contactos={contactos}
+            categoriasGasto={categoriasGasto}
+            diasCobro={diasCobro}
+            tipoCambio={tipoCambio}
+            cuentas={cuentas}
+            onNavigate={handleNavigate}
           />
         )}
         {tab === "puntos" && (

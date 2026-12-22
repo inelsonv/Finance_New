@@ -12,6 +12,7 @@ import {
   Route,
   HeartPulse,
   Heart,
+  Gift,
   Zap,
 } from "lucide-react";
 import QuickGasto from "./QuickGasto.jsx";
@@ -629,6 +630,53 @@ export default function BottomNav({
                   </div>
                   <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.35 }}>
                     Productos de Amazon, envío FigiBox y canje con puntos
+                  </div>
+                </div>
+                <ChevronRight size={18} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
+              </button>
+
+              {/* Opción 7: Lista de regalos */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOpciones(false);
+                  setTab("lista-regalos");
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 14,
+                  padding: "14px 14px",
+                  borderRadius: 14,
+                  border: "1px solid var(--line)",
+                  background: "var(--paper)",
+                  color: "var(--ink)",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  width: "100%",
+                }}
+              >
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: "rgba(236, 72, 153, 0.12)",
+                    color: "#db2777",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Gift size={22} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--ink)", marginBottom: 2 }}>
+                    Lista de regalos
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.35 }}>
+                    Cumpleaños, ocasiones y presupuesto categoría Regalos
                   </div>
                 </div>
                 <ChevronRight size={18} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />

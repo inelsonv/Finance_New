@@ -5869,6 +5869,121 @@ export async function importarDeseosBatch(items = []) {
   return creados;
 }
 
+// ---- Lista de regalos (vinculada a contactos persona física y categoría "Regalos") ----
+export function watchListaRegalos(onChange, onError) {
+  return onSnapshot(
+    collection(db, "listaRegalos"),
+    (snap) => {
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => {
+        const doneA = a.estado === "entregado" ? 2 : a.estado === "comprado" ? 1 : 0;
+        const doneB = b.estado === "entregado" ? 2 : b.estado === "comprado" ? 1 : 0;
+        if (doneA !== doneB) return doneA - doneB;
+        const fA = a.fechaEvento || "9999-12-31";
+        const fB = b.fechaEvento || "9999-12-31";
+        if (fA !== fB) return fA.localeCompare(fB);
+        return (a.producto || "").localeCompare(b.producto || "");
+      });
+      onChange(docs);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function addRegalo(data) {
+  const docRef = await addDoc(collection(db, "listaRegalos"), {
+    producto: String(data.producto || "").trim(),
+    contactoId: data.contactoId || null,
+    contactoNombre: String(data.contactoNombre || "").trim(),
+    ocasion: String(data.ocasion || "Cumpleaños").trim(),
+    fechaEvento: String(data.fechaEvento || "").trim(),
+    moneda: data.moneda === "USD" ? "USD" : "DOP",
+    precioDOP: Number(data.precioDOP) || 0,
+    precioOfertaUSD: Number(data.precioOfertaUSD) || 0,
+    pesoLb: Number(data.pesoLb) || 0,
+    tarifaFigiBox: Number(data.tarifaFigiBox) > 0 ? Number(data.tarifaFigiBox) : 3.98,
+    envioEstimadoUSD: Number(data.envioEstimadoUSD) || 0,
+    enlace: String(data.enlace || "").trim(),
+    imagenUrl: String(data.imagenUrl || "").trim(),
+    notas: String(data.notas || "").trim(),
+    estado: data.estado || "planificado",
+    presupuestado: Boolean(data.presupuestado),
+    presupuestoMontoDOP: Number(data.presupuestoMontoDOP) || 0,
+    presupuestoYear: data.presupuestoYear ? Number(data.presupuestoYear) : null,
+    presupuestoMonth: data.presupuestoMonth ? Number(data.presupuestoMonth) : null,
+    presupuestoQuincena: data.presupuestoQuincena || null,
+    presupuestoCategoria: data.presupuestoCategoria || "Regalos",
+    gastoRegistradoId: data.gastoRegistradoId || null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return docRef.id;
+}
+
+export async function updateRegalo(id, fields) {
+  await updateDoc(doc(db, "listaRegalos", id), {
+    ...fields,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteRegalo(id) {
+  await deleteDoc(doc(db, "listaRegalos", id));
+}
+
+export async function uploadRegaloImagen(id, file) {
+  const imgRef = ref(storage, `listaRegalos/${id}`);
+  await uploadBytes(imgRef, file, { contentType: file.type || "image/jpeg" });
+  const url = await getDownloadURL(imgRef);
+  await updateDoc(doc(db, "listaRegalos", id), {
+    imagenUrl: url,
+    updatedAt: serverTimestamp(),
+  });
+  return url;
+}
+
+// Garantiza que exista la categoría "Regalos" en categoriasGasto marcada como
+// presupuestable directamente (esNoEsencial: false) para no bloquear con puntos.
+export async function ensureCategoriaRegalos() {
+  const snap = await getDocs(collection(db, "categoriasGasto"));
+  const existente = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .find((c) => (c.nombre || "").trim().toLowerCase() === "regalos");
+  if (existente) {
+    return existente.nombre;
+  }
+  await addDoc(collection(db, "categoriasGasto"), {
+    nombre: "Regalos",
+    clasificacion: "Variable",
+    metodoPagoDefault: "Efectivo",
+    color: "#ec4899",
+    tipoGastoChecklist: null,
+    categoriaSuperior: null,
+    soloAsignablePorPuntos: false,
+    esNoEsencial: false,
+    createdAt: serverTimestamp(),
+  });
+  return "Regalos";
+}
+
+export async function ajustarPresupuestoRegalos({ year, month, quincena, delta, categoria = "Regalos" }) {
+  const y = Number(year);
+  const m = Number(month);
+  const d = Number(delta) || 0;
+  if (!y || !m || !quincena || d === 0) return;
+  const catFinal = d > 0 && categoria === "Regalos" ? await ensureCategoriaRegalos() : categoria;
+  const presRef = doc(db, "presupuestos", String(y));
+  const snap = await getDoc(presRef);
+  const actual = snap.exists() ? Number(snap.data()?.[catFinal]?.[String(m)]?.[quincena] || 0) : 0;
+  const nuevo = Math.max(0, Math.round((actual + d) * 100) / 100);
+  await setDoc(
+    presRef,
+    { [catFinal]: { [String(m)]: { [quincena]: nuevo } } },
+    { merge: true }
+  );
+  return { categoria: catFinal, nuevo };
+}
+
 export function watchListaDeseosSheetConfig(onChange, onError) {
   return onSnapshot(
     doc(db, "config", "listaDeseosSheet"),
@@ -7222,6 +7337,7 @@ export async function eliminarCuentaUsuario(user) {
     "ordenesCompra",
     "historialCompras",
     "listaDeseos",
+    "listaRegalos",
     "activos",
     "seguros",
     "renovaciones",
@@ -7372,6 +7488,10 @@ export async function addContacto(data) {
     horario: (data.horario || "").trim(),
     notas: (data.notas || "").trim(),
     fotoUrl: data.fotoUrl || "",
+    tipoPersona: data.tipoPersona === "fisica" || data.tipoPersona === "juridica"
+      ? data.tipoPersona
+      : (data.categoria === "Personal" ? "fisica" : "juridica"),
+    cumpleanos: (data.cumpleanos || "").trim(),
     favorito: Boolean(data.favorito),
     googleResourceName: data.googleResourceName || null,
     googleEtag: data.googleEtag || null,
@@ -7423,6 +7543,8 @@ export async function syncGoogleContactsToLocal(googleContacts, existingContacto
         direccion: gc.direccion || existing.direccion || "",
         notas: existing.notas || gc.notas || "",
         fotoUrl: gc.fotoUrl || existing.fotoUrl || "",
+        tipoPersona: existing.tipoPersona || (gc.categoria === "Personal" ? "fisica" : "juridica"),
+        cumpleanos: existing.cumpleanos || "",
         googleResourceName: gc.googleResourceName || existing.googleResourceName || null,
         googleEtag: gc.googleEtag || existing.googleEtag || null,
         sincronizadoGoogleEn: new Date().toISOString(),
@@ -7441,6 +7563,8 @@ export async function syncGoogleContactsToLocal(googleContacts, existingContacto
         horario: "",
         notas: gc.notas || "",
         fotoUrl: gc.fotoUrl || "",
+        tipoPersona: (gc.categoria || "Personal") === "Personal" ? "fisica" : "juridica",
+        cumpleanos: "",
         favorito: false,
         googleResourceName: gc.googleResourceName || null,
         googleEtag: gc.googleEtag || null,
