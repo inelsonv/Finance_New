@@ -27,6 +27,7 @@ import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuenta
 import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
 import { esCategoriaNoEsencial } from "./noEsenciales";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
+import { normalizarImagenParaSubir, comprimirImagenADataUrl } from "./imagenUpload";
 import {
   findMatchingTarjetaForBankItem,
   findBankItemsForTarjeta,
@@ -209,11 +210,21 @@ export async function setProductImageUrl(id, imageUrl) {
 }
 
 export async function uploadProductImage(id, file) {
-  const imgRef = ref(storage, `productos/${id}`);
-  await uploadBytes(imgRef, file, { contentType: file.type });
-  const url = await getDownloadURL(imgRef);
-  await updateDoc(doc(db, "productos", id), { imageUrl: url });
-  return url;
+  const { blob, contentType } = await normalizarImagenParaSubir(file);
+  try {
+    const imgRef = ref(storage, `productos/${id}`);
+    await uploadBytes(imgRef, blob, { contentType });
+    const url = await getDownloadURL(imgRef);
+    await updateDoc(doc(db, "productos", id), { imageUrl: url });
+    return url;
+  } catch (storageErr) {
+    const dataUrl = await comprimirImagenADataUrl(file);
+    if (dataUrl) {
+      await updateDoc(doc(db, "productos", id), { imageUrl: dataUrl });
+      return dataUrl;
+    }
+    throw storageErr;
+  }
 }
 
 // Sube el archivo .epub de un libro a Firebase Storage y guarda su URL de
@@ -545,51 +556,63 @@ export async function guardarAsistenteChat(id, titulo, mensajes) {
 // permite descargas desde el navegador (CORS); en ese caso se informa al
 // usuario para que la descargue y suba manualmente.
 export async function uploadProductImageFromUrl(id, url) {
+  const cleanUrl = String(url || "").trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    throw new Error("La URL debe empezar por http:// o https://");
+  }
+
   // 1. Intenta descargar directo desde el navegador (si el origen permite CORS)
   try {
-    const response = await fetch(url, { mode: "cors" });
+    const response = await fetch(cleanUrl, { mode: "cors" });
     if (response.ok) {
-      const blob = await response.blob();
-      if (blob.type.startsWith("image/")) {
+      const rawBlob = await response.blob();
+      if (rawBlob.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(cleanUrl)) {
+        const { blob, contentType } = await normalizarImagenParaSubir(rawBlob);
         const imgRef = ref(storage, `productos/${id}`);
-        await uploadBytes(imgRef, blob, { contentType: blob.type });
+        await uploadBytes(imgRef, blob, { contentType });
         const downloadUrl = await getDownloadURL(imgRef);
         await updateDoc(doc(db, "productos", id), { imageUrl: downloadUrl });
         return downloadUrl;
       }
     }
-  } catch (err) {
-    // Falla silenciosa aquí — se cae al proxy de servidor abajo.
+  } catch {
+    // Continúa al proxy de servidor abajo.
   }
 
   // 2. Intenta vía proxy local del servidor (/api/imagen-proxy) para sortear CORS
-  // y subir la imagen al bucket de Firebase Storage con token de descarga válido.
-  if (/^https?:\/\//i.test(url)) {
-    try {
-      const proxyRes = await fetch(`/api/imagen-proxy?url=${encodeURIComponent(url)}`);
-      if (proxyRes.ok) {
-        const blob = await proxyRes.blob();
-        if (blob.type.startsWith("image/")) {
-          try {
-            const imgRef = ref(storage, `productos/${id}`);
-            await uploadBytes(imgRef, blob, { contentType: blob.type });
-            const downloadUrl = await getDownloadURL(imgRef);
-            await updateDoc(doc(db, "productos", id), { imageUrl: downloadUrl });
-            return downloadUrl;
-          } catch {
-            await setProductImageUrl(id, url);
-            return url;
-          }
+  try {
+    const proxyRes = await fetch(`/api/imagen-proxy?url=${encodeURIComponent(cleanUrl)}`);
+    if (proxyRes.ok) {
+      const rawBlob = await proxyRes.blob();
+      if (rawBlob.type.startsWith("image/")) {
+        try {
+          const { blob, contentType } = await normalizarImagenParaSubir(rawBlob);
+          const imgRef = ref(storage, `productos/${id}`);
+          await uploadBytes(imgRef, blob, { contentType });
+          const downloadUrl = await getDownloadURL(imgRef);
+          await updateDoc(doc(db, "productos", id), { imageUrl: downloadUrl });
+          return downloadUrl;
+        } catch {
+          await setProductImageUrl(id, cleanUrl);
+          return cleanUrl;
         }
       }
-    } catch (err) {
-      // Continúa al respaldo de Cloud Function abajo.
     }
+  } catch {
+    // Continúa al respaldo abajo.
   }
 
-  const fn = httpsCallable(functions, "descargarImagenProducto");
-  const res = await fn({ productId: id, url });
-  return res.data.imageUrl;
+  // 3. Respaldo con Cloud Function si está disponible
+  try {
+    const fn = httpsCallable(functions, "descargarImagenProducto");
+    const res = await fn({ productId: id, url: cleanUrl });
+    if (res?.data?.imageUrl) return res.data.imageUrl;
+  } catch {
+    // Si el sitio bloquea descargas automáticas (ej. Cloudflare 403), guardar la URL directa.
+  }
+
+  await setProductImageUrl(id, cleanUrl);
+  return cleanUrl;
 }
 
 export async function removeProductImage(id) {
@@ -5864,14 +5887,27 @@ export async function deleteDeseo(id) {
 }
 
 export async function uploadDeseoImagen(id, file) {
-  const imgRef = ref(storage, `listaDeseos/${id}`);
-  await uploadBytes(imgRef, file, { contentType: file.type || "image/jpeg" });
-  const url = await getDownloadURL(imgRef);
-  await updateDoc(doc(db, "listaDeseos", id), {
-    imagenUrl: url,
-    updatedAt: serverTimestamp(),
-  });
-  return url;
+  const { blob, contentType } = await normalizarImagenParaSubir(file);
+  try {
+    const imgRef = ref(storage, `listaDeseos/${id}`);
+    await uploadBytes(imgRef, blob, { contentType });
+    const url = await getDownloadURL(imgRef);
+    await updateDoc(doc(db, "listaDeseos", id), {
+      imagenUrl: url,
+      updatedAt: serverTimestamp(),
+    });
+    return url;
+  } catch (storageErr) {
+    const dataUrl = await comprimirImagenADataUrl(file);
+    if (dataUrl) {
+      await updateDoc(doc(db, "listaDeseos", id), {
+        imagenUrl: dataUrl,
+        updatedAt: serverTimestamp(),
+      });
+      return dataUrl;
+    }
+    throw storageErr;
+  }
 }
 
 export async function importarDeseosBatch(items = []) {
@@ -5949,14 +5985,27 @@ export async function deleteRegalo(id) {
 }
 
 export async function uploadRegaloImagen(id, file) {
-  const imgRef = ref(storage, `listaRegalos/${id}`);
-  await uploadBytes(imgRef, file, { contentType: file.type || "image/jpeg" });
-  const url = await getDownloadURL(imgRef);
-  await updateDoc(doc(db, "listaRegalos", id), {
-    imagenUrl: url,
-    updatedAt: serverTimestamp(),
-  });
-  return url;
+  const { blob, contentType } = await normalizarImagenParaSubir(file);
+  try {
+    const imgRef = ref(storage, `listaRegalos/${id}`);
+    await uploadBytes(imgRef, blob, { contentType });
+    const url = await getDownloadURL(imgRef);
+    await updateDoc(doc(db, "listaRegalos", id), {
+      imagenUrl: url,
+      updatedAt: serverTimestamp(),
+    });
+    return url;
+  } catch (storageErr) {
+    const dataUrl = await comprimirImagenADataUrl(file);
+    if (dataUrl) {
+      await updateDoc(doc(db, "listaRegalos", id), {
+        imagenUrl: dataUrl,
+        updatedAt: serverTimestamp(),
+      });
+      return dataUrl;
+    }
+    throw storageErr;
+  }
 }
 
 // Garantiza que exista la categoría "Regalos" en categoriasGasto marcada como

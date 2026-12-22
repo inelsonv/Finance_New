@@ -608,10 +608,12 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   const handleRowImagePick = async (id, file) => {
     if (!file) return;
     setUploadingId(id);
+    setUrlError(null);
     try {
       await uploadProductImage(id, file);
     } catch (err) {
-      // el error se ve reflejado si el producto no actualiza su imagen
+      setUrlPickerId(id);
+      setUrlError(err?.message || "No se pudo subir la imagen.");
     } finally {
       setUploadingId(null);
     }
@@ -1624,8 +1626,12 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
             <input
               ref={formFileRef}
               type="file"
-              accept="image/*"
-              onChange={(e) => handleFormImagePick(e.target.files[0])}
+              accept="image/*,.webp,.avif,.png,.jpg,.jpeg"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                handleFormImagePick(file);
+              }}
               style={{ display: "none" }}
             />
             <button
@@ -1759,8 +1765,12 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                 <input
                   ref={(el) => (rowFileRefs.current[p.id] = el)}
                   type="file"
-                  accept="image/*"
-                  onChange={(e) => handleRowImagePick(p.id, e.target.files[0])}
+                  accept="image/*,.webp,.avif,.png,.jpg,.jpeg"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    handleRowImagePick(p.id, file);
+                  }}
                   style={{ display: "none" }}
                 />
                 <button

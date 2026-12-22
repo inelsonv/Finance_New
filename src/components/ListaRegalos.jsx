@@ -778,7 +778,7 @@ export default function ListaRegalos({
       <input
         ref={quickPhotoRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.webp,.avif,.png,.jpg,.jpeg"
         onChange={handleSubidaFotoRapida}
         style={{ display: "none" }}
       />
@@ -1886,7 +1886,7 @@ export default function ListaRegalos({
                     }}
                   >
                     <Camera size={13} /> Subir foto
-                    <input type="file" accept="image/*" onChange={handleSeleccionFotoModal} style={{ display: "none" }} />
+                    <input type="file" accept="image/*,.webp,.avif,.png,.jpg,.jpeg" onChange={handleSeleccionFotoModal} style={{ display: "none" }} />
                   </label>
                   {fotoPreview && (
                     <div style={{ width: 42, height: 42, borderRadius: 7, background: "#fff", border: "1px solid var(--line)", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", padding: 2 }}>

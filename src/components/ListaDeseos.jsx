@@ -753,7 +753,7 @@ export default function ListaDeseos({
       <input
         ref={quickPhotoInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.webp,.avif,.png,.jpg,.jpeg"
         onChange={handleSubidaFotoRapida}
         style={{ display: "none" }}
       />
@@ -1596,7 +1596,7 @@ export default function ListaDeseos({
                       }}
                     >
                       <Camera size={13} /> Subir foto
-                      <input type="file" accept="image/*" onChange={handleSeleccionFotoModal} style={{ display: "none" }} />
+                      <input type="file" accept="image/*,.webp,.avif,.png,.jpg,.jpeg" onChange={handleSeleccionFotoModal} style={{ display: "none" }} />
                     </label>
                     <input
                       type="url"
