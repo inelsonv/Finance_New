@@ -800,6 +800,71 @@ button:active {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
 }
 
+.despensa-orden-item-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--card);
+  transition: background-color 0.14s ease;
+  box-sizing: border-box;
+}
+
+.despensa-orden-item-row:nth-child(even) {
+  background: color-mix(in srgb, var(--line-soft) 85%, var(--paper));
+}
+
+.despensa-orden-item-row:hover {
+  background: color-mix(in srgb, var(--line-soft) 92%, var(--sage) 10%);
+}
+
+.despensa-orden-item-row.despensa-orden-item-row--checked,
+.despensa-orden-item-row.despensa-orden-item-row--checked:nth-child(even),
+.despensa-orden-item-row.despensa-orden-item-row--checked:hover {
+  background: var(--sage-bg);
+}
+
+.despensa-orden-qty-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: var(--line-soft);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.despensa-orden-qty-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.despensa-orden-qty-btn:not(:disabled):hover {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+@media (max-width: 520px) {
+  .despensa-orden-item-row {
+    gap: 9px;
+    padding: 11px 6px;
+    min-height: 60px;
+  }
+
+  .despensa-orden-subtotal {
+    display: none;
+  }
+}
+
 .despensa-catalogo-precio:hover {
   border-color: var(--sage);
 }

@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { Package, ClipboardList, Sparkles, ArrowRight, ArrowLeft, ShoppingCart, UtensilsCrossed, Check } from "lucide-react";
+import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import { updateOrdenCompra } from "../lib/db";
 import ProductoImagen from "./ProductoImagen.jsx";
-import { AppTooltip } from "./AppTooltip.jsx";
 import Catalogo from "./Catalogo.jsx";
 
 const ESTADO_COLORES = {
@@ -42,6 +41,8 @@ export default function Compras({
   onClearFocus,
 }) {
   const [vista, setVista] = useState("catalogo");
+  const [historicasDesplegadas, setHistoricasDesplegadas] = useState(false);
+  const [busyOrdenId, setBusyOrdenId] = useState(null);
 
   const ordenesVigentes = useMemo(
     () => (ordenesCompra || []).filter((o) => o.estado !== "Completada" && o.estado !== "Cancelada"),
@@ -53,8 +54,6 @@ export default function Compras({
     () => ordenesVigentes.reduce((s, o) => s + (o.items || []).length, 0),
     [ordenesVigentes]
   );
-
-  const totalVigente = useMemo(() => ordenesVigentes.reduce((s, o) => s + totalOrden(o), 0), [ordenesVigentes]);
 
   const sugerencias = useMemo(() => {
     const productIds = new Set((products || []).map((p) => p.id));
@@ -75,6 +74,34 @@ export default function Compras({
   const toggleCompradoItem = async (orden, idx) => {
     const nuevosItems = (orden.items || []).map((it, i) => (i === idx ? { ...it, comprado: !it.comprado } : it));
     await updateOrdenCompra(orden.id, { items: nuevosItems });
+  };
+
+  const cambiarCantidadItem = async (orden, idx, nuevaCantidad) => {
+    const cant = Math.max(1, parseInt(nuevaCantidad, 10) || 1);
+    const nuevosItems = (orden.items || []).map((it, i) => (i === idx ? { ...it, cantidad: cant } : it));
+    await updateOrdenCompra(orden.id, { items: nuevosItems });
+  };
+
+  const iniciarCompraPresencial = async (orden) => {
+    setBusyOrdenId(orden.id);
+    try {
+      await updateOrdenCompra(orden.id, {
+        estado: "Compra presencial",
+        modalidad: "Presencial",
+        items: (orden.items || []).map((it) => ({ ...it, comprado: Boolean(it.comprado) })),
+      });
+    } finally {
+      setBusyOrdenId(null);
+    }
+  };
+
+  const pausarCompraPresencial = async (orden) => {
+    setBusyOrdenId(orden.id);
+    try {
+      await updateOrdenCompra(orden.id, { estado: "Borrador", modalidad: null });
+    } finally {
+      setBusyOrdenId(null);
+    }
   };
 
   return (
@@ -208,94 +235,7 @@ export default function Compras({
         />
       ) : (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
-        <SummaryCard
-          label="Productos en catálogo"
-          value={(products || []).length}
-          tooltip="Artículos e insumos registrados en tu catálogo personal con su precio de referencia."
-        />
-        <SummaryCard
-          label="Órdenes habilitadas"
-          value={ordenesVigentes.length}
-          color="var(--amber)"
-          tooltip="Órdenes de compra activas (borrador, enviadas o presenciales) que aún no han sido completadas ni canceladas."
-        />
-        <SummaryCard
-          label="Monto en órdenes vigentes"
-          value={formatMoney(totalVigente)}
-          mono
-          color="var(--stamp)"
-          tooltip="Importe total proyectado sumando todos los artículos de tus órdenes de compra activas."
-        />
-        <SummaryCard
-          label="Sugerencias de recompra"
-          value={sugerencias.length}
-          color="var(--sage)"
-          tooltip="Productos que sueles comprar con frecuencia y están próximos a requerir reposición según tu historial."
-        />
-      </div>
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
-        <button
-          type="button"
-          onClick={() => setVista("catalogo")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 12.5,
-            fontWeight: 600,
-            background: "var(--sage)",
-            color: "#fff",
-            border: "none",
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
-        >
-          <Package size={14} /> Agregar desde el catálogo <ArrowRight size={12} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate("ordenes-compra")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 12.5,
-            fontWeight: 500,
-            background: "var(--card)",
-            color: "var(--ink)",
-            border: "1px solid var(--line)",
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
-        >
-          <ClipboardList size={14} /> Ir a Órdenes de compra <ArrowRight size={12} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate("recetas")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 12.5,
-            fontWeight: 500,
-            background: "var(--card)",
-            color: "var(--sage)",
-            border: "1px solid var(--sage)",
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
-        >
-          <UtensilsCrossed size={14} /> Sugerir platos con IA <ArrowRight size={12} />
-        </button>
-      </div>
-
-      {/* Primero: Orden de compra habilitada */}
+      {/* Primero: Orden de compra habilitada y su listado */}
       <div style={{ marginBottom: 22 }}>
         <div
           className="despensa-tab-font"
@@ -354,58 +294,127 @@ export default function Compras({
             </div>
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             {ordenesVigentes.map((o) => {
               const estadoStyle = ESTADO_COLORES[o.estado] || ESTADO_COLORES.Borrador;
               const items = o.items || [];
               const esPresencial = o.estado === "Compra presencial";
+              const compradosCount = items.filter((it) => it.comprado).length;
+              const busy = busyOrdenId === o.id;
               return (
                 <div
                   key={o.id}
                   style={{
-                    background: "var(--card)",
-                    border: "1px solid var(--sage)",
-                    borderRadius: 12,
-                    padding: "14px 16px",
+                    background: "transparent",
+                    border: "none",
+                    padding: "4px 0",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span className="despensa-mono" style={{ fontSize: 14.5, fontWeight: 700 }}>{o.folio}</span>
-                        <span
-                          className="despensa-tab-font"
-                          style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: estadoStyle.bg, color: estadoStyle.color }}
-                        >
-                          {o.estado}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 3 }}>
-                        {formatDateDisplay(o.fecha)} · {items.length} producto(s)
-                        {o.proveedorNombre ? ` · ${o.proveedorNombre}` : ""}
-                      </div>
-                      {o.categoriaGasto && o.fechaPlaneada && (
-                        <div style={{ marginTop: 5 }}>
-                          <span
-                            className="despensa-mono"
-                            style={{ fontSize: 10.5, fontWeight: 600, padding: "1px 7px", borderRadius: 12, background: "var(--sage-bg)", color: "var(--sage)" }}
-                          >
-                            {o.categoriaGasto} · planeada para {formatDateDisplay(o.fechaPlaneada)}
-                          </span>
-                        </div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "0 4px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+                      <span className="despensa-mono" style={{ fontSize: 15, fontWeight: 700 }}>{o.folio}</span>
+                      <span
+                        className="despensa-tab-font"
+                        style={{ fontSize: 10.5, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: estadoStyle.bg, color: estadoStyle.color }}
+                      >
+                        {o.estado}
+                      </span>
+                      {o.proveedorNombre && (
+                        <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>· {o.proveedorNombre}</span>
                       )}
                     </div>
-                    <div style={{ textAlign: "right" }}>
-                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>Total estimado</div>
-                      <div className="despensa-mono" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)" }}>
-                        {formatMoney(totalOrden(o))}
-                      </div>
-                    </div>
+                    {esPresencial && items.length > 0 && (
+                      <span className="despensa-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--sage)" }}>
+                        {compradosCount}/{items.length} marcados
+                      </span>
+                    )}
                   </div>
 
-                  <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+                  {/* Acciones directas de la orden */}
+                  <div style={{ display: "flex", gap: 8, marginTop: 12, padding: "0 6px", flexWrap: "wrap", alignItems: "center" }}>
+                    {!esPresencial ? (
+                      <button
+                        type="button"
+                        disabled={busy || items.length === 0}
+                        onClick={() => iniciarCompraPresencial(o)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          padding: "9px 16px",
+                          fontSize: 13,
+                          fontWeight: 600,
+                          background: items.length === 0 ? "var(--line)" : "var(--sage)",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: 9,
+                          cursor: busy || items.length === 0 ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        <Store size={15} /> {busy ? "Iniciando…" : "Iniciar compra"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => pausarCompraPresencial(o)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          padding: "8px 13px",
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          background: "var(--amber-bg)",
+                          color: "var(--amber)",
+                          border: "none",
+                          borderRadius: 9,
+                          cursor: busy ? "wait" : "pointer",
+                        }}
+                      >
+                        <Pause size={13} /> {busy ? "Pausando…" : "Salir del checklist"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => (onOpenOrdenChecklist ? onOpenOrdenChecklist(o.id) : onNavigate("ordenes-compra"))}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "8px 13px",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        background: "var(--line-soft)",
+                        color: "var(--ink)",
+                        border: "none",
+                        borderRadius: 9,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <ClipboardList size={13} /> Gestionar orden
+                    </button>
+                  </div>
+
+                  {/* Barra de progreso sutil cuando el checklist está activo */}
+                  {esPresencial && items.length > 0 && (
+                    <div style={{ margin: "12px 6px 2px", height: 5, borderRadius: 99, background: "var(--line-soft)", overflow: "hidden" }}>
+                      <div
+                        style={{
+                          width: `${(compradosCount / items.length) * 100}%`,
+                          height: "100%",
+                          background: "var(--sage)",
+                          borderRadius: 99,
+                          transition: "width 0.2s ease",
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Listado amplio, sin contornos ni separaciones */}
+                  <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 2 }}>
                     {items.length === 0 ? (
-                      <div style={{ fontSize: 12, color: "var(--ink-soft)", padding: "8px 0" }}>
+                      <div style={{ fontSize: 12.5, color: "var(--ink-soft)", padding: "12px 6px" }}>
                         Esta orden todavía no tiene productos agregados.
                       </div>
                     ) : (
@@ -413,31 +422,45 @@ export default function Compras({
                         const producto = it.productId ? productMap.get(it.productId) : null;
                         const imgSrc = it.imagenUrl || producto?.imageUrl || "";
                         const esImgExterna = Boolean(it.imagenUrl);
+                        const qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
+                        const precioUnit = Number(it.precioUnitario) || 0;
+                        const checked = esPresencial && Boolean(it.comprado);
                         return (
                           <div
-                            key={idx}
+                            key={`${o.id}-${idx}-${it.productId || it.productName}`}
+                            role={esPresencial ? "checkbox" : undefined}
+                            aria-checked={esPresencial ? checked : undefined}
                             onClick={() => {
                               if (esPresencial) toggleCompradoItem(o, idx);
                             }}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 10,
-                              background: esPresencial && it.comprado ? "var(--sage-bg)" : "var(--paper)",
-                              border: esPresencial && it.comprado ? "1px solid var(--sage)" : "1px solid var(--line-soft)",
-                              borderRadius: 8,
-                              padding: "7px 10px",
-                              cursor: esPresencial ? "pointer" : "default",
-                            }}
+                            className={`despensa-orden-item-row${checked ? " despensa-orden-item-row--checked" : ""}`}
+                            style={{ cursor: esPresencial ? "pointer" : "default" }}
                           >
+                            {esPresencial && (
+                              <span
+                                style={{
+                                  width: 28,
+                                  height: 28,
+                                  borderRadius: "50%",
+                                  flexShrink: 0,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  background: checked ? "var(--sage)" : "transparent",
+                                  border: checked ? "none" : "2px solid var(--ink-soft)",
+                                  color: "#fff",
+                                }}
+                              >
+                                {checked && <Check size={16} strokeWidth={2.75} />}
+                              </span>
+                            )}
                             <div
                               style={{
-                                width: 34,
-                                height: 34,
-                                borderRadius: 6,
+                                width: 42,
+                                height: 42,
+                                borderRadius: 8,
                                 flexShrink: 0,
                                 background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
-                                border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
                                 padding: imgSrc && esImgExterna ? 2 : 0,
                                 display: "flex",
                                 alignItems: "center",
@@ -450,48 +473,70 @@ export default function Compras({
                                   src={imgSrc}
                                   alt={it.productName || ""}
                                   fit={esImgExterna ? "contain" : "cover"}
-                                  fallback={<Package size={15} style={{ color: "var(--ink-soft)" }} />}
+                                  fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
                                 />
                               ) : (
-                                <Package size={15} style={{ color: "var(--ink-soft)" }} />
+                                <Package size={18} style={{ color: "var(--ink-soft)" }} />
                               )}
                             </div>
-                            <span
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                fontSize: 12.5,
-                                fontWeight: 500,
-                                textDecoration: esPresencial && it.comprado ? "line-through" : "none",
-                                color: esPresencial && it.comprado ? "var(--ink-soft)" : "var(--ink)",
-                              }}
-                            >
-                              {it.productName}
-                            </span>
-                            <span className="despensa-mono" style={{ fontSize: 11.5, color: "var(--ink-soft)", flexShrink: 0 }}>
-                              x{it.cantidad}
-                            </span>
-                            {it.precioUnitario != null && (
-                              <span className="despensa-mono" style={{ fontSize: 12, fontWeight: 600, flexShrink: 0 }}>
-                                {formatMoney(Number(it.precioUnitario) * Number(it.cantidad))}
-                              </span>
-                            )}
-                            {esPresencial && (
-                              <span
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div
                                 style={{
-                                  width: 22,
-                                  height: 22,
-                                  borderRadius: "50%",
-                                  flexShrink: 0,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  background: it.comprado ? "var(--sage)" : "transparent",
-                                  border: it.comprado ? "none" : "1.5px solid var(--line)",
-                                  color: "#fff",
+                                  fontSize: 15,
+                                  fontWeight: 500,
+                                  lineHeight: 1.25,
+                                  textDecoration: checked ? "line-through" : "none",
+                                  color: checked ? "var(--ink-soft)" : "var(--ink)",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
                                 }}
+                                title={it.productName}
                               >
-                                {it.comprado && <Check size={13} />}
+                                {it.productName}
+                              </div>
+                              {precioUnit > 0 && (
+                                <div className="despensa-mono" style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                                  {formatMoney(precioUnit)} c/u
+                                </div>
+                              )}
+                            </div>
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+                            >
+                              <button
+                                type="button"
+                                className="despensa-orden-qty-btn"
+                                disabled={qty <= 1}
+                                onClick={() => cambiarCantidadItem(o, idx, qty - 1)}
+                                aria-label={`Quitar cantidad de ${it.productName}`}
+                                title="Quitar cantidad"
+                              >
+                                <Minus size={14} />
+                              </button>
+                              <span
+                                className="despensa-mono"
+                                style={{ minWidth: 24, textAlign: "center", fontSize: 14, fontWeight: 700, color: checked ? "var(--ink-soft)" : "var(--ink)" }}
+                              >
+                                {qty}
+                              </span>
+                              <button
+                                type="button"
+                                className="despensa-orden-qty-btn"
+                                onClick={() => cambiarCantidadItem(o, idx, qty + 1)}
+                                aria-label={`Agregar cantidad de ${it.productName}`}
+                                title="Agregar cantidad"
+                              >
+                                <Plus size={14} />
+                              </button>
+                            </div>
+                            {it.precioUnitario != null && (
+                              <span
+                                className="despensa-mono despensa-orden-subtotal"
+                                style={{ fontSize: 13.5, fontWeight: 700, minWidth: 78, textAlign: "right", flexShrink: 0, color: checked ? "var(--ink-soft)" : "var(--ink)" }}
+                              >
+                                {formatMoney(precioUnit * qty)}
                               </span>
                             )}
                           </div>
@@ -500,45 +545,34 @@ export default function Compras({
                     )}
                   </div>
 
-                  <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      onClick={() => (onOpenOrdenChecklist ? onOpenOrdenChecklist(o.id) : onNavigate("ordenes-compra"))}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "7px 13px",
-                        fontSize: 12,
-                        fontWeight: 600,
-                        background: "var(--sage)",
-                        color: "#fff",
-                        border: "none",
-                        borderRadius: 8,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <ClipboardList size={13} /> Gestionar orden <ArrowRight size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVista("catalogo")}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "7px 13px",
-                        fontSize: 12,
-                        fontWeight: 500,
-                        background: "var(--paper)",
-                        color: "var(--ink)",
-                        border: "1px solid var(--line)",
-                        borderRadius: 8,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <Package size={13} /> Volver al catálogo
-                    </button>
+                  {/* Resumen y total después del listado de la orden */}
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: "12px 14px",
+                      borderRadius: 10,
+                      background: "var(--card)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>
+                      <span>{items.length} producto(s)</span>
+                      <span> · {items.reduce((s, it) => s + (Math.max(1, parseInt(it.cantidad, 10) || 1)), 0)} unidad(es)</span>
+                      {o.fecha ? <span> · {formatDateDisplay(o.fecha)}</span> : null}
+                      {o.categoriaGasto && o.fechaPlaneada ? (
+                        <span> · {o.categoriaGasto} ({formatDateDisplay(o.fechaPlaneada)})</span>
+                      ) : null}
+                    </div>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                      <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Total estimado</span>
+                      <span className="despensa-mono" style={{ fontSize: 18, fontWeight: 700, color: "var(--ink)" }}>
+                        {formatMoney(totalOrden(o))}
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
@@ -582,72 +616,62 @@ export default function Compras({
 
       {ordenesHistoricasRecientes.length > 0 && (
         <div>
-          <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 8 }}>
-            Órdenes de compra recientes
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {ordenesHistoricasRecientes.map((o) => {
-              const estadoStyle = ESTADO_COLORES[o.estado] || ESTADO_COLORES.Borrador;
-              return (
-                <button
-                  key={o.id}
-                  type="button"
-                  onClick={() => onNavigate("ordenes-compra")}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    background: "var(--card)",
-                    border: "1px solid var(--line)",
-                    borderRadius: 10,
-                    padding: "10px 12px",
-                    cursor: "pointer",
-                    textAlign: "left",
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <span className="despensa-mono" style={{ fontSize: 13, fontWeight: 700 }}>{o.folio}</span>
-                      <span
-                        className="despensa-tab-font"
-                        style={{ fontSize: 10, fontWeight: 600, padding: "1px 7px", borderRadius: 20, background: estadoStyle.bg, color: estadoStyle.color }}
-                      >
-                        {o.estado}
-                      </span>
+          <button
+            type="button"
+            onClick={() => setHistoricasDesplegadas((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              width: "100%",
+              padding: "10px 6px",
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              color: "var(--ink-soft)",
+            }}
+          >
+            <span className="despensa-tab-font" style={{ fontSize: 11.5, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.03em" }}>
+              Órdenes históricas ({ordenesHistoricasRecientes.length})
+            </span>
+            {historicasDesplegadas ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
+          {historicasDesplegadas && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 4 }}>
+              {ordenesHistoricasRecientes.map((o) => {
+                const estadoStyle = ESTADO_COLORES[o.estado] || ESTADO_COLORES.Borrador;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => onNavigate("ordenes-compra")}
+                    className="despensa-orden-item-row"
+                    style={{ textAlign: "left", cursor: "pointer", minHeight: 50 }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span className="despensa-mono" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>{o.folio}</span>
+                        <span
+                          className="despensa-tab-font"
+                          style={{ fontSize: 10, fontWeight: 600, padding: "1px 7px", borderRadius: 20, background: estadoStyle.bg, color: estadoStyle.color }}
+                        >
+                          {o.estado}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                        {formatDateDisplay(o.fecha)} · {(o.items || []).length} producto(s)
+                      </div>
                     </div>
-                    <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2 }}>
-                      {formatDateDisplay(o.fecha)} · {(o.items || []).length} producto(s)
-                    </div>
-                  </div>
-                  <span className="despensa-mono" style={{ fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{formatMoney(totalOrden(o))}</span>
-                </button>
-              );
-            })}
-          </div>
+                    <span className="despensa-mono" style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)", flexShrink: 0 }}>{formatMoney(totalOrden(o))}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
         </>
       )}
     </div>
-  );
-}
-
-function SummaryCard({ label, value, mono, color, tooltip }) {
-  const card = (
-    <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", cursor: tooltip ? "help" : "default" }}>
-      <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 2 }}>
-        <span className={tooltip ? "despensa-concept-hint" : undefined}>{label}</span>
-      </div>
-      <div className={mono ? "despensa-mono" : "despensa-tab-font"} style={{ fontSize: 16, fontWeight: 600, color: color || "var(--ink)" }}>
-        {value}
-      </div>
-    </div>
-  );
-  if (!tooltip) return card;
-  return (
-    <AppTooltip as="div" fullWidth title={label} content={tooltip} placement="top">
-      {card}
-    </AppTooltip>
   );
 }
