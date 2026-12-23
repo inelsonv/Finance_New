@@ -606,13 +606,13 @@ export function crearFlujoInicial(contexto = {}, direccion = "TB") {
 
   const isLR = direccion === "LR";
   const pos = (col, row) =>
-    isLR ? { x: col * 300 + 40, y: row * 190 + 60 } : { x: row * 280 + 80, y: col * 190 + 30 };
+    isLR ? { x: col * 360 + 40, y: row * 230 + 60 } : { x: row * 330 + 60, y: col * 240 + 30 };
 
   const nodes = [
     {
       id: "node-ingreso",
       type: "financiero",
-      position: isLR ? { x: 40, y: 180 } : { x: 300, y: 20 },
+      position: isLR ? { x: 40, y: 220 } : { x: 350, y: 20 },
       data: {
         label: "Ingresos Netos",
         tipo: "ingreso",
@@ -628,7 +628,7 @@ export function crearFlujoInicial(contexto = {}, direccion = "TB") {
     {
       id: "node-diezmo",
       type: "financiero",
-      position: isLR ? pos(1, 0) : { x: 300, y: 210 },
+      position: isLR ? pos(1, 0) : { x: 350, y: 250 },
       data: {
         label: "Diezmo",
         tipo: "diezmo",
@@ -643,7 +643,7 @@ export function crearFlujoInicial(contexto = {}, direccion = "TB") {
     {
       id: "node-fijos",
       type: "financiero",
-      position: isLR ? pos(2, 0) : { x: 60, y: 420 },
+      position: isLR ? pos(2, 0) : { x: 30, y: 490 },
       data: {
         label: "Gastos Fijos",
         tipo: "fijo",
@@ -658,7 +658,7 @@ export function crearFlujoInicial(contexto = {}, direccion = "TB") {
     {
       id: "node-deudas",
       type: "financiero",
-      position: isLR ? pos(2, 1) : { x: 340, y: 420 },
+      position: isLR ? pos(2, 1) : { x: 350, y: 490 },
       data: {
         label: "Deudas y Cuotas",
         tipo: "deuda",
@@ -673,7 +673,7 @@ export function crearFlujoInicial(contexto = {}, direccion = "TB") {
     {
       id: "node-variables",
       type: "financiero",
-      position: isLR ? pos(2, 2) : { x: 620, y: 420 },
+      position: isLR ? pos(2, 2) : { x: 670, y: 490 },
       data: {
         label: "Día a Día",
         tipo: "variable",
@@ -688,7 +688,7 @@ export function crearFlujoInicial(contexto = {}, direccion = "TB") {
     {
       id: "node-ahorro",
       type: "financiero",
-      position: isLR ? pos(3, 0.5) : { x: 180, y: 650 },
+      position: isLR ? pos(3, 0.5) : { x: 185, y: 740 },
       data: {
         label: "Ahorro",
         tipo: "ahorro",
@@ -703,7 +703,7 @@ export function crearFlujoInicial(contexto = {}, direccion = "TB") {
     {
       id: "node-inversion",
       type: "financiero",
-      position: isLR ? pos(3, 1.8) : { x: 500, y: 650 },
+      position: isLR ? pos(3, 1.8) : { x: 525, y: 740 },
       data: {
         label: "Excedente / Inversión",
         tipo: "inversion",
@@ -778,8 +778,8 @@ export function autoOrganizarNodos(nodes = [], edges = [], direccion = "TB") {
 
   const maxCount = Math.max(1, ...Array.from(byLevel.values()).map((arr) => arr.length));
   const isLR = direccion === "LR";
-  const spacingPrimary = isLR ? 320 : 215;
-  const spacingSecondary = isLR ? 190 : 285;
+  const spacingPrimary = isLR ? 360 : 250;
+  const spacingSecondary = isLR ? 230 : 330;
   const totalBreadth = maxCount * spacingSecondary;
 
   return nodes.map((n) => {

@@ -101,10 +101,10 @@ function NodoFinanciero({ data, selected }) {
   return (
     <div
       style={{
-        width: 242,
+        width: 284,
         background: "var(--card, #111827)",
         border: `1.5px solid ${hayDeficit ? "#ef4444" : selected ? color : "var(--line, #1f293d)"}`,
-        borderRadius: 14,
+        borderRadius: 16,
         boxShadow: selected
           ? `0 0 0 3px ${color}33, 0 10px 26px rgba(0,0,0,0.32)`
           : "0 4px 14px rgba(0,0,0,0.22)",
@@ -120,8 +120,8 @@ function NodoFinanciero({ data, selected }) {
           type="target"
           position={esLR ? Position.Left : Position.Top}
           style={{
-            width: 12,
-            height: 12,
+            width: 13,
+            height: 13,
             background: color,
             border: "2px solid var(--card, #111827)",
             boxShadow: `0 0 0 2px ${color}55`,
@@ -143,61 +143,82 @@ function NodoFinanciero({ data, selected }) {
       )}
 
       {/* Franja superior de color */}
-      <div style={{ height: 4, background: hayDeficit ? "#ef4444" : color, width: "100%" }} />
+      <div style={{ height: 5, background: hayDeficit ? "#ef4444" : color, width: "100%" }} />
 
-      <div style={{ padding: "10px 12px 11px" }}>
-        {/* Header: Icono + Título + Regla */}
-        <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 8 }}>
+      <div style={{ padding: "12px 14px 13px" }}>
+        {/* Header: Icono grande visible + Nombre grande */}
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
           <div
             style={{
-              width: 30,
-              height: 30,
-              borderRadius: 9,
-              background: `${color}22`,
-              border: `1px solid ${color}44`,
-              color,
+              width: 46,
+              height: 46,
+              minWidth: 46,
+              borderRadius: 13,
+              background: hayDeficit ? "#ef4444" : color,
+              color: "#ffffff",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               flexShrink: 0,
+              boxShadow: `0 4px 12px ${hayDeficit ? "#ef4444" : color}4d`,
             }}
           >
-            <Icono size={15} />
+            <Icono size={25} strokeWidth={2.25} style={{ display: "block", flexShrink: 0 }} />
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div
               style={{
-                fontSize: 13,
-                fontWeight: 700,
-                lineHeight: 1.2,
-                whiteSpace: "nowrap",
+                fontSize: 18,
+                fontWeight: 800,
+                lineHeight: 1.18,
+                letterSpacing: "-0.02em",
+                color: "var(--ink, #f8fafc)",
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
                 overflow: "hidden",
-                textOverflow: "ellipsis",
+                wordBreak: "break-word",
               }}
             >
               {data.label || tipoInfo.label}
             </div>
-            <div style={{ fontSize: 10.5, color: "var(--ink-soft, #94a3b8)", marginTop: 1 }}>
-              {data._subtitulo || tipoInfo.label}
-            </div>
-          </div>
-          {badgeTexto && (
-            <span
-              className="despensa-mono"
+            <div
               style={{
-                fontSize: 10,
-                fontWeight: 600,
-                padding: "2px 7px",
-                borderRadius: 6,
-                background: `${color}1f`,
-                color,
-                border: `1px solid ${color}38`,
-                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                marginTop: 4,
+                flexWrap: "wrap",
               }}
             >
-              {badgeTexto}
-            </span>
-          )}
+              <span
+                style={{
+                  fontSize: 11.5,
+                  color: "var(--ink-soft, #94a3b8)",
+                  lineHeight: 1.2,
+                }}
+              >
+                {data._subtitulo || tipoInfo.label}
+              </span>
+              {badgeTexto && (
+                <span
+                  className="despensa-mono"
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    padding: "1px 7px",
+                    borderRadius: 6,
+                    background: `${color}24`,
+                    color,
+                    border: `1px solid ${color}44`,
+                    flexShrink: 0,
+                  }}
+                >
+                  {badgeTexto}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Monto principal */}
@@ -212,7 +233,7 @@ function NodoFinanciero({ data, selected }) {
           <span
             className="despensa-mono"
             style={{
-              fontSize: 17,
+              fontSize: 19,
               fontWeight: 700,
               color: hayDeficit ? "#ef4444" : "var(--ink, #f8fafc)",
               letterSpacing: "-0.02em",
@@ -221,7 +242,7 @@ function NodoFinanciero({ data, selected }) {
             {formatMoneyRD(esIngreso ? calc.entrada : calc.asignado)}
           </span>
           {!esIngreso && (
-            <span className="despensa-mono" style={{ fontSize: 10.5, color: "var(--ink-soft, #94a3b8)" }}>
+            <span className="despensa-mono" style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-soft, #94a3b8)" }}>
               {Math.round(calc.pctIngreso || 0)}%
             </span>
           )}
@@ -284,8 +305,8 @@ function NodoFinanciero({ data, selected }) {
         type="source"
         position={esLR ? Position.Right : Position.Bottom}
         style={{
-          width: 12,
-          height: 12,
+          width: 13,
+          height: 13,
           background: color,
           border: "2px solid var(--card, #111827)",
           boxShadow: `0 0 0 2px ${color}55`,
