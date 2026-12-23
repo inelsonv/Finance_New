@@ -46,7 +46,7 @@ async function buscarProductoPorCodigo(codigo) {
   return null;
 }
 
-export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus }) {
+export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, onGoToOrdenActiva, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus }) {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "" });
@@ -318,7 +318,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       }));
       await agregarItemsABorrador(ordenDestino, items);
       setProductosSeleccionados(new Set());
-      if (onNavigate) onNavigate("ordenes-compra");
+      if (onGoToOrdenActiva) onGoToOrdenActiva(ordenDestino.id);
+      else if (onNavigate) onNavigate("ordenes-compra");
     } catch (err) {
       setErrorSeleccion(err.message || "No se pudieron agregar los productos a la orden.");
     } finally {
@@ -626,12 +627,12 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
           <span style={{ fontSize: 12.5, color: "var(--sage)" }}>
             Tienes {ordenVigente.items.length} producto(s) en tu orden de compra {ordenVigente.folio} ({ordenVigente.estado}).
           </span>
-          {onNavigate && (
+          {(onGoToOrdenActiva || onNavigate) && (
             <button
-              onClick={() => onNavigate("ordenes-compra")}
+              onClick={() => (onGoToOrdenActiva ? onGoToOrdenActiva(ordenVigente.id) : onNavigate("ordenes-compra"))}
               style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 11.5, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 7, cursor: "pointer", flexShrink: 0 }}
             >
-              <ShoppingCart size={12} /> Ver orden de compra
+              <ShoppingCart size={12} /> Ir a orden activa
             </button>
           )}
         </div>

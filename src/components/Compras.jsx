@@ -1,9 +1,10 @@
-import React, { useMemo } from "react";
-import { Package, ClipboardList, Sparkles, ArrowRight, ShoppingCart, UtensilsCrossed, Check } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Package, ClipboardList, Sparkles, ArrowRight, ArrowLeft, ShoppingCart, UtensilsCrossed, Check } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import { updateOrdenCompra } from "../lib/db";
 import ProductoImagen from "./ProductoImagen.jsx";
 import { AppTooltip } from "./AppTooltip.jsx";
+import Catalogo from "./Catalogo.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -34,10 +35,23 @@ export default function Compras({
   historialCompras,
   onNavigate,
   onOpenOrdenChecklist,
+  entidades,
+  categoriasGasto,
+  comprasProrateadas,
+  focusProductId,
+  onClearFocus,
 }) {
+  const [vista, setVista] = useState("catalogo");
+
   const ordenesVigentes = useMemo(
     () => (ordenesCompra || []).filter((o) => o.estado !== "Completada" && o.estado !== "Cancelada"),
     [ordenesCompra]
+  );
+
+  const ordenActiva = ordenesVigentes[0] || null;
+  const totalItemsOrdenActiva = useMemo(
+    () => ordenesVigentes.reduce((s, o) => s + (o.items || []).length, 0),
+    [ordenesVigentes]
   );
 
   const totalVigente = useMemo(() => ordenesVigentes.reduce((s, o) => s + totalOrden(o), 0), [ordenesVigentes]);
@@ -65,7 +79,158 @@ export default function Compras({
 
   return (
     <div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
+      {/* Selector de flujo: 1. Catálogo -> 2. Orden de compra activa */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          flexWrap: "wrap",
+          marginBottom: 16,
+          padding: "8px 10px",
+          background: "var(--card)",
+          border: "1px solid var(--line)",
+          borderRadius: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setVista("catalogo")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "8px 14px",
+              fontSize: 13,
+              fontWeight: vista === "catalogo" ? 600 : 500,
+              background: vista === "catalogo" ? "var(--sage)" : "transparent",
+              color: vista === "catalogo" ? "#fff" : "var(--ink)",
+              border: vista === "catalogo" ? "none" : "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            <Package size={15} />
+            <span>Catálogo</span>
+            <span
+              className="despensa-mono"
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                padding: "1px 6px",
+                borderRadius: 12,
+                background: vista === "catalogo" ? "rgba(255,255,255,0.22)" : "var(--line-soft)",
+                color: vista === "catalogo" ? "#fff" : "var(--ink-soft)",
+              }}
+            >
+              {(products || []).length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setVista("orden")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "8px 14px",
+              fontSize: 13,
+              fontWeight: vista === "orden" ? 600 : 500,
+              background: vista === "orden" ? "var(--sage)" : "transparent",
+              color: vista === "orden" ? "#fff" : "var(--ink)",
+              border: vista === "orden" ? "none" : "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            <ShoppingCart size={15} />
+            <span>Orden activa</span>
+            <span
+              className="despensa-mono"
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                padding: "1px 6px",
+                borderRadius: 12,
+                background: vista === "orden" ? "rgba(255,255,255,0.22)" : ordenesVigentes.length > 0 ? "var(--sage-bg)" : "var(--line-soft)",
+                color: vista === "orden" ? "#fff" : ordenesVigentes.length > 0 ? "var(--sage)" : "var(--ink-soft)",
+              }}
+            >
+              {totalItemsOrdenActiva}
+            </span>
+          </button>
+        </div>
+
+        {vista === "catalogo" ? (
+          <button
+            type="button"
+            onClick={() => setVista("orden")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: ordenActiva ? "var(--ink)" : "var(--paper)",
+              color: ordenActiva ? "var(--paper)" : "var(--ink)",
+              border: ordenActiva ? "none" : "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            {ordenActiva ? (
+              <>
+                Ir a orden activa ({ordenActiva.folio}) <ArrowRight size={13} />
+              </>
+            ) : (
+              <>
+                Ver órdenes de compra <ArrowRight size={13} />
+              </>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setVista("catalogo")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: "var(--paper)",
+              color: "var(--ink)",
+              border: "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            <ArrowLeft size={13} /> Volver al catálogo
+          </button>
+        )}
+      </div>
+
+      {vista === "catalogo" ? (
+        <Catalogo
+          products={products}
+          entidades={entidades}
+          historialCompras={historialCompras}
+          ordenesCompra={ordenesCompra}
+          onNavigate={onNavigate}
+          onGoToOrdenActiva={() => setVista("orden")}
+          categoriasGasto={categoriasGasto}
+          comprasProrateadas={comprasProrateadas}
+          focusProductId={focusProductId}
+          onClearFocus={onClearFocus}
+        />
+      ) : (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 16 }}>
         <SummaryCard
           label="Productos en catálogo"
           value={(products || []).length}
@@ -95,7 +260,7 @@ export default function Compras({
       <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
         <button
           type="button"
-          onClick={() => onNavigate("catalogo")}
+          onClick={() => setVista("catalogo")}
           style={{
             display: "flex",
             alignItems: "center",
@@ -110,7 +275,7 @@ export default function Compras({
             cursor: "pointer",
           }}
         >
-          <Package size={14} /> Ir al catálogo de productos <ArrowRight size={12} />
+          <Package size={14} /> Agregar desde el catálogo <ArrowRight size={12} />
         </button>
         <button
           type="button"
@@ -194,7 +359,7 @@ export default function Compras({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate("catalogo")}
+                onClick={() => setVista("catalogo")}
                 style={{
                   padding: "8px 16px",
                   fontSize: 12.5,
@@ -360,7 +525,7 @@ export default function Compras({
                   <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                     <button
                       type="button"
-                      onClick={() => onNavigate("ordenes-compra")}
+                      onClick={() => (onOpenOrdenChecklist ? onOpenOrdenChecklist(o.id) : onNavigate("ordenes-compra"))}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -379,7 +544,7 @@ export default function Compras({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onNavigate("catalogo")}
+                      onClick={() => setVista("catalogo")}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -394,7 +559,7 @@ export default function Compras({
                         cursor: "pointer",
                       }}
                     >
-                      <Package size={13} /> Ir al catálogo de productos
+                      <Package size={13} /> Volver al catálogo
                     </button>
                   </div>
                 </div>
@@ -483,6 +648,8 @@ export default function Compras({
             })}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

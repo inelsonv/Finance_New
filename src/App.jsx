@@ -1990,6 +1990,8 @@ export default function App() {
             entidades={entidades}
             categoriasGasto={categoriasGasto}
             comprasProrateadas={comprasProrateadas}
+            focusProductId={focusProductId}
+            onClearFocus={() => setFocusProductId(null)}
           />
         )}
         {tab === "dinero-cuentas" && (
