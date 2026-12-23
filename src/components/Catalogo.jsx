@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Minus, Trash2, Search, X, Image as ImageIcon, Camera, Package, Clock, Sparkles, ShoppingCart, ScanLine, Link as LinkIcon, UtensilsCrossed, Pill, MessageCircle, Send, RotateCcw, Check } from "lucide-react";
+import { Plus, Minus, Trash2, Search, X, Image as ImageIcon, Camera, Package, Clock, Sparkles, ShoppingCart, ScanLine, Link as LinkIcon, Pill, MessageCircle, Send, RotateCcw, Check } from "lucide-react";
 import {
   addProduct,
   deleteProduct,
@@ -607,6 +607,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
     }
   };
 
+  const buscando = search.trim().length > 0;
+
   return (
     <div>
       {/* 1. Prioridad: Buscador y acciones principales del catálogo */}
@@ -619,85 +621,114 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
             placeholder="Buscar producto o categoría"
             style={{
               width: "100%",
-              padding: "8px 10px 8px 30px",
+              padding: `8px ${buscando ? "30px" : "10px"} 8px 30px`,
               border: "1px solid var(--line)",
               borderRadius: 8,
               background: "var(--card)",
               fontSize: 13,
             }}
           />
+          {buscando && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              title="Limpiar búsqueda"
+              aria-label="Limpiar búsqueda"
+              style={{
+                position: "absolute",
+                right: 6,
+                top: 6,
+                width: 24,
+                height: 24,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                border: "none",
+                background: "transparent",
+                color: "var(--ink-soft)",
+                cursor: "pointer",
+                borderRadius: 6,
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
-        {productosSinFoto.length > 0 && (
-          <button
-            type="button"
-            onClick={handleCompletarFotosFaltantes}
-            disabled={completandoFotos}
-            title="Buscar fotos reales para tus productos que aún no tienen imagen"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 12px",
-              fontSize: 12.5,
-              fontWeight: 500,
-              background: "var(--card)",
-              color: "var(--ink)",
-              border: "1px solid var(--line)",
-              borderRadius: 8,
-              cursor: completandoFotos ? "wait" : "pointer",
-              flexShrink: 0,
-            }}
-          >
-            <Sparkles size={14} style={{ color: "var(--amber)" }} />
-            {completandoFotos ? "Buscando fotos…" : `Completar fotos (${productosSinFoto.length})`}
-          </button>
+        {!buscando && (
+          <>
+            {productosSinFoto.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCompletarFotosFaltantes}
+                disabled={completandoFotos}
+                title="Buscar fotos reales para tus productos que aún no tienen imagen"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "8px 12px",
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  background: "var(--card)",
+                  color: "var(--ink)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 8,
+                  cursor: completandoFotos ? "wait" : "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <Sparkles size={14} style={{ color: "var(--amber)" }} />
+                {completandoFotos ? "Buscando fotos…" : `Completar fotos (${productosSinFoto.length})`}
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setScanMsg(null);
+                setShowScanner(true);
+              }}
+              title="Escanear código de barras"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "8px 14px",
+                fontSize: 13,
+                fontWeight: 500,
+                background: "var(--sage)",
+                color: "#fff",
+                border: "none",
+                borderRadius: 8,
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <ScanLine size={14} /> Escanear
+            </button>
+            <button
+              onClick={() => setShowForm((s) => !s)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "8px 14px",
+                fontSize: 13,
+                fontWeight: 500,
+                background: "var(--ink)",
+                color: "var(--paper)",
+                border: "none",
+                borderRadius: 8,
+                cursor: "pointer",
+              }}
+            >
+              {showForm ? <X size={14} /> : <Plus size={14} />}
+              {showForm ? "Cancelar" : "Agregar producto"}
+            </button>
+          </>
         )}
-        <button
-          onClick={() => {
-            setScanMsg(null);
-            setShowScanner(true);
-          }}
-          title="Escanear código de barras"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 13,
-            fontWeight: 500,
-            background: "var(--sage)",
-            color: "#fff",
-            border: "none",
-            borderRadius: 8,
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-        >
-          <ScanLine size={14} /> Escanear
-        </button>
-        <button
-          onClick={() => setShowForm((s) => !s)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 13,
-            fontWeight: 500,
-            background: "var(--ink)",
-            color: "var(--paper)",
-            border: "none",
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
-        >
-          {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? "Cancelar" : "Agregar producto"}
-        </button>
       </div>
 
       {/* Banner de orden activa solo cuando Catálogo se abre fuera de Compras (evita duplicar la pestaña Orden activa) */}
-      {!onGoToOrdenActiva && ordenVigente && (ordenVigente.items || []).length > 0 && (
+      {!buscando && !onGoToOrdenActiva && ordenVigente && (ordenVigente.items || []).length > 0 && (
         <div
           style={{
             display: "flex",
@@ -801,12 +832,12 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         </div>
       )}
 
-      {scanBusy && (
+      {!buscando && scanBusy && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 12 }}>
           Buscando el producto…
         </div>
       )}
-      {scanMsg && (
+      {!buscando && scanMsg && (
         <div
           style={{
             fontSize: 12.5,
@@ -825,7 +856,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         <BarcodeScanner onDetected={handleBarcodeDetected} onClose={() => setShowScanner(false)} />
       )}
 
-      {showForm && (
+      {!buscando && showForm && (
         <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: 14, marginBottom: 16 }}>
           <div style={{ marginBottom: 12, paddingBottom: 12, borderBottom: "1px solid var(--line-soft)" }}>
             <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 6 }}>
@@ -1460,117 +1491,74 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         </div>
       )}
 
-      {/* Secciones secundarias debajo del listado principal */}
-      <div style={{ marginTop: 22, display: "flex", flexDirection: "column", gap: 14 }}>
-        <ComprasProrateadas compras={comprasProrateadas} categoriasGasto={categoriasGasto} products={products} />
+      {/* Secciones secundarias debajo del listado principal (ocultas al buscar) */}
+      {!buscando && (
+        <div style={{ marginTop: 22, display: "flex", flexDirection: "column", gap: 14 }}>
+          <ComprasProrateadas compras={comprasProrateadas} categoriasGasto={categoriasGasto} products={products} />
 
-        {sugerencias.length > 0 && (
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
-              <Sparkles size={13} style={{ color: "var(--sage)" }} />
-              <span className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                Sugerencias basadas en tus hábitos de compra
-              </span>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {sugerencias.map((s) => (
-                <div
-                  key={s.productId}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    background: s.vencido ? "var(--stamp-bg)" : "var(--sage-bg)",
-                    border: `1px solid ${s.vencido ? "var(--stamp)" : "var(--sage)"}`,
-                    borderRadius: 10,
-                    padding: "9px 12px",
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 500 }}>{s.productName}</div>
-                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                      Sueles comprarlo cada ~{s.promedioDias} días · última vez hace {s.diasDesdeUltima} días
-                      {s.vencido && " · ya deberías haberlo repuesto"}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => agregarSugerenciaACompra(s)}
+          {sugerencias.length > 0 && (
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+                <Sparkles size={13} style={{ color: "var(--sage)" }} />
+                <span className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                  Sugerencias basadas en tus hábitos de compra
+                </span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {sugerencias.map((s) => (
+                  <div
+                    key={s.productId}
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: 5,
-                      padding: "6px 10px",
-                      fontSize: 11.5,
-                      fontWeight: 500,
-                      background: s.vencido ? "var(--stamp)" : "var(--sage)",
-                      color: "#fff",
-                      border: "none",
-                      borderRadius: 7,
-                      cursor: "pointer",
-                      flexShrink: 0,
-                      whiteSpace: "nowrap",
+                      gap: 10,
+                      background: s.vencido ? "var(--stamp-bg)" : "var(--sage-bg)",
+                      border: `1px solid ${s.vencido ? "var(--stamp)" : "var(--sage)"}`,
+                      borderRadius: 10,
+                      padding: "9px 12px",
                     }}
                   >
-                    <ShoppingCart size={12} /> Agregar
-                  </button>
-                  <button
-                    onClick={() => setDismissedSugerencias((prev) => [...prev, s.productId])}
-                    title="Descartar"
-                    style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--ink-soft)", border: "none", cursor: "pointer", flexShrink: 0 }}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ))}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 500 }}>{s.productName}</div>
+                      <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                        Sueles comprarlo cada ~{s.promedioDias} días · última vez hace {s.diasDesdeUltima} días
+                        {s.vencido && " · ya deberías haberlo repuesto"}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => agregarSugerenciaACompra(s)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "6px 10px",
+                        fontSize: 11.5,
+                        fontWeight: 500,
+                        background: s.vencido ? "var(--stamp)" : "var(--sage)",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: 7,
+                        cursor: "pointer",
+                        flexShrink: 0,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <ShoppingCart size={12} /> Agregar
+                    </button>
+                    <button
+                      onClick={() => setDismissedSugerencias((prev) => [...prev, s.productId])}
+                      title="Descartar"
+                      style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--ink-soft)", border: "none", cursor: "pointer", flexShrink: 0 }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-
-        {onNavigate && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-            <button
-              onClick={() => onNavigate("escanear-factura")}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                width: "100%",
-                padding: "10px 14px",
-                fontSize: 12.5,
-                fontWeight: 500,
-                background: "var(--card)",
-                color: "var(--ink)",
-                border: "1px solid var(--line)",
-                borderRadius: 10,
-                cursor: "pointer",
-              }}
-            >
-              <Camera size={14} /> Registrar compra (escanear factura)
-            </button>
-            <button
-              onClick={() => onNavigate("recetas")}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                width: "100%",
-                padding: "10px 14px",
-                fontSize: 12.5,
-                fontWeight: 600,
-                background: "var(--sage-bg)",
-                color: "var(--sage)",
-                border: "1px solid var(--sage)",
-                borderRadius: 10,
-                cursor: "pointer",
-              }}
-            >
-              <UtensilsCrossed size={14} /> Sugerir platos con mi despensa (IA)
-            </button>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {configuringId && configForm && (() => {
         const producto = products.find((p) => p.id === configuringId);
