@@ -1062,12 +1062,23 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
             const precioNum = Number(p.price) || 0;
             const precioTexto = `$${precioNum.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
             const editandoPrecio = editingPriceId === p.id;
+            const diasInv = p.seguimiento ? diasRestantesProducto(p) : null;
+            const unidadesInv = p.seguimiento ? unidadesRestantesProducto(p) : null;
+            const bajoExistencia = Boolean(
+              p.seguimiento && (
+                (diasInv != null && diasInv <= (p.diasAviso ?? 5)) ||
+                (unidadesInv != null && unidadesInv <= 5)
+              )
+            );
+            const entidadCard = p.entidadId ? (entidades || []).find((e) => e.docId === p.entidadId) : null;
+            const esFarmaciaCard = entidadCard?.type === "Farmacia" || /farmacia|hidalgos|medicament|pastilla|medicina|remedio|salud|dosis|tableta/i.test(`${p.name} ${p.category || ""}`);
+            const mostrarStockOverlay = Boolean(p.seguimiento && (diasInv != null || unidadesInv != null));
             return (
             <div
               key={p.id}
               id={`producto-card-${p.id}`}
               data-record-id={p.id}
-              className={`despensa-catalogo-card${configuringId === p.id ? " despensa-catalogo-card--configuring" : ""}`}
+              className={`despensa-catalogo-card${bajoExistencia ? " despensa-catalogo-card--low-stock" : ""}${configuringId === p.id ? " despensa-catalogo-card--configuring" : ""}`}
               onClick={(event) => {
                 if (!ordenesAbiertas.length || urlPickerId === p.id || event.target.closest("button, input, select, textarea, a")) return;
                 alternarSeleccionProducto(p.id);
@@ -1102,8 +1113,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                     width: "100%",
                     aspectRatio: "1 / 1",
                     border: "none",
-                    borderBottom: "1px solid var(--line-soft)",
-                    backgroundColor: p.imageUrl ? "#ffffff" : "var(--paper)",
+                    borderBottom: `1px solid ${bajoExistencia ? "var(--amber)" : "var(--line-soft)"}`,
+                    backgroundColor: p.imageUrl ? "#ffffff" : (bajoExistencia ? "transparent" : "var(--paper)"),
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -1139,6 +1150,40 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                     <ImageIcon size={26} />
                   )}
                 </button>
+                {mostrarStockOverlay && (
+                  <div className="despensa-catalogo-stock-overlay">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openConfig(p);
+                      }}
+                      title="Editar o reasignar inventario"
+                      className={`despensa-catalogo-stock-badge${bajoExistencia ? " despensa-catalogo-stock-badge--low" : ""}`}
+                    >
+                      {esFarmaciaCard ? <Pill size={10} /> : <Clock size={10} />}
+                      <span>
+                        {unidadesInv != null ? `${unidadesInv} un.` : ""}
+                        {diasInv != null ? `${unidadesInv != null ? " · " : ""}${diasInv <= 0 ? "Agotado" : `${diasInv}d`}` : ""}
+                        {p.pedidoAutomatico ? " · Auto" : ""}
+                      </span>
+                    </button>
+                    {bajoExistencia && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          pedirAFarmaciaDirecto(p, entidadCard);
+                        }}
+                        title="Pedir a farmacia por WhatsApp"
+                        className="despensa-catalogo-pedir-chip"
+                      >
+                        <MessageCircle size={10} />
+                        <span>Pedir</span>
+                      </button>
+                    )}
+                  </div>
+                )}
                 {p.imageUrl && (
                   <button
                     type="button"
@@ -1286,17 +1331,31 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                   style={{
                     fontSize: 13,
                     fontWeight: 500,
-                    lineHeight: 1.25,
-                    minHeight: 32,
+                    lineHeight: "16px",
+                    height: 32,
                     display: "-webkit-box",
                     WebkitLineClamp: 2,
                     WebkitBoxOrient: "vertical",
                     overflow: "hidden",
+                    flexShrink: 0,
                   }}
                 >
                   {p.name}
                 </div>
-                <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2, marginBottom: 8 }}>
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    lineHeight: "15px",
+                    height: 15,
+                    color: "var(--ink-soft)",
+                    marginTop: 2,
+                    marginBottom: 8,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    flexShrink: 0,
+                  }}
+                >
                   {p.category} · por {p.unit}
                 </div>
 
@@ -1395,82 +1454,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                     <Trash2 size={14} />
                   </button>
                 </div>
-                {p.seguimiento && (() => {
-                  const dias = diasRestantesProducto(p);
-                  const unidades = unidadesRestantesProducto(p);
-                  if (dias == null) return null;
-                  const bajo = dias <= (p.diasAviso ?? 5) || (unidades != null && unidades <= 5);
-                  const entidad = p.entidadId ? (entidades || []).find((e) => e.docId === p.entidadId) : null;
-                  const esFarmacia = entidad?.type === "Farmacia" || /farmacia|hidalgos|medicament|pastilla|medicina|remedio|salud|dosis|tableta/i.test(`${p.name} ${p.category || ""}`);
-
-                  return (
-                    <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>
-                      <button
-                        type="button"
-                        onClick={() => openConfig(p)}
-                        title="Editar o reasignar inventario"
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 4,
-                          fontSize: 10,
-                          color: bajo ? "var(--stamp)" : "var(--ink-soft)",
-                          fontWeight: bajo ? 600 : 500,
-                          background: "transparent",
-                          border: "none",
-                          padding: "2px 0",
-                          cursor: "pointer",
-                          textAlign: "left",
-                          width: "100%",
-                        }}
-                      >
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                          {esFarmacia ? <Pill size={10} /> : <Clock size={10} />}
-                          {unidades != null ? `${unidades} un.` : ""} {dias <= 0 ? "Agotado" : `${dias}d rest.`}
-                        </span>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          {p.pedidoAutomatico && (
-                            <span title="Pedido automático a farmacia activo" style={{ fontSize: 8.5, padding: "1px 4px", borderRadius: 4, background: "var(--sage-bg)", color: "var(--sage)", fontWeight: 700 }}>
-                              Auto
-                            </span>
-                          )}
-                          <span style={{ fontSize: 9.5, color: "var(--sage)", fontWeight: 600, textDecoration: "underline" }}>
-                            Ajustar
-                          </span>
-                        </span>
-                      </button>
-                      {bajo && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            pedirAFarmaciaDirecto(p, entidad);
-                          }}
-                          title="Pedir a farmacia por WhatsApp"
-                          style={{
-                            marginTop: 2,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: 3,
-                            padding: "3px 6px",
-                            fontSize: 9.5,
-                            fontWeight: 600,
-                            borderRadius: 5,
-                            background: "var(--sage-bg)",
-                            color: "var(--sage)",
-                            border: "1px solid var(--sage)",
-                            cursor: "pointer",
-                            width: "100%",
-                          }}
-                        >
-                          <MessageCircle size={10} /> Pedir farmacia
-                        </button>
-                      )}
-                    </div>
-                  );
-                })()}
               </div>
             </div>
           ); })}

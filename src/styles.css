@@ -713,6 +713,11 @@ button:active {
   min-width: 0;
 }
 
+.despensa-catalogo-card--low-stock {
+  background: var(--amber-bg);
+  border: 1.5px solid var(--amber);
+}
+
 .despensa-catalogo-card--configuring {
   background: var(--sage-bg);
   border: 2px solid var(--sage);
@@ -725,15 +730,74 @@ button:active {
   justify-content: space-between;
   gap: 6px;
   width: 100%;
-  margin-top: auto;
+  height: 38px;
+  margin-top: 0;
   margin-bottom: 8px;
-  padding: 7px 10px;
+  padding: 0 10px;
   border-radius: 8px;
   background: var(--paper);
   border: 1px solid var(--line);
   cursor: text;
   text-align: left;
   box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.despensa-catalogo-stock-overlay {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: calc(100% - 40px);
+  pointer-events: none;
+}
+
+.despensa-catalogo-stock-badge {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: none;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+}
+
+.despensa-catalogo-stock-badge--low {
+  background: #f59e0b;
+  color: #1c1202;
+}
+
+.despensa-catalogo-pedir-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--sage);
+  background: var(--sage-bg);
+  color: var(--sage);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
 }
 
 .despensa-catalogo-precio:hover {
