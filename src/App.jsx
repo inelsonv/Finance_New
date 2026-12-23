@@ -70,7 +70,6 @@ import Salud from "./components/Salud.jsx";
 import Wallet from "./components/Wallet.jsx";
 import Asistente from "./components/Asistente.jsx";
 import AgenteAvatar from "./components/AgenteAvatar.jsx";
-import MapaProgreso from "./components/MapaProgreso.jsx";
 import FondosSostenibles from "./components/FondosSostenibles.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 import BottomNav from "./components/BottomNav.jsx";
@@ -120,7 +119,6 @@ const TITLES = {
   salud: "Salud y Chequeos",
   habitos: "Salud y Hábitos",
   asistente: "Consultor Financiero",
-  "mapa-progreso": "Mapa de progreso",
   "ordenes-compra": "Órdenes de compra",
   "lista-deseos": "Lista de deseos",
   "lista-regalos": "Lista de regalos",
@@ -1939,27 +1937,6 @@ export default function App() {
         )}
         {tab === "asistente" && (
           <Asistente {...asistenteProps} />
-        )}
-        {tab === "mapa-progreso" && (
-          <MapaProgreso
-            fuentesIngreso={fuentesIngreso}
-            categoriasGasto={categoriasGasto}
-            movimientos={movimientos}
-            presupuesto={presupuestoAnual}
-            checklistTodos={checklistTodos}
-            prestamos={prestamos}
-            tarjetas={tarjetas}
-            estrategiaDeudas={estrategiaDeudas}
-            metasAhorro={metasAhorro}
-            cuentas={cuentas}
-            activos={activos}
-            seguros={seguros}
-            puntos={puntos}
-            recompensas={recompensas}
-            habitos={habitos}
-            habitosRegistro={habitosRegistro}
-            onNavigate={setTab}
-          />
         )}
         {tab === "fondos-sostenibles" && <FondosSostenibles categoriasGasto={categoriasGasto} presupuesto={presupuestoAnual} />}
         {tab === "salud" && (

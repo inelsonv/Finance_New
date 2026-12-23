@@ -22,7 +22,6 @@ import {
   Coins,
   Wallet as WalletIcon,
   HeartPulse,
-  Map as MapIcon,
   Bot,
   Stethoscope,
   ChevronsLeft,
@@ -100,7 +99,6 @@ const NAV_ITEMS = [
   { id: "wallet", label: "Wallet", icon: WalletIcon },
   { id: "salud", label: "Salud y Chequeos", icon: Stethoscope },
   { id: "habitos", label: "Salud y Hábitos", icon: HeartPulse },
-  { id: "mapa-progreso", label: "Mapa de progreso", icon: MapIcon },
 ];
 
 export default function Sidebar({ tab, setTab, listCount, prestamosActivosCount, theme, onToggleTheme, collapsed, onToggleCollapsed, isOwner = false }) {
