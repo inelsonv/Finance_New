@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchReportesSupermercado, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { cargarConfigSheetDeseos, guardarConfigSheetDeseos, fetchDeseosFromGoogleSheet, fetchDeseosPublicoCSV, sincronizarItemsListaDeseos } from "./lib/googleSheetsDeseos";
 import { DESEOS_INICIALES, STORAGE_KEY_DESEOS_SYNC_V2 } from "./lib/listaDeseos";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
@@ -241,6 +241,7 @@ export default function App() {
   const [contratos, setContratos] = useState([]);
   const [tiposEntidad, setTiposEntidad] = useState([]);
   const [eventos, setEventos] = useState([]);
+  const [reportesSupermercado, setReportesSupermercado] = useState([]);
   const [activos, setActivos] = useState([]);
   const [mantenimientos, setMantenimientos] = useState([]);
   const [metasAhorro, setMetasAhorro] = useState([]);
@@ -593,6 +594,7 @@ export default function App() {
     setTiposEntidad([]);
     setFlujo([]);
     setEventos([]);
+    setReportesSupermercado([]);
     setActivos([]);
     setMantenimientos([]);
     setMetasAhorro([]);
@@ -782,6 +784,7 @@ export default function App() {
     const unsubTiposEntidad = watchTiposEntidad(setTiposEntidad, handleError);
     const unsubFlujo = watchFlujo(setFlujo, handleError);
     const unsubCalendario = watchCalendario(setEventos, handleError);
+    const unsubReportesSuper = watchReportesSupermercado(setReportesSupermercado, handleError);
     const unsubActivos = watchActivos(setActivos, handleError);
     const unsubMantenimientos = watchMantenimientos(setMantenimientos, handleError);
     const unsubMetasAhorro = watchMetasAhorro(setMetasAhorro, handleError);
@@ -889,6 +892,7 @@ export default function App() {
       unsubTiposEntidad();
       unsubFlujo();
       unsubCalendario();
+      unsubReportesSuper();
       unsubActivos();
       unsubMantenimientos();
       unsubMetasAhorro();
@@ -1971,6 +1975,9 @@ export default function App() {
             comprasProrateadas={comprasProrateadas}
             focusProductId={focusProductId}
             onClearFocus={() => setFocusProductId(null)}
+            eventos={eventos}
+            reportesSupermercado={reportesSupermercado}
+            diasCobro={diasCobro}
           />
         )}
         {tab === "dinero-cuentas" && (

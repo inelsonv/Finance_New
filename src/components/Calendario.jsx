@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, Sun, Users, User, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift, Upload } from "lucide-react";
+import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, Sun, Users, User, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift, Upload, ShoppingCart } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
@@ -26,6 +26,7 @@ const TIPOS = [
   "Feriado",
   "Día especial",
   "Tarea",
+  "Compra en supermercado",
   "Otro",
 ];
 const TIPOS_MANTENIMIENTO_VEHICULO = [
@@ -55,6 +56,7 @@ const TIPO_ICONS = {
   Feriado: Flag,
   "Día especial": Heart,
   Tarea: ListTodo,
+  "Compra en supermercado": ShoppingCart,
   Otro: Calendar,
 };
 

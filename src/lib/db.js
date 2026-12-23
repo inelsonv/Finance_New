@@ -7760,3 +7760,46 @@ export async function syncGoogleContactsToLocal(googleContacts, existingContacto
 
   return { creados, actualizados };
 }
+
+// Reportes de afluencia y parqueo en supermercados para sugerir mejores días y horarios.
+export function watchReportesSupermercado(onChange, onError) {
+  return onSnapshot(
+    collection(db, "reportesSupermercado"),
+    (snap) => {
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => `${b.fecha || ""}${b.hora || ""}`.localeCompare(`${a.fecha || ""}${a.hora || ""}`));
+      onChange(docs);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function addReporteSupermercado({
+  supermercadoId,
+  supermercadoNombre,
+  fecha,
+  hora,
+  diaSemana,
+  bloqueHorario,
+  nivel,
+  parqueo,
+  nota,
+}) {
+  await addDoc(collection(db, "reportesSupermercado"), {
+    supermercadoId: supermercadoId || null,
+    supermercadoNombre: String(supermercadoNombre || "Supermercado").trim(),
+    fecha,
+    hora: hora || "",
+    diaSemana: Number.isFinite(diaSemana) ? diaSemana : null,
+    bloqueHorario: bloqueHorario || "",
+    nivel: nivel || "moderado",
+    parqueo: parqueo || "pocos",
+    nota: String(nota || "").trim(),
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function deleteReporteSupermercado(id) {
+  await deleteDoc(doc(db, "reportesSupermercado", id));
+}
+

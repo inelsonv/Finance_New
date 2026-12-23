@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from "react";
-import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause } from "lucide-react";
+import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import { updateOrdenCompra } from "../lib/db";
 import ProductoImagen from "./ProductoImagen.jsx";
 import Catalogo from "./Catalogo.jsx";
+import AgendaSupermercado from "./AgendaSupermercado.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -39,6 +40,9 @@ export default function Compras({
   comprasProrateadas,
   focusProductId,
   onClearFocus,
+  eventos = [],
+  reportesSupermercado = [],
+  diasCobro = [15, 30],
 }) {
   const [vista, setVista] = useState("catalogo");
   const [historicasDesplegadas, setHistoricasDesplegadas] = useState(false);
@@ -195,6 +199,27 @@ export default function Compras({
               {totalItemsOrdenActiva}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setVista("agendar")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 12px",
+              fontSize: 12.5,
+              fontWeight: vista === "agendar" ? 600 : 500,
+              background: vista === "agendar" ? "var(--sage)" : "transparent",
+              color: vista === "agendar" ? "#fff" : "var(--ink)",
+              border: "none",
+              borderRadius: 7,
+              cursor: "pointer",
+            }}
+          >
+            <CalendarDays size={14} />
+            <span>Agendar</span>
+          </button>
         </div>
 
         {vista === "orden" && (
@@ -232,6 +257,14 @@ export default function Compras({
           comprasProrateadas={comprasProrateadas}
           focusProductId={focusProductId}
           onClearFocus={onClearFocus}
+        />
+      ) : vista === "agendar" ? (
+        <AgendaSupermercado
+          entidades={entidades}
+          eventos={eventos}
+          reportes={reportesSupermercado}
+          diasCobro={diasCobro}
+          ordenActiva={ordenActiva}
         />
       ) : (
         <>
