@@ -2123,6 +2123,7 @@ export default function App() {
         )}
         {tab === "presupuesto-flujo" && (
           <FlujoEditor
+            flujo={flujo}
             fuentesIngreso={fuentesIngreso}
             ingresosPuntuales={ingresosPuntuales}
             categoriasGasto={categoriasGasto}
@@ -2136,6 +2137,8 @@ export default function App() {
             cuentas={cuentas}
             activos={activos}
             seguros={seguros}
+            diezmoConfig={diezmoConfig}
+            ahorroAutoConfig={ahorroAutoConfig}
             puntos={puntos}
             recompensas={recompensas}
             habitos={habitos}
