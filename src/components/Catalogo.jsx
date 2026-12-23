@@ -76,39 +76,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   const [nombreBusqueda, setNombreBusqueda] = useState("");
   const [buscandoPorNombre, setBuscandoPorNombre] = useState(false);
 
-  const handleAutoBuscarFoto = async (p) => {
-    setUploadingId(p.id);
-    try {
-      let cambios = [];
-      const resultados = await buscarProductosSupermercadosRd(p.name);
-      const primero = resultados?.[0];
-      if (primero?.imagenUrl && !p.imageUrl) {
-        await uploadProductImageFromUrl(p.id, primero.imagenUrl).catch(() => setProductImageUrl(p.id, primero.imagenUrl));
-        cambios.push("foto");
-      } else if (!p.imageUrl) {
-        const img = await buscarImagenParaProducto(p.name);
-        if (img) {
-          await uploadProductImageFromUrl(p.id, img).catch(() => setProductImageUrl(p.id, img));
-          cambios.push("foto");
-        }
-      }
-      if (primero?.precio && Number(primero.precio) > 0 && (!p.price || Number(p.price) === 0)) {
-        await updateProductPrice(p.id, Number(primero.precio));
-        cambios.push(`precio ${formatearPrecioRD(primero.precio)}`);
-      }
-
-      if (cambios.length > 0) {
-        setScanMsg({ tipo: "ok", texto: `Se actualizó ${cambios.join(" y ")} para "${p.name}".` });
-      } else {
-        setScanMsg({ tipo: "info", texto: `No se encontró foto o precio nuevo para "${p.name}". Puedes subirla o pegar su URL.` });
-      }
-    } catch (err) {
-      setScanMsg({ tipo: "error", texto: "Error buscando datos para el producto." });
-    } finally {
-      setUploadingId(null);
-    }
-  };
-
   const handleImportarDesdeUrl = async () => {
     if (!productoUrl.trim()) {
       setImportarUrlMsg({ tipo: "error", texto: "Pega la URL del producto" });
@@ -1226,31 +1193,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                     <Camera size={12} />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    await handleAutoBuscarFoto(p);
-                  }}
-                  title="Buscar foto automáticamente en supermercadosrd.com"
-                  style={{
-                    position: "absolute",
-                    bottom: 6,
-                    left: p.imageUrl ? 34 : 6,
-                    width: 24,
-                    height: 24,
-                    borderRadius: "50%",
-                    border: "none",
-                    background: "rgba(0,0,0,0.65)",
-                    color: "#fde047",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Sparkles size={12} />
-                </button>
                 <button
                   type="button"
                   onClick={(e) => {
