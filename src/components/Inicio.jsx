@@ -272,7 +272,8 @@ function esMovimientoGastoInicio(m) {
 function GastosPorMesChart({ movimientos, year, setYear }) {
   const [activeMonth, setActiveMonth] = useState(null);
   const [tooltipMonth, setTooltipMonth] = useState(null);
-  const [chartSize, setChartSize] = useState({ width: 640, height: 260 });
+  const CHART_HEIGHT = 260;
+  const [chartWidth, setChartWidth] = useState(640);
   const chartContainerRef = useRef(null);
   const hoverTimerRef = useRef(null);
   useEffect(() => () => clearTimeout(hoverTimerRef.current), []);
@@ -302,14 +303,10 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
     const el = chartContainerRef.current;
     if (!el) return;
     const actualizar = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setChartSize((prev) => {
-          const w = Math.max(Math.round(rect.width), 300);
-          const h = Math.max(Math.round(rect.height), 240);
-          if (Math.abs(prev.width - w) < 2 && Math.abs(prev.height - h) < 2) return prev;
-          return { width: w, height: h };
-        });
+      const wRaw = el.clientWidth;
+      if (wRaw > 0) {
+        const w = Math.min(Math.max(Math.round(wRaw), 280), 1600);
+        setChartWidth((prev) => (Math.abs(prev - w) < 2 ? prev : w));
       }
     };
     actualizar();
@@ -331,8 +328,8 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
   }
 
   const maxLabelChars = Math.round(maxVal).toLocaleString("es").length;
-  const width = chartSize.width;
-  const height = chartSize.height;
+  const width = chartWidth;
+  const height = CHART_HEIGHT;
   const padL = Math.max(52, Math.ceil(maxLabelChars * 6.4 + 14));
   const padR = 22;
   const padT = 18;
@@ -385,27 +382,28 @@ function GastosPorMesChart({ movimientos, year, setYear }) {
     <div
       className="despensa-chart-hover-area"
       onMouseLeave={limpiarTooltipMes}
-      style={{ display: "flex", flexDirection: "column", flex: 1, height: "100%", minHeight: 0, width: "100%" }}
+      style={{ display: "flex", flexDirection: "column", width: "100%", minWidth: 0 }}
     >
       <div
         ref={chartContainerRef}
         style={{
           position: "relative",
-          flex: 1,
-          minHeight: 240,
+          height: CHART_HEIGHT,
+          minHeight: CHART_HEIGHT,
+          maxHeight: CHART_HEIGHT,
+          flex: "none",
           width: "100%",
-          overflowX: chartSize.width <= 300 ? "auto" : "hidden",
-          overflowY: "hidden",
+          minWidth: 0,
+          overflow: "hidden",
         }}
       >
       <svg
         viewBox={`0 0 ${width} ${height}`}
         style={{
-          position: chartSize.width <= 300 ? "static" : "absolute",
+          position: "absolute",
           inset: 0,
           width: "100%",
           height: "100%",
-          minWidth: 300,
           display: "block",
         }}
       >
