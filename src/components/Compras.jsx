@@ -79,45 +79,51 @@ export default function Compras({
 
   return (
     <div>
-      {/* Selector de flujo: 1. Catálogo -> 2. Orden de compra activa */}
+      {/* Selector compacto: Catálogo | Orden activa */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 10,
+          gap: 8,
           flexWrap: "wrap",
-          marginBottom: 16,
-          padding: "8px 10px",
-          background: "var(--card)",
-          border: "1px solid var(--line)",
-          borderRadius: 12,
+          marginBottom: 12,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            padding: 4,
+            background: "var(--card)",
+            border: "1px solid var(--line)",
+            borderRadius: 10,
+          }}
+        >
           <button
             type="button"
             onClick={() => setVista("catalogo")}
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 7,
-              padding: "8px 14px",
-              fontSize: 13,
+              gap: 6,
+              padding: "6px 12px",
+              fontSize: 12.5,
               fontWeight: vista === "catalogo" ? 600 : 500,
               background: vista === "catalogo" ? "var(--sage)" : "transparent",
               color: vista === "catalogo" ? "#fff" : "var(--ink)",
-              border: vista === "catalogo" ? "none" : "1px solid var(--line)",
-              borderRadius: 8,
+              border: "none",
+              borderRadius: 7,
               cursor: "pointer",
             }}
           >
-            <Package size={15} />
+            <Package size={14} />
             <span>Catálogo</span>
             <span
               className="despensa-mono"
               style={{
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: 600,
                 padding: "1px 6px",
                 borderRadius: 12,
@@ -135,23 +141,23 @@ export default function Compras({
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 7,
-              padding: "8px 14px",
-              fontSize: 13,
+              gap: 6,
+              padding: "6px 12px",
+              fontSize: 12.5,
               fontWeight: vista === "orden" ? 600 : 500,
               background: vista === "orden" ? "var(--sage)" : "transparent",
               color: vista === "orden" ? "#fff" : "var(--ink)",
-              border: vista === "orden" ? "none" : "1px solid var(--line)",
-              borderRadius: 8,
+              border: "none",
+              borderRadius: 7,
               cursor: "pointer",
             }}
           >
-            <ShoppingCart size={15} />
-            <span>Orden activa</span>
+            <ShoppingCart size={14} />
+            <span>{ordenActiva ? `Orden activa` : "Órdenes"}</span>
             <span
               className="despensa-mono"
               style={{
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: 600,
                 padding: "1px 6px",
                 borderRadius: 12,
@@ -164,35 +170,7 @@ export default function Compras({
           </button>
         </div>
 
-        {vista === "catalogo" ? (
-          <button
-            type="button"
-            onClick={() => setVista("orden")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 14px",
-              fontSize: 12.5,
-              fontWeight: 600,
-              background: ordenActiva ? "var(--ink)" : "var(--paper)",
-              color: ordenActiva ? "var(--paper)" : "var(--ink)",
-              border: ordenActiva ? "none" : "1px solid var(--line)",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-          >
-            {ordenActiva ? (
-              <>
-                Ir a orden activa ({ordenActiva.folio}) <ArrowRight size={13} />
-              </>
-            ) : (
-              <>
-                Ver órdenes de compra <ArrowRight size={13} />
-              </>
-            )}
-          </button>
-        ) : (
+        {vista === "orden" && (
           <button
             type="button"
             onClick={() => setVista("catalogo")}
@@ -200,8 +178,8 @@ export default function Compras({
               display: "inline-flex",
               alignItems: "center",
               gap: 6,
-              padding: "8px 14px",
-              fontSize: 12.5,
+              padding: "7px 12px",
+              fontSize: 12,
               fontWeight: 600,
               background: "var(--paper)",
               color: "var(--ink)",

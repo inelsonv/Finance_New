@@ -55,7 +55,66 @@ export const FARMACIA_LOS_HIDALGOS = {
   phone: "809-541-4141",
   address: "Santo Domingo, República Dominicana (Telefarmacia y a domicilio)",
   notes: "Servicio de telefarmacia a domicilio y atención personalizada vía WhatsApp",
+  compraViaNomina: true,
+  descuentoNominaPct: 10,
+  limiteCreditoNomina: 6000,
+  cuotasNomina: 4,
+  diasParaAprobar: 5,
 };
+
+function _periodoIdx(year, month, quincena) {
+  return year * 24 + (month - 1) * 2 + (quincena === "Q2" ? 1 : 0);
+}
+
+// Suma el balance pendiente de compras prorateadas originadas por nómina de farmacia
+export function calcularSaldoNominaUsado(comprasProrateadas = []) {
+  const hoy = new Date();
+  const idxHoy = _periodoIdx(hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate() >= 15 ? "Q2" : "Q1");
+  return (comprasProrateadas || []).reduce((acc, c) => {
+    if (c.origen !== "nomina_farmacia") return acc;
+    const pendientes = (c.cuotasDetalle || []).filter((d) => _periodoIdx(d.year, d.month, d.quincena) >= idxHoy);
+    return acc + pendientes.reduce((s, d) => s + (Number(d.monto) || 0), 0);
+  }, 0);
+}
+
+// Calcula el desglose de un pedido de farmacia vía nómina (descuento, cuotas y límite de crédito)
+export function calcularResumenNominaFarmacia({
+  precioUnitario = 0,
+  cantidad = 1,
+  descuentoPct = FARMACIA_LOS_HIDALGOS.descuentoNominaPct,
+  cuotas = FARMACIA_LOS_HIDALGOS.cuotasNomina,
+  limiteCredito = FARMACIA_LOS_HIDALGOS.limiteCreditoNomina,
+  saldoUsado = 0,
+}) {
+  const cant = Math.max(1, Number(cantidad) || 1);
+  const unit = Math.max(0, Number(precioUnitario) || 0);
+  const pct = Math.max(0, Math.min(100, Number(descuentoPct) || 0));
+  const numCuotas = Math.max(1, parseInt(cuotas, 10) || FARMACIA_LOS_HIDALGOS.cuotasNomina);
+  const limite = Math.max(0, Number(limiteCredito) || FARMACIA_LOS_HIDALGOS.limiteCreditoNomina);
+  const usado = Math.max(0, Number(saldoUsado) || 0);
+
+  const subtotal = Math.round(unit * cant * 100) / 100;
+  const descuento = Math.round(subtotal * (pct / 100) * 100) / 100;
+  const totalNeto = Math.round((subtotal - descuento) * 100) / 100;
+  const cuotaQuincenal = Math.round((totalNeto / numCuotas) * 100) / 100;
+  const creditoDisponible = Math.max(0, Math.round((limite - usado) * 100) / 100);
+  const excedeLimite = totalNeto > creditoDisponible;
+
+  return {
+    cantidad: cant,
+    precioUnitario: unit,
+    subtotal,
+    descuentoPct: pct,
+    descuento,
+    totalNeto,
+    cuotas: numCuotas,
+    cuotaQuincenal,
+    limiteCredito: limite,
+    saldoUsado: usado,
+    creditoDisponible,
+    excedeLimite,
+  };
+}
 
 // Formatea el enlace de WhatsApp con prefijo de República Dominicana (+1)
 export function formatWhatsappUrl(rawPhone, text) {
@@ -176,6 +235,15 @@ export async function evaluarPedidosAutomaticos(products, entidades, registrarDi
     const telefono = entidad?.phone || FARMACIA_LOS_HIDALGOS.phone;
     const entidadName = entidad?.name || FARMACIA_LOS_HIDALGOS.name;
     const cantidad = p.cantidadPedidoAuto || 1;
+    const esHidalgos = /los\s+hidalgos/i.test(entidadName);
+    const descuentoPct = esHidalgos ? FARMACIA_LOS_HIDALGOS.descuentoNominaPct : 0;
+    const cuotasNomina = esHidalgos ? FARMACIA_LOS_HIDALGOS.cuotasNomina : 1;
+    const resumen = calcularResumenNominaFarmacia({
+      precioUnitario: Number(p.price) || 0,
+      cantidad,
+      descuentoPct,
+      cuotas: cuotasNomina,
+    });
 
     const infoPedido = {
       fecha: new Date().toISOString(),
@@ -185,6 +253,12 @@ export async function evaluarPedidosAutomaticos(products, entidades, registrarDi
       telefono,
       unidadesRestantes: unidades,
       diasRestantes: dias,
+      compraViaNomina: esHidalgos,
+      descuentoPct,
+      cuotasNomina,
+      precioUnitario: resumen.precioUnitario,
+      montoBruto: resumen.subtotal,
+      totalNeto: resumen.totalNeto,
     };
 
     try {
@@ -202,6 +276,11 @@ export async function evaluarPedidosAutomaticos(products, entidades, registrarDi
           notas: p.notasPedidoAuto || "",
           direccion: p.direccionPedidoAuto || "",
           automatico: true,
+          compraViaNomina: esHidalgos,
+          descuentoPct,
+          cuotasNomina,
+          montoSubtotal: resumen.subtotal,
+          montoTotal: resumen.totalNeto,
         });
       }
     } catch (err) {

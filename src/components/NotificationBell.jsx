@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope } from "lucide-react";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuestados.jsx";
+import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 import { obtenerGastosNoPresupuestados } from "../lib/gastosNoPresupuestados";
 import { watchNotifConfig, saveNotifConfig } from "../lib/db";
 import { periodoDeFecha } from "../lib/rachaHabito";
@@ -399,11 +400,11 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         const entidad = p.entidadId ? (entidades || []).find((e) => e.docId === p.entidadId) : null;
         const esFarmacia = entidad?.type === "Farmacia" || /farmacia|hidalgos|medicament|pastilla|medicina|remedio|salud|dosis|tableta/i.test(`${p.name} ${p.category || ""} ${entidad?.name || ""}`);
 
-        // 1. Notificación si se disparó un Pedido Automático a la farmacia
+        // 1. Notificación si se disparó un Pedido Automático a la farmacia (ventana de 5 días para aprobar)
         if (p.ultimoPedidoAutomatico?.fecha) {
           const fechaPedido = new Date(p.ultimoPedidoAutomatico.fecha);
           const diasDesdePedido = Math.floor((Date.now() - fechaPedido.getTime()) / 86400000);
-          if (diasDesdePedido <= 4 && p.ultimoPedidoAutomatico.estado === "solicitado") {
+          if (diasDesdePedido <= 5 && p.ultimoPedidoAutomatico.estado === "solicitado") {
             const telefono = p.ultimoPedidoAutomatico.telefono || entidad?.phone || (esFarmacia ? "809-541-4141" : "");
             const entNombre = p.ultimoPedidoAutomatico.entidadName || entidad?.name || "Farmacia Los Hidalgos";
             list.push({
@@ -412,10 +413,14 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               color: "var(--sage)",
               tipoNotif: "exito",
               titulo: `Pedido automático solicitado: ${p.name}`,
-              subtitulo: `Solicitado automáticamente a ${entNombre} (${p.ultimoPedidoAutomatico.cantidad || 1} paquete(s)). Toca para ver el producto o confirmar por WhatsApp.`,
+              subtitulo: `Solicitado a ${entNombre} (${p.ultimoPedidoAutomatico.cantidad || 1} paquete(s)). Apruébalo en los próximos ${Math.max(0, 5 - diasDesdePedido)} día(s) para generar el prorrateo en 4 quincenas.`,
               dias: 0,
               tab: "catalogo",
               productId: p.id,
+              aprobarPedido: {
+                producto: p,
+                entidadNombre: entNombre,
+              },
               whatsapp: telefono ? {
                 telefono,
                 producto: p.name,
@@ -875,7 +880,7 @@ export function etiquetaDias(dias, tipoNotif) {
   return { label: `En ${dias} días`, color: "var(--ink-soft)", bg: "var(--line-soft)" };
 }
 
-export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [] }) {
+export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [] }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [emailConfig, setEmailConfig] = useState(undefined);
@@ -891,6 +896,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const ref = useRef(null);
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
+  const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles });
 
   const firma = (n) => `${n.id}:${n.dias}`;
@@ -1199,6 +1205,33 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                         <Plus size={11} /> Presupuestar servicio
                       </button>
                     )}
+                    {n.aprobarPedido && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          marcarLeida(n);
+                          setPedidoAprobar(n.aprobarPedido);
+                          setOpen(false);
+                        }}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          marginTop: 4,
+                          padding: "3px 8px",
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          borderRadius: 5,
+                          background: "var(--sage)",
+                          color: "#fff",
+                          border: "none",
+                          cursor: "pointer",
+                        }}
+                        title="Aprobar pedido y generar compra prorateada en 4 quincenas (nómina)"
+                      >
+                        <CheckCircle2 size={11} /> Aprobar pedido
+                      </button>
+                    )}
                   </div>
                   {n.whatsapp && (
                     <button
@@ -1265,6 +1298,15 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
           diasCobro={diasCobro}
           presupuestoYear={presupuestoYear}
           onNavigate={onNavigate}
+        />
+      )}
+      {pedidoAprobar && (
+        <ModalAprobarPedidoFarmacia
+          producto={pedidoAprobar.producto}
+          entidadNombre={pedidoAprobar.entidadNombre}
+          categoriasGasto={categoriasGasto}
+          comprasProrateadas={comprasProrateadas}
+          onClose={() => setPedidoAprobar(null)}
         />
       )}
     </div>

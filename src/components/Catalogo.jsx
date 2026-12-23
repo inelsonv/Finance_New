@@ -24,6 +24,7 @@ import { confirm } from "../lib/confirm";
 import BarcodeScanner from "./BarcodeScanner.jsx";
 import ComprasProrateadas from "./ComprasProrateadas.jsx";
 import ProductoImagen from "./ProductoImagen.jsx";
+import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 import { buscarImagenParaProducto, buscarProductosSupermercadosRd, formatearPrecioRD, resolverImagenesProductos } from "../lib/supermercadosRd";
 
 const CATEGORIES = ["Limpieza", "Higiene personal", "Alimentos", "Bebidas", "Otros"];
@@ -53,6 +54,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   const [productoUrl, setProductoUrl] = useState("");
   const [importandoUrl, setImportandoUrl] = useState(false);
   const [importarUrlMsg, setImportarUrlMsg] = useState(null);
+  const [pedidoAprobar, setPedidoAprobar] = useState(null);
 
   // Si se abre desde una notificación de inventario, enfoca el producto y abre su panel
   useEffect(() => {
@@ -607,238 +609,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
 
   return (
     <div>
-      <ComprasProrateadas compras={comprasProrateadas} categoriasGasto={categoriasGasto} products={products} />
-
-      {ordenVigente && (ordenVigente.items || []).length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            background: "var(--sage-bg)",
-            border: "1px solid var(--sage)",
-            borderRadius: 10,
-            padding: "9px 12px",
-            marginBottom: 16,
-            flexWrap: "wrap",
-          }}
-        >
-          <span style={{ fontSize: 12.5, color: "var(--sage)" }}>
-            Tienes {ordenVigente.items.length} producto(s) en tu orden de compra {ordenVigente.folio} ({ordenVigente.estado}).
-          </span>
-          {(onGoToOrdenActiva || onNavigate) && (
-            <button
-              onClick={() => (onGoToOrdenActiva ? onGoToOrdenActiva(ordenVigente.id) : onNavigate("ordenes-compra"))}
-              style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 11.5, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 7, cursor: "pointer", flexShrink: 0 }}
-            >
-              <ShoppingCart size={12} /> Ir a orden activa
-            </button>
-          )}
-        </div>
-      )}
-
-      {ordenesAbiertas.length === 0 && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "11px 13px", marginBottom: 14, border: "1px solid var(--line)", borderRadius: 10, background: "var(--card)", flexWrap: "wrap" }}>
-          <div style={{ flex: 1, minWidth: 180 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 3 }}>Sin orden de compra abierta</div>
-            <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Crea una orden de compra o toca + Agregar en cualquier producto para iniciar tu lista.</div>
-            {errorSeleccion && <div role="alert" style={{ marginTop: 5, fontSize: 11.5, color: "var(--stamp)" }}>{errorSeleccion}</div>}
-          </div>
-          <button
-            type="button"
-            onClick={crearOrdenParaSeleccion}
-            disabled={creandoOrdenSeleccion}
-            style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 12px", border: "none", borderRadius: 8, background: "var(--sage)", color: "#fff", fontSize: 12, fontWeight: 600, cursor: creandoOrdenSeleccion ? "wait" : "pointer", whiteSpace: "nowrap" }}
-          >
-            <ShoppingCart size={14} /> {creandoOrdenSeleccion ? "Creando…" : "Crear orden de compra"}
-          </button>
-        </div>
-      )}
-
-      {productosMarcados.length > 0 && (
-        <div className="despensa-catalogo-seleccion-barra">
-          <div style={{ minWidth: 0, flex: "1 1 200px" }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
-              {productosMarcados.length} producto{productosMarcados.length === 1 ? "" : "s"} elegido{productosMarcados.length === 1 ? "" : "s"}
-            </div>
-            <div className="despensa-mono" style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 3 }}>
-              Total estimado: ${productosMarcados.reduce((total, product) => total + (Number(product.price) || 0), 0).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            <div className="despensa-scroll-x" style={{ display: "flex", gap: 5, marginTop: 6, overflowX: "auto", paddingBottom: 2 }}>
-              {productosMarcados.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => alternarSeleccionProducto(item.id)}
-                  title={`Quitar ${item.name}`}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    padding: "3px 7px",
-                    borderRadius: 6,
-                    border: "1px solid var(--line)",
-                    background: "var(--card)",
-                    color: "var(--ink)",
-                    fontSize: 11,
-                    whiteSpace: "nowrap",
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                >
-                  <span style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</span>
-                  <X size={11} style={{ color: "var(--ink-soft)" }} />
-                </button>
-              ))}
-            </div>
-          </div>
-          {ordenesAbiertas.length > 1 && (
-            <select
-              aria-label="Orden de compra abierta"
-              value={ordenSeleccionadaId}
-              onChange={(event) => setOrdenSeleccionadaId(event.target.value)}
-              style={{ minWidth: 150, maxWidth: 210, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, background: "var(--card)", color: "var(--ink)", fontSize: 12 }}
-            >
-              {ordenesAbiertas.map((orden) => (
-                <option key={orden.id} value={orden.id}>
-                  {orden.folio} · {orden.estado}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            onClick={agregarSeleccionAOrden}
-            disabled={agregandoSeleccionados}
-            style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "9px 13px", border: "none", borderRadius: 9, background: "var(--sage)", color: "#fff", fontWeight: 600, fontSize: 12, cursor: agregandoSeleccionados ? "wait" : "pointer", whiteSpace: "nowrap" }}
-          >
-            <ShoppingCart size={14} />
-            {agregandoSeleccionados
-              ? "Agregando…"
-              : `Agregar a ${ordenesAbiertas.find((orden) => orden.id === ordenSeleccionadaId)?.folio || "la orden"}`}
-          </button>
-          <button
-            type="button"
-            onClick={() => { setProductosSeleccionados(new Set()); setErrorSeleccion(null); }}
-            aria-label="Limpiar selección"
-            title="Limpiar selección"
-            style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, flexShrink: 0, border: "1px solid var(--line)", borderRadius: 8, background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
-          >
-            <X size={15} />
-          </button>
-          {errorSeleccion && <div role="alert" style={{ flexBasis: "100%", fontSize: 11.5, color: "var(--stamp)" }}>{errorSeleccion}</div>}
-        </div>
-      )}
-
-      {onNavigate && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10, marginBottom: 16 }}>
-          <button
-            onClick={() => onNavigate("escanear-factura")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              width: "100%",
-              padding: "11px 14px",
-              fontSize: 13,
-              fontWeight: 500,
-              background: "var(--ink)",
-              color: "var(--paper)",
-              border: "none",
-              borderRadius: 10,
-              cursor: "pointer",
-            }}
-          >
-            <Camera size={15} /> Registrar compra (escanear factura)
-          </button>
-          <button
-            onClick={() => onNavigate("recetas")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              width: "100%",
-              padding: "11px 14px",
-              fontSize: 13,
-              fontWeight: 600,
-              background: "var(--sage-bg)",
-              color: "var(--sage)",
-              border: "1px solid var(--sage)",
-              borderRadius: 10,
-              cursor: "pointer",
-            }}
-          >
-            <UtensilsCrossed size={15} /> Sugerir platos con mi despensa (IA)
-          </button>
-        </div>
-      )}
-
-      {sugerencias.length > 0 && (
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
-            <Sparkles size={13} style={{ color: "var(--sage)" }} />
-            <span className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-              Sugerencias basadas en tus hábitos de compra
-            </span>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {sugerencias.map((s) => (
-              <div
-                key={s.productId}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  background: s.vencido ? "var(--stamp-bg)" : "var(--sage-bg)",
-                  border: `1px solid ${s.vencido ? "var(--stamp)" : "var(--sage)"}`,
-                  borderRadius: 10,
-                  padding: "9px 12px",
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 500 }}>{s.productName}</div>
-                  <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                    Sueles comprarlo cada ~{s.promedioDias} días · última vez hace {s.diasDesdeUltima} días
-                    {s.vencido && " · ya deberías haberlo repuesto"}
-                  </div>
-                </div>
-                <button
-                  onClick={() => agregarSugerenciaACompra(s)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    padding: "6px 10px",
-                    fontSize: 11.5,
-                    fontWeight: 500,
-                    background: s.vencido ? "var(--stamp)" : "var(--sage)",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: 7,
-                    cursor: "pointer",
-                    flexShrink: 0,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  <ShoppingCart size={12} /> Agregar a compra
-                </button>
-                <button
-                  onClick={() => setDismissedSugerencias((prev) => [...prev, s.productId])}
-                  title="Descartar"
-                  style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--ink-soft)", border: "none", cursor: "pointer", flexShrink: 0 }}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+      {/* 1. Prioridad: Buscador y acciones principales del catálogo */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
         <div style={{ position: "relative", flex: "1 1 200px" }}>
           <Search size={14} style={{ position: "absolute", left: 10, top: 11, color: "var(--ink-soft)" }} />
           <input
@@ -922,8 +694,112 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
           {showForm ? <X size={14} /> : <Plus size={14} />}
           {showForm ? "Cancelar" : "Agregar producto"}
         </button>
-
       </div>
+
+      {/* Banner de orden activa solo cuando Catálogo se abre fuera de Compras (evita duplicar la pestaña Orden activa) */}
+      {!onGoToOrdenActiva && ordenVigente && (ordenVigente.items || []).length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            background: "var(--sage-bg)",
+            border: "1px solid var(--sage)",
+            borderRadius: 10,
+            padding: "8px 12px",
+            marginBottom: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: "var(--sage)" }}>
+            Tienes {ordenVigente.items.length} producto(s) en tu orden {ordenVigente.folio} ({ordenVigente.estado}).
+          </span>
+          {onNavigate && (
+            <button
+              onClick={() => onNavigate("ordenes-compra")}
+              style={{ display: "flex", alignItems: "center", gap: 5, padding: "5px 11px", fontSize: 11.5, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 7, cursor: "pointer", flexShrink: 0 }}
+            >
+              <ShoppingCart size={12} /> Ver orden
+            </button>
+          )}
+        </div>
+      )}
+
+      {productosMarcados.length > 0 && (
+        <div className="despensa-catalogo-seleccion-barra">
+          <div style={{ minWidth: 0, flex: "1 1 200px" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
+              {productosMarcados.length} producto{productosMarcados.length === 1 ? "" : "s"} elegido{productosMarcados.length === 1 ? "" : "s"}
+            </div>
+            <div className="despensa-mono" style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 3 }}>
+              Total estimado: ${productosMarcados.reduce((total, product) => total + (Number(product.price) || 0), 0).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <div className="despensa-scroll-x" style={{ display: "flex", gap: 5, marginTop: 6, overflowX: "auto", paddingBottom: 2 }}>
+              {productosMarcados.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => alternarSeleccionProducto(item.id)}
+                  title={`Quitar ${item.name}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "3px 7px",
+                    borderRadius: 6,
+                    border: "1px solid var(--line)",
+                    background: "var(--card)",
+                    color: "var(--ink)",
+                    fontSize: 11,
+                    whiteSpace: "nowrap",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <span style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</span>
+                  <X size={11} style={{ color: "var(--ink-soft)" }} />
+                </button>
+              ))}
+            </div>
+          </div>
+          {ordenesAbiertas.length > 1 && (
+            <select
+              aria-label="Orden de compra abierta"
+              value={ordenSeleccionadaId}
+              onChange={(event) => setOrdenSeleccionadaId(event.target.value)}
+              style={{ minWidth: 150, maxWidth: 210, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, background: "var(--card)", color: "var(--ink)", fontSize: 12 }}
+            >
+              {ordenesAbiertas.map((orden) => (
+                <option key={orden.id} value={orden.id}>
+                  {orden.folio} · {orden.estado}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={agregarSeleccionAOrden}
+            disabled={agregandoSeleccionados}
+            style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "9px 13px", border: "none", borderRadius: 9, background: "var(--sage)", color: "#fff", fontWeight: 600, fontSize: 12, cursor: agregandoSeleccionados ? "wait" : "pointer", whiteSpace: "nowrap" }}
+          >
+            <ShoppingCart size={14} />
+            {agregandoSeleccionados
+              ? "Agregando…"
+              : `Agregar a ${ordenesAbiertas.find((orden) => orden.id === ordenSeleccionadaId)?.folio || "la orden"}`}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setProductosSeleccionados(new Set()); setErrorSeleccion(null); }}
+            aria-label="Limpiar selección"
+            title="Limpiar selección"
+            style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, flexShrink: 0, border: "1px solid var(--line)", borderRadius: 8, background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
+          >
+            <X size={15} />
+          </button>
+          {errorSeleccion && <div role="alert" style={{ flexBasis: "100%", fontSize: 11.5, color: "var(--stamp)" }}>{errorSeleccion}</div>}
+        </div>
+      )}
 
       {scanBusy && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 12 }}>
@@ -1601,6 +1477,118 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         </div>
       )}
 
+      {/* Secciones secundarias debajo del listado principal */}
+      <div style={{ marginTop: 22, display: "flex", flexDirection: "column", gap: 14 }}>
+        <ComprasProrateadas compras={comprasProrateadas} categoriasGasto={categoriasGasto} products={products} />
+
+        {sugerencias.length > 0 && (
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+              <Sparkles size={13} style={{ color: "var(--sage)" }} />
+              <span className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                Sugerencias basadas en tus hábitos de compra
+              </span>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {sugerencias.map((s) => (
+                <div
+                  key={s.productId}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    background: s.vencido ? "var(--stamp-bg)" : "var(--sage-bg)",
+                    border: `1px solid ${s.vencido ? "var(--stamp)" : "var(--sage)"}`,
+                    borderRadius: 10,
+                    padding: "9px 12px",
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 500 }}>{s.productName}</div>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                      Sueles comprarlo cada ~{s.promedioDias} días · última vez hace {s.diasDesdeUltima} días
+                      {s.vencido && " · ya deberías haberlo repuesto"}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => agregarSugerenciaACompra(s)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "6px 10px",
+                      fontSize: 11.5,
+                      fontWeight: 500,
+                      background: s.vencido ? "var(--stamp)" : "var(--sage)",
+                      color: "#fff",
+                      border: "none",
+                      borderRadius: 7,
+                      cursor: "pointer",
+                      flexShrink: 0,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <ShoppingCart size={12} /> Agregar
+                  </button>
+                  <button
+                    onClick={() => setDismissedSugerencias((prev) => [...prev, s.productId])}
+                    title="Descartar"
+                    style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--ink-soft)", border: "none", cursor: "pointer", flexShrink: 0 }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {onNavigate && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+            <button
+              onClick={() => onNavigate("escanear-factura")}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                width: "100%",
+                padding: "10px 14px",
+                fontSize: 12.5,
+                fontWeight: 500,
+                background: "var(--card)",
+                color: "var(--ink)",
+                border: "1px solid var(--line)",
+                borderRadius: 10,
+                cursor: "pointer",
+              }}
+            >
+              <Camera size={14} /> Registrar compra (escanear factura)
+            </button>
+            <button
+              onClick={() => onNavigate("recetas")}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                width: "100%",
+                padding: "10px 14px",
+                fontSize: 12.5,
+                fontWeight: 600,
+                background: "var(--sage-bg)",
+                color: "var(--sage)",
+                border: "1px solid var(--sage)",
+                borderRadius: 10,
+                cursor: "pointer",
+              }}
+            >
+              <UtensilsCrossed size={14} /> Sugerir platos con mi despensa (IA)
+            </button>
+          </div>
+        )}
+      </div>
+
       {configuringId && configForm && (() => {
         const producto = products.find((p) => p.id === configuringId);
         const dias = producto ? diasRestantesProducto(producto) : null;
@@ -2079,8 +2067,33 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                         </div>
 
                         {producto?.ultimoPedidoAutomatico && (
-                          <div style={{ fontSize: 11, padding: "6px 10px", borderRadius: 6, background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink)" }}>
-                            <strong>Último pedido automático:</strong> {new Date(producto.ultimoPedidoAutomatico.fecha).toLocaleDateString()} a {producto.ultimoPedidoAutomatico.entidadName || "Farmacia"} ({producto.ultimoPedidoAutomatico.cantidad || 1} paquete(s)) · Estado: <strong>{producto.ultimoPedidoAutomatico.estado}</strong>
+                          <div style={{ fontSize: 11, padding: "8px 10px", borderRadius: 6, background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink)", display: "flex", flexDirection: "column", gap: 6 }}>
+                            <div>
+                              <strong>Último pedido automático:</strong> {new Date(producto.ultimoPedidoAutomatico.fecha).toLocaleDateString()} a {producto.ultimoPedidoAutomatico.entidadName || "Farmacia"} ({producto.ultimoPedidoAutomatico.cantidad || 1} paquete(s)) · Estado: <strong>{producto.ultimoPedidoAutomatico.estado}</strong>
+                            </div>
+                            {producto.ultimoPedidoAutomatico.estado === "solicitado" && (
+                              <button
+                                type="button"
+                                onClick={() => setPedidoAprobar({ producto, entidadNombre: entidadActual?.name || producto.ultimoPedidoAutomatico.entidadName || FARMACIA_LOS_HIDALGOS.name })}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: 5,
+                                  padding: "6px 10px",
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  borderRadius: 7,
+                                  background: "var(--sage)",
+                                  color: "#fff",
+                                  border: "none",
+                                  cursor: "pointer",
+                                  alignSelf: "flex-start",
+                                }}
+                              >
+                                <Check size={13} /> Aprobar pedido y prorratear (nómina)
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -2114,6 +2127,21 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       })()}
 
 
+      {pedidoAprobar && (
+        <ModalAprobarPedidoFarmacia
+          producto={pedidoAprobar.producto}
+          entidadNombre={pedidoAprobar.entidadNombre}
+          categoriasGasto={categoriasGasto}
+          comprasProrateadas={comprasProrateadas}
+          onClose={() => setPedidoAprobar(null)}
+          onApproved={({ totalNeto, cuotaQuincenal }) => {
+            setScanMsg({
+              tipo: "ok",
+              texto: `Pedido aprobado. Se prorrateó RD$${totalNeto.toLocaleString("es-DO", { minimumFractionDigits: 2 })} en 4 quincenas (RD$${cuotaQuincenal.toLocaleString("es-DO", { minimumFractionDigits: 2 })}/qna) desde la próxima quincena.`,
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

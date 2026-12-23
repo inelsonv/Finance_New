@@ -664,7 +664,21 @@ export async function registrarDisparoPedidoAutomatico(productId, infoPedido) {
   });
 }
 
-export async function registrarPedidoFarmacia({ productId, productName, entidadId, entidadName, telefono, cantidad, notas, automatico = false }) {
+export async function registrarPedidoFarmacia({
+  productId,
+  productName,
+  entidadId,
+  entidadName,
+  telefono,
+  cantidad,
+  notas,
+  automatico = false,
+  compraViaNomina = false,
+  descuentoPct = 0,
+  cuotasNomina = 4,
+  montoSubtotal = 0,
+  montoTotal = 0,
+}) {
   const docRef = await addDoc(collection(db, "pedidosFarmacia"), {
     productId,
     productName,
@@ -674,6 +688,11 @@ export async function registrarPedidoFarmacia({ productId, productName, entidadI
     cantidad: cantidad || 1,
     notas: notas || "",
     automatico: !!automatico,
+    compraViaNomina: !!compraViaNomina,
+    descuentoPct: Number(descuentoPct) || 0,
+    cuotasNomina: Number(cuotasNomina) || 4,
+    montoSubtotal: Number(montoSubtotal) || 0,
+    montoTotal: Number(montoTotal) || 0,
     estado: "solicitado",
     createdAt: serverTimestamp(),
   });
@@ -2117,14 +2136,14 @@ function formatMoneyErr(n) {
 
 // Calcula, a partir de una fecha de inicio, la lista de quincenas
 // consecutivas (year, month, quincena) donde caerá cada cuota.
-function calcularQuincenasConsecutivas(fechaInicio, cantidad) {
-  const [y, m, d] = fechaInicio.split("-").map(Number);
+// Si empezarProximaQuincena es true, salta la quincena actual e inicia en la siguiente.
+export function calcularQuincenasConsecutivas(fechaInicio, cantidad, empezarProximaQuincena = false) {
+  const [y, m, d] = (fechaInicio || todayStr()).split("-").map(Number);
   let year = y;
   let month = m;
   let quincena = d >= 15 ? "Q2" : "Q1";
-  const lista = [];
-  for (let i = 0; i < cantidad; i++) {
-    lista.push({ year, month, quincena });
+
+  const avanzar = () => {
     if (quincena === "Q1") {
       quincena = "Q2";
     } else {
@@ -2135,6 +2154,16 @@ function calcularQuincenasConsecutivas(fechaInicio, cantidad) {
         year += 1;
       }
     }
+  };
+
+  if (empezarProximaQuincena) {
+    avanzar();
+  }
+
+  const lista = [];
+  for (let i = 0; i < cantidad; i++) {
+    lista.push({ year, month, quincena });
+    avanzar();
   }
   return lista;
 }
@@ -2142,14 +2171,28 @@ function calcularQuincenasConsecutivas(fechaInicio, cantidad) {
 // Registra una compra prorateada: divide el monto total en N cuotas iguales
 // (la última absorbe el redondeo) y suma cada cuota al presupuesto de la
 // categoría indicada, en quincenas consecutivas a partir de la fecha de
-// compra. Todo en una sola operación, para que quede reflejado de inmediato.
-export async function addCompraProrateada({ nombre, montoTotal, cuotas, categoria, fechaInicio, productoId, paquetesInventario, unidadesInventario }) {
+// compra (o de la próxima quincena si empezarProximaQuincena = true).
+export async function addCompraProrateada({
+  nombre,
+  montoTotal,
+  cuotas,
+  categoria,
+  fechaInicio,
+  productoId,
+  paquetesInventario,
+  unidadesInventario,
+  empezarProximaQuincena = false,
+  origen = null,
+  entidadNombre = null,
+  descuentoPct = 0,
+  montoOriginal = null,
+}) {
   const total = Math.round((Number(montoTotal) || 0) * 100) / 100;
   const numCuotas = Math.max(1, parseInt(cuotas, 10) || 1);
   if (total <= 0) throw new Error("El monto total debe ser mayor a cero");
 
   const montoCuotaBase = Math.round((total / numCuotas) * 100) / 100;
-  const quincenas = calcularQuincenasConsecutivas(fechaInicio, numCuotas);
+  const quincenas = calcularQuincenasConsecutivas(fechaInicio || todayStr(), numCuotas, empezarProximaQuincena);
 
   const cuotasDetalle = quincenas.map((q, i) => {
     const esUltima = i === numCuotas - 1;
@@ -2184,14 +2227,104 @@ export async function addCompraProrateada({ nombre, montoTotal, cuotas, categori
     cuotas: numCuotas,
     montoCuota: montoCuotaBase,
     categoria,
-    fechaInicio,
+    fechaInicio: fechaInicio || todayStr(),
     cuotasDetalle,
     productoId: productoId || null,
     paquetesInventario: paquetesInventario || null,
     unidadesInventario: unidadesInventario || null,
+    empezarProximaQuincena: !!empezarProximaQuincena,
+    origen: origen || null,
+    entidadNombre: entidadNombre || null,
+    descuentoPct: Number(descuentoPct) || 0,
+    montoOriginal: montoOriginal != null ? Math.round((Number(montoOriginal) || 0) * 100) / 100 : null,
     createdAt: serverTimestamp(),
   });
   return docRef;
+}
+
+// Aprueba un pedido de farmacia (ej. Farmacia Los Hidalgos vía nómina):
+// aplica el descuento configurado (10% por defecto), suma las unidades al
+// inventario del producto, genera automáticamente la compra prorateada en 4
+// quincenas partiendo de la próxima quincena y marca el pedido como aprobado.
+export async function aprobarPedidoFarmaciaNomina({
+  producto,
+  entidadNombre = "Farmacia Los Hidalgos",
+  cantidad = 1,
+  montoBruto = 0,
+  descuentoPct = 10,
+  cuotas = 4,
+  categoria,
+  compraViaNomina = true,
+  sumarInventario = true,
+  fecha = todayStr(),
+}) {
+  if (!producto?.id) throw new Error("Producto no válido");
+  const cant = Math.max(1, parseInt(cantidad, 10) || 1);
+  const bruto = Math.round((Number(montoBruto) || 0) * 100) / 100;
+  const pct = compraViaNomina ? Math.max(0, Math.min(100, Number(descuentoPct) || 0)) : 0;
+  const totalNeto = Math.round((bruto * (1 - pct / 100)) * 100) / 100;
+  const numCuotas = compraViaNomina ? Math.max(1, parseInt(cuotas, 10) || 4) : 1;
+
+  if (compraViaNomina && totalNeto <= 0) {
+    throw new Error("Indica el monto del pedido para generar la compra prorateada.");
+  }
+
+  const unidadesPorPaq = Math.max(1, Number(producto.unidadesPorPaquete) || 1);
+  const unidadesNuevas = sumarInventario ? cant * unidadesPorPaq : null;
+
+  let compraProrateadaId = null;
+  if (compraViaNomina && totalNeto > 0) {
+    const etiquetaDesc = pct > 0 ? ` · Nómina -${pct}%` : " · Nómina";
+    const docPror = await addCompraProrateada({
+      nombre: `${producto.name} (${entidadNombre}${etiquetaDesc})`,
+      montoTotal: totalNeto,
+      montoOriginal: bruto,
+      descuentoPct: pct,
+      cuotas: numCuotas,
+      categoria: categoria || producto.category || "Salud",
+      fechaInicio: fecha,
+      productoId: producto.id,
+      paquetesInventario: sumarInventario ? cant : null,
+      unidadesInventario: unidadesNuevas,
+      empezarProximaQuincena: true,
+      origen: "nomina_farmacia",
+      entidadNombre,
+    });
+    compraProrateadaId = docPror.id;
+  }
+
+  const updates = {
+    ultimoPedidoAutomatico: {
+      ...(producto.ultimoPedidoAutomatico || {}),
+      estado: "aprobado",
+      fechaAprobacion: new Date().toISOString(),
+      cantidad: cant,
+      entidadName: entidadNombre,
+      compraViaNomina: !!compraViaNomina,
+      descuentoPct: pct,
+      montoBruto: bruto,
+      totalNeto,
+      cuotasNomina: numCuotas,
+      cuotaQuincenal: Math.round((totalNeto / numCuotas) * 100) / 100,
+      compraProrateadaId,
+    },
+  };
+
+  if (sumarInventario) {
+    const unidadesCalculadas = unidadesRestantesProducto(producto);
+    const unidadesActuales = unidadesCalculadas != null
+      ? unidadesCalculadas
+      : Math.max(0, Number(producto.unidadesDisponibles) || 0);
+    updates.fechaInicio = fecha;
+    updates.unidadesDisponibles = Math.round((unidadesActuales + unidadesNuevas) * 100) / 100;
+    updates.seguimiento = true;
+    updates.unidadesPorPaquete = unidadesPorPaq;
+    updates.consumoDiario = Number(producto.consumoDiario) || 1;
+  }
+
+  await updateDoc(doc(db, "productos", producto.id), updates);
+
+  return { compraProrateadaId, totalNeto, cuotaQuincenal: Math.round((totalNeto / numCuotas) * 100) / 100 };
 }
 
 export function watchComprasProrateadas(onChange, onError) {

@@ -1755,6 +1755,7 @@ export default function App() {
                   isOwner={esPropietario}
                   checklistTodos={checklistTodos}
                   saludControles={saludControles}
+                  comprasProrateadas={comprasProrateadas}
                 />
               </div>
               <AccountMenu
@@ -1889,6 +1890,7 @@ export default function App() {
             isOwner={esPropietario}
             checklistTodos={checklistTodos}
             saludControles={saludControles}
+            comprasProrateadas={comprasProrateadas}
           />
         )}
         {tab === "lista-deseos" && (

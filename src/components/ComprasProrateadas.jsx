@@ -1,7 +1,13 @@
 import React, { useMemo, useState } from "react";
-import { Layers, Plus, X, Check, Trash2, Package, Pill, Clock } from "lucide-react";
+import { Layers, Plus, X, Check, Trash2, Package, ChevronDown } from "lucide-react";
 import { addCompraProrateada, deleteCompraProrateada, updateProducto } from "../lib/db";
-import { diasRestantesProducto, unidadesRestantesProducto, registrarReposicion, todayStr } from "../lib/inventario";
+import {
+  unidadesRestantesProducto,
+  registrarReposicion,
+  todayStr,
+  FARMACIA_LOS_HIDALGOS,
+  calcularSaldoNominaUsado,
+} from "../lib/inventario";
 import { confirm } from "../lib/confirm";
 
 function formatMoney(n) {
@@ -23,6 +29,7 @@ function cuotaYaPaso(c) {
 
 export default function ComprasProrateadas({ compras, categoriasGasto, products }) {
   const [showForm, setShowForm] = useState(false);
+  const [desplegado, setDesplegado] = useState(false);
   const [productoId, setProductoId] = useState("");
   const [productoVinculadoId, setProductoVinculadoId] = useState("");
   const [nombreManual, setNombreManual] = useState("");
@@ -201,15 +208,116 @@ export default function ComprasProrateadas({ compras, categoriasGasto, products 
     await deleteCompraProrateada(compra.id, compra);
   };
 
+  const balanceTotalPendiente = useMemo(
+    () =>
+      (compras || []).reduce((acc, c) => {
+        const cuotasPend = (c.cuotasDetalle || []).filter((d) => !cuotaYaPaso(d));
+        return acc + cuotasPend.reduce((s, d) => s + d.monto, 0);
+      }, 0),
+    [compras]
+  );
+  const saldoNominaUsado = useMemo(() => calcularSaldoNominaUsado(compras), [compras]);
+  const creditoNominaDisp = Math.max(0, FARMACIA_LOS_HIDALGOS.limiteCreditoNomina - saldoNominaUsado);
+  const pctCreditoNomina = Math.min(100, Math.round((saldoNominaUsado / FARMACIA_LOS_HIDALGOS.limiteCreditoNomina) * 100));
+  const cantidadCompras = (compras || []).length;
+
   return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-        <span className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
-          <Layers size={15} /> Compras prorateadas
-        </span>
+    <div style={{ marginBottom: 14 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+          padding: "8px 10px",
+          background: "var(--card)",
+          border: "1px solid var(--line)",
+          borderRadius: 10,
+          marginBottom: showForm || (desplegado && cantidadCompras > 0) ? 10 : 0,
+        }}
+      >
         <button
+          type="button"
+          onClick={() => setDesplegado((s) => !s)}
+          aria-expanded={desplegado}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flex: "1 1 auto",
+            minWidth: 0,
+            background: "transparent",
+            border: "none",
+            padding: "2px 4px",
+            cursor: "pointer",
+            color: "var(--ink)",
+            textAlign: "left",
+          }}
+        >
+          <Layers size={15} style={{ color: "var(--sage)", flexShrink: 0 }} />
+          <span className="despensa-tab-font" style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap" }}>
+            Compras prorateadas
+          </span>
+          <span
+            className="despensa-mono"
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              padding: "1px 7px",
+              borderRadius: 12,
+              background: "var(--line-soft)",
+              color: "var(--ink-soft)",
+              flexShrink: 0,
+            }}
+          >
+            {cantidadCompras}
+          </span>
+          {cantidadCompras > 0 && balanceTotalPendiente > 0 && (
+            <span
+              className="despensa-mono"
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: "var(--stamp)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              · Saldo {formatMoney(balanceTotalPendiente)}
+            </span>
+          )}
+          <ChevronDown
+            size={15}
+            style={{
+              marginLeft: 2,
+              color: "var(--ink-soft)",
+              flexShrink: 0,
+              transform: desplegado ? "rotate(180deg)" : "rotate(0deg)",
+              transition: "transform 0.2s ease",
+            }}
+          />
+          <span style={{ fontSize: 11.5, color: "var(--ink-soft)", whiteSpace: "nowrap" }}>
+            {desplegado ? "Ocultar" : "Ver desglose"}
+          </span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setShowForm((s) => !s)}
-          style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 12px", fontSize: 12, fontWeight: 500, background: showForm ? "var(--card)" : "var(--sage)", color: showForm ? "var(--ink-soft)" : "#fff", border: showForm ? "1px solid var(--line)" : "none", borderRadius: 8, cursor: "pointer" }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "6px 12px",
+            fontSize: 12,
+            fontWeight: 500,
+            background: showForm ? "var(--card)" : "var(--sage)",
+            color: showForm ? "var(--ink-soft)" : "#fff",
+            border: showForm ? "1px solid var(--line)" : "none",
+            borderRadius: 8,
+            cursor: "pointer",
+            flexShrink: 0,
+          }}
         >
           {showForm ? <X size={13} /> : <Plus size={13} />} {showForm ? "Cancelar" : "Prorratear compra"}
         </button>
@@ -412,8 +520,51 @@ export default function ComprasProrateadas({ compras, categoriasGasto, products 
         </div>
       )}
 
-      {(compras || []).length > 0 && (
-        <div style={{ overflowX: "auto" }}>
+      {desplegado && (
+        <div
+          style={{
+            marginBottom: 8,
+            padding: "9px 12px",
+            background: "var(--paper)",
+            border: "1px solid var(--line)",
+            borderRadius: 10,
+            fontSize: 11.5,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 5 }}>
+            <span style={{ fontWeight: 700 }}>
+              Crédito nómina · Farmacia Los Hidalgos (−{FARMACIA_LOS_HIDALGOS.descuentoNominaPct}%)
+            </span>
+            <span className="despensa-mono" style={{ fontWeight: 700, color: creditoNominaDisp > 0 ? "var(--sage)" : "var(--stamp)" }}>
+              Disponible: RD${creditoNominaDisp.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / RD${FARMACIA_LOS_HIDALGOS.limiteCreditoNomina.toLocaleString("es-DO")}
+            </span>
+          </div>
+          <div style={{ height: 5, borderRadius: 99, background: "var(--line)", overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${pctCreditoNomina}%`, background: pctCreditoNomina > 85 ? "var(--stamp)" : "var(--sage)" }} />
+          </div>
+          <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 4 }}>
+            En uso: RD${saldoNominaUsado.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Se prorratea en {FARMACIA_LOS_HIDALGOS.cuotasNomina} quincenas desde la próxima quincena al aprobar el pedido.
+          </div>
+        </div>
+      )}
+
+      {desplegado && cantidadCompras === 0 && (
+        <div
+          style={{
+            padding: "12px 14px",
+            fontSize: 12.5,
+            color: "var(--ink-soft)",
+            background: "var(--card)",
+            border: "1px solid var(--line)",
+            borderRadius: 10,
+          }}
+        >
+          No tienes compras prorateadas registradas.
+        </div>
+      )}
+
+      {desplegado && cantidadCompras > 0 && (
+        <div style={{ overflowX: "auto", background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "4px 6px" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--line)" }}>
@@ -436,6 +587,11 @@ export default function ComprasProrateadas({ compras, categoriasGasto, products 
                       <div style={{ fontWeight: 500 }}>{c.nombre}</div>
                       <div style={{ fontSize: 10.5, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", marginTop: 2 }}>
                         <span>{c.categoria}</span>
+                        {c.origen === "nomina_farmacia" && (
+                          <span style={{ padding: "1px 6px", borderRadius: 4, background: "var(--amber-bg)", color: "var(--amber)", fontSize: 9.5, fontWeight: 700 }}>
+                            Nómina{c.descuentoPct > 0 ? ` −${c.descuentoPct}%` : ""}
+                          </span>
+                        )}
                         {c.unidadesInventario ? (
                           <span style={{ padding: "1px 6px", borderRadius: 4, background: "var(--sage-bg)", color: "var(--sage)", fontSize: 9.5, fontWeight: 600 }}>
                             +{c.unidadesInventario} unidades al inventario

@@ -3,8 +3,9 @@ import { AlertCircle, MessageCircle, Check, MoreHorizontal, Pill, Plus, Zap } fr
 import { useNotificaciones, etiquetaDias } from "./NotificationBell.jsx";
 import { formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
+import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 
-function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar }) {
+function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido }) {
   const Icon = n.icon;
   const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
   return (
@@ -73,6 +74,30 @@ function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar }) {
               <Plus size={13} /> Agregar al presupuesto
             </button>
           )}
+          {n.aprobarPedido && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onAprobarPedido?.(n.aprobarPedido);
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "5px 12px",
+                fontSize: 12,
+                fontWeight: 700,
+                background: "var(--sage)",
+                color: "#fff",
+                border: "none",
+                borderRadius: 6,
+                cursor: "pointer",
+              }}
+              title="Aprobar pedido y generar compra prorateada en 4 quincenas (nómina)"
+            >
+              <Check size={13} /> Aprobar pedido (nómina)
+            </button>
+          )}
           {n.whatsapp && (
             <button
               onClick={(e) => onWhatsapp(n, e)}
@@ -134,8 +159,10 @@ export default function NotificacionesPage({
   isOwner = false,
   checklistTodos,
   saludControles = [],
+  comprasProrateadas = [],
 }) {
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
+  const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const [leidas, setLeidas] = useState(() => {
     try {
       return new Set(JSON.parse(localStorage.getItem("smart-finance-notif-leidas") || "[]"));
@@ -272,6 +299,7 @@ export default function NotificacionesPage({
                   onOpen={() => abrir(n)}
                   onWhatsapp={pedirPorWhatsapp}
                   onPresupuestar={setContratoParaPresupuestar}
+                  onAprobarPedido={setPedidoAprobar}
                 />
               ))}
             </div>
@@ -289,6 +317,7 @@ export default function NotificacionesPage({
                   onOpen={() => abrir(n)}
                   onWhatsapp={pedirPorWhatsapp}
                   onPresupuestar={setContratoParaPresupuestar}
+                  onAprobarPedido={setPedidoAprobar}
                 />
               ))}
             </div>
@@ -302,6 +331,15 @@ export default function NotificacionesPage({
           onClose={() => setContratoParaPresupuestar(null)}
           contrato={contratoParaPresupuestar}
           year={presupuestoYear}
+        />
+      )}
+      {pedidoAprobar && (
+        <ModalAprobarPedidoFarmacia
+          producto={pedidoAprobar.producto}
+          entidadNombre={pedidoAprobar.entidadNombre}
+          categoriasGasto={categoriasGasto}
+          comprasProrateadas={comprasProrateadas}
+          onClose={() => setPedidoAprobar(null)}
         />
       )}
     </div>
