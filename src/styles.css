@@ -542,6 +542,7 @@ button:active {
 }
 
 .despensa-navitem {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -554,37 +555,223 @@ button:active {
   text-align: left;
   width: 100%;
   background: transparent !important;
-  transition: color 0.15s ease;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .despensa-navitem svg {
-  transition: stroke 0.18s ease, stroke-width 0.18s ease, fill 0.18s ease, filter 0.18s ease, transform 0.18s ease;
+  transition: stroke 0.18s ease, stroke-width 0.18s ease, fill 0.18s ease, transform 0.18s ease;
 }
 
-/* Hover: resalta SOLO el borde del ícono sin rellenar fondo */
+/* Hover: sutil fondo del tema y resalte */
 .despensa-navitem:hover {
-  background: transparent !important;
+  background: color-mix(in srgb, var(--line-soft) 80%, transparent) !important;
   color: var(--sage) !important;
 }
 
 .despensa-navitem:hover svg {
   stroke: var(--sage) !important;
-  stroke-width: 2.25px !important;
-  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.65));
-  transform: translateY(-1px) scale(1.08);
 }
 
-/* Activo / Seleccionado: colorea las líneas del ícono sin rellenarlo */
+/* Activo / Seleccionado: barra lateral del tema y fondo suave */
 .despensa-navitem.is-active {
-  background: transparent !important;
+  background: var(--sage-bg) !important;
   color: var(--sage) !important;
+}
+
+.despensa-navitem.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3.5px;
+  border-radius: 99px;
+  background: var(--sage);
 }
 
 .despensa-navitem.is-active svg {
   fill: none !important;
   stroke: currentColor !important;
-  stroke-width: 2.25px !important;
-  filter: drop-shadow(0 2px 5px rgba(16, 185, 129, 0.28));
+  stroke-width: 2.2px !important;
+}
+
+.despensa-navitem-wrap {
+  position: relative;
+}
+
+.despensa-nav-pin-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.14s ease 0s, visibility 0s linear 0.14s, color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+  z-index: 3;
+  padding: 0;
+}
+
+.despensa-navitem-wrap:hover .despensa-nav-pin-btn {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.18s ease 1.2s, visibility 0s linear 1.2s, color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.despensa-nav-pin-btn:focus-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+.despensa-nav-pin-btn:hover {
+  background: var(--sage-bg);
+  border-color: var(--sage);
+  color: var(--sage);
+}
+
+.despensa-sidebar--collapsed .despensa-nav-pin-btn {
+  top: -2px;
+  right: -2px;
+  transform: none;
+  width: 18px;
+  height: 18px;
+}
+
+.despensa-navitem-wrap .despensa-navchevron {
+  transition: opacity 0.14s ease 0s;
+}
+
+.despensa-navitem-wrap:hover .despensa-navchevron {
+  opacity: 0.25;
+  transition: opacity 0.18s ease 1.2s;
+}
+
+.despensa-navitem-wrap:hover .despensa-nav-pin-btn--offset {
+  right: 24px;
+}
+
+.despensa-more-popover {
+  position: fixed;
+  z-index: 1200;
+  width: min(320px, calc(100vw - 24px));
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+  padding: 12px;
+}
+
+.despensa-more-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.despensa-more-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 6px 10px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.despensa-more-tile:hover {
+  background: var(--line-soft);
+  color: var(--sage);
+}
+
+.despensa-more-tile.is-active {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-more-tile-pin {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+  padding: 0;
+}
+
+.despensa-more-tile:hover .despensa-more-tile-pin,
+.despensa-more-tile-pin:focus-visible {
+  opacity: 1;
+}
+
+.despensa-more-tile-pin:hover {
+  background: var(--sage-bg);
+  border-color: var(--sage);
+  color: var(--sage);
+}
+
+.despensa-nav-ctxmenu {
+  position: fixed;
+  z-index: 1300;
+  min-width: 170px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  padding: 4px;
+}
+
+.despensa-nav-ctxbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.despensa-nav-ctxbtn:hover {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-nav-ctxbtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .despensa-navlabel {
