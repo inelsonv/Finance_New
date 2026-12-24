@@ -8,6 +8,7 @@ import fs from 'fs';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import * as webPush from 'web-push';
 
 dotenv.config();
 
@@ -2241,6 +2242,440 @@ app.get('/api/deseos/google-sheet-csv', async (req, res) => {
   }
 });
 
+// =========================================================================
+// Notificaciones Web Push (iOS 16.4+ Home Screen PWA, Android y escritorio)
+// =========================================================================
+const FIREBASE_PROJECT_ID = 'finance-6e127';
+const GOOGLE_CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+const envVapidPublic = (process.env.VAPID_PUBLIC_KEY || '').trim();
+const envVapidPrivate = (process.env.VAPID_PRIVATE_KEY || '').trim();
+const envVapidSubject = (process.env.VAPID_SUBJECT || '').trim() || 'mailto:notificaciones@smartfinance.app';
+
+const pushUsingEphemeralKeys = !(envVapidPublic && envVapidPrivate);
+const vapidKeys = pushUsingEphemeralKeys
+  ? webPush.generateVAPIDKeys()
+  : { publicKey: envVapidPublic, privateKey: envVapidPrivate };
+
+try {
+  webPush.setVapidDetails(envVapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
+} catch (err) {
+  console.warn('No se pudieron configurar las claves VAPID:', (err as any)?.message || err);
+}
+
+interface PushSubRecord {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  deviceLabel: string;
+  updatedAt: number;
+}
+
+interface PushReminderItem {
+  id: string;
+  tipo: 'pago' | 'supermercado';
+  titulo: string;
+  cuando: string;
+  url: string;
+}
+
+interface PushReminderState {
+  activo: boolean;
+  hora: string; // HH:MM
+  timezoneOffsetMin: number;
+  pagos: boolean;
+  supermercado: boolean;
+  items: PushReminderItem[];
+  ultimoEnvioFecha: string | null;
+}
+
+const pushSubscriptionsByUid = new Map<string, Map<string, PushSubRecord>>();
+const pushReminderStateByUid = new Map<string, PushReminderState>();
+
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } = { certs: {}, expiresAt: 0 };
+
+async function getGooglePublicCerts(): Promise<Record<string, string>> {
+  if (Date.now() < cachedGoogleCerts.expiresAt && Object.keys(cachedGoogleCerts.certs).length > 0) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(8000) });
+  if (!resp.ok) {
+    throw new Error('No se pudieron obtener certificados de verificación.');
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cc = resp.headers.get('cache-control') || '';
+  const match = cc.match(/max-age=(\d+)/i);
+  const maxAgeSec = match ? Math.min(Math.max(parseInt(match[1], 10), 300), 86400) : 3600;
+  cachedGoogleCerts = { certs, expiresAt: Date.now() + maxAgeSec * 1000 };
+  return certs;
+}
+
+function decodeBase64UrlJson(segment: string): any {
+  const padded = segment + '='.repeat((4 - (segment.length % 4)) % 4);
+  const b64 = padded.replace(/-/g, '+').replace(/_/g, '/');
+  return JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
+}
+
+async function verifyFirebaseAuthRequest(req: express.Request): Promise<{ uid: string; email: string | null } | null> {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token || token.length > 4096) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, signatureB64] = parts;
+  try {
+    const header = decodeBase64UrlJson(headerB64);
+    const payload = decodeBase64UrlJson(payloadB64);
+    if (header?.alg !== 'RS256' || typeof header?.kid !== 'string' || !header.kid) {
+      return null;
+    }
+    const certs = await getGooglePublicCerts();
+    const cert = certs[header.kid];
+    if (!cert) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const sigPadded = signatureB64 + '='.repeat((4 - (signatureB64.length % 4)) % 4);
+    const sigBuf = Buffer.from(sigPadded.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    if (!verifier.verify(cert, sigBuf)) return null;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.aud !== FIREBASE_PROJECT_ID) return null;
+    if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
+    if (typeof payload.sub !== 'string' || payload.sub.length === 0 || payload.sub.length > 128) return null;
+
+    return {
+      uid: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  '.push.apple.com',
+  'push.apple.com',
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+  'updates.push.services.mozilla.com',
+  '.push.services.mozilla.com',
+  '.notify.windows.com',
+  '.push.opera.com',
+];
+
+function isValidPushEndpoint(rawEndpoint: string): boolean {
+  if (typeof rawEndpoint !== 'string' || rawEndpoint.length < 16 || rawEndpoint.length > 2048) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawEndpoint);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (!host || net.isIP(host) || host === 'localhost') return false;
+  return ALLOWED_PUSH_HOST_SUFFIXES.some((suffix) =>
+    suffix.startsWith('.') ? host.endsWith(suffix) : host === suffix
+  );
+}
+
+function isValidBase64UrlKey(val: any, minLen: number, maxLen: number): val is string {
+  return (
+    typeof val === 'string' &&
+    val.length >= minLen &&
+    val.length <= maxLen &&
+    /^[A-Za-z0-9\-_+=]+$/.test(val)
+  );
+}
+
+function sanitizeSafeRelativeUrl(raw: any): string {
+  if (typeof raw !== 'string') return './';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('./') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+    return trimmed.slice(0, 120);
+  }
+  return './';
+}
+
+function restrictPushCors(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const origin = req.headers.origin;
+  res.removeHeader('Access-Control-Allow-Origin');
+  if (typeof origin === 'string' && origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+      const reqHost = String(req.headers.host || '').trim().toLowerCase();
+      let appUrlHost = '';
+      if (process.env.APP_URL) {
+        try {
+          appUrlHost = new URL(process.env.APP_URL).host.toLowerCase();
+        } catch {}
+      }
+      if (
+        originHost &&
+        (originHost === forwardedHost || originHost === reqHost || (appUrlHost && originHost === appUrlHost))
+      ) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+      }
+    } catch {}
+  }
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+}
+
+async function requirePushAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const verified = await verifyFirebaseAuthRequest(req);
+  if (!verified) {
+    return res.status(401).json({ ok: false, error: 'Sesión no válida. Vuelve a iniciar sesión.' });
+  }
+  (req as any).pushUser = verified;
+  next();
+}
+
+async function dispatchPushToUser(
+  uid: string,
+  payload: { title: string; body: string; url: string; tag?: string; renotify?: boolean },
+  onlyEndpoint?: string | null
+) {
+  const bucket = pushSubscriptionsByUid.get(uid);
+  if (!bucket || bucket.size === 0) {
+    return { sent: 0, failed: 0, pruned: 0 };
+  }
+  const targets = onlyEndpoint
+    ? (bucket.has(onlyEndpoint) ? [bucket.get(onlyEndpoint)!] : [])
+    : Array.from(bucket.values());
+
+  const message = JSON.stringify({
+    title: String(payload.title || 'Smart Finance').slice(0, 100),
+    body: String(payload.body || '').slice(0, 260),
+    url: sanitizeSafeRelativeUrl(payload.url),
+    tag: String(payload.tag || 'smart-finance-push').slice(0, 64),
+    renotify: Boolean(payload.renotify),
+  });
+
+  let sent = 0;
+  let failed = 0;
+  let pruned = 0;
+
+  await Promise.all(
+    targets.map(async (sub) => {
+      try {
+        await webPush.sendNotification(
+          { endpoint: sub.endpoint, keys: sub.keys },
+          message,
+          { TTL: 3600 }
+        );
+        sent += 1;
+      } catch (err: any) {
+        const statusCode = err?.statusCode || 0;
+        if (statusCode === 404 || statusCode === 410) {
+          bucket.delete(sub.endpoint);
+          pruned += 1;
+        } else {
+          failed += 1;
+        }
+      }
+    })
+  );
+
+  return { sent, failed, pruned };
+}
+
+function formatLocalDateWithOffset(nowMs: number, offsetMin: number): { dateStr: string; hhmm: string } {
+  // offsetMin viene de Date.prototype.getTimezoneOffset() (positivo al oeste de UTC)
+  const safeOffset = Number.isFinite(offsetMin) ? Math.max(-840, Math.min(840, offsetMin)) : 0;
+  const shifted = new Date(nowMs - safeOffset * 60 * 1000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+  return { dateStr: `${y}-${m}-${d}`, hhmm: `${hh}:${mm}` };
+}
+
+function procesarRecordatoriosPushPendientes() {
+  const nowMs = Date.now();
+  for (const [uid, state] of pushReminderStateByUid.entries()) {
+    if (!state.activo || state.items.length === 0) continue;
+    const bucket = pushSubscriptionsByUid.get(uid);
+    if (!bucket || bucket.size === 0) continue;
+
+    const { dateStr, hhmm } = formatLocalDateWithOffset(nowMs, state.timezoneOffsetMin);
+    if (state.ultimoEnvioFecha === dateStr) continue;
+    if (hhmm < state.hora) continue;
+
+    const filtered = state.items.filter((it) =>
+      (it.tipo === 'pago' && state.pagos) || (it.tipo === 'supermercado' && state.supermercado)
+    );
+    if (filtered.length === 0) continue;
+
+    state.ultimoEnvioFecha = dateStr;
+    const first = filtered[0];
+    const body =
+      filtered.length === 1
+        ? `${first.titulo} (${first.cuando}).`
+        : `${first.titulo} (${first.cuando}) y ${filtered.length - 1} recordatorio(s) más.`;
+
+    dispatchPushToUser(uid, {
+      title: filtered.length === 1 ? 'Recordatorio de Smart Finance' : `Smart Finance · ${filtered.length} recordatorios`,
+      body,
+      url: first.url || './',
+      tag: `smart-finance-daily-${dateStr}`,
+      renotify: false,
+    }).catch(() => {});
+  }
+}
+
+app.use('/api/push', restrictPushCors);
+
+app.get('/api/push/public-key', (_req, res) => {
+  return res.json({
+    ok: true,
+    publicKey: vapidKeys.publicKey,
+    ephemeralKeys: pushUsingEphemeralKeys,
+  });
+});
+
+app.get('/api/push/status', requirePushAuth, (req, res) => {
+  const { uid } = (req as any).pushUser;
+  const bucket = pushSubscriptionsByUid.get(uid);
+  return res.json({
+    ok: true,
+    subscribedCount: bucket ? bucket.size : 0,
+    ephemeralKeys: pushUsingEphemeralKeys,
+  });
+});
+
+app.post('/api/push/subscribe', requirePushAuth, (req, res) => {
+  const { uid } = (req as any).pushUser;
+  const sub = req.body?.subscription;
+  const endpoint = sub?.endpoint;
+  const p256dh = sub?.keys?.p256dh;
+  const authKey = sub?.keys?.auth;
+
+  if (!isValidPushEndpoint(endpoint) || !isValidBase64UrlKey(p256dh, 60, 140) || !isValidBase64UrlKey(authKey, 16, 64)) {
+    return res.status(400).json({ ok: false, error: 'Suscripción push inválida.' });
+  }
+
+  let bucket = pushSubscriptionsByUid.get(uid);
+  if (!bucket) {
+    bucket = new Map();
+    pushSubscriptionsByUid.set(uid, bucket);
+  }
+  // Límite razonable de dispositivos por cuenta
+  if (!bucket.has(endpoint) && bucket.size >= 10) {
+    const oldestKey = bucket.keys().next().value;
+    if (oldestKey) bucket.delete(oldestKey);
+  }
+  const deviceLabel = typeof req.body?.deviceLabel === 'string'
+    ? req.body.deviceLabel.trim().slice(0, 40)
+    : 'Dispositivo';
+
+  bucket.set(endpoint, {
+    endpoint,
+    keys: { p256dh, auth: authKey },
+    deviceLabel,
+    updatedAt: Date.now(),
+  });
+
+  return res.json({
+    ok: true,
+    subscribedCount: bucket.size,
+    ephemeralKeys: pushUsingEphemeralKeys,
+  });
+});
+
+app.delete('/api/push/unsubscribe', requirePushAuth, (req, res) => {
+  const { uid } = (req as any).pushUser;
+  const endpoint = req.body?.endpoint;
+  const bucket = pushSubscriptionsByUid.get(uid);
+  if (bucket && typeof endpoint === 'string') {
+    bucket.delete(endpoint);
+  }
+  return res.json({ ok: true, subscribedCount: bucket ? bucket.size : 0 });
+});
+
+app.post('/api/push/test', requirePushAuth, async (req, res) => {
+  const { uid } = (req as any).pushUser;
+  const bucket = pushSubscriptionsByUid.get(uid);
+  if (!bucket || bucket.size === 0) {
+    return res.status(404).json({
+      ok: false,
+      error: 'No hay dispositivos activos registrados. Activa las notificaciones primero.',
+    });
+  }
+  const rawEndpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : null;
+  const targetEndpoint = rawEndpoint && bucket.has(rawEndpoint) ? rawEndpoint : null;
+
+  const result = await dispatchPushToUser(
+    uid,
+    {
+      title: 'Smart Finance',
+      body: 'Las notificaciones en tu móvil están funcionando correctamente.',
+      url: './?tab=configuracion',
+      tag: 'smart-finance-test',
+      renotify: true,
+    },
+    targetEndpoint
+  );
+
+  if (result.sent === 0) {
+    return res.status(502).json({
+      ok: false,
+      error: 'No se pudo entregar la notificación de prueba. Vuelve a activar las notificaciones en este dispositivo.',
+      ...result,
+    });
+  }
+
+  return res.json({ ok: true, ...result, ephemeralKeys: pushUsingEphemeralKeys });
+});
+
+app.post('/api/push/sync-reminders', requirePushAuth, (req, res) => {
+  const { uid } = (req as any).pushUser;
+  const body = req.body || {};
+  const rawHora = typeof body.hora === 'string' ? body.hora.trim() : '09:00';
+  const hora = /^\d{2}:\d{2}$/.test(rawHora) ? rawHora : '09:00';
+  const tzOffset = Number.isFinite(Number(body.timezoneOffsetMin))
+    ? Math.max(-840, Math.min(840, Math.round(Number(body.timezoneOffsetMin))))
+    : 0;
+
+  const rawItems = Array.isArray(body.items) ? body.items.slice(0, 25) : [];
+  const items: PushReminderItem[] = rawItems
+    .filter((it: any) => it && typeof it.titulo === 'string' && (it.tipo === 'pago' || it.tipo === 'supermercado'))
+    .map((it: any, idx: number) => ({
+      id: typeof it.id === 'string' ? it.id.slice(0, 64) : `it-${idx}`,
+      tipo: it.tipo,
+      titulo: it.titulo.trim().slice(0, 100),
+      cuando: it.cuando === 'mañana' ? 'mañana' : 'hoy',
+      url: sanitizeSafeRelativeUrl(it.url),
+    }));
+
+  const prev = pushReminderStateByUid.get(uid);
+  pushReminderStateByUid.set(uid, {
+    activo: Boolean(body.activo),
+    hora,
+    timezoneOffsetMin: tzOffset,
+    pagos: body.pagos !== false,
+    supermercado: body.supermercado !== false,
+    items,
+    ultimoEnvioFecha: prev?.ultimoEnvioFecha || null,
+  });
+
+  return res.json({ ok: true, count: items.length });
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -2277,6 +2712,10 @@ async function startServer() {
     setInterval(() => {
       getBravoCatalog(true).catch(() => {});
     }, Math.min(BRAVO_WEEKLY_INTERVAL_MS, 24 * 60 * 60 * 1000));
+    // Revisa recordatorios Web Push programados cada minuto
+    setInterval(() => {
+      procesarRecordatoriosPushPendientes();
+    }, 60 * 1000);
   });
 }
 

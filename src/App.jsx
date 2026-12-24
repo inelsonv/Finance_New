@@ -9,7 +9,8 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena } from "./lib/db";
+import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
@@ -319,6 +320,7 @@ export default function App() {
   const [duoInfo, setDuoInfo] = useState({ esDuo: false, titularEmail: null });
   const [notifEmailConfig, setNotifEmailConfig] = useState(null);
   const [reportesQuincenaConfig, setReportesQuincenaConfig] = useState(undefined);
+  const [pushNotifConfig, setPushNotifConfig] = useState(undefined);
   const envioPresupuestoEnCursoRef = useRef(false);
   const mainRef = useRef(null);
   const [mobileHeaderScrolled, setMobileHeaderScrolled] = useState(false);
@@ -917,6 +919,7 @@ export default function App() {
     }, handleError);
     const unsubNotifEmail = watchNotifConfig(setNotifEmailConfig, handleError);
     const unsubReportesQuincena = watchReportesQuincenaConfig(setReportesQuincenaConfig, handleError);
+    const unsubPushNotif = watchPushNotifConfig(setPushNotifConfig, handleError);
     const unsubStatus = watchConnectionStatus(setSynced);
     return () => {
       unsubProducts();
@@ -975,6 +978,7 @@ export default function App() {
       unsubPlan();
       unsubNotifEmail();
       unsubReportesQuincena();
+      unsubPushNotif();
       unsubStatus();
       clearTimeout(syncTimeout);
     };
@@ -1322,6 +1326,33 @@ export default function App() {
     checklistTodos,
     tipoCambio,
   ]);
+
+  // Mantiene sincronizada la suscripción Web Push y los recordatorios diarios del usuario
+  useEffect(() => {
+    if (!authorized || loading || typeof Notification === "undefined" || Notification.permission !== "granted") {
+      return;
+    }
+    let cancelado = false;
+    const timer = setTimeout(async () => {
+      try {
+        await reasegurarSuscripcionPush();
+        if (cancelado) return;
+        await sincronizarRecordatoriosPush({
+          config: pushNotifConfig || { activo: true, hora: "09:00", pagos: true, supermercado: true },
+          eventos,
+          tarjetas,
+          prestamos,
+          membresias,
+          contratos,
+          seguros,
+        });
+      } catch {}
+    }, 1500);
+    return () => {
+      cancelado = true;
+      clearTimeout(timer);
+    };
+  }, [authorized, loading, pushNotifConfig, eventos, tarjetas, prestamos, membresias, contratos, seguros]);
 
   // Al abrir la app, revisa si la quincena que acaba de cerrar cumplió el
   // presupuesto (sin excederse), y en ese caso otorga puntos. Protegido
@@ -2305,7 +2336,9 @@ export default function App() {
             entidades={entidades}
             prestamos={prestamos}
             tarjetas={tarjetas}
+            membresias={membresias}
             contratos={contratos}
+            seguros={seguros}
             eventos={eventos}
             movimientos={movimientos}
             fuentesIngreso={fuentesIngreso}

@@ -5237,6 +5237,23 @@ export async function saveWhatsappNotifConfig(data) {
   await setDoc(doc(db, "config", "whatsappNotif"), data, { merge: true });
 }
 
+export function watchPushNotifConfig(onChange, onError) {
+  return onSnapshot(
+    doc(db, "config", "pushNotif"),
+    (snap) =>
+      onChange(
+        snap.exists()
+          ? snap.data()
+          : { activo: true, hora: "09:00", pagos: true, supermercado: true }
+      ),
+    (err) => onError && onError(err)
+  );
+}
+
+export async function savePushNotifConfig(data) {
+  await setDoc(doc(db, "config", "pushNotif"), data, { merge: true });
+}
+
 export function watchBravoSyncConfig(onChange, onError) {
   return onSnapshot(
     doc(db, "config", "bravoSync"),

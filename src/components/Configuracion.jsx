@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck, LayoutGrid, RefreshCw } from "lucide-react";
-import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, updateEntidad, updatePrestamo, watchInicioOrden, saveInicioOrden } from "../lib/db";
+import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck, LayoutGrid, RefreshCw, Bell, BellOff, Smartphone, Share } from "lucide-react";
+import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, watchPushNotifConfig, savePushNotifConfig, updateEntidad, updatePrestamo, watchInicioOrden, saveInicioOrden } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { esCategoriaNoEsencial } from "../lib/noEsenciales";
@@ -9,13 +9,14 @@ import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuince
 import { generarHtmlDashboardEmail, enviarReportePorGmail } from "../lib/emailReporteQuincena";
 import { getOrRequestGmailAccessToken, getCachedGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
 import { calcularNivelEndeudamientoActual, MONTO_MINIMO_AHORRO_DEFAULT, UMBRAL_ENDEUDAMIENTO_DEFAULT } from "../lib/ahorroObligatorio";
+import { detectarEntornoPush, obtenerSuscripcionActual, obtenerEstadoPushServidor, activarNotificacionesPush, desactivarNotificacionesPush, enviarPushPrueba, sincronizarRecordatoriosPush } from "../lib/webPush";
 import Switch from "./Switch.jsx";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { MODULOS_INFO, SECTION_IDS_DEFAULT } from "./Inicio.jsx";
 
-export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], contratos = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
+export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
@@ -90,6 +91,14 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   const [guardandoTelId, setGuardandoTelId] = useState(null);
   const [guardadoTelId, setGuardadoTelId] = useState(null);
 
+  const [pushEnv, setPushEnv] = useState(() => detectarEntornoPush());
+  const [pushSubActiva, setPushSubActiva] = useState(false);
+  const [pushEphemeralKeys, setPushEphemeralKeys] = useState(false);
+  const [pushConfig, setPushConfig] = useState({ activo: true, hora: "09:00", pagos: true, supermercado: true });
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushTesting, setPushTesting] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState(null);
+
   const inicioOrdenCacheKey = `smart-finance-inicio-orden-v1-${user?.uid || "default"}`;
   const [inicioOrden, setInicioOrden] = useState(() => {
     try {
@@ -160,6 +169,14 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
         } catch {}
       }
     }, () => {});
+    const unsub15 = watchPushNotifConfig((cfg) => {
+      setPushConfig({
+        activo: cfg?.activo !== false,
+        hora: typeof cfg?.hora === "string" && /^\d{2}:\d{2}$/.test(cfg.hora) ? cfg.hora : "09:00",
+        pagos: cfg?.pagos !== false,
+        supermercado: cfg?.supermercado !== false,
+      });
+    }, () => {});
     return () => {
       unsub1();
       unsub2();
@@ -175,8 +192,116 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
       unsub12();
       unsub13();
       unsub14();
+      unsub15();
     };
   }, [inicioOrdenCacheKey]);
+
+  useEffect(() => {
+    let cancelado = false;
+    (async () => {
+      const env = detectarEntornoPush();
+      if (!cancelado) setPushEnv(env);
+      if (env.isSupported) {
+        const sub = await obtenerSuscripcionActual();
+        if (!cancelado) setPushSubActiva(Boolean(sub && env.permission === "granted"));
+      }
+      try {
+        const status = await obtenerEstadoPushServidor();
+        if (!cancelado) setPushEphemeralKeys(Boolean(status?.ephemeralKeys));
+      } catch {}
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [user?.uid]);
+
+  const actualizarConfigPush = async (patch) => {
+    const next = { ...pushConfig, ...patch };
+    setPushConfig(next);
+    try {
+      await savePushNotifConfig(next);
+      await sincronizarRecordatoriosPush({
+        config: next,
+        eventos,
+        tarjetas,
+        prestamos,
+        membresias,
+        contratos,
+        seguros,
+      });
+    } catch {}
+  };
+
+  const handleActivarPush = async () => {
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const res = await activarNotificacionesPush();
+      setPushEnv(detectarEntornoPush());
+      setPushSubActiva(true);
+      setPushEphemeralKeys(Boolean(res?.ephemeralKeys));
+      await sincronizarRecordatoriosPush({
+        config: pushConfig,
+        eventos,
+        tarjetas,
+        prestamos,
+        membresias,
+        contratos,
+        seguros,
+      }).catch(() => {});
+      setPushFeedback({
+        tipo: "ok",
+        texto: "Notificaciones activadas en este dispositivo. Usa «Enviar prueba» para comprobar que lleguen.",
+      });
+    } catch (err) {
+      setPushEnv(detectarEntornoPush());
+      setPushFeedback({
+        tipo: "error",
+        texto: err?.message || "No se pudieron activar las notificaciones en este dispositivo.",
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDesactivarPush = async () => {
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      await desactivarNotificacionesPush();
+      setPushSubActiva(false);
+      setPushFeedback({ tipo: "ok", texto: "Notificaciones desactivadas en este dispositivo." });
+    } catch (err) {
+      setPushFeedback({ tipo: "error", texto: err?.message || "No se pudo desactivar." });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleEnviarPruebaPush = async () => {
+    setPushTesting(true);
+    setPushFeedback(null);
+    try {
+      const sub = await obtenerSuscripcionActual();
+      if (!sub) {
+        await activarNotificacionesPush();
+        setPushSubActiva(true);
+      }
+      const subFinal = await obtenerSuscripcionActual();
+      await enviarPushPrueba(subFinal?.endpoint || null);
+      setPushFeedback({
+        tipo: "ok",
+        texto: "Notificación de prueba enviada. Revisa tu barra de notificaciones.",
+      });
+    } catch (err) {
+      setPushFeedback({
+        tipo: "error",
+        texto: err?.message || "No se pudo enviar la notificación de prueba.",
+      });
+    } finally {
+      setPushTesting(false);
+    }
+  };
 
   useEffect(() => {
     if (showPlanesModal) {
@@ -1169,6 +1294,209 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
             </div>
             <Switch checked={guardianActivo} onChange={onToggleGuardianActivo} />
           </div>
+        </div>
+      </Section>
+
+      <Section icon={Bell} title="Notificaciones en el móvil (Push)">
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
+                <Smartphone size={14} />
+                {pushSubActiva
+                  ? "Activas en este dispositivo"
+                  : pushEnv.permission === "denied"
+                    ? "Bloqueadas en ajustes del dispositivo"
+                    : "Sin activar en este dispositivo"}
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.5 }}>
+                Recibe recordatorios en tu iPhone, Android o computadora incluso con la app cerrada (pagos próximos y compras agendadas).
+              </div>
+            </div>
+            <span
+              className="despensa-mono"
+              style={{
+                fontSize: 10.5,
+                fontWeight: 600,
+                padding: "3px 9px",
+                borderRadius: 999,
+                background: pushSubActiva ? "var(--sage-bg)" : pushEnv.permission === "denied" ? "var(--stamp-bg)" : "var(--line-soft)",
+                color: pushSubActiva ? "var(--sage)" : pushEnv.permission === "denied" ? "var(--stamp)" : "var(--ink-soft)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {pushSubActiva ? "Conectado" : pushEnv.permission === "denied" ? "Bloqueado" : "Inactivo"}
+            </span>
+          </div>
+
+          {pushEnv.isIOS && !pushEnv.isStandalone && (
+            <div
+              style={{
+                fontSize: 12,
+                lineHeight: 1.5,
+                padding: "10px 12px",
+                borderRadius: 9,
+                background: "rgba(59, 130, 246, 0.1)",
+                border: "1px solid rgba(59, 130, 246, 0.35)",
+                color: "var(--ink)",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+              }}
+            >
+              <Share size={15} style={{ color: "#2563eb", flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>En iPhone / iPad (iOS 16.4+):</strong> toca el botón <strong>Compartir</strong> en Safari, elige <strong>Agregar a pantalla de inicio</strong>, abre la app desde ese ícono y vuelve aquí para activarlas.
+              </div>
+            </div>
+          )}
+
+          {!pushEnv.isSupported && !(pushEnv.isIOS && !pushEnv.isStandalone) && (
+            <div style={{ fontSize: 12, color: "var(--amber)", lineHeight: 1.5 }}>
+              Este navegador no admite notificaciones push en segundo plano.
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {!pushSubActiva ? (
+              <button
+                type="button"
+                onClick={handleActivarPush}
+                disabled={pushBusy || (!pushEnv.isSupported)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "8px 14px",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 8,
+                  cursor: pushBusy || !pushEnv.isSupported ? "not-allowed" : "pointer",
+                  opacity: pushBusy || !pushEnv.isSupported ? 0.65 : 1,
+                }}
+              >
+                {pushBusy ? <Loader2 size={14} className="spin" /> : <Bell size={14} />}
+                {pushBusy ? "Activando…" : "Activar en este dispositivo"}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleEnviarPruebaPush}
+                  disabled={pushTesting}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "8px 14px",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    background: "var(--ink)",
+                    color: "var(--paper)",
+                    border: "none",
+                    borderRadius: 8,
+                    cursor: pushTesting ? "not-allowed" : "pointer",
+                  }}
+                >
+                  {pushTesting ? <Loader2 size={14} className="spin" /> : <Send size={13} />}
+                  {pushTesting ? "Enviando…" : "Enviar notificación de prueba"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDesactivarPush}
+                  disabled={pushBusy}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "8px 12px",
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    background: "transparent",
+                    color: "var(--ink-soft)",
+                    border: "1px solid var(--line)",
+                    borderRadius: 8,
+                    cursor: pushBusy ? "not-allowed" : "pointer",
+                  }}
+                >
+                  <BellOff size={13} />
+                  Desactivar
+                </button>
+              </>
+            )}
+          </div>
+
+          {pushFeedback && (
+            <div
+              style={{
+                fontSize: 12,
+                lineHeight: 1.45,
+                padding: "8px 11px",
+                borderRadius: 8,
+                background: pushFeedback.tipo === "ok" ? "var(--sage-bg)" : "var(--stamp-bg)",
+                color: pushFeedback.tipo === "ok" ? "var(--sage)" : "var(--stamp)",
+              }}
+            >
+              {pushFeedback.texto}
+            </div>
+          )}
+
+          <div style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>Recordatorios diarios automáticos</div>
+                <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Envía un resumen cuando hay avisos para hoy o mañana.</div>
+              </div>
+              <Switch
+                checked={pushConfig.activo !== false}
+                onChange={(val) => actualizarConfigPush({ activo: val })}
+              />
+            </div>
+
+            {pushConfig.activo !== false && (
+              <>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <span style={{ fontSize: 12.5 }}>Pagos próximos (tarjetas, préstamos, contratos y seguros)</span>
+                  <Switch
+                    checked={pushConfig.pagos !== false}
+                    onChange={(val) => actualizarConfigPush({ pagos: val })}
+                  />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <span style={{ fontSize: 12.5 }}>Compras agendadas en el supermercado</span>
+                  <Switch
+                    checked={pushConfig.supermercado !== false}
+                    onChange={(val) => actualizarConfigPush({ supermercado: val })}
+                  />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <span style={{ fontSize: 12.5 }}>Hora preferida del resumen</span>
+                  <input
+                    type="time"
+                    value={pushConfig.hora || "09:00"}
+                    onChange={(e) => actualizarConfigPush({ hora: e.target.value || "09:00" })}
+                    style={{
+                      padding: "5px 9px",
+                      fontSize: 12.5,
+                      border: "1px solid var(--line)",
+                      borderRadius: 7,
+                      background: "var(--card)",
+                      color: "var(--ink)",
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+
+          {pushEphemeralKeys && (
+            <div style={{ fontSize: 11, color: "var(--ink-soft)", lineHeight: 1.45 }}>
+              Nota: en este entorno las claves de envío son temporales. Si el servidor se reinicia, solo abre la app para volver a sincronizar tu dispositivo o configura las claves permanentes en los secretos del entorno.
+            </div>
+          )}
         </div>
       </Section>
 

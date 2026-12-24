@@ -1,5 +1,14 @@
-const CACHE_NAME = "smart-finance-v17";
+const CACHE_NAME = "smart-finance-v18";
 const APP_SHELL = ["./", "./index.html", "./icon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./manifest.json"];
+
+function sanitizeNotificationUrl(raw) {
+  if (typeof raw !== "string") return "./";
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("./") || (trimmed.startsWith("/") && !trimmed.startsWith("//"))) {
+    return trimmed;
+  }
+  return "./";
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -60,9 +69,41 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+self.addEventListener("push", (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      payload = { body: event.data.text() };
+    }
+  }
+  const title = typeof payload.title === "string" && payload.title.trim()
+    ? payload.title.trim().slice(0, 100)
+    : "Smart Finance";
+  const body = typeof payload.body === "string" && payload.body.trim()
+    ? payload.body.trim().slice(0, 260)
+    : "Tienes un recordatorio pendiente en Smart Finance.";
+  const targetUrl = sanitizeNotificationUrl(payload.url || "./");
+  const tag = typeof payload.tag === "string" && payload.tag.trim()
+    ? payload.tag.trim().slice(0, 64)
+    : "smart-finance-push";
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      tag,
+      renotify: Boolean(payload.renotify),
+      data: { url: targetUrl },
+    })
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || "./?tab=catalogo";
+  const targetUrl = sanitizeNotificationUrl(event.notification?.data?.url || "./");
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
