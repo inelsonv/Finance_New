@@ -159,6 +159,8 @@ export default function AgendaSupermercado({
         entidadName: superNombre.trim(),
         diasAviso: 1,
         estado: "Pendiente",
+        ordenId: vincularOrden && ordenActiva?.id ? ordenActiva.id : null,
+        ordenFolio: vincularOrden && ordenActiva?.folio ? ordenActiva.folio : null,
         notas: partesNota.join(" · "),
       });
       setNotasAgenda("");

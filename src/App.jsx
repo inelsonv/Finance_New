@@ -2251,7 +2251,12 @@ export default function App() {
             cuentas={cuentas}
             movimientos={movimientos}
             prestamos={prestamos}
+            ordenesCompra={ordenesCompra}
             onOpenChecklist={(periodoObjetivo) => handleNavigate("checklist-pagos", periodoObjetivo)}
+            onOpenOrden={(ordenId) => {
+              if (ordenId) setAutoOpenOrdenId(ordenId);
+              setTab("ordenes-compra");
+            }}
           />
         )}
         {tab === "activos" && (

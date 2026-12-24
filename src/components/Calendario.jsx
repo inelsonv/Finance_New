@@ -203,7 +203,9 @@ export default function Calendario({
   cuentas = [],
   movimientos = [],
   prestamos = [],
+  ordenesCompra = [],
   onOpenChecklist,
+  onOpenOrden,
 }) {
   const [cargandoFeriados, setCargandoFeriados] = useState(false);
   const [mensajeFeriados, setMensajeFeriados] = useState(null);
@@ -849,12 +851,40 @@ export default function Calendario({
     seleccionarDia(dateStr);
   };
 
-  const handleDobleClickCeldaDia = (dateStr, cobroInfo, tienePagoDeuda = false) => {
+  const resolverOrdenIdEvento = (evento) => {
+    if (!evento) return null;
+    const lista = Array.isArray(ordenesCompra) ? ordenesCompra : [];
+    if (evento.ordenId) {
+      if (lista.length === 0 || lista.some((o) => o.id === evento.ordenId)) {
+        return evento.ordenId;
+      }
+    }
+    if (evento.ordenFolio) {
+      const folioBuscado = String(evento.ordenFolio).trim().toLowerCase();
+      const match = lista.find((o) => String(o.folio || "").trim().toLowerCase() === folioBuscado);
+      if (match?.id) return match.id;
+    }
+    const notas = String(evento.notas || "");
+    const m = notas.match(/Orden:\s*([^\s·(]+)/i);
+    if (m?.[1]) {
+      const folioNota = m[1].trim().toLowerCase();
+      const match = lista.find((o) => String(o.folio || "").trim().toLowerCase() === folioNota);
+      if (match?.id) return match.id;
+    }
+    return null;
+  };
+
+  const handleDobleClickCeldaDia = (dateStr, cobroInfo, tienePagoDeuda = false, eventoSupermercado = null) => {
     seleccionarDia(dateStr);
-    if (!onOpenChecklist) return;
-    if (cobroInfo?.periodo) {
+    if (cobroInfo?.periodo && onOpenChecklist) {
       onOpenChecklist(cobroInfo.periodo);
-    } else if (tienePagoDeuda) {
+      return;
+    }
+    if (eventoSupermercado && onOpenOrden) {
+      onOpenOrden(resolverOrdenIdEvento(eventoSupermercado));
+      return;
+    }
+    if (tienePagoDeuda && onOpenChecklist) {
       const periodoDia = clasificarFecha(dateStr, configCobros.diasParaPresupuesto);
       if (periodoDia) onOpenChecklist(periodoDia);
     }
@@ -1286,8 +1316,27 @@ export default function Calendario({
       etiqueta = { text: "Cancelado", color: "var(--ink-soft)", bg: "var(--line-soft)" };
     }
 
+    const esSupermercado = e.tipo === "Compra en supermercado";
+    const ordenAsociadaId = esSupermercado ? resolverOrdenIdEvento(e) : null;
+
     return (
-      <div key={e.id} data-record-id={e.id} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>
+      <div
+        key={e.id}
+        data-record-id={e.id}
+        onDoubleClick={
+          esSupermercado && onOpenOrden
+            ? () => onOpenOrden(ordenAsociadaId)
+            : undefined
+        }
+        title={esSupermercado && onOpenOrden ? "Doble clic para abrir la orden asociada" : undefined}
+        style={{
+          background: esSupermercado ? "var(--cal-super-bg)" : "var(--card)",
+          border: `1px solid ${esSupermercado ? "var(--cal-super-border)" : "var(--line)"}`,
+          borderRadius: 10,
+          padding: "12px 14px",
+          cursor: esSupermercado && onOpenOrden ? "pointer" : undefined,
+        }}
+      >
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
             <div
@@ -1295,8 +1344,8 @@ export default function Calendario({
                 width: 30,
                 height: 30,
                 borderRadius: "50%",
-                background: "var(--sage-bg)",
-                color: "var(--sage)",
+                background: esSupermercado ? "rgba(59, 130, 246, 0.22)" : "var(--sage-bg)",
+                color: esSupermercado ? "var(--cal-super-color)" : "var(--sage)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -1374,6 +1423,32 @@ export default function Calendario({
                 );
               })()}
               {e.notas && <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 4 }}>{e.notas}</div>}
+              {esSupermercado && onOpenOrden && (
+                <div style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenOrden(ordenAsociadaId)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "4px 10px",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      color: "var(--cal-super-color)",
+                      background: "var(--card)",
+                      border: "1px solid var(--cal-super-border)",
+                      borderRadius: 7,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <ShoppingCart size={12} />
+                    {ordenAsociadaId
+                      ? `Abrir orden${e.ordenFolio ? ` ${e.ordenFolio}` : ""}`
+                      : "Ir a órdenes de compra"}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
@@ -1534,12 +1609,16 @@ export default function Calendario({
               tareasDia.length > 0 &&
               tareasDia.every((h) => (registrosPorHabito[h.id] || []).includes(periodoDeEseDia));
             const tienePagoDeuda = eventosDia.some((e) => e.esTarjetaSintetica || e.esPrestamoSintetico);
+            const eventoSupermercado =
+              eventosDia.find((e) => e.tipo === "Compra en supermercado" && e.estado !== "Cancelado") || null;
+            const esDiaSupermercado = Boolean(eventoSupermercado);
             const turnoSabado = mapaTurnosSabados[cell.dateStr];
             const esDiaTrabajo = Boolean(turnoSabado?.enOficinaInelson);
             const cellClassNames = [
               "calendario-cell",
               !cell.currentMonth ? "calendario-cell--outside" : "",
               esDiaCobro ? "calendario-cell--cobro" : "",
+              esDiaSupermercado && !esDiaCobro ? "calendario-cell--supermercado" : "",
               esDiaTrabajo ? "calendario-cell--trabajo" : "",
               esHoy ? "calendario-cell--today" : "",
               esSeleccionado ? "calendario-cell--selected" : "",
@@ -1547,6 +1626,7 @@ export default function Calendario({
               .filter(Boolean)
               .join(" ");
             const yaMuestraIconoTrabajo = eventoDestacado?.tipo === "Trabajo";
+            const yaMuestraIconoSuper = eventoDestacado?.tipo === "Compra en supermercado";
             const tooltipParts = [];
             if (cobroInfo) {
               const fuenteTxt = cobroInfo.fuentesNombres.length > 0 ? ` (${cobroInfo.fuentesNombres.join(", ")})` : "";
@@ -1556,6 +1636,8 @@ export default function Calendario({
                   ? ` · ${cobroInfo.asignacionesDia.length} apartado(s) planificados`
                   : "";
               tooltipParts.push(`Día de cobro${extraTxt}${fuenteTxt}${planTxt} · Doble clic para abrir Checklist (${cobroInfo.labelCompleto})`);
+            } else if (esDiaSupermercado) {
+              tooltipParts.push("Compra en supermercado · Doble clic para abrir la orden asociada");
             } else if (tienePagoDeuda) {
               tooltipParts.push("Día de pago · Doble clic para abrir Checklist de esta quincena");
             }
@@ -1582,7 +1664,7 @@ export default function Calendario({
                 key={cell.dateStr}
                 type="button"
                 onClick={() => handleClickCeldaDia(cell.dateStr)}
-                onDoubleClick={() => handleDobleClickCeldaDia(cell.dateStr, cobroInfo, tienePagoDeuda)}
+                onDoubleClick={() => handleDobleClickCeldaDia(cell.dateStr, cobroInfo, tienePagoDeuda, eventoSupermercado)}
                 className={cellClassNames}
                 aria-current={esHoy ? "date" : undefined}
                 aria-pressed={esSeleccionado}
@@ -1626,10 +1708,24 @@ export default function Calendario({
                       style={{ color: "var(--sage)", flexShrink: 0 }}
                     />
                   )}
+                  {esDiaSupermercado && !yaMuestraIconoSuper && (
+                    <ShoppingCart
+                      className="calendario-super-icon"
+                      strokeWidth={2.2}
+                    />
+                  )}
                   {IconDia && (
                     <IconDia
                       size={12}
-                      style={{ color: tieneEventoUrgente ? "var(--stamp)" : "var(--sage)", flexShrink: 0 }}
+                      style={{
+                        color:
+                          eventoDestacado?.tipo === "Compra en supermercado"
+                            ? "var(--cal-super-color)"
+                            : tieneEventoUrgente
+                              ? "var(--stamp)"
+                              : "var(--sage)",
+                        flexShrink: 0,
+                      }}
                     />
                   )}
                   {eventosDia.length > 1 && (
@@ -1649,7 +1745,13 @@ export default function Calendario({
                     {cobroInfo.labelCorto}
                   </span>
                 ) : eventoDestacado ? (
-                  <span className="calendario-desktop-preview">
+                  <span
+                    className={`calendario-desktop-preview${
+                      eventoDestacado.tipo === "Compra en supermercado"
+                        ? " calendario-desktop-preview--supermercado"
+                        : ""
+                    }`}
+                  >
                     {eventoDestacado.titulo}
                   </span>
                 ) : (
@@ -1697,6 +1799,13 @@ export default function Calendario({
               style={{ background: "var(--cal-cobro-bg)", border: "1.5px solid var(--cal-cobro-border)" }}
             />
             Día de cobro
+          </span>
+          <span className="calendario-legend-item">
+            <span
+              className="calendario-legend-dot"
+              style={{ background: "var(--cal-super-bg)", border: "1.5px solid var(--cal-super-border)" }}
+            />
+            Compra en supermercado
           </span>
         </div>
       </div>
