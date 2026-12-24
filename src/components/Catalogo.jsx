@@ -25,7 +25,7 @@ import BarcodeScanner from "./BarcodeScanner.jsx";
 import ComprasProrateadas from "./ComprasProrateadas.jsx";
 import ProductoImagen from "./ProductoImagen.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
-import { buscarImagenParaProducto, buscarProductosSupermercadosRd, formatearPrecioRD, resolverImagenesProductos } from "../lib/supermercadosRd";
+import { buscarImagenParaProducto, buscarProductosSupermercadosRd, formatearPrecioRD } from "../lib/supermercadosRd";
 
 const CATEGORIES = ["Limpieza", "Higiene personal", "Alimentos", "Bebidas", "Otros"];
 const UNITS = ["unidad", "kg", "g", "l", "ml", "paquete", "rollo"];
@@ -177,40 +177,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
   const [agregandoSeleccionados, setAgregandoSeleccionados] = useState(false);
   const [creandoOrdenSeleccion, setCreandoOrdenSeleccion] = useState(false);
   const [errorSeleccion, setErrorSeleccion] = useState(null);
-  const [completandoFotos, setCompletandoFotos] = useState(false);
   const formFileRef = useRef(null);
   const rowFileRefs = useRef({});
-
-  const productosSinFoto = useMemo(() => (products || []).filter((p) => !p.imageUrl), [products]);
-
-  const handleCompletarFotosFaltantes = async () => {
-    if (productosSinFoto.length === 0) return;
-    setCompletandoFotos(true);
-    try {
-      const lote = productosSinFoto.slice(0, 30);
-      const mapa = await resolverImagenesProductos(lote.map((p) => p.name));
-      let actualizadas = 0;
-      for (const p of lote) {
-        const img = mapa?.[p.name];
-        if (img) {
-          await setProductImageUrl(p.id, img);
-          uploadProductImageFromUrl(p.id, img).catch(() => {});
-          actualizadas++;
-        }
-      }
-      setScanMsg({
-        tipo: actualizadas > 0 ? "ok" : "info",
-        texto:
-          actualizadas > 0
-            ? `Se asignaron imágenes a ${actualizadas} producto${actualizadas === 1 ? "" : "s"} de tu catálogo.`
-            : "No se encontraron imágenes automáticas adicionales para los productos pendientes.",
-      });
-    } catch (err) {
-      setScanMsg({ tipo: "error", texto: "No se pudieron completar las fotos automáticamente." });
-    } finally {
-      setCompletandoFotos(false);
-    }
-  };
 
   // Una orden "vigente" es cualquiera que aún no haya completado su ciclo
   // (no está Completada ni Cancelada) — puede estar en Borrador, ya enviada al
@@ -623,31 +591,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         </div>
         {!buscando && (
           <>
-            {productosSinFoto.length > 0 && (
-              <button
-                type="button"
-                onClick={handleCompletarFotosFaltantes}
-                disabled={completandoFotos}
-                title="Buscar fotos reales para tus productos que aún no tienen imagen"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "8px 12px",
-                  fontSize: 12.5,
-                  fontWeight: 500,
-                  background: "var(--card)",
-                  color: "var(--ink)",
-                  border: "1px solid var(--line)",
-                  borderRadius: 8,
-                  cursor: completandoFotos ? "wait" : "pointer",
-                  flexShrink: 0,
-                }}
-              >
-                <Sparkles size={14} style={{ color: "var(--amber)" }} />
-                {completandoFotos ? "Buscando fotos…" : `Completar fotos (${productosSinFoto.length})`}
-              </button>
-            )}
             <button
               onClick={() => {
                 setScanMsg(null);
