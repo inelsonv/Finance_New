@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck } from "lucide-react";
-import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, updateEntidad, updatePrestamo } from "../lib/db";
+import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck, LayoutGrid, RefreshCw } from "lucide-react";
+import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, updateEntidad, updatePrestamo, watchInicioOrden, saveInicioOrden } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { esCategoriaNoEsencial } from "../lib/noEsenciales";
@@ -13,6 +13,7 @@ import Switch from "./Switch.jsx";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
+import { MODULOS_INFO, SECTION_IDS_DEFAULT } from "./Inicio.jsx";
 
 export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], contratos = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
@@ -89,6 +90,47 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   const [guardandoTelId, setGuardandoTelId] = useState(null);
   const [guardadoTelId, setGuardadoTelId] = useState(null);
 
+  const inicioOrdenCacheKey = `smart-finance-inicio-orden-v1-${user?.uid || "default"}`;
+  const [inicioOrden, setInicioOrden] = useState(() => {
+    try {
+      const raw = localStorage.getItem(inicioOrdenCacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((id) => SECTION_IDS_DEFAULT.includes(id));
+        }
+      }
+    } catch {}
+    return SECTION_IDS_DEFAULT;
+  });
+  const [inicioResetOk, setInicioResetOk] = useState(false);
+
+  const persistirInicioOrden = (lista) => {
+    const filtrada = lista.filter((id) => SECTION_IDS_DEFAULT.includes(id));
+    setInicioOrden(filtrada);
+    try {
+      localStorage.setItem(inicioOrdenCacheKey, JSON.stringify(filtrada));
+    } catch {}
+    saveInicioOrden(filtrada);
+  };
+
+  const handleToggleModuloInicio = (id) => {
+    if (inicioOrden.includes(id)) {
+      persistirInicioOrden(inicioOrden.filter((x) => x !== id));
+    } else {
+      persistirInicioOrden([...inicioOrden, id]);
+    }
+  };
+
+  const handleRestablecerInicio = () => {
+    persistirInicioOrden(SECTION_IDS_DEFAULT);
+    try {
+      localStorage.setItem("smart-finance-inicio-two-cols-v1", JSON.stringify(["gastoMes", "acciones", "dolar"]));
+    } catch {}
+    setInicioResetOk(true);
+    setTimeout(() => setInicioResetOk(false), 2000);
+  };
+
   useEffect(() => {
     const unsub1 = watchNotifConfig(setEmailConfig, () => {});
     const unsub2 = watchAccionesConfig(setAccionesConfig, () => {});
@@ -109,6 +151,15 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     const unsub11 = watchActualizacionPreciosAutoConfig(setActualizacionPreciosConfig, () => {});
     const unsub12 = watchReportesQuincenaConfig(setReportesEmailConfig, () => {});
     const unsub13 = watchWhatsappNotifConfig(setWhatsappConfig, () => {});
+    const unsub14 = watchInicioOrden((o) => {
+      if (Array.isArray(o)) {
+        const filtrada = o.filter((id) => SECTION_IDS_DEFAULT.includes(id));
+        setInicioOrden(filtrada);
+        try {
+          localStorage.setItem(inicioOrdenCacheKey, JSON.stringify(filtrada));
+        } catch {}
+      }
+    }, () => {});
     return () => {
       unsub1();
       unsub2();
@@ -123,8 +174,9 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
       unsub11();
       unsub12();
       unsub13();
+      unsub14();
     };
-  }, []);
+  }, [inicioOrdenCacheKey]);
 
   useEffect(() => {
     if (showPlanesModal) {
@@ -990,6 +1042,106 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
           )}
         </div>
         <ThemeSelector currentTheme={theme} onSelectTheme={onSelectTheme || onToggleTheme} />
+      </Section>
+
+      <Section icon={LayoutGrid} title="Módulos de Inicio">
+        <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 14, lineHeight: 1.5 }}>
+          Elige qué tarjetas mostrar u ocultar en tu pantalla principal, o restablece el orden y diseño predeterminados.
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+          {SECTION_IDS_DEFAULT.map((modId) => {
+            const info = MODULOS_INFO[modId] || { nombre: modId, descripcion: "", icon: LayoutGrid };
+            const Icon = info.icon;
+            const activo = inicioOrden.includes(modId);
+            return (
+              <div
+                key={modId}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: activo ? "var(--paper)" : "transparent",
+                  border: activo ? "1px solid var(--line)" : "1px dashed var(--line-soft)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 8,
+                      background: activo ? "var(--sage-bg)" : "var(--paper)",
+                      color: activo ? "var(--sage)" : "var(--ink-soft)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      border: "1px solid var(--line-soft)",
+                    }}
+                  >
+                    <Icon size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: activo ? "var(--ink)" : "var(--ink-soft)" }}>
+                      {info.nombre}
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)", lineHeight: 1.35, marginTop: 1 }}>
+                      {info.descripcion}
+                    </div>
+                  </div>
+                </div>
+                <Switch checked={activo} onChange={() => handleToggleModuloInicio(modId)} />
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
+          <button
+            type="button"
+            onClick={() => persistirInicioOrden(SECTION_IDS_DEFAULT)}
+            style={{
+              padding: "7px 14px",
+              borderRadius: 8,
+              fontSize: 12,
+              fontWeight: 600,
+              background: "var(--paper)",
+              border: "1px solid var(--line)",
+              color: "var(--ink)",
+              cursor: "pointer",
+            }}
+          >
+            Mostrar todos
+          </button>
+          <button
+            type="button"
+            onClick={handleRestablecerInicio}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "7px 14px",
+              borderRadius: 8,
+              fontSize: 12,
+              fontWeight: 600,
+              background: "var(--paper)",
+              border: "1px solid var(--line)",
+              color: "var(--ink-soft)",
+              cursor: "pointer",
+            }}
+          >
+            <RefreshCw size={12} /> Restablecer orden y diseño
+          </button>
+          {inicioResetOk && (
+            <span style={{ fontSize: 11.5, color: "var(--sage)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <Check size={12} /> Restablecido
+            </span>
+          )}
+        </div>
       </Section>
 
       <Section icon={Bot} title="Consultor financiero y Guardián con Gemini">

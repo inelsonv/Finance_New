@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, SlidersHorizontal, Eye, EyeOff, LayoutGrid, Check, Shield, ShieldCheck, Smartphone, FileText, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight, Columns2 } from "lucide-react";
+import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, Eye, EyeOff, Check, Shield, ShieldCheck, Smartphone, FileText, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight, Columns2 } from "lucide-react";
 import { watchAcciones, addAccion, deleteAccion, watchAccionesConfig, saveAccionesConfig, watchAccionesPrecios, saveAccionesPrecios, watchCombustibleConfig, saveCombustibleConfig, watchInicioOrden, saveInicioOrden, watchTipoCambioCache, saveTipoCambioCache, addMovimiento, addHabito, toggleHabitoRegistro, watchBankBalances, saveBankBalances } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
@@ -2690,7 +2690,7 @@ function StocksCard({ cuentas = [], onNavigate }) {
   );
 }
 
-const SECTION_IDS_DEFAULT = [
+export const SECTION_IDS_DEFAULT = [
   "balancesBancoPopular",
   "endeudamiento",
   "fondoEmergencia",
@@ -3834,7 +3834,6 @@ export default function Inicio({
     });
   };
   const [gastosPorMesYear, setGastosPorMesYear] = useState(new Date().getFullYear());
-  const [modalModulosAbierto, setModalModulosAbierto] = useState(false);
   const canEditBankBalances = Boolean(auth.currentUser?.uid || isOwner);
   const [bankBalances, setBankBalances] = useState(null);
   const [bankEditMode, setBankEditMode] = useState(null); // null | "manual" | "json"
@@ -4610,17 +4609,6 @@ export default function Inicio({
 
   const handleQuitarModulo = (id) => {
     const nuevo = orden.filter((item) => item !== id);
-    setOrden(nuevo);
-    persistirOrdenInicio(nuevo);
-  };
-
-  const handleToggleModulo = (id) => {
-    let nuevo;
-    if (orden.includes(id)) {
-      nuevo = orden.filter((item) => item !== id);
-    } else {
-      nuevo = [...orden, id];
-    }
     setOrden(nuevo);
     persistirOrdenInicio(nuevo);
   };
@@ -5878,26 +5866,6 @@ export default function Inicio({
     acciones: accionesContent,
   };
 
-  const hayCambiosOrden = useMemo(() => {
-    const defaultSet = new Set(DEFAULT_TWO_COL_MODULES);
-    const cambioAncho =
-      twoColModules.size !== defaultSet.size ||
-      [...twoColModules].some((id) => !defaultSet.has(id));
-    return cambioAncho || JSON.stringify(orden) !== JSON.stringify(modulosDisponibles);
-  }, [orden, modulosDisponibles, twoColModules]);
-
-  const restablecerOrden = () => {
-    setOrden(modulosDisponibles);
-    persistirOrdenInicio(modulosDisponibles);
-    const defaultSet = new Set(DEFAULT_TWO_COL_MODULES);
-    setTwoColModules(defaultSet);
-    try {
-      localStorage.setItem("smart-finance-inicio-two-cols-v1", JSON.stringify([...defaultSet]));
-    } catch {}
-  };
-
-  const modulosOcultosCount = modulosDisponibles.length - orden.length;
-
   return (
     <div>
       <style>{`
@@ -5907,83 +5875,6 @@ export default function Inicio({
           }
         }
       `}</style>
-
-      {/* Barra superior de personalización y control de módulos */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 14,
-          flexWrap: "wrap",
-          gap: 10,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink-soft)" }}>
-          <LayoutGrid size={15} style={{ color: "var(--sage)" }} />
-          <span style={{ fontWeight: 600, color: "var(--ink)" }}>{orden.length} de {modulosDisponibles.length} módulos</span>
-          <span>· Arrastra para ordenar o personaliza tu panel</span>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button
-            onClick={() => setModalModulosAbierto(true)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "6px 12px",
-              fontSize: 12,
-              fontWeight: 600,
-              borderRadius: 8,
-              background: "var(--card)",
-              border: "1px solid var(--line)",
-              color: "var(--ink)",
-              cursor: "pointer",
-              boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-            }}
-            title="Agregar o quitar módulos de la pantalla principal"
-          >
-            <SlidersHorizontal size={13} style={{ color: "var(--sage)" }} />
-            Gestionar módulos
-            {modulosOcultosCount > 0 && (
-              <span
-                style={{
-                  padding: "1px 6px",
-                  borderRadius: 10,
-                  fontSize: 10.5,
-                  background: "var(--amber-bg)",
-                  color: "var(--amber)",
-                  fontWeight: 700,
-                }}
-              >
-                +{modulosOcultosCount} ocultos
-              </span>
-            )}
-          </button>
-
-          {hayCambiosOrden && (
-            <button
-              onClick={restablecerOrden}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                fontSize: 12,
-                padding: "6px 12px",
-                borderRadius: 8,
-                background: "var(--paper)",
-                border: "1px solid var(--line)",
-                color: "var(--ink-soft)",
-                cursor: "pointer",
-              }}
-              title="Restablecer el orden y visibilidad predeterminados"
-            >
-              <RefreshCw size={11} /> Restablecer
-            </button>
-          )}
-        </div>
-      </div>
 
       {!ordenCargado ? (
         <div
@@ -6004,32 +5895,34 @@ export default function Inicio({
             margin: "2rem auto",
           }}
         >
-          <SlidersHorizontal size={36} style={{ color: "var(--ink-soft)", margin: "0 auto 12px" }} />
+          <Settings size={36} style={{ color: "var(--ink-soft)", margin: "0 auto 12px" }} />
           <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>
             No hay módulos visibles en Inicio
           </div>
           <div style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 18 }}>
-            Has ocultado todos los módulos de tu pantalla principal. Puedes elegir cuáles activar desde el panel de gestión.
+            Has ocultado todos los módulos de tu pantalla principal. Puedes elegir cuáles activar desde Configuración.
           </div>
           <div style={{ display: "flex", justifyContent: "center", gap: 10 }}>
-            <button
-              onClick={() => setModalModulosAbierto(true)}
-              style={{
-                padding: "8px 16px",
-                background: "var(--sage)",
-                color: "#fff",
-                border: "none",
-                borderRadius: 8,
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              <SlidersHorizontal size={14} /> Seleccionar módulos
-            </button>
+            {onNavigate && (
+              <button
+                onClick={() => onNavigate("configuracion")}
+                style={{
+                  padding: "8px 16px",
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 8,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                }}
+              >
+                <Settings size={14} /> Ir a Configuración
+              </button>
+            )}
             <button
               onClick={handleMostrarTodos}
               style={{
@@ -6078,231 +5971,6 @@ export default function Inicio({
         </DndContext>
       )}
 
-      {/* Modal para agregar y quitar módulos */}
-      {modalModulosAbierto && (() => {
-        const modulosModal = (
-        <div
-          onClick={() => setModalModulosAbierto(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            width: "100vw",
-            height: "100dvh",
-            background: "rgba(0, 0, 0, 0.6)",
-            backdropFilter: "blur(3px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9999,
-            padding: 14,
-            boxSizing: "border-box",
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "var(--card)",
-              border: "1px solid var(--line)",
-              borderRadius: 14,
-              width: "100%",
-              maxWidth: 580,
-              maxHeight: "calc(100dvh - 28px)",
-              margin: "auto",
-              display: "flex",
-              flexDirection: "column",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.35)",
-              overflow: "hidden",
-            }}
-          >
-            {/* Cabecera */}
-            <div
-              style={{
-                padding: "16px 20px",
-                borderBottom: "1px solid var(--line)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <SlidersHorizontal size={17} style={{ color: "var(--sage)" }} />
-                <div>
-                  <div className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)" }}>
-                    Gestionar módulos de Inicio
-                  </div>
-                  <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
-                    Elige qué tarjetas mostrar u ocultar en tu pantalla principal
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => setModalModulosAbierto(false)}
-                style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: 6,
-                  border: "1px solid var(--line)",
-                  background: "var(--paper)",
-                  color: "var(--ink-soft)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            {/* Lista de módulos con toggles */}
-            <div style={{ padding: "16px 20px", overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
-              {modulosDisponibles.map((modId) => {
-                const info = MODULOS_INFO[modId] || { nombre: modId, descripcion: "", icon: Target };
-                const Icon = info.icon;
-                const estaActivo = orden.includes(modId);
-
-                return (
-                  <div
-                    key={modId}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12,
-                      padding: "10px 14px",
-                      borderRadius: 10,
-                      background: estaActivo ? "var(--paper)" : "rgba(0,0,0,0.02)",
-                      border: estaActivo ? "1px solid var(--line)" : "1px dashed var(--line-soft)",
-                      transition: "all 0.15s ease",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
-                      <div
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 8,
-                          background: estaActivo ? "var(--sage-bg)" : "var(--paper)",
-                          color: estaActivo ? "var(--sage)" : "var(--ink-soft)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                          border: "1px solid var(--line-soft)",
-                        }}
-                      >
-                        <Icon size={18} />
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: estaActivo ? "var(--ink)" : "var(--ink-soft)", lineHeight: 1.3 }}>
-                          {info.nombre}
-                        </div>
-                        <div style={{ fontSize: 11, color: "var(--ink-soft)", lineHeight: 1.3, marginTop: 1 }}>
-                          {info.descripcion}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={() => handleToggleModulo(modId)}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        padding: "5px 12px",
-                        borderRadius: 20,
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        border: "none",
-                        cursor: "pointer",
-                        background: estaActivo ? "var(--sage)" : "var(--paper)",
-                        color: estaActivo ? "#fff" : "var(--ink-soft)",
-                        boxShadow: estaActivo ? "0 2px 6px rgba(86, 171, 95, 0.25)" : "none",
-                        transition: "all 0.2s ease",
-                      }}
-                    >
-                      {estaActivo ? (
-                        <>
-                          <Check size={12} /> Visible
-                        </>
-                      ) : (
-                        <>
-                          <Plus size={12} /> Agregar
-                        </>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Footer */}
-            <div
-              style={{
-                padding: "12px 20px",
-                borderTop: "1px solid var(--line)",
-                background: "var(--paper)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 8,
-              }}
-            >
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  onClick={handleMostrarTodos}
-                  style={{
-                    padding: "6px 12px",
-                    borderRadius: 7,
-                    fontSize: 12,
-                    fontWeight: 500,
-                    background: "var(--card)",
-                    border: "1px solid var(--line)",
-                    color: "var(--ink)",
-                    cursor: "pointer",
-                  }}
-                >
-                  Mostrar todos
-                </button>
-                <button
-                  onClick={restablecerOrden}
-                  style={{
-                    padding: "6px 12px",
-                    borderRadius: 7,
-                    fontSize: 12,
-                    fontWeight: 500,
-                    background: "var(--card)",
-                    border: "1px solid var(--line)",
-                    color: "var(--ink-soft)",
-                    cursor: "pointer",
-                  }}
-                >
-                  Restablecer
-                </button>
-              </div>
-
-              <button
-                onClick={() => setModalModulosAbierto(false)}
-                style={{
-                  padding: "7px 18px",
-                  borderRadius: 7,
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  background: "var(--ink)",
-                  color: "var(--paper)",
-                  border: "none",
-                  cursor: "pointer",
-                }}
-              >
-                Listo
-              </button>
-            </div>
-          </div>
-        </div>
-        );
-        return typeof document !== "undefined" ? createPortal(modulosModal, document.body) : modulosModal;
-      })()}
     </div>
   );
 }
