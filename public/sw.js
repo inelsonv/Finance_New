@@ -1,5 +1,5 @@
-const CACHE_NAME = "smart-finance-v16";
-const APP_SHELL = ["./", "./index.html", "./icon.svg", "./manifest.json"];
+const CACHE_NAME = "smart-finance-v17";
+const APP_SHELL = ["./", "./index.html", "./icon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
