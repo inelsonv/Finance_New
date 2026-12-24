@@ -1,6 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AlertCircle, MessageCircle, Check, MoreHorizontal, Pill, Plus, Zap } from "lucide-react";
-import { useNotificaciones, etiquetaDias } from "./NotificationBell.jsx";
+import {
+  useNotificaciones,
+  etiquetaDias,
+  NOTIF_LEIDAS_EVENT,
+  firmaNotificacion,
+  leerNotifLeidas,
+  guardarNotifLeidas,
+  marcarTodasNotifComoLeidas,
+} from "./NotificationBell.jsx";
 import { formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
@@ -163,13 +171,7 @@ export default function NotificacionesPage({
 }) {
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
-  const [leidas, setLeidas] = useState(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem("smart-finance-notif-leidas") || "[]"));
-    } catch (e) {
-      return new Set();
-    }
-  });
+  const [leidas, setLeidas] = useState(() => leerNotifLeidas());
 
   const notificaciones = useNotificaciones({
     prestamos,
@@ -200,34 +202,41 @@ export default function NotificacionesPage({
     saludControles,
   });
 
+  useEffect(() => {
+    const sync = () => setLeidas(leerNotifLeidas());
+    window.addEventListener(NOTIF_LEIDAS_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(NOTIF_LEIDAS_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (notificaciones.length === 0) return;
+    const hayPendientes = notificaciones.some((n) => !leidas.has(firmaNotificacion(n)));
+    if (hayPendientes) {
+      const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
+      setLeidas(actualizadas);
+    }
+  }, [notificaciones, leidas]);
+
   const codigoEmpleado = (fuentesIngreso || []).find((f) => f.estado === "Activo" && f.codigoEmpleado)?.codigoEmpleado || "";
 
-  const firma = (n) => `${n.id}:${n.dias}`;
+  const firma = firmaNotificacion;
 
   const marcarLeida = (n) => {
     setLeidas((prev) => {
       const nuevo = new Set(prev);
       nuevo.add(firma(n));
-      try {
-        localStorage.setItem("smart-finance-notif-leidas", JSON.stringify([...nuevo]));
-      } catch (e) {
-        // localStorage no disponible, la marca solo dura esta sesión
-      }
+      guardarNotifLeidas(nuevo);
       return nuevo;
     });
   };
 
   const marcarTodasLeidas = () => {
-    setLeidas((prev) => {
-      const nuevo = new Set(prev);
-      notificaciones.forEach((n) => nuevo.add(firma(n)));
-      try {
-        localStorage.setItem("smart-finance-notif-leidas", JSON.stringify([...nuevo]));
-      } catch (e) {
-        // ignorar
-      }
-      return nuevo;
-    });
+    const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
+    setLeidas(actualizadas);
   };
 
   const pedirPorWhatsapp = (n, e) => {

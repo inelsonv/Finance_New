@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Home,
   CalendarDays,
@@ -11,7 +11,13 @@ import {
   ChevronRight,
 } from "lucide-react";
 import QuickGasto from "./QuickGasto.jsx";
-import { useNotificaciones } from "./NotificationBell.jsx";
+import {
+  useNotificaciones,
+  NOTIF_LEIDAS_EVENT,
+  firmaNotificacion,
+  leerNotifLeidas,
+  marcarTodasNotifComoLeidas,
+} from "./NotificationBell.jsx";
 
 function activoEnGrupo(tab, grupoId) {
   if (tab === grupoId) return true;
@@ -19,16 +25,6 @@ function activoEnGrupo(tab, grupoId) {
     compras: ["catalogo", "ordenes-compra"],
   };
   return (prefijosPorGrupo[grupoId] || []).includes(tab);
-}
-
-function contarNoLeidas(notificaciones) {
-  let leidas;
-  try {
-    leidas = new Set(JSON.parse(localStorage.getItem("smart-finance-notif-leidas") || "[]"));
-  } catch (e) {
-    leidas = new Set();
-  }
-  return notificaciones.filter((n) => !leidas.has(`${n.id}:${n.dias}`)).length;
 }
 
 export default function BottomNav({
@@ -64,6 +60,17 @@ export default function BottomNav({
 }) {
   const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
+  const [leidas, setLeidas] = useState(() => leerNotifLeidas());
+
+  useEffect(() => {
+    const sync = () => setLeidas(leerNotifLeidas());
+    window.addEventListener(NOTIF_LEIDAS_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(NOTIF_LEIDAS_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const notificaciones = useNotificaciones({
     prestamos,
@@ -91,7 +98,17 @@ export default function BottomNav({
     checklistTodos,
     saludControles,
   });
-  const noLeidas = contarNoLeidas(notificaciones);
+  const noLeidas = notificaciones.filter((n) => !leidas.has(firmaNotificacion(n))).length;
+
+  useEffect(() => {
+    if (tab === "notificaciones" && notificaciones.length > 0) {
+      const hayPendientes = notificaciones.some((n) => !leidas.has(firmaNotificacion(n)));
+      if (hayPendientes) {
+        const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
+        setLeidas(actualizadas);
+      }
+    }
+  }, [tab, notificaciones, leidas]);
 
   return (
     <>
@@ -197,7 +214,13 @@ export default function BottomNav({
           const act = tab === "notificaciones";
           return (
             <button
-              onClick={() => setTab("notificaciones")}
+              onClick={() => {
+                if (notificaciones.length > 0) {
+                  const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
+                  setLeidas(actualizadas);
+                }
+                setTab("notificaciones");
+              }}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Notificaciones"
               style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}

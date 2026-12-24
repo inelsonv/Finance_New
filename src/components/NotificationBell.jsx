@@ -880,27 +880,74 @@ export function etiquetaDias(dias, tipoNotif) {
   return { label: `En ${dias} días`, color: "var(--ink-soft)", bg: "var(--line-soft)" };
 }
 
+export const NOTIF_LEIDAS_KEY = "smart-finance-notif-leidas";
+export const NOTIF_LEIDAS_EVENT = "smart-finance-notif-leidas-changed";
+
+export function firmaNotificacion(n) {
+  return `${n.id}:${n.dias}`;
+}
+
+export function leerNotifLeidas() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(NOTIF_LEIDAS_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+export function guardarNotifLeidas(setLeidas) {
+  try {
+    localStorage.setItem(NOTIF_LEIDAS_KEY, JSON.stringify([...setLeidas]));
+  } catch {
+    // localStorage no disponible
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(NOTIF_LEIDAS_EVENT));
+  }
+}
+
+export function marcarTodasNotifComoLeidas(notificaciones = []) {
+  const nuevo = leerNotifLeidas();
+  let cambio = false;
+  for (const n of notificaciones) {
+    const f = firmaNotificacion(n);
+    if (!nuevo.has(f)) {
+      nuevo.add(f);
+      cambio = true;
+    }
+  }
+  if (cambio) {
+    guardarNotifLeidas(nuevo);
+  }
+  return nuevo;
+}
+
 export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [] }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [emailConfig, setEmailConfig] = useState(undefined);
   const [emailInput, setEmailInput] = useState("");
   const [savingEmail, setSavingEmail] = useState(false);
-  const [leidas, setLeidas] = useState(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem("smart-finance-notif-leidas") || "[]"));
-    } catch (e) {
-      return new Set();
-    }
-  });
+  const [leidas, setLeidas] = useState(() => leerNotifLeidas());
+  const [recienVistas, setRecienVistas] = useState(() => new Set());
   const ref = useRef(null);
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles });
 
-  const firma = (n) => `${n.id}:${n.dias}`;
+  const firma = firmaNotificacion;
   const noLeidas = notificaciones.filter((n) => !leidas.has(firma(n)));
+
+  useEffect(() => {
+    const sync = () => setLeidas(leerNotifLeidas());
+    window.addEventListener(NOTIF_LEIDAS_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(NOTIF_LEIDAS_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   useEffect(() => {
     // La insignia del sistema está disponible principalmente cuando la PWA
@@ -918,17 +965,42 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   }, [noLeidas.length]);
 
   const marcarLeida = (n) => {
+    const f = firma(n);
+    setRecienVistas((prev) => {
+      if (!prev.has(f)) return prev;
+      const next = new Set(prev);
+      next.delete(f);
+      return next;
+    });
     setLeidas((prev) => {
       const nuevo = new Set(prev);
-      nuevo.add(firma(n));
-      try {
-        localStorage.setItem("smart-finance-notif-leidas", JSON.stringify([...nuevo]));
-      } catch (e) {
-        // localStorage no disponible, la marca solo dura esta sesión
-      }
+      nuevo.add(f);
+      guardarNotifLeidas(nuevo);
       return nuevo;
     });
   };
+
+  const marcarTodasAlAbrir = () => {
+    const nuevas = new Set(
+      notificaciones.filter((n) => !leidas.has(firma(n))).map((n) => firma(n))
+    );
+    setRecienVistas(nuevas);
+    if (notificaciones.length > 0) {
+      const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
+      setLeidas(actualizadas);
+    }
+  };
+
+  // Si ya está abierta la bandeja y llega una nueva notificación mientras el usuario la revisa,
+  // también se considera revisada para mantener el comportamiento tipo Facebook/Instagram.
+  useEffect(() => {
+    if (!open || notificaciones.length === 0) return;
+    const hayPendientes = notificaciones.some((n) => !leidas.has(firma(n)));
+    if (hayPendientes) {
+      const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
+      setLeidas(actualizadas);
+    }
+  }, [open, notificaciones, leidas]);
 
   useEffect(() => {
     const unsub = watchNotifConfig(setEmailConfig, () => {});
@@ -968,7 +1040,10 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
 
   useEffect(() => {
     const onClickOutside = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target)) {
+        setOpen(false);
+        setRecienVistas(new Set());
+      }
     };
     document.addEventListener("mousedown", onClickOutside);
     return () => document.removeEventListener("mousedown", onClickOutside);
@@ -977,7 +1052,15 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) {
+            marcarTodasAlAbrir();
+          } else {
+            setRecienVistas(new Set());
+          }
+        }}
         title="Notificaciones"
         style={{
           position: "relative",
@@ -1089,7 +1172,9 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
             notificaciones.map((n) => {
               const Icon = n.icon;
               const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
-              const yaLeida = leidas.has(firma(n));
+              const f = firma(n);
+              const esRecienVista = recienVistas.has(f);
+              const yaLeida = leidas.has(f) && !esRecienVista;
               return (
                 <div
                   key={n.id}
@@ -1123,7 +1208,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                     gap: 10,
                     width: "100%",
                     padding: "10px 12px",
-                    background: "transparent",
+                    background: esRecienVista ? "var(--sage-bg)" : "transparent",
                     border: "none",
                     borderTop: "1px solid var(--line-soft)",
                     cursor: "pointer",
