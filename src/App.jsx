@@ -620,6 +620,24 @@ export default function App() {
   };
 
   useEffect(() => {
+    let cancelled = false;
+    const conLimiteTiempo = (promesa, ms, fallbackValue) => {
+      let timer;
+      return Promise.race([
+        promesa,
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(fallbackValue), ms);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
+
+    const authFallbackTimer = setTimeout(() => {
+      if (!cancelled) {
+        setAuthUser((prev) => (prev === undefined ? null : prev));
+        setLoading(false);
+      }
+    }, 8000);
+
     getRedirectResult(auth)
       .then((result) => {
         if (result) {
@@ -658,6 +676,9 @@ export default function App() {
       });
 
     const unsub = onAuthStateChanged(auth, async (user) => {
+      clearTimeout(authFallbackTimer);
+      if (cancelled) return;
+
       if (!user) {
         clearCachedAccessToken();
         clearCachedGmailAccessToken();
@@ -667,6 +688,7 @@ export default function App() {
         setDuoSharedMemberStatus(false);
         setDuoInfo({ esDuo: false, titularEmail: null });
         setAuthUser(null);
+        setLoading(false);
         resetUserState();
         setDuoSyncVersion((v) => v + 1);
         return;
@@ -674,50 +696,68 @@ export default function App() {
 
       // Limpiar estados anteriores inmediatamente antes de suscribirse a los del nuevo usuario
       resetUserState();
+      setLoading(true);
       setCurrentDbUser(user);
 
-      // 1. Sincronizar estado Dúo PRIMERO para que el enrutamiento a colecciones compartidas esté listo
+      // 1. Sincronizar estado Dúo con límite de tiempo para que una lectura lenta nunca congele el arranque
       let infoDuo = { esDuo: false };
       try {
-        infoDuo = await sincronizarEstadoDuoUsuario(user);
-        setDuoInfo(infoDuo);
+        infoDuo = await conLimiteTiempo(
+          sincronizarEstadoDuoUsuario(user),
+          4000,
+          { esDuo: false }
+        );
+        if (cancelled) return;
+        setDuoInfo(infoDuo || { esDuo: false });
       } catch (err) {
         console.error("Error sincronizando estado Plan Dúo:", err);
       }
 
-      // 2. Inicializar espacio (no creará duplicados si es miembro dúo o propietario)
-      try {
-        await inicializarEspacioUsuarioNuevo(user);
-      } catch (err) {
-        console.error("Error al preparar espacio multi-usuario:", err);
+      // 2. Inicializar espacio (en segundo plano para el propietario; con timeout para usuarios nuevos)
+      if (isOwnerUser(user)) {
+        inicializarEspacioUsuarioNuevo(user).catch((err) => {
+          console.error("Error al actualizar perfil de propietario:", err);
+        });
+      } else {
+        try {
+          await conLimiteTiempo(inicializarEspacioUsuarioNuevo(user), 4000, undefined);
+        } catch (err) {
+          console.error("Error al preparar espacio multi-usuario:", err);
+        }
       }
+
+      if (cancelled) return;
 
       // 3. Activar usuario autenticado
       setAuthUser(user);
       setDuoSyncVersion((v) => v + 1);
 
-        // Cargar y aplicar la preferencia de tema exclusiva de este usuario
-        try {
-          const userKey = getUserThemeKey(user.uid);
-          let userSaved = localStorage.getItem(userKey);
-          const validThemes = ["light", "dark", "navy", "emerald", "slate", "amethyst", "latte", "oled"];
-          if (!userSaved || !validThemes.includes(userSaved)) {
-            const remoteTheme = await getUserThemePreference(user.uid);
-            if (remoteTheme && validThemes.includes(remoteTheme)) {
-              userSaved = remoteTheme;
-              try {
-                localStorage.setItem(userKey, remoteTheme);
-              } catch (e) {}
-            }
+      // Cargar y aplicar la preferencia de tema exclusiva de este usuario (sin bloquear el inicio)
+      try {
+        const userKey = getUserThemeKey(user.uid);
+        let userSaved = localStorage.getItem(userKey);
+        const validThemes = ["light", "dark", "navy", "emerald", "slate", "amethyst", "latte", "oled"];
+        if (!userSaved || !validThemes.includes(userSaved)) {
+          const remoteTheme = await conLimiteTiempo(getUserThemePreference(user.uid), 4000, null);
+          if (remoteTheme && validThemes.includes(remoteTheme)) {
+            userSaved = remoteTheme;
+            try {
+              localStorage.setItem(userKey, remoteTheme);
+            } catch (e) {}
           }
-          if (userSaved && validThemes.includes(userSaved)) {
-            setTheme(userSaved);
-          }
-        } catch (err) {
-          console.warn("Error cargando preferencia de tema del usuario:", err);
         }
+        if (!cancelled && userSaved && validThemes.includes(userSaved)) {
+          setTheme(userSaved);
+        }
+      } catch (err) {
+        console.warn("Error cargando preferencia de tema del usuario:", err);
+      }
     });
-    return () => unsub();
+    return () => {
+      cancelled = true;
+      clearTimeout(authFallbackTimer);
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -762,11 +802,16 @@ export default function App() {
 
   useEffect(() => {
     if (!authorized) return;
+    const syncTimeout = setTimeout(() => {
+      setLoading(false);
+    }, 6000);
     const handleError = (err) => {
+      clearTimeout(syncTimeout);
       setError(err.message || String(err));
       setLoading(false);
     };
     const unsubProducts = watchProducts((p) => {
+      clearTimeout(syncTimeout);
       setProducts(p);
       setLoading(false);
     }, handleError);
@@ -934,6 +979,7 @@ export default function App() {
       unsubNotifEmail();
       unsubReportesQuincena();
       unsubStatus();
+      clearTimeout(syncTimeout);
     };
   }, [authorized, duoSyncVersion]);
 
