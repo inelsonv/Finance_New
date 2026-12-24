@@ -4,7 +4,7 @@ import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from 
 import { SortableContext, rectSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Banknote, CreditCard, Briefcase, AlertTriangle, TrendingUp, TrendingDown, DollarSign, RefreshCw, LineChart, Settings, Plus, Trash2, X, PiggyBank, GripVertical, PieChart as PieChartIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, Sun, Cloud, CloudRain, CloudLightning, CloudFog, CloudSnow, Fuel, Pencil, Receipt, SquareParking, UtensilsCrossed, Sparkles, CheckCircle2, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Calendar, Target, SlidersHorizontal, Eye, EyeOff, LayoutGrid, Check, Shield, ShieldCheck, Smartphone, FileText, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, ExternalLink, Droplet, Moon, Salad, Heart, Wallet, Landmark, Vault, ArrowRight, Columns2 } from "lucide-react";
-import { watchAcciones, addAccion, deleteAccion, watchAccionesConfig, saveAccionesConfig, watchAccionesPrecios, saveAccionesPrecios, watchCombustibleConfig, saveCombustibleConfig, watchInicioOrden, saveInicioOrden, watchTipoCambioCache, saveTipoCambioCache, addMovimiento, addHabito, toggleHabitoRegistro, watchPagoRapido, watchBankBalances, saveBankBalances } from "../lib/db";
+import { watchAcciones, addAccion, deleteAccion, watchAccionesConfig, saveAccionesConfig, watchAccionesPrecios, saveAccionesPrecios, watchCombustibleConfig, saveCombustibleConfig, watchInicioOrden, saveInicioOrden, watchTipoCambioCache, saveTipoCambioCache, addMovimiento, addHabito, toggleHabitoRegistro, watchBankBalances, saveBankBalances } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { fetchInflacionRD } from "../lib/inflacionRD";
@@ -13,12 +13,11 @@ import { confirm } from "../lib/confirm";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import { obtenerIconoYDetalleMeta } from "../lib/metaIconos";
-import { calcularSaldosCuentas, calcularDesgloseCuenta, prestamoApuntaACuenta, obtenerTemaBanco, ordenarCuentas, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
-import { generarItemsPeriodo } from "../lib/generadorChecklistItems";
+import { calcularSaldosCuentas, calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
-import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
+import { calcularCompromisoPrestamosEndeudamiento } from "../lib/endeudamiento";
 import {
   findMatchingTarjetaForBankItem,
   findMatchingPrestamoForBankItem,
@@ -2691,813 +2690,7 @@ function StocksCard({ cuentas = [], onNavigate }) {
   );
 }
 
-function formatearNumeroTarjetaCuenta(cuenta) {
-  const raw = String(cuenta?.numeroCuenta || "").trim();
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length >= 4) {
-    return `•••• ${digits.slice(-4)}`;
-  }
-  if (raw) return raw;
-  const nombreDigits = String(cuenta?.nombre || "").replace(/\D/g, "");
-  if (nombreDigits.length >= 4) {
-    return `•••• ${nombreDigits.slice(-4)}`;
-  }
-  return "Cuenta registrada";
-}
-
-function DisponibleCuentasCard({
-  cuentas = [],
-  movimientos = [],
-  prestamos = [],
-  tarjetas = [],
-  fuentesIngreso = [],
-  categoriasGasto = [],
-  presupuesto = {},
-  presupuestoYear,
-  contratos = [],
-  eventos = [],
-  checklistTodos = {},
-  estrategiaDeudas = {},
-  tipoCambio = null,
-  diasCobro = [15, 30],
-  onNavigate,
-}) {
-  const [slideIndex, setSlideIndex] = useState(0);
-  const [dragX, setDragX] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const [verTodosCompromisos, setVerTodosCompromisos] = useState(false);
-  const [pagoRapido, setPagoRapido] = useState({});
-  const dragRef = useRef({ active: false, startX: 0, startY: 0, locked: null, moved: false });
-
-  useEffect(() => {
-    const unsub = watchPagoRapido(setPagoRapido, () => setPagoRapido({}));
-    return () => unsub && unsub();
-  }, []);
-
-  const cuentasOrdenadas = useMemo(() => ordenarCuentas(cuentas), [cuentas]);
-
-  const saldosPorCuenta = useMemo(
-    () => calcularSaldosCuentas(cuentasOrdenadas, movimientos, prestamos),
-    [cuentasOrdenadas, movimientos, prestamos]
-  );
-
-  const periodoChecklistActual = useMemo(
-    () => periodoActualConfigurado(diasCobro),
-    [diasCobro]
-  );
-
-  const compromisosChecklist = useMemo(() => {
-    const periodo = periodoChecklistActual;
-    const pKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
-    const checklistPeriodo = checklistTodos?.[pKey] || {};
-    const itemsPeriodo = generarItemsPeriodo({
-      periodo,
-      categoriasGasto,
-      presupuesto: !presupuestoYear || periodo.year === presupuestoYear ? presupuesto : {},
-      prestamos,
-      tarjetas,
-      contratos,
-      eventos,
-      presupuestoYear: presupuestoYear || periodo.year,
-      movimientos,
-      estrategiaDeudas,
-      tipoCambio,
-      pagoRapido,
-      fuentesIngreso,
-      checklist: checklistPeriodo,
-      diasCobro,
-    });
-
-    const principalId = cuentasOrdenadas[0]?.id || null;
-    const pendientes = [];
-    let total = 0;
-
-    for (const it of itemsPeriodo) {
-      const saved = checklistPeriodo?.items?.[it.key];
-      const pagado =
-        it.bloqueadoPagado ||
-        it.pagadoPorMovimiento ||
-        (saved?.pagado !== undefined ? Boolean(saved.pagado) : Boolean(it.completadoEnCalendario));
-      if (pagado) continue;
-
-      const metodo = saved?.metodoPago || it.metodoDefault || "";
-      if (metodo === "Descuento Nómina" || metodo === "Tarjeta de crédito") continue;
-      if (saved?.cuentaOrigenId && principalId && saved.cuentaOrigenId !== principalId) continue;
-
-      const montoBase = Number(it.monto) || 0;
-      const montoPendiente = it.esConsumoGradual
-        ? Math.max(montoBase - (Number(it.gastadoReal) || 0), 0)
-        : montoBase;
-      if (montoPendiente <= 0) continue;
-
-      total += montoPendiente;
-      pendientes.push({
-        key: it.key,
-        nombre: it.nombre,
-        monto: montoPendiente,
-        metodo: metodo || "Por asignar",
-        esEfectivo: metodo === "Efectivo",
-        esEvento: Boolean(it.esEvento),
-        fechaEvento: it.fechaEvento || null,
-        esPrestamo: Boolean(it.esPrestamo),
-        esTarjeta: Boolean(it.esTarjeta),
-      });
-    }
-
-    pendientes.sort((a, b) => b.monto - a.monto);
-    return {
-      periodo,
-      total,
-      items: pendientes,
-    };
-  }, [
-    periodoChecklistActual,
-    checklistTodos,
-    categoriasGasto,
-    presupuesto,
-    presupuestoYear,
-    prestamos,
-    tarjetas,
-    contratos,
-    eventos,
-    movimientos,
-    estrategiaDeudas,
-    tipoCambio,
-    pagoRapido,
-    fuentesIngreso,
-    diasCobro,
-    cuentasOrdenadas,
-  ]);
-
-  const prestamosPorCuenta = useMemo(() => {
-    const map = {};
-    for (const c of cuentasOrdenadas) {
-      const vinculados = [];
-      for (const p of prestamos || []) {
-        if (!p || p.estado === "Pagado" || esMicrocreditoPrestamo(p)) continue;
-        if (p.cuentaDestinoId === c.id || prestamoApuntaACuenta(p, c)) {
-          vinculados.push(tituloPrestamo(p, { incluirPrefijo: false }));
-        }
-      }
-      if (vinculados.length > 0) {
-        map[c.id] = vinculados;
-      }
-    }
-    return map;
-  }, [cuentasOrdenadas, prestamos]);
-
-  const totalDisponible = useMemo(
-    () => cuentasOrdenadas.reduce((s, c) => s + (saldosPorCuenta[c.id]?.saldoDisponible || 0), 0),
-    [cuentasOrdenadas, saldosPorCuenta]
-  );
-
-  const totalCuentas = cuentasOrdenadas.length;
-  const safeIndex = totalCuentas > 0 ? Math.min(slideIndex, totalCuentas - 1) : 0;
-  const primeraCuentaId = cuentasOrdenadas[0]?.id || "";
-
-  useEffect(() => {
-    setSlideIndex(0);
-  }, [primeraCuentaId]);
-
-  const prevSlide = () => {
-    if (totalCuentas <= 1) return;
-    setSlideIndex((prev) => (prev > 0 ? prev - 1 : totalCuentas - 1));
-  };
-
-  const nextSlide = () => {
-    if (totalCuentas <= 1) return;
-    setSlideIndex((prev) => (prev < totalCuentas - 1 ? prev + 1 : 0));
-  };
-
-  const handlePointerDown = (e) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      locked: null,
-      moved: false,
-    };
-    setIsDragging(false);
-  };
-
-  const handlePointerMove = (e) => {
-    const st = dragRef.current;
-    if (!st.active) return;
-    const dx = e.clientX - st.startX;
-    const dy = e.clientY - st.startY;
-    if (!st.locked) {
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        st.locked = "x";
-        setIsDragging(true);
-        try {
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-        } catch {}
-      } else {
-        st.locked = "y";
-        st.active = false;
-        return;
-      }
-    }
-    if (st.locked === "x") {
-      e.preventDefault();
-      st.moved = true;
-      setDragX(totalCuentas <= 1 ? dx * 0.25 : dx);
-    }
-  };
-
-  const finishDrag = (e) => {
-    const st = dragRef.current;
-    if (!st.active && st.locked !== "x") return;
-    st.active = false;
-    setIsDragging(false);
-    if (st.locked === "x") {
-      try {
-        e.currentTarget.releasePointerCapture?.(e.pointerId);
-      } catch {}
-    }
-    if (!st.moved) {
-      setDragX(0);
-      return;
-    }
-    if (totalCuentas > 1) {
-      if (dragX <= -45) {
-        nextSlide();
-      } else if (dragX >= 45) {
-        prevSlide();
-      }
-    }
-    setDragX(0);
-  };
-
-  return (
-    <div
-      className="despensa-dashboard-card"
-      style={{
-        padding: "1.35rem",
-        position: "relative",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        gap: 12,
-      }}
-    >
-      {/* Cabecera */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-        <div style={{ minWidth: 0 }}>
-          <div className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600, color: "var(--ink)" }}>
-            Disponible en cuentas
-          </div>
-          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
-            Total:{" "}
-            <strong
-              className="despensa-mono"
-              style={{
-                color: totalDisponible > 0 ? "var(--sage)" : totalDisponible < 0 ? "var(--stamp)" : "var(--ink)",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              {formatMoney(totalDisponible)}
-            </strong>
-          </div>
-        </div>
-
-        {onNavigate && (
-          <button
-            type="button"
-            onClick={() => onNavigate("cuentas")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              fontSize: 11.5,
-              fontWeight: 500,
-              color: "var(--ink-soft)",
-              background: "var(--paper)",
-              border: "1px solid var(--line)",
-              borderRadius: 6,
-              padding: "4px 9px",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              flexShrink: 0,
-            }}
-          >
-            Ver cuentas <ArrowRight size={11} />
-          </button>
-        )}
-      </div>
-
-      {totalCuentas === 0 ? (
-        <div
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            gap: 12,
-            background: "var(--paper)",
-            border: "1px dashed var(--line)",
-            borderRadius: 12,
-            padding: "20px 16px",
-            fontSize: 12.5,
-            color: "var(--ink-soft)",
-          }}
-        >
-          <CreditCard size={28} style={{ color: "var(--ink-soft)", opacity: 0.7 }} />
-          <div>Aún no has registrado cuentas bancarias (como Banco Popular) para ver tu disponible aquí.</div>
-          {onNavigate && (
-            <button
-              type="button"
-              onClick={() => onNavigate("cuentas")}
-              style={{
-                padding: "7px 14px",
-                borderRadius: 8,
-                border: "none",
-                background: "var(--sage)",
-                color: "#fff",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              Agregar cuenta
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          {/* Visor de carrusel horizontal tipo tarjeta bancaria */}
-          <div
-            role="region"
-            aria-label="Tarjetas de cuentas bancarias disponibles"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowRight") nextSlide();
-              if (e.key === "ArrowLeft") prevSlide();
-            }}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={finishDrag}
-            onPointerCancel={finishDrag}
-            style={{
-              overflow: "hidden",
-              borderRadius: 16,
-              touchAction: "pan-y",
-              userSelect: "none",
-              cursor: totalCuentas > 1 ? (isDragging ? "grabbing" : "grab") : "pointer",
-              outline: "none",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                transform: `translate3d(calc(-${safeIndex * 100}% + ${dragX}px), 0, 0)`,
-                transition: isDragging ? "none" : "transform 260ms cubic-bezier(0.16, 1, 0.3, 1)",
-                willChange: "transform",
-              }}
-            >
-              {cuentasOrdenadas.map((c, idxCuenta) => {
-                const esPrincipal = idxCuenta === 0;
-                const desglose = saldosPorCuenta[c.id] || {
-                  saldoInicial: Number(c.saldoInicial) || 0,
-                  creditos: 0,
-                  debitos: 0,
-                  saldoDisponible: Number(c.saldoInicial) || 0,
-                };
-                const prestamosVinculados = prestamosPorCuenta[c.id] || [];
-                const huboMovimientos = desglose.creditos > 0 || desglose.debitos > 0;
-                const tema = obtenerTemaBanco(c);
-                const numeroCorto = formatearNumeroTarjetaCuenta(c);
-                const tieneCompromisosPrincipal = esPrincipal && compromisosChecklist.total > 0;
-                const librePrincipal = desglose.saldoDisponible - compromisosChecklist.total;
-
-                return (
-                  <div
-                    key={c.id}
-                    style={{
-                      flex: "0 0 100%",
-                      minWidth: "100%",
-                      boxSizing: "border-box",
-                    }}
-                  >
-                    <div
-                      onClick={() => {
-                        if (!dragRef.current.moved && onNavigate) {
-                          onNavigate("cuentas");
-                        }
-                      }}
-                      style={{
-                        position: "relative",
-                        overflow: "hidden",
-                        borderRadius: 16,
-                        padding: "16px 18px",
-                        minHeight: 192,
-                        background: tema.bg,
-                        border: `1px solid ${tema.border}`,
-                        color: tema.text,
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "space-between",
-                        gap: 12,
-                        boxShadow: "0 10px 24px rgba(0, 0, 0, 0.25)",
-                      }}
-                    >
-                      {/* Ondas geométricas sutiles estilo tarjeta */}
-                      <div
-                        aria-hidden="true"
-                        style={{
-                          position: "absolute",
-                          top: -42,
-                          right: -36,
-                          width: 160,
-                          height: 160,
-                          borderRadius: "50%",
-                          background: tema.pattern,
-                          pointerEvents: "none",
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        style={{
-                          position: "absolute",
-                          bottom: -54,
-                          right: 24,
-                          width: 130,
-                          height: 130,
-                          borderRadius: "50%",
-                          border: `16px solid ${tema.pattern}`,
-                          pointerEvents: "none",
-                        }}
-                      />
-
-                      {/* Fila superior: Banco + Principal + Chip */}
-                      <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                              {c.entidadName || tema.nombre}
-                            </span>
-                            {esPrincipal && (
-                              <span
-                                style={{
-                                  fontSize: 9.5,
-                                  fontWeight: 700,
-                                  padding: "1px 6px",
-                                  borderRadius: 6,
-                                  background: "rgba(255,255,255,0.22)",
-                                  border: "1px solid rgba(255,255,255,0.35)",
-                                  color: tema.text,
-                                  letterSpacing: "0.04em",
-                                  textTransform: "uppercase",
-                                }}
-                              >
-                                Principal
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: 11, color: tema.subtext, marginTop: 1 }}>
-                            Cuenta de {c.tipo || "Ahorro"}
-                          </div>
-                        </div>
-
-                        {/* Chip EMV */}
-                        <div
-                          aria-hidden="true"
-                          style={{
-                            width: 34,
-                            height: 24,
-                            borderRadius: 5,
-                            background: "linear-gradient(135deg, rgba(255,255,255,0.48) 0%, rgba(255,255,255,0.18) 100%)",
-                            border: "1px solid rgba(255,255,255,0.45)",
-                            flexShrink: 0,
-                          }}
-                        />
-                      </div>
-
-                      {/* Fila central: Monto disponible + comprometido si es cuenta principal */}
-                      <div style={{ position: "relative" }}>
-                        <div style={{ fontSize: 11, color: tema.subtext, fontWeight: 500 }}>
-                          Saldo disponible
-                        </div>
-                        <div
-                          className="despensa-mono"
-                          style={{
-                            fontSize: 27,
-                            fontWeight: 800,
-                            letterSpacing: "-0.02em",
-                            fontVariantNumeric: "tabular-nums",
-                            lineHeight: 1.15,
-                            marginTop: 2,
-                          }}
-                        >
-                          {formatMoney(desglose.saldoDisponible)}
-                          <AumentoPctInline
-                            actual={desglose.saldoDisponible}
-                            anterior={c.balanceAnterior}
-                            prefijo="$"
-                            color={tema.accent || "#fff"}
-                          />
-                        </div>
-                        {huboMovimientos && (
-                          <div className="despensa-mono" style={{ fontSize: 11, color: tema.subtext, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                            {desglose.creditos > 0 ? `+${formatMoney(desglose.creditos)}` : ""}
-                            {desglose.creditos > 0 && desglose.debitos > 0 ? " · " : ""}
-                            {desglose.debitos > 0 ? `-${formatMoney(desglose.debitos)}` : ""}
-                          </div>
-                        )}
-                        {tieneCompromisosPrincipal && (
-                          <div
-                            style={{
-                              marginTop: 8,
-                              padding: "6px 9px",
-                              borderRadius: 9,
-                              background: "rgba(0, 0, 0, 0.24)",
-                              border: "1px solid rgba(255, 255, 255, 0.2)",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            <div>
-                              <div style={{ fontSize: 9.5, color: tema.subtext, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                                Comprometido (Checklist)
-                              </div>
-                              <div className="despensa-mono" style={{ fontSize: 12.5, fontWeight: 700, color: "#fde68a", fontVariantNumeric: "tabular-nums" }}>
-                                -{formatMoney(compromisosChecklist.total)}
-                              </div>
-                            </div>
-                            <div style={{ textAlign: "right" }}>
-                              <div style={{ fontSize: 9.5, color: tema.subtext, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                                {librePrincipal >= 0 ? "Libre real" : "Faltante"}
-                              </div>
-                              <div
-                                className="despensa-mono"
-                                style={{
-                                  fontSize: 12.5,
-                                  fontWeight: 800,
-                                  color: librePrincipal >= 0 ? "#a7f3d0" : "#fecaca",
-                                  fontVariantNumeric: "tabular-nums",
-                                }}
-                              >
-                                {formatMoney(librePrincipal)}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Fila inferior: Nombre de cuenta / número / préstamo destino */}
-                      <div style={{ position: "relative", display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {c.nombre}
-                          </div>
-                          <div className="despensa-mono" style={{ fontSize: 11, color: tema.subtext, letterSpacing: "0.06em", marginTop: 1 }}>
-                            {numeroCorto}
-                          </div>
-                        </div>
-
-                        {prestamosVinculados.length > 0 && (
-                          <div
-                            className="despensa-mono"
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: 700,
-                              color: tema.accent,
-                              whiteSpace: "nowrap",
-                              flexShrink: 0,
-                            }}
-                          >
-                            Destino {prestamosVinculados.join(", ")}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Controles del slide inferior */}
-          {totalCuentas > 1 ? (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <button
-                type="button"
-                onClick={prevSlide}
-                aria-label="Cuenta anterior"
-                title="Cuenta anterior"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
-                  border: "1px solid var(--line)",
-                  background: "var(--paper)",
-                  color: "var(--ink)",
-                  cursor: "pointer",
-                  flexShrink: 0,
-                }}
-              >
-                <ChevronLeftIcon size={15} />
-              </button>
-
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  {cuentasOrdenadas.map((c, idx) => {
-                    const activa = idx === safeIndex;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => setSlideIndex(idx)}
-                        aria-label={`Ver cuenta ${c.nombre}`}
-                        title={c.nombre}
-                        style={{
-                          width: activa ? 18 : 7,
-                          height: 7,
-                          borderRadius: 999,
-                          border: "none",
-                          padding: 0,
-                          background: activa ? "var(--sage)" : "var(--line)",
-                          cursor: "pointer",
-                          transition: "width 180ms ease, background-color 180ms ease",
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-                <div className="despensa-mono" style={{ fontSize: 10.5, color: "var(--ink-soft)", fontVariantNumeric: "tabular-nums" }}>
-                  {safeIndex + 1} / {totalCuentas} · Desliza para cambiar
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={nextSlide}
-                aria-label="Siguiente cuenta"
-                title="Siguiente cuenta"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
-                  border: "1px solid var(--line)",
-                  background: "var(--paper)",
-                  color: "var(--ink)",
-                  cursor: "pointer",
-                  flexShrink: 0,
-                }}
-              >
-                <ChevronRightIcon size={15} />
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, color: "var(--ink-soft)" }}>
-              <span>1 cuenta vinculada</span>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate("cuentas")}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    padding: 0,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: "var(--sage)",
-                    cursor: "pointer",
-                  }}
-                >
-                  Administrar →
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Desglose de dinero comprometido desde la cuenta principal según el checklist */}
-          {safeIndex === 0 && compromisosChecklist.items.length > 0 && (
-            <div
-              style={{
-                background: "var(--paper)",
-                border: "1px solid var(--line-soft)",
-                borderRadius: 10,
-                padding: "9px 11px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--ink)" }}>
-                  Comprometido en checklist ({compromisosChecklist.periodo.quincena === "Q1" ? "1ra" : "2da"} quincena {MESES[compromisosChecklist.periodo.month - 1]})
-                </div>
-                {onNavigate && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("checklist-pagos")}
-                    style={{
-                      background: "transparent",
-                      border: "none",
-                      padding: 0,
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: "var(--sage)",
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    Ver checklist →
-                  </button>
-                )}
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                {(verTodosCompromisos ? compromisosChecklist.items : compromisosChecklist.items.slice(0, 4)).map((itComp) => (
-                  <div
-                    key={itComp.key}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      fontSize: 11.5,
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                      <span
-                        style={{
-                          fontSize: 9.5,
-                          fontWeight: 600,
-                          padding: "1px 5px",
-                          borderRadius: 4,
-                          background: itComp.esEfectivo ? "var(--amber-bg)" : "var(--card)",
-                          color: itComp.esEfectivo ? "var(--amber)" : "var(--ink-soft)",
-                          border: "1px solid var(--line-soft)",
-                          flexShrink: 0,
-                        }}
-                      >
-                        {itComp.metodo}
-                      </span>
-                      <span
-                        style={{
-                          color: "var(--ink)",
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {itComp.nombre}
-                      </span>
-                    </div>
-                    <span className="despensa-mono" style={{ fontWeight: 600, color: "var(--stamp)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
-                      {formatMoney(itComp.monto)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {compromisosChecklist.items.length > 4 && (
-                <button
-                  type="button"
-                  onClick={() => setVerTodosCompromisos((prev) => !prev)}
-                  style={{
-                    alignSelf: "flex-start",
-                    background: "transparent",
-                    border: "none",
-                    padding: 0,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: "var(--ink-soft)",
-                    cursor: "pointer",
-                    marginTop: 1,
-                  }}
-                >
-                  {verTodosCompromisos
-                    ? "Mostrar menos"
-                    : `Ver ${compromisosChecklist.items.length - 4} más (${compromisosChecklist.items.length} pendientes)`}
-                </button>
-              )}
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 const SECTION_IDS_DEFAULT = [
-  "disponibleCuentas",
   "balancesBancoPopular",
   "endeudamiento",
   "fondoEmergencia",
@@ -3516,12 +2709,6 @@ const SECTION_IDS_DEFAULT = [
 ];
 
 export const MODULOS_INFO = {
-  disponibleCuentas: {
-    nombre: "Disponible en cuentas",
-    descripcion: "Monto disponible en cada cuenta bancaria o de destino (ej. Banco Popular).",
-    icon: Wallet,
-    categoria: "KPIs",
-  },
   balancesBancoPopular: {
     nombre: "Balances Banco Popular",
     descripcion: "Saldos capturados de cuentas, tarjeta y préstamo, con fecha de corte.",
@@ -4596,8 +3783,34 @@ export default function Inicio({
   isOwner = false,
 }) {
   const modulosDisponibles = SECTION_IDS_DEFAULT;
+  const ordenCacheKey = useMemo(() => {
+    const uid = auth.currentUser?.uid || "default";
+    return `smart-finance-inicio-orden-v1-${uid}`;
+  }, [auth.currentUser?.uid]);
 
-  const [orden, setOrden] = useState(() => SECTION_IDS_DEFAULT);
+  const leerOrdenCacheLocal = () => {
+    try {
+      const raw = localStorage.getItem(ordenCacheKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return normalizarOrden(parsed);
+    } catch {}
+    return null;
+  };
+
+  const guardarOrdenCacheLocal = (lista) => {
+    try {
+      localStorage.setItem(ordenCacheKey, JSON.stringify(lista));
+    } catch {}
+  };
+
+  const persistirOrdenInicio = (lista) => {
+    guardarOrdenCacheLocal(lista);
+    saveInicioOrden(lista);
+  };
+
+  const [orden, setOrden] = useState(() => leerOrdenCacheLocal() ?? []);
+  const [ordenCargado, setOrdenCargado] = useState(() => leerOrdenCacheLocal() !== null);
   const DEFAULT_TWO_COL_MODULES = ["gastoMes", "acciones", "dolar"];
   const [twoColModules, setTwoColModules] = useState(() => {
     try {
@@ -5335,24 +4548,6 @@ export default function Inicio({
             cambio = true;
           }
         }
-        const yaMigradoCuentas = localStorage.getItem("smart-finance-disponible-cuentas-v1") === "1";
-        if (!yaMigradoCuentas) {
-          localStorage.setItem("smart-finance-disponible-cuentas-v1", "1");
-          if (Array.isArray(o) && o.length > 0 && !normalizado.includes("disponibleCuentas")) {
-            normalizado = ["disponibleCuentas", ...normalizado];
-            cambio = true;
-          }
-        }
-        const yaMigradoBalancesBancoPopular = localStorage.getItem("smart-finance-balances-banco-popular-v1") === "1";
-        if (!yaMigradoBalancesBancoPopular) {
-          localStorage.setItem("smart-finance-balances-banco-popular-v1", "1");
-          if (Array.isArray(o) && o.length > 0 && !normalizado.includes("balancesBancoPopular")) {
-            normalizado = [...normalizado];
-            const idxCuentas = normalizado.indexOf("disponibleCuentas");
-            normalizado.splice(idxCuentas >= 0 ? idxCuentas + 1 : 0, 0, "balancesBancoPopular");
-            cambio = true;
-          }
-        }
         const yaMigradoDolarAcciones = localStorage.getItem("smart-finance-dolar-acciones-v1") === "1";
         if (!yaMigradoDolarAcciones) {
           localStorage.setItem("smart-finance-dolar-acciones-v1", "1");
@@ -5365,11 +4560,27 @@ export default function Inicio({
           }
         }
       } catch {}
+      guardarOrdenCacheLocal(normalizado);
       if (cambio) saveInicioOrden(normalizado);
       setOrden(normalizado);
-    }, () => {});
-    return () => unsub();
-  }, [isOwner]);
+      setOrdenCargado(true);
+    }, () => {
+      setOrden((prev) => (prev.length > 0 ? prev : SECTION_IDS_DEFAULT));
+      setOrdenCargado(true);
+    });
+    const ordenFallbackTimer = setTimeout(() => {
+      setOrdenCargado((yaCargado) => {
+        if (!yaCargado) {
+          setOrden((prev) => (prev.length > 0 ? prev : SECTION_IDS_DEFAULT));
+        }
+        return true;
+      });
+    }, 2500);
+    return () => {
+      clearTimeout(ordenFallbackTimer);
+      unsub();
+    };
+  }, [isOwner, ordenCacheKey]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
@@ -5380,7 +4591,7 @@ export default function Inicio({
       const oldIndex = items.indexOf(active.id);
       const newIndex = items.indexOf(over.id);
       const nuevo = arrayMove(items, oldIndex, newIndex);
-      saveInicioOrden(nuevo);
+      persistirOrdenInicio(nuevo);
       return nuevo;
     });
   };
@@ -5392,7 +4603,7 @@ export default function Inicio({
       const targetIdx = idx + delta;
       if (targetIdx < 0 || targetIdx >= items.length) return items;
       const nuevo = arrayMove(items, idx, targetIdx);
-      saveInicioOrden(nuevo);
+      persistirOrdenInicio(nuevo);
       return nuevo;
     });
   };
@@ -5400,7 +4611,7 @@ export default function Inicio({
   const handleQuitarModulo = (id) => {
     const nuevo = orden.filter((item) => item !== id);
     setOrden(nuevo);
-    saveInicioOrden(nuevo);
+    persistirOrdenInicio(nuevo);
   };
 
   const handleToggleModulo = (id) => {
@@ -5411,12 +4622,12 @@ export default function Inicio({
       nuevo = [...orden, id];
     }
     setOrden(nuevo);
-    saveInicioOrden(nuevo);
+    persistirOrdenInicio(nuevo);
   };
 
   const handleMostrarTodos = () => {
     setOrden(modulosDisponibles);
-    saveInicioOrden(modulosDisponibles);
+    persistirOrdenInicio(modulosDisponibles);
   };
 
   // Tasa de cambio (de la misma caché que usa la tarjeta de Dólar), solo para
@@ -5823,26 +5034,6 @@ export default function Inicio({
     />
   );
   const accionesContent = <StocksCard cuentas={cuentas} onNavigate={onNavigate} />;
-
-  const disponibleCuentasContent = (
-    <DisponibleCuentasCard
-      cuentas={cuentas}
-      movimientos={movimientos}
-      prestamos={prestamos}
-      tarjetas={tarjetas}
-      fuentesIngreso={fuentesIngreso}
-      categoriasGasto={categoriasGasto}
-      presupuesto={presupuesto}
-      presupuestoYear={presupuestoYear}
-      contratos={contratos}
-      eventos={eventos}
-      checklistTodos={checklistTodos}
-      estrategiaDeudas={estrategiaDeudas}
-      tipoCambio={tipoCambio}
-      diasCobro={diasCobro}
-      onNavigate={onNavigate}
-    />
-  );
 
   const balancesBancoPopularContent = (
     <section
@@ -6670,7 +5861,6 @@ export default function Inicio({
   );
 
   const SECTION_CONTENT = {
-    disponibleCuentas: disponibleCuentasContent,
     balancesBancoPopular: balancesBancoPopularContent,
     endeudamiento: endeudamientoContent,
     fondoEmergencia: fondoEmergenciaContent,
@@ -6698,7 +5888,7 @@ export default function Inicio({
 
   const restablecerOrden = () => {
     setOrden(modulosDisponibles);
-    saveInicioOrden(modulosDisponibles);
+    persistirOrdenInicio(modulosDisponibles);
     const defaultSet = new Set(DEFAULT_TWO_COL_MODULES);
     setTwoColModules(defaultSet);
     try {
@@ -6795,7 +5985,14 @@ export default function Inicio({
         </div>
       </div>
 
-      {orden.length === 0 ? (
+      {!ordenCargado ? (
+        <div
+          style={{
+            minHeight: 160,
+            borderRadius: 12,
+          }}
+        />
+      ) : orden.length === 0 ? (
         <div
           style={{
             background: "var(--card)",
