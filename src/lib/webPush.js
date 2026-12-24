@@ -66,12 +66,69 @@ async function getAuthHeaders() {
 }
 
 export async function obtenerClavePublicaPush() {
-  const res = await fetch(buildApiUrl("/api/push/public-key"));
-  const data = await res.json().catch(() => ({}));
+  let res;
+  try {
+    res = await fetch(buildApiUrl("/api/push/public-key"), { cache: "no-store" });
+  } catch {
+    const err = new Error("No se pudo conectar con el servidor de notificaciones.");
+    err.code = "PUSH_BACKEND_UNAVAILABLE";
+    throw err;
+  }
+
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("application/json")) {
+    const err = new Error(
+      `Este acceso (${window.location.hostname}) no tiene el servicio Push activo en el servidor.`
+    );
+    err.code = "PUSH_BACKEND_UNAVAILABLE";
+    throw err;
+  }
+
+  const data = await res.json().catch(() => null);
   if (!res.ok || !data?.publicKey) {
-    throw new Error(data?.error || "No se pudo obtener la clave pública de notificaciones.");
+    const err = new Error(
+      data?.error ||
+        `No se pudo obtener la clave pública de notificaciones (HTTP ${res.status}).`
+    );
+    if (res.status === 404 || res.status === 405 || res.status === 501) {
+      err.code = "PUSH_BACKEND_UNAVAILABLE";
+    }
+    throw err;
   }
   return data; // { publicKey, ephemeralKeys }
+}
+
+export async function mostrarNotificacionLocal({
+  title = "Smart Finance",
+  body = "Las notificaciones locales están funcionando en este dispositivo.",
+  url = "./?tab=configuracion",
+  tag = "smart-finance-local-test",
+} = {}) {
+  if (typeof window === "undefined" || typeof Notification === "undefined") {
+    throw new Error("Este navegador no admite notificaciones.");
+  }
+  if (Notification.permission !== "granted") {
+    throw new Error("Primero otorga permiso para mostrar notificaciones.");
+  }
+  const options = {
+    body,
+    icon: "./icon-192.png",
+    badge: "./icon-192.png",
+    tag,
+    renotify: true,
+    data: { url },
+  };
+  if ("serviceWorker" in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(title, options);
+        return true;
+      }
+    } catch {}
+  }
+  new Notification(title, options);
+  return true;
 }
 
 export async function obtenerSuscripcionActual() {
@@ -87,12 +144,20 @@ export async function obtenerSuscripcionActual() {
 
 export async function obtenerEstadoPushServidor() {
   if (!auth.currentUser) {
-    return { subscribedCount: 0, ephemeralKeys: false };
+    return { subscribedCount: 0, ephemeralKeys: false, backendAvailable: false };
   }
-  const headers = await getAuthHeaders();
-  const res = await fetch(buildApiUrl("/api/push/status"), { headers });
-  if (!res.ok) return { subscribedCount: 0, ephemeralKeys: false };
-  return await res.json();
+  try {
+    const headers = await getAuthHeaders();
+    const res = await fetch(buildApiUrl("/api/push/status"), { headers, cache: "no-store" });
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!res.ok || !ct.includes("application/json")) {
+      return { subscribedCount: 0, ephemeralKeys: false, backendAvailable: false };
+    }
+    const data = await res.json();
+    return { ...data, backendAvailable: true };
+  } catch {
+    return { subscribedCount: 0, ephemeralKeys: false, backendAvailable: false };
+  }
 }
 
 async function registrarSuscripcionEnServidor(subscription) {
@@ -106,23 +171,28 @@ async function registrarSuscripcionEnServidor(subscription) {
       deviceLabel: obtenerEtiquetaDispositivo(),
     }),
   });
-  const data = await res.json().catch(() => ({}));
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  const data = ct.includes("application/json") ? await res.json().catch(() => ({})) : {};
   if (!res.ok || !data?.ok) {
-    throw new Error(data?.error || "No se pudo registrar el dispositivo en el servidor.");
+    const err = new Error(data?.error || `No se pudo registrar el dispositivo en el servidor (HTTP ${res.status}).`);
+    if (!ct.includes("application/json") || res.status === 404) {
+      err.code = "PUSH_BACKEND_UNAVAILABLE";
+    }
+    throw err;
   }
   return data;
 }
 
 export async function activarNotificacionesPush() {
   const env = detectarEntornoPush();
-  if (!env.isSupported) {
+  if (typeof Notification === "undefined") {
     if (env.isIOS && !env.isStandalone) {
       throw new Error("En iPhone primero agrega la app a tu pantalla de inicio y ábrela desde ese ícono.");
     }
-    throw new Error("Este navegador no admite notificaciones push.");
+    throw new Error("Este navegador no admite notificaciones.");
   }
 
-  // En iOS Safari el permiso debe solicitarse directamente desde el toque del usuario
+  // En iOS Safari el permiso debe solicitarse directamente desde el toque del usuario (sin awaits previos)
   let permission = Notification.permission;
   if (permission === "default") {
     permission = await Notification.requestPermission();
@@ -135,10 +205,35 @@ export async function activarNotificacionesPush() {
     );
   }
 
-  const [{ publicKey, ephemeralKeys }, reg] = await Promise.all([
-    obtenerClavePublicaPush(),
-    navigator.serviceWorker.ready,
-  ]);
+  if (!env.isSupported) {
+    return {
+      mode: "local",
+      subscription: null,
+      ephemeralKeys: false,
+      subscribedCount: 0,
+      warning: "Permiso concedido. En este navegador solo están disponibles las notificaciones locales mientras la app esté abierta.",
+    };
+  }
+
+  let keyData;
+  try {
+    keyData = await obtenerClavePublicaPush();
+  } catch (err) {
+    if (err?.code === "PUSH_BACKEND_UNAVAILABLE") {
+      return {
+        mode: "local",
+        subscription: null,
+        ephemeralKeys: false,
+        subscribedCount: 0,
+        warning:
+          "Permiso concedido en este dispositivo, pero este acceso no tiene conectado el servidor Push para enviar avisos con la app cerrada. Puedes probar las notificaciones locales aquí mismo; para avisos en segundo plano abre la app publicada con servidor.",
+      };
+    }
+    throw err;
+  }
+
+  const { publicKey, ephemeralKeys } = keyData;
+  const reg = await navigator.serviceWorker.ready;
 
   let sub = await reg.pushManager.getSubscription();
   const targetKey = urlBase64ToUint8Array(publicKey);
@@ -164,6 +259,7 @@ export async function activarNotificacionesPush() {
 
   const serverRes = await registrarSuscripcionEnServidor(sub);
   return {
+    mode: "push",
     subscription: sub,
     ephemeralKeys: Boolean(ephemeralKeys || serverRes?.ephemeralKeys),
     subscribedCount: serverRes?.subscribedCount || 1,
@@ -193,16 +289,31 @@ export async function desactivarNotificacionesPush() {
 
 export async function enviarPushPrueba(endpoint = null) {
   const headers = await getAuthHeaders();
-  const res = await fetch(buildApiUrl("/api/push/test"), {
-    method: "POST",
-    headers,
-    body: JSON.stringify(endpoint ? { endpoint } : {}),
-  });
+  let res;
+  try {
+    res = await fetch(buildApiUrl("/api/push/test"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify(endpoint ? { endpoint } : {}),
+    });
+  } catch {
+    await mostrarNotificacionLocal();
+    return { ok: true, mode: "local" };
+  }
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  if (!ct.includes("application/json")) {
+    await mostrarNotificacionLocal();
+    return { ok: true, mode: "local" };
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.ok) {
+    if (res.status === 404 && !endpoint) {
+      await mostrarNotificacionLocal();
+      return { ok: true, mode: "local" };
+    }
     throw new Error(data?.error || "No se pudo enviar la notificación de prueba.");
   }
-  return data;
+  return { ...data, mode: "push" };
 }
 
 export async function reasegurarSuscripcionPush() {

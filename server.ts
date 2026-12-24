@@ -22,6 +22,9 @@ const port = Number.isFinite(argPort) ? argPort : (process.env.PORT ? parseInt(p
 
 // Habilitar CORS para permitir llamadas tanto locales como desde GitHub Pages
 app.use((req, res, next) => {
+  if (req.path.startsWith('/api/push')) {
+    return next();
+  }
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
@@ -2406,11 +2409,16 @@ function sanitizeSafeRelativeUrl(raw: any): string {
   return './';
 }
 
+const ALLOWED_PUSH_ORIGINS = new Set(['https://inelsonv.github.io']);
+
 function restrictPushCors(req: express.Request, res: express.Response, next: express.NextFunction) {
   const origin = req.headers.origin;
   res.removeHeader('Access-Control-Allow-Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
   if (typeof origin === 'string' && origin) {
     try {
+      const originNormalized = new URL(origin).origin.toLowerCase();
       const originHost = new URL(origin).host.toLowerCase();
       const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
       const reqHost = String(req.headers.host || '').trim().toLowerCase();
@@ -2421,8 +2429,8 @@ function restrictPushCors(req: express.Request, res: express.Response, next: exp
         } catch {}
       }
       if (
-        originHost &&
-        (originHost === forwardedHost || originHost === reqHost || (appUrlHost && originHost === appUrlHost))
+        ALLOWED_PUSH_ORIGINS.has(originNormalized) ||
+        (originHost && (originHost === forwardedHost || originHost === reqHost || (appUrlHost && originHost === appUrlHost)))
       ) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');

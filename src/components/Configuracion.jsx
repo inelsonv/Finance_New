@@ -93,6 +93,7 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
 
   const [pushEnv, setPushEnv] = useState(() => detectarEntornoPush());
   const [pushSubActiva, setPushSubActiva] = useState(false);
+  const [pushModo, setPushModo] = useState(null); // "push" | "local" | null
   const [pushEphemeralKeys, setPushEphemeralKeys] = useState(false);
   const [pushConfig, setPushConfig] = useState({ activo: true, hora: "09:00", pagos: true, supermercado: true });
   const [pushBusy, setPushBusy] = useState(false);
@@ -203,7 +204,17 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
       if (!cancelado) setPushEnv(env);
       if (env.isSupported) {
         const sub = await obtenerSuscripcionActual();
-        if (!cancelado) setPushSubActiva(Boolean(sub && env.permission === "granted"));
+        if (!cancelado) {
+          if (sub && env.permission === "granted") {
+            setPushSubActiva(true);
+            setPushModo("push");
+          } else if (env.permission === "granted") {
+            setPushSubActiva(false);
+            setPushModo("local");
+          }
+        }
+      } else if (!cancelado && env.permission === "granted") {
+        setPushModo("local");
       }
       try {
         const status = await obtenerEstadoPushServidor();
@@ -238,21 +249,31 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     try {
       const res = await activarNotificacionesPush();
       setPushEnv(detectarEntornoPush());
-      setPushSubActiva(true);
-      setPushEphemeralKeys(Boolean(res?.ephemeralKeys));
-      await sincronizarRecordatoriosPush({
-        config: pushConfig,
-        eventos,
-        tarjetas,
-        prestamos,
-        membresias,
-        contratos,
-        seguros,
-      }).catch(() => {});
-      setPushFeedback({
-        tipo: "ok",
-        texto: "Notificaciones activadas en este dispositivo. Usa «Enviar prueba» para comprobar que lleguen.",
-      });
+      if (res?.mode === "local") {
+        setPushSubActiva(false);
+        setPushModo("local");
+        setPushFeedback({
+          tipo: "aviso",
+          texto: res.warning || "Permiso concedido. En este acceso solo funcionan notificaciones locales.",
+        });
+      } else {
+        setPushSubActiva(true);
+        setPushModo("push");
+        setPushEphemeralKeys(Boolean(res?.ephemeralKeys));
+        await sincronizarRecordatoriosPush({
+          config: pushConfig,
+          eventos,
+          tarjetas,
+          prestamos,
+          membresias,
+          contratos,
+          seguros,
+        }).catch(() => {});
+        setPushFeedback({
+          tipo: "ok",
+          texto: "Notificaciones activadas en este dispositivo. Usa «Enviar prueba» para comprobar que lleguen.",
+        });
+      }
     } catch (err) {
       setPushEnv(detectarEntornoPush());
       setPushFeedback({
@@ -270,6 +291,7 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     try {
       await desactivarNotificacionesPush();
       setPushSubActiva(false);
+      setPushModo(null);
       setPushFeedback({ tipo: "ok", texto: "Notificaciones desactivadas en este dispositivo." });
     } catch (err) {
       setPushFeedback({ tipo: "error", texto: err?.message || "No se pudo desactivar." });
@@ -282,16 +304,24 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     setPushTesting(true);
     setPushFeedback(null);
     try {
-      const sub = await obtenerSuscripcionActual();
-      if (!sub) {
-        await activarNotificacionesPush();
-        setPushSubActiva(true);
+      let subFinal = await obtenerSuscripcionActual();
+      if (!subFinal && pushModo === "push") {
+        const resAct = await activarNotificacionesPush();
+        if (resAct?.mode === "local") {
+          setPushModo("local");
+        } else {
+          setPushSubActiva(true);
+          setPushModo("push");
+          subFinal = await obtenerSuscripcionActual();
+        }
       }
-      const subFinal = await obtenerSuscripcionActual();
-      await enviarPushPrueba(subFinal?.endpoint || null);
+      const res = await enviarPushPrueba(subFinal?.endpoint || null);
       setPushFeedback({
         tipo: "ok",
-        texto: "Notificación de prueba enviada. Revisa tu barra de notificaciones.",
+        texto:
+          res?.mode === "local"
+            ? "Notificación local de prueba enviada en este dispositivo."
+            : "Notificación de prueba enviada. Revisa tu barra de notificaciones.",
       });
     } catch (err) {
       setPushFeedback({
@@ -1305,9 +1335,11 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
                 <Smartphone size={14} />
                 {pushSubActiva
                   ? "Activas en este dispositivo"
-                  : pushEnv.permission === "denied"
-                    ? "Bloqueadas en ajustes del dispositivo"
-                    : "Sin activar en este dispositivo"}
+                  : pushModo === "local"
+                    ? "Permiso activo (modo local)"
+                    : pushEnv.permission === "denied"
+                      ? "Bloqueadas en ajustes del dispositivo"
+                      : "Sin activar en este dispositivo"}
               </div>
               <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.5 }}>
                 Recibe recordatorios en tu iPhone, Android o computadora incluso con la app cerrada (pagos próximos y compras agendadas).
@@ -1320,12 +1352,24 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
                 fontWeight: 600,
                 padding: "3px 9px",
                 borderRadius: 999,
-                background: pushSubActiva ? "var(--sage-bg)" : pushEnv.permission === "denied" ? "var(--stamp-bg)" : "var(--line-soft)",
-                color: pushSubActiva ? "var(--sage)" : pushEnv.permission === "denied" ? "var(--stamp)" : "var(--ink-soft)",
+                background: pushSubActiva
+                  ? "var(--sage-bg)"
+                  : pushModo === "local"
+                    ? "var(--amber-bg)"
+                    : pushEnv.permission === "denied"
+                      ? "var(--stamp-bg)"
+                      : "var(--line-soft)",
+                color: pushSubActiva
+                  ? "var(--sage)"
+                  : pushModo === "local"
+                    ? "var(--amber)"
+                    : pushEnv.permission === "denied"
+                      ? "var(--stamp)"
+                      : "var(--ink-soft)",
                 whiteSpace: "nowrap",
               }}
             >
-              {pushSubActiva ? "Conectado" : pushEnv.permission === "denied" ? "Bloqueado" : "Inactivo"}
+              {pushSubActiva ? "Conectado" : pushModo === "local" ? "Solo local" : pushEnv.permission === "denied" ? "Bloqueado" : "Inactivo"}
             </span>
           </div>
 
@@ -1358,7 +1402,7 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
           )}
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {!pushSubActiva ? (
+            {!pushSubActiva && pushModo !== "local" ? (
               <button
                 type="button"
                 onClick={handleActivarPush}
@@ -1404,27 +1448,52 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
                   {pushTesting ? <Loader2 size={14} className="spin" /> : <Send size={13} />}
                   {pushTesting ? "Enviando…" : "Enviar notificación de prueba"}
                 </button>
-                <button
-                  type="button"
-                  onClick={handleDesactivarPush}
-                  disabled={pushBusy}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "8px 12px",
-                    fontSize: 12.5,
-                    fontWeight: 500,
-                    background: "transparent",
-                    color: "var(--ink-soft)",
-                    border: "1px solid var(--line)",
-                    borderRadius: 8,
-                    cursor: pushBusy ? "not-allowed" : "pointer",
-                  }}
-                >
-                  <BellOff size={13} />
-                  Desactivar
-                </button>
+                {pushModo === "local" && (
+                  <button
+                    type="button"
+                    onClick={handleActivarPush}
+                    disabled={pushBusy}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "8px 12px",
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      background: "transparent",
+                      color: "var(--sage)",
+                      border: "1px solid var(--sage)",
+                      borderRadius: 8,
+                      cursor: pushBusy ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <RefreshCw size={13} />
+                    Reintentar conexión Push
+                  </button>
+                )}
+                {pushSubActiva && (
+                  <button
+                    type="button"
+                    onClick={handleDesactivarPush}
+                    disabled={pushBusy}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "8px 12px",
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      background: "transparent",
+                      color: "var(--ink-soft)",
+                      border: "1px solid var(--line)",
+                      borderRadius: 8,
+                      cursor: pushBusy ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <BellOff size={13} />
+                    Desactivar
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -1436,8 +1505,18 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
                 lineHeight: 1.45,
                 padding: "8px 11px",
                 borderRadius: 8,
-                background: pushFeedback.tipo === "ok" ? "var(--sage-bg)" : "var(--stamp-bg)",
-                color: pushFeedback.tipo === "ok" ? "var(--sage)" : "var(--stamp)",
+                background:
+                  pushFeedback.tipo === "ok"
+                    ? "var(--sage-bg)"
+                    : pushFeedback.tipo === "aviso"
+                      ? "var(--amber-bg)"
+                      : "var(--stamp-bg)",
+                color:
+                  pushFeedback.tipo === "ok"
+                    ? "var(--sage)"
+                    : pushFeedback.tipo === "aviso"
+                      ? "var(--amber)"
+                      : "var(--stamp)",
               }}
             >
               {pushFeedback.texto}
