@@ -17,6 +17,7 @@ import {
   Package,
   ShoppingCart,
   ExternalLink,
+  Camera,
 } from "lucide-react";
 import { addOrdenCompra, updateOrdenCompra, deleteOrdenCompra, registrarCompraProducto, deleteHistorialCompra, addMovimiento, deleteMovimiento, agregarItemABorrador } from "../lib/db";
 import { confirm } from "../lib/confirm";
@@ -81,6 +82,7 @@ export default function OrdenesCompra({
   prestamos = [],
   autoOpenOrdenId = null,
   onAutoOpenDone = null,
+  onEscanearFactura = null,
 }) {
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
@@ -97,6 +99,7 @@ export default function OrdenesCompra({
   const [modoCompraId, setModoCompraId] = useState(null);
   const [verHistorial, setVerHistorial] = useState(false);
   const [modalPagoOrden, setModalPagoOrden] = useState(null);
+  const [compraFinalizadaInfo, setCompraFinalizadaInfo] = useState(null);
 
   useEffect(() => {
     if (!autoOpenOrdenId) return;
@@ -266,6 +269,10 @@ export default function OrdenesCompra({
         movimientoId = ref?.id || null;
       }
       await updateOrdenCompra(orden.id, { estado: "Completada", historialIds, movimientoId });
+      setCompraFinalizadaInfo({
+        orden: { ...orden, estado: "Completada", historialIds, movimientoId },
+        total,
+      });
     } finally {
       setBusy(null);
     }
@@ -373,6 +380,115 @@ export default function OrdenesCompra({
               }}
             >
               Confirmar y finalizar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+    return typeof document !== "undefined" ? createPortal(modalEl, document.body) : modalEl;
+  };
+
+  const renderModalCompraFinalizada = () => {
+    if (!compraFinalizadaInfo) return null;
+    const { orden, total } = compraFinalizadaInfo;
+    const modalEl = (
+      <div
+        onClick={() => setCompraFinalizadaInfo(null)}
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0,0,0,0.65)",
+          zIndex: 100000,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 16,
+        }}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            background: "var(--card)",
+            color: "var(--ink)",
+            border: "1px solid var(--sage)",
+            borderRadius: 16,
+            padding: "22px 20px",
+            maxWidth: 400,
+            width: "100%",
+            textAlign: "center",
+            boxShadow: "0 20px 44px rgba(0,0,0,0.42)",
+          }}
+        >
+          <div
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: "50%",
+              background: "var(--sage-bg)",
+              color: "var(--sage)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              marginBottom: 12,
+            }}
+          >
+            <Check size={26} strokeWidth={2.5} />
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 6 }}>
+            Compra finalizada
+          </div>
+          <div style={{ fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 18 }}>
+            {orden?.folio ? `${orden.folio}` : "Tu orden"} quedó completada
+            {Number(total) > 0 ? ` (${formatMoney(total)})` : ""}. Escanea la factura para registrar el gasto exacto y actualizar los precios en tu catálogo.
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {onEscanearFactura && (
+              <button
+                type="button"
+                onClick={() => {
+                  const ord = orden;
+                  setCompraFinalizadaInfo(null);
+                  setModoCompraId(null);
+                  onEscanearFactura(ord);
+                }}
+                style={{
+                  width: "100%",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "11px 16px",
+                  fontSize: 13.5,
+                  fontWeight: 600,
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 10,
+                  cursor: "pointer",
+                }}
+              >
+                <Camera size={16} /> Escanear factura
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setCompraFinalizadaInfo(null);
+                setModoCompraId(null);
+              }}
+              style={{
+                width: "100%",
+                padding: "9px 14px",
+                fontSize: 12.5,
+                fontWeight: 500,
+                background: "transparent",
+                color: "var(--ink-soft)",
+                border: "1px solid var(--line)",
+                borderRadius: 10,
+                cursor: "pointer",
+              }}
+            >
+              Listo
             </button>
           </div>
         </div>
@@ -625,7 +741,10 @@ export default function OrdenesCompra({
               <button
                 onClick={async () => {
                   await updateOrdenCompra(ordenEnModoCompra.id, { estado: "Completada" });
-                  setModoCompraId(null);
+                  setCompraFinalizadaInfo({
+                    orden: { ...ordenEnModoCompra, estado: "Completada" },
+                    total: totalOrden(ordenEnModoCompra),
+                  });
                 }}
                 style={{
                   flex: 1,
@@ -675,6 +794,7 @@ export default function OrdenesCompra({
           )}
         </div>
         {renderModalPagoOrden()}
+        {renderModalCompraFinalizada()}
       </div>
     );
   }
@@ -1121,7 +1241,13 @@ export default function OrdenesCompra({
                       <Download size={12} /> Descargar CSV de nuevo
                     </button>
                     <button
-                      onClick={() => updateOrdenCompra(o.id, { estado: "Completada" })}
+                      onClick={async () => {
+                        await updateOrdenCompra(o.id, { estado: "Completada" });
+                        setCompraFinalizadaInfo({
+                          orden: { ...o, estado: "Completada" },
+                          total: totalOrden(o),
+                        });
+                      }}
                       style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 12px", fontSize: 12, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 7, cursor: "pointer" }}
                     >
                       <Check size={12} /> Marcar como recibida
@@ -1156,14 +1282,25 @@ export default function OrdenesCompra({
                 )}
 
                 {o.estado === "Completada" && (
-                  <button
-                    onClick={() => revertirCompletada(o)}
-                    disabled={busyThis}
-                    title="Deshace el gasto y el historial registrados"
-                    style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 10, padding: "7px 12px", fontSize: 12, fontWeight: 500, background: "var(--card)", color: "var(--stamp)", border: "1px solid var(--line)", borderRadius: 7, cursor: "pointer" }}
-                  >
-                    <RotateCcw size={12} /> {busyThis ? "Revirtiendo…" : "Revertir compra"}
-                  </button>
+                  <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                    {onEscanearFactura && (
+                      <button
+                        type="button"
+                        onClick={() => onEscanearFactura(o)}
+                        style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 7, cursor: "pointer" }}
+                      >
+                        <Camera size={12} /> Escanear factura
+                      </button>
+                    )}
+                    <button
+                      onClick={() => revertirCompletada(o)}
+                      disabled={busyThis}
+                      title="Deshace el gasto y el historial registrados"
+                      style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 12px", fontSize: 12, fontWeight: 500, background: "var(--card)", color: "var(--stamp)", border: "1px solid var(--line)", borderRadius: 7, cursor: "pointer" }}
+                    >
+                      <RotateCcw size={12} /> {busyThis ? "Revirtiendo…" : "Revertir compra"}
+                    </button>
+                  </div>
                 )}
               </div>
             );
@@ -1171,6 +1308,7 @@ export default function OrdenesCompra({
         </div>
       )}
       {renderModalPagoOrden()}
+      {renderModalCompraFinalizada()}
     </div>
   );
 }

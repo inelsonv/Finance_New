@@ -1151,62 +1151,90 @@ function generarOfertasMercadoRD(query: string) {
   };
 }
 
-// Endpoint para procesar facturas y recibos con visión de Gemini
+// Endpoint para procesar facturas y recibos con visión de Gemini (modelos gratuitos)
 app.post('/api/escanear-factura', async (req, res) => {
   try {
-    const { imageBase64, mediaType = 'image/jpeg' } = req.body;
+    const { imageBase64, mediaType = 'image/jpeg' } = req.body || {};
     if (!imageBase64 || typeof imageBase64 !== 'string') {
       return res.status(400).json({ error: 'Falta la imagen de la factura' });
     }
 
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
+    const allowedMimes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+    const normalizedMime = String(mediaType || 'image/jpeg').split(';')[0].trim().toLowerCase();
+    const safeMime = allowedMimes.has(normalizedMime)
+      ? (normalizedMime === 'image/jpg' ? 'image/jpeg' : normalizedMime)
+      : 'image/jpeg';
 
-    const prompt = `Analiza con máxima precisión esta fotografía de una factura o recibo físico de supermercado o tienda (ej. Bravo, La Sirena, Nacional, etc.).
-Extrae los datos estructurados en formato JSON ÚNICAMENTE con esta estructura:
-{
-  "tienda": "Nombre del supermercado o comercio",
-  "fecha": "YYYY-MM-DD",
-  "total": 1991.00,
-  "moneda": "DOP",
-  "items": [
-    {
-      "nombre": "Nombre del artículo",
-      "cantidad": 1,
-      "precioUnitario": 79.00,
-      "totalLinea": 158.00
+    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
+    if (!cleanBase64 || cleanBase64.length > 15 * 1024 * 1024) {
+      return res.status(400).json({ error: 'La imagen está vacía o es demasiado grande.' });
     }
-  ]
-}
+
+    const prompt = `Analiza con máxima precisión esta fotografía de una factura o recibo físico de supermercado o tienda (ej. Bravo, La Sirena, Nacional, PriceSmart, etc.).
 
 Instrucciones específicas:
-1. Identifica todos los renglones de productos (comestibles, higiene, carnes, vegetales, panadería, etc.).
-2. Si un renglón tiene cantidad (ej. '2 x 79.00' o '2.71 x 129.00'), extrae la cantidad, el precio unitario y el valor total de la línea.
-3. El total de la factura debe ser el monto que figura como 'TOTAL A PAGAR' o 'TOTAL' de la compra.
-4. Ignora comprobantes bancarios, números de tarjeta, autorizaciones, NCF, RNC, e impuestos como ITBIS.
-5. Devuelve JSON válido sin bloques markdown ni texto adicional.`;
+1. Identifica el nombre de la tienda o supermercado, la fecha en formato YYYY-MM-DD (si no es legible deja cadena vacía), la moneda (por defecto "DOP") y el total final a pagar ("TOTAL A PAGAR" o "TOTAL").
+2. Identifica todos los renglones de productos (comestibles, higiene, limpieza, carnes, vegetales, panadería, etc.).
+3. Si un renglón tiene cantidad (ej. '2 x 79.00' o '2.71 x 129.00'), extrae la cantidad, el precio unitario y el valor total de la línea.
+4. Ignora comprobantes bancarios, números de tarjeta, autorizaciones, NCF, RNC, e impuestos como ITBIS como si fueran productos.
+5. Devuelve únicamente los datos solicitados en el esquema JSON.`;
 
-    const modelCandidates = ['gemini-3.8-flash', 'gemini-flash-latest'];
-    let response;
-    let lastErr;
+    const invoiceSchema = {
+      type: 'object',
+      properties: {
+        tienda: { type: 'string', description: 'Nombre del supermercado o comercio.' },
+        fecha: { type: 'string', description: 'Fecha de compra en formato YYYY-MM-DD o vacío.' },
+        total: { type: 'number', description: 'Total final a pagar de la factura.' },
+        moneda: { type: 'string', description: 'Código de moneda (ej. DOP o USD).' },
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              nombre: { type: 'string', description: 'Nombre del artículo.' },
+              cantidad: { type: 'number', description: 'Cantidad comprada (por defecto 1).' },
+              precioUnitario: { type: 'number', description: 'Precio unitario del artículo.' },
+              totalLinea: { type: 'number', description: 'Subtotal de la línea.' },
+            },
+            required: ['nombre', 'cantidad', 'precioUnitario', 'totalLinea'],
+          },
+        },
+      },
+      required: ['tienda', 'fecha', 'total', 'moneda', 'items'],
+    };
+
+    const modelCandidates = ['gemini-3.5-flash-lite', 'gemini-helium'];
+    let outputText = '';
+    let modeloUsado = '';
+    let lastErr: any = null;
 
     for (const model of modelCandidates) {
       try {
-        response = await ai.models.generateContent({
+        const interaction = await ai.interactions.create({
           model,
-          contents: [
+          input: [
             {
-              inlineData: {
-                mimeType: mediaType,
-                data: cleanBase64,
-              },
+              type: 'image',
+              mime_type: safeMime,
+              data: cleanBase64,
             },
-            prompt,
+            {
+              type: 'text',
+              text: prompt,
+            },
           ],
-          config: {
-            responseMimeType: 'application/json',
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: invoiceSchema,
           },
         });
-        if (response?.text) break;
+        if (interaction?.output_text && interaction.output_text.trim()) {
+          outputText = interaction.output_text.trim();
+          modeloUsado = model;
+          break;
+        }
       } catch (err: any) {
         lastErr = err;
         console.warn(`Reintento de visión con ${model}:`, err?.message || err);
@@ -1214,16 +1242,19 @@ Instrucciones específicas:
       }
     }
 
-    if (!response || !response.text) {
-      throw lastErr || new Error('No se pudo procesar la factura con IA');
+    if (!outputText) {
+      throw lastErr || new Error('No se pudo procesar la factura con Gemini.');
     }
 
-    const cleanJson = response.text.replace(/```json|```/g, '').trim();
+    const cleanJson = outputText.replace(/^```json\s*|\s*```$/g, '').trim();
     const parsed = JSON.parse(cleanJson);
-    return res.json(parsed);
+    return res.json({
+      ...parsed,
+      modeloUsado,
+    });
   } catch (error: any) {
     console.error('Error en /api/escanear-factura:', error);
-    return res.status(500).json({ error: error.message || 'Error al procesar la factura con IA' });
+    return res.status(500).json({ error: error?.message || 'Error al procesar la factura con Gemini.' });
   }
 });
 

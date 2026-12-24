@@ -1,7 +1,7 @@
 import React, { useRef, useState, useMemo, useEffect } from "react";
 import { createWorker } from "tesseract.js";
 import { Camera, Check, X, Loader2, AlertTriangle, Receipt } from "lucide-react";
-import { addProduct, addMovimiento, updateProductPrice, registrarCompraProducto, updateOrdenCompra, escanearFactura } from "../lib/db";
+import { addProduct, addMovimiento, updateMovimientoFactura, updateProductPrice, registrarCompraProducto, updateOrdenCompra, escanearFactura } from "../lib/db";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { esCategoriaNoEsencial, evaluarCoberturaPuntosNoEsencial } from "../lib/noEsenciales";
 
@@ -68,22 +68,35 @@ function parsearLineas(textoCrudo) {
   return resultados;
 }
 
-export default function EscanearFactura({ products, ordenesCompra = [], cuentas = [], movimientos = [], prestamos = [], categoriasGasto = [], puntos = 0, puntosHistorial = [], diasCobro = null, onNavigate }) {
+export default function EscanearFactura({ products, ordenesCompra = [], cuentas = [], movimientos = [], prestamos = [], categoriasGasto = [], puntos = 0, puntosHistorial = [], diasCobro = null, preselectedOrdenId = null, onPreselectedOrdenUsed = null, onNavigate }) {
   const fileInputRef = useRef(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [scanning, setScanning] = useState(false);
-  const [ordenSeleccionadaId, setOrdenSeleccionadaId] = useState("");
+  const [ordenSeleccionadaId, setOrdenSeleccionadaId] = useState(preselectedOrdenId || "");
   const [scanProgress, setScanProgress] = useState(0);
   const [scanError, setScanError] = useState(null);
   const [items, setItems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
+  const [resumenGuardado, setResumenGuardado] = useState(null);
+  const [modeloLectura, setModeloLectura] = useState("");
   const [gastoCategoria, setGastoCategoria] = useState("Alimentos");
   const [fecha, setFecha] = useState(todayStr());
   const [tienda, setTienda] = useState("");
   const [totalFactura, setTotalFactura] = useState("");
   const [metodoPago, setMetodoPago] = useState("Efectivo");
   const [cuentaOrigenId, setCuentaOrigenId] = useState("");
+
+  useEffect(() => {
+    if (!preselectedOrdenId) return;
+    setOrdenSeleccionadaId(preselectedOrdenId);
+    const ord = (ordenesCompra || []).find((o) => o.id === preselectedOrdenId);
+    if (ord) {
+      if (ord.proveedorNombre) setTienda(ord.proveedorNombre);
+      if (ord.categoriaGasto) setGastoCategoria(ord.categoriaGasto);
+    }
+    if (onPreselectedOrdenUsed) onPreselectedOrdenUsed();
+  }, [preselectedOrdenId, ordenesCompra]);
 
   const productosPorNombre = (nombre) =>
     products.find((p) => p.name.trim().toLowerCase() === nombre.trim().toLowerCase());
@@ -139,6 +152,7 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
         }).filter((it) => it.nombre && it.precio > 0);
         if (datosFactura.tienda) setTienda(datosFactura.tienda);
         if (datosFactura.fecha) setFecha(datosFactura.fecha);
+        if (datosFactura.modeloUsado) setModeloLectura(datosFactura.modeloUsado);
         setTotalFactura(datosFactura.total != null ? String(datosFactura.total) : "");
       } catch {
         // Conserva el registro básico si la función de visión aún no está desplegada.
@@ -151,21 +165,29 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
         await worker.terminate();
         encontrados = parsearLineas(data.text || "").map((it) => ({ ...it, cantidad: 1 }));
         setTotalFactura("");
+        setModeloLectura("");
         if (encontrados.length) {
           setScanError("No se pudo usar la lectura inteligente; se aplicó OCR básico. Revisa con cuidado cada producto y el total.");
         }
       }
       const itemsConEstado = encontrados.map((it) => {
         const itemOrden = itemDeOrdenPorNombre(it.nombre);
-        const existente = itemOrden
-          ? { id: itemOrden.productId, name: itemOrden.productName, price: itemOrden.precioUnitario }
+        const prodCatalogo = itemOrden?.productId
+          ? (products || []).find((p) => p.id === itemOrden.productId)
           : productosPorNombre(it.nombre);
+        const existente = itemOrden
+          ? {
+              id: itemOrden.productId || prodCatalogo?.id || null,
+              name: itemOrden.productName || prodCatalogo?.name || it.nombre,
+              price: prodCatalogo?.price ?? itemOrden.precioUnitario,
+            }
+          : prodCatalogo;
         return {
           nombre: it.nombre,
           precio: it.precio,
           cantidad: it.cantidad || 1,
           incluir: true,
-          esNuevo: !existente,
+          esNuevo: !existente?.id,
           productoExistente: existente || null,
           deOrden: !!itemOrden,
         };
@@ -196,8 +218,14 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
   };
 
   const ordenesEnCurso = useMemo(
-    () => (ordenesCompra || []).filter((o) => o.estado === "Compra presencial" || o.estado === "Enviada a proveedor"),
-    [ordenesCompra]
+    () =>
+      (ordenesCompra || []).filter(
+        (o) =>
+          o.estado === "Compra presencial" ||
+          o.estado === "Enviada a proveedor" ||
+          o.id === ordenSeleccionadaId
+      ),
+    [ordenesCompra, ordenSeleccionadaId]
   );
   const ordenActual = ordenesEnCurso.find((o) => o.id === ordenSeleccionadaId) || null;
 
@@ -271,6 +299,9 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
     setSaving(true);
     try {
       const itemsOrdenActualizados = ordenActual ? [...(ordenActual.items || [])] : null;
+      const ordenYaTeniaHistorial = Array.isArray(ordenActual?.historialIds) && ordenActual.historialIds.length > 0;
+      let preciosActualizados = 0;
+      let productosNuevos = 0;
 
       for (const it of items) {
         if (!it.incluir || !it.nombre.trim()) continue;
@@ -280,10 +311,12 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
         if (it.esNuevo) {
           const docRef = await addProduct({ name: it.nombre.trim(), category: gastoCategoria, unit: "unidad", price: precio });
           productId = docRef.id;
-        } else if (it.productoExistente && precio > 0 && precio !== it.productoExistente.price && !it.deOrden) {
-          await updateProductPrice(it.productoExistente.id, precio);
+          productosNuevos += 1;
+        } else if (productId && precio > 0 && Number(precio) !== Number(it.productoExistente?.price)) {
+          await updateProductPrice(productId, precio);
+          preciosActualizados += 1;
         }
-        if (productId) {
+        if (productId && !(ordenYaTeniaHistorial && it.deOrden)) {
           await registrarCompraProducto({ productId, productName: it.nombre.trim(), fecha, cantidad });
         }
 
@@ -291,39 +324,71 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
         // seleccionada, márcalo como comprado y actualiza su precio real
         // (el que muestra la factura, que puede diferir del estimado).
         if (it.deOrden && itemsOrdenActualizados) {
-          const idx = itemsOrdenActualizados.findIndex((oi) => oi.productName === it.productoExistente?.name);
+          const idx = itemsOrdenActualizados.findIndex(
+            (oi) =>
+              (it.productoExistente?.id && oi.productId === it.productoExistente.id) ||
+              oi.productName === it.productoExistente?.name
+          );
           if (idx !== -1) {
-            itemsOrdenActualizados[idx] = { ...itemsOrdenActualizados[idx], comprado: true, precioUnitario: precio || itemsOrdenActualizados[idx].precioUnitario };
+            itemsOrdenActualizados[idx] = {
+              ...itemsOrdenActualizados[idx],
+              comprado: true,
+              precioUnitario: precio || itemsOrdenActualizados[idx].precioUnitario,
+            };
           }
         }
       }
 
       const nombreTienda = tienda.trim() ? ` en ${tienda.trim()}` : "";
       const cuentaOrigenObj = cuentaOrigenIdReal ? (cuentas || []).find((c) => c.id === cuentaOrigenIdReal) : null;
-      await addMovimiento({
-        type: "Gasto",
-        category: gastoCategoria,
-        amount: totalARegistrar,
-        description: `Compra${nombreTienda} (factura escaneada)`,
-        date: fecha,
-        clasificacion: "Variable",
-        metodoPago: cuentaOrigenIdReal && metodoPago === "Efectivo" ? "Transferencia" : metodoPago,
-        cuentaOrigenId: cuentaOrigenIdReal || null,
-        cuentaOrigenNombre: cuentaOrigenObj ? cuentaOrigenObj.nombre : "",
-      });
+      const movimientoExistente = ordenActual?.movimientoId
+        ? (movimientos || []).find((m) => m.id === ordenActual.movimientoId)
+        : null;
+      const descFinal = `Compra${nombreTienda}${ordenActual?.folio ? ` - ${ordenActual.folio}` : ""} (factura escaneada)`;
+      const metodoFinal = cuentaOrigenIdReal && metodoPago === "Efectivo" ? "Transferencia" : metodoPago;
+
+      let movimientoActualizado = false;
+      if (movimientoExistente) {
+        await updateMovimientoFactura(movimientoExistente.id, {
+          amount: totalARegistrar,
+          date: fecha,
+          description: descFinal,
+          category: gastoCategoria,
+          metodoPago: metodoFinal,
+          cuentaOrigenId: cuentaOrigenIdReal || null,
+          cuentaOrigenNombre: cuentaOrigenObj ? cuentaOrigenObj.nombre : "",
+        });
+        movimientoActualizado = true;
+      } else {
+        const movRef = await addMovimiento({
+          type: "Gasto",
+          category: gastoCategoria,
+          amount: totalARegistrar,
+          description: descFinal,
+          date: fecha,
+          clasificacion: "Variable",
+          metodoPago: metodoFinal,
+          cuentaOrigenId: cuentaOrigenIdReal || null,
+          cuentaOrigenNombre: cuentaOrigenObj ? cuentaOrigenObj.nombre : "",
+        });
+        if (ordenActual && movRef?.id) {
+          await updateOrdenCompra(ordenActual.id, { movimientoId: movRef.id });
+        }
+      }
 
       if (ordenActual && itemsOrdenActualizados) {
-        // Al registrar la compra a través de la factura escaneada, la orden
-        // se marca como Completada directamente — sin importar si TODOS
-        // los productos originales de la lista coincidieron o no (puede que
-        // algunos no se hayan comprado finalmente, o que el OCR no los
-        // haya detectado, pero la orden ya se dio por concluida).
         await updateOrdenCompra(ordenActual.id, {
           items: itemsOrdenActualizados,
           estado: "Completada",
         });
       }
 
+      setResumenGuardado({
+        preciosActualizados,
+        productosNuevos,
+        movimientoActualizado,
+        total: totalARegistrar,
+      });
       setSavedOk(true);
     } catch (err) {
       setScanError(err.message || String(err));
@@ -337,6 +402,8 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
     setItems([]);
     setScanError(null);
     setSavedOk(false);
+    setResumenGuardado(null);
+    setModeloLectura("");
     setTienda("");
     setFecha(todayStr());
     setTotalFactura("");
@@ -648,15 +715,39 @@ export default function EscanearFactura({ products, ordenesCompra = [], cuentas 
         <div style={{ textAlign: "center", padding: "2rem 1rem", background: "var(--sage-bg)", border: "1px solid var(--sage)", borderRadius: 12 }}>
           <Check size={28} style={{ color: "var(--sage)", marginBottom: 8 }} />
           <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--sage)", marginBottom: 4 }}>¡Compra registrada!</div>
-          <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 16 }}>
-            Los productos nuevos ya están en Catálogo y el gasto quedó en Movimientos.
+          <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 16, lineHeight: 1.5 }}>
+            {resumenGuardado ? (
+              <>
+                Gasto {resumenGuardado.movimientoActualizado ? "actualizado" : "registrado"} en Movimientos por{" "}
+                <strong className="despensa-mono">{formatMoney(resumenGuardado.total)}</strong>.{" "}
+                {resumenGuardado.preciosActualizados > 0
+                  ? `${resumenGuardado.preciosActualizados} precio(s) actualizado(s) en tu catálogo. `
+                  : ""}
+                {resumenGuardado.productosNuevos > 0
+                  ? `${resumenGuardado.productosNuevos} producto(s) nuevo(s) agregado(s).`
+                  : ""}
+                {modeloLectura ? ` (Leído con ${modeloLectura})` : ""}
+              </>
+            ) : (
+              "Los productos nuevos ya están en Catálogo y el gasto quedó en Movimientos."
+            )}
           </div>
-          <button
-            onClick={reiniciar}
-            style={{ padding: "8px 16px", fontSize: 12.5, fontWeight: 500, background: "var(--ink)", color: "var(--paper)", border: "none", borderRadius: 8, cursor: "pointer" }}
-          >
-            Escanear otra factura
-          </button>
+          <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+            <button
+              onClick={reiniciar}
+              style={{ padding: "8px 16px", fontSize: 12.5, fontWeight: 500, background: "var(--ink)", color: "var(--paper)", border: "none", borderRadius: 8, cursor: "pointer" }}
+            >
+              Escanear otra factura
+            </button>
+            {onNavigate && (
+              <button
+                onClick={() => onNavigate("movimientos")}
+                style={{ padding: "8px 16px", fontSize: 12.5, fontWeight: 500, background: "var(--card)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer" }}
+              >
+                Ver Movimientos
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

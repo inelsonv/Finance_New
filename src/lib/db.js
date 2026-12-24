@@ -2397,6 +2397,25 @@ export async function updateMovimientoFecha(id, nuevaFecha, motivo, fechaAnterio
   });
 }
 
+export async function updateMovimientoFactura(
+  id,
+  { amount, date, description, category, metodoPago, cuentaOrigenId, cuentaOrigenNombre }
+) {
+  const payload = {
+    updatedAt: serverTimestamp(),
+  };
+  if (Number.isFinite(Number(amount)) && Number(amount) > 0) {
+    payload.amount = Number(amount);
+  }
+  if (date) payload.date = date;
+  if (description) payload.description = description;
+  if (category) payload.category = category;
+  if (metodoPago) payload.metodoPago = metodoPago;
+  if (cuentaOrigenId !== undefined) payload.cuentaOrigenId = cuentaOrigenId || null;
+  if (cuentaOrigenNombre !== undefined) payload.cuentaOrigenNombre = cuentaOrigenNombre || "";
+  await updateDoc(doc(db, "movimientos", id), payload);
+}
+
 // Igual que updateMovimientoFecha, pero para corregir el MONTO de un
 // movimiento ya registrado (ej. si se puso un monto menor al real) — exige
 // un motivo y guarda el historial del cambio, sin borrar/recrear el
