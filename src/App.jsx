@@ -30,7 +30,6 @@ import MobileMenu from "./components/MobileMenu.jsx";
 import PullToRefresh from "./components/PullToRefresh.jsx";
 import { Menu, Home, Trophy, Bot, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { SmartFinanceMark } from "./components/SmartFinanceLogo.jsx";
-import SugeridorRecetas from "./components/SugeridorRecetas.jsx";
 import Catalogo from "./components/Catalogo.jsx";
 import Compras from "./components/Compras.jsx";
 import Finanzas from "./components/Finanzas.jsx";
@@ -122,7 +121,6 @@ const TITLES = {
   "ordenes-compra": "Órdenes de compra",
   "lista-deseos": "Lista de deseos",
   "lista-regalos": "Lista de regalos",
-  recetas: "Sugeridor de platos",
   configuracion: "Configuración",
   "escanear-factura": "Registrar compra (factura)",
 };
@@ -130,7 +128,6 @@ const TITLES = {
 const ADMIN_ONLY_TABS = new Set([
   "compras",
   "catalogo",
-  "recetas",
   "ordenes-compra",
   "escanear-factura",
 ]);
@@ -2043,13 +2040,6 @@ export default function App() {
             comprasProrateadas={comprasProrateadas}
             focusProductId={focusProductId}
             onClearFocus={() => setFocusProductId(null)}
-          />
-        )}
-        {esPropietario && tab === "recetas" && (
-          <SugeridorRecetas
-            products={products}
-            ordenesCompra={ordenesCompra}
-            onNavigate={setTab}
           />
         )}
         {tab === "entidades" && <Entidades entidades={entidades} tiposPersonalizados={tiposEntidad} />}

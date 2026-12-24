@@ -1,5 +1,5 @@
 import React from "react";
-import { X, Home, ArrowLeftRight, Wallet, Banknote, Car, Landmark, Settings, LogOut, Coins, WalletCards, HeartPulse, Stethoscope, Bot, UtensilsCrossed, CheckSquare, Target, Route, BookUser, Heart, Gift } from "lucide-react";
+import { X, Home, ArrowLeftRight, Wallet, Banknote, Car, Landmark, Settings, LogOut, Coins, WalletCards, HeartPulse, Stethoscope, Bot, CheckSquare, Target, Route, BookUser, Heart, Gift } from "lucide-react";
 import { confirm } from "../lib/confirm";
 import SmartFinanceLogo from "./SmartFinanceLogo.jsx";
 
@@ -14,7 +14,6 @@ const OPCIONES = [
   { id: "checklist-pagos", label: "Checklist de pagos", icon: CheckSquare },
   { id: "prestamos", label: "Préstamos", icon: Landmark },
   { id: "estrategia-deudas", label: "Estrategia de pagos", icon: Target },
-  { id: "recetas", label: "Sugeridor de platos", icon: UtensilsCrossed },
   { id: "deudas-pagos", label: "Pagos fijos", icon: Banknote },
   { id: "activos", label: "Activos", icon: Car },
   { id: "entidades", label: "Entidades", icon: Landmark },
@@ -45,7 +44,7 @@ export default function MobileMenu({ tab, setTab, onClose, onSignOut, isOwner = 
 
   const opciones = OPCIONES.filter((item) => {
     if (!isOwner) {
-      if (item.id === "recetas" || item.id === "catalogo" || item.id === "compras") return false;
+      if (item.id === "catalogo" || item.id === "compras") return false;
     }
     return true;
   });

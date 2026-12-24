@@ -39,7 +39,6 @@ const ALL_NAV_ITEMS = [
     children: [
       { id: "catalogo", label: "Catálogo" },
       { id: "ordenes-compra", label: "Órdenes de compra" },
-      { id: "recetas", label: "Sugeridor de platos" },
     ],
   },
   { id: "calendario", label: "Calendario", icon: CalendarDays },
