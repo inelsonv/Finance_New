@@ -551,6 +551,7 @@ button:active {
 }
 
 .despensa-navitem {
+  --nav-icon-cutout: var(--card);
   position: relative;
   display: flex;
   align-items: center;
@@ -564,25 +565,28 @@ button:active {
   text-align: left;
   width: 100%;
   background: transparent !important;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .despensa-navitem svg {
-  transition: stroke 0.18s ease, stroke-width 0.18s ease, fill 0.18s ease, transform 0.18s ease;
+  filter: none !important;
+  transition: color 0.14s ease, opacity 0.14s ease;
 }
 
-/* Hover: sutil fondo del tema y resalte */
+/* Hover: plano y limpio en el color del tema, sin brillo ni neón */
 .despensa-navitem:hover {
-  background: color-mix(in srgb, var(--line-soft) 80%, transparent) !important;
+  --nav-icon-cutout: var(--line-soft);
+  background: var(--line-soft) !important;
   color: var(--sage) !important;
 }
 
 .despensa-navitem:hover svg {
-  stroke: var(--sage) !important;
+  filter: none !important;
 }
 
-/* Activo / Seleccionado: barra lateral del tema y fondo suave */
+/* Activo / Seleccionado: ícono relleno plano del tema sobre fondo suave */
 .despensa-navitem.is-active {
+  --nav-icon-cutout: var(--sage-bg);
   background: var(--sage-bg) !important;
   color: var(--sage) !important;
 }
@@ -598,10 +602,18 @@ button:active {
   background: var(--sage);
 }
 
+.despensa-navitem .despensa-navlabel {
+  color: var(--ink);
+  transition: color 0.14s ease;
+}
+
+.despensa-navitem:hover .despensa-navlabel,
+.despensa-navitem.is-active .despensa-navlabel {
+  color: inherit;
+}
+
 .despensa-navitem.is-active svg {
-  fill: none !important;
-  stroke: currentColor !important;
-  stroke-width: 2.2px !important;
+  filter: none !important;
 }
 
 .despensa-navitem-wrap {
@@ -690,6 +702,7 @@ button:active {
 }
 
 .despensa-more-tile {
+  --nav-icon-cutout: var(--card);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -700,18 +713,24 @@ button:active {
   border-radius: 10px;
   border: none;
   background: transparent;
-  color: var(--ink);
+  color: var(--ink-soft);
   cursor: pointer;
   text-align: center;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
+.despensa-more-tile svg {
+  filter: none !important;
+}
+
 .despensa-more-tile:hover {
+  --nav-icon-cutout: var(--line-soft);
   background: var(--line-soft);
   color: var(--sage);
 }
 
 .despensa-more-tile.is-active {
+  --nav-icon-cutout: var(--sage-bg);
   background: var(--sage-bg);
   color: var(--sage);
 }

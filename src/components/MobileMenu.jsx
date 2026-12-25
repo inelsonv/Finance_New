@@ -1,29 +1,50 @@
 import React from "react";
-import { X, Home, ArrowLeftRight, Wallet, Banknote, Car, Landmark, Settings, LogOut, Coins, WalletCards, HeartPulse, Stethoscope, Bot, Cpu, CheckSquare, Target, Route, BookUser, Heart, Gift } from "lucide-react";
+import { X, LogOut } from "lucide-react";
 import { confirm } from "../lib/confirm";
 import SmartFinanceLogo from "./SmartFinanceLogo.jsx";
+import {
+  IconoInicio,
+  IconoMovimientos,
+  IconoFinanzas,
+  IconoPresupuesto,
+  IconoDeseos,
+  IconoRegalos,
+  IconoRuta,
+  IconoChecklist,
+  IconoBanco,
+  IconoObjetivo,
+  IconoDeudas,
+  IconoPatrimonio,
+  IconoDirectorio,
+  IconoWallet,
+  IconoChequeos,
+  IconoSalud,
+  IconoAgentes,
+  IconoConsultor,
+  IconoConfiguracion,
+} from "./NavFlatIcons.jsx";
 
 const OPCIONES = [
-  { id: "inicio", label: "Inicio", icon: Home },
-  { id: "movimientos", label: "Movimientos", icon: ArrowLeftRight },
-  { id: "dinero-cuentas", label: "Finanzas", icon: Coins },
-  { id: "presupuesto-mensual", label: "Presupuesto", icon: Wallet },
-  { id: "lista-deseos", label: "Lista de deseos", icon: Heart },
-  { id: "lista-regalos", label: "Lista de regalos", icon: Gift },
-  { id: "presupuesto-flujo", label: "Ruta de flujo", icon: Route },
-  { id: "checklist-pagos", label: "Checklist de pagos", icon: CheckSquare },
-  { id: "prestamos", label: "Préstamos", icon: Landmark },
-  { id: "estrategia-deudas", label: "Estrategia de pagos", icon: Target },
-  { id: "deudas-pagos", label: "Pagos fijos", icon: Banknote },
-  { id: "activos", label: "Activos", icon: Car },
-  { id: "entidades", label: "Entidades", icon: Landmark },
-  { id: "contactos", label: "Contactos", icon: BookUser },
-  { id: "wallet", label: "Wallet", icon: WalletCards },
-  { id: "salud", label: "Salud y Chequeos", icon: Stethoscope },
-  { id: "habitos", label: "Salud y Hábitos", icon: HeartPulse },
-  { id: "agentes", label: "Agentes", icon: Cpu },
-  { id: "asistente", label: "Consultor Financiero", icon: Bot },
-  { id: "configuracion", label: "Configuración", icon: Settings },
+  { id: "inicio", label: "Inicio", icon: IconoInicio },
+  { id: "movimientos", label: "Movimientos", icon: IconoMovimientos },
+  { id: "dinero-cuentas", label: "Finanzas", icon: IconoFinanzas },
+  { id: "presupuesto-mensual", label: "Presupuesto", icon: IconoPresupuesto },
+  { id: "lista-deseos", label: "Lista de deseos", icon: IconoDeseos },
+  { id: "lista-regalos", label: "Lista de regalos", icon: IconoRegalos },
+  { id: "presupuesto-flujo", label: "Ruta de flujo", icon: IconoRuta },
+  { id: "checklist-pagos", label: "Checklist de pagos", icon: IconoChecklist },
+  { id: "prestamos", label: "Préstamos", icon: IconoBanco },
+  { id: "estrategia-deudas", label: "Estrategia de pagos", icon: IconoObjetivo },
+  { id: "deudas-pagos", label: "Pagos fijos", icon: IconoDeudas },
+  { id: "activos", label: "Activos", icon: IconoPatrimonio },
+  { id: "entidades", label: "Entidades", icon: IconoBanco },
+  { id: "contactos", label: "Contactos", icon: IconoDirectorio },
+  { id: "wallet", label: "Wallet", icon: IconoWallet },
+  { id: "salud", label: "Salud y Chequeos", icon: IconoChequeos },
+  { id: "habitos", label: "Salud y Hábitos", icon: IconoSalud },
+  { id: "agentes", label: "Agentes", icon: IconoAgentes },
+  { id: "asistente", label: "Consultor Financiero", icon: IconoConsultor },
+  { id: "configuracion", label: "Configuración", icon: IconoConfiguracion },
 ];
 
 function activoEnGrupo(tab, grupoId) {
@@ -91,16 +112,12 @@ export default function MobileMenu({ tab, setTab, onClose, onSignOut, isOwner = 
                   gap: 12,
                   padding: "11px 10px",
                   background: "transparent",
-                  color: activo ? "var(--sage)" : "var(--ink)",
+                  color: activo ? "var(--sage)" : "var(--ink-soft)",
                   fontSize: 14,
                   fontWeight: activo ? 700 : 500,
                 }}
               >
-                <Icon
-                  size={18}
-                  strokeWidth={activo ? 2.25 : 1.9}
-                  style={{ flexShrink: 0, fill: "none" }}
-                />
+                <Icon size={18} active={activo} />
                 <span className="despensa-navlabel" style={{ fontWeight: activo ? 700 : 500 }}>
                   {item.label}
                 </span>

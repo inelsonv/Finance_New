@@ -1,10 +1,33 @@
 import { auth } from "../firebase";
-import avatarSofia from "../assets/images/duo_sofia_idle_1798194178947.jpg";
-import avatarSofiaGesto from "../assets/images/duo_sofia_gesto_1798194181745.jpg";
-import avatarMateo from "../assets/images/duo_mateo_idle_1798194186149.jpg";
-import avatarMateoGesto from "../assets/images/duo_mateo_gesto_1798194187319.jpg";
-import avatarLucas from "../assets/images/duo_lucas_idle_1798194181932.jpg";
-import avatarLucasGesto from "../assets/images/duo_lucas_gesto_1798194187019.jpg";
+import avatarSofia from "../assets/images/duo_sofia_idle_1798194178947.webp?inline";
+import avatarSofiaGesto from "../assets/images/duo_sofia_gesto_1798194181745.webp?inline";
+import avatarMateo from "../assets/images/duo_mateo_idle_1798194186149.webp?inline";
+import avatarMateoGesto from "../assets/images/duo_mateo_gesto_1798194187319.webp?inline";
+import avatarLucas from "../assets/images/duo_lucas_idle_1798194181932.webp?inline";
+import avatarLucasGesto from "../assets/images/duo_lucas_gesto_1798194187019.webp?inline";
+
+// Mantiene las 6 imágenes ya decodificadas en memoria desde el arranque para
+// que los avatares aparezcan al instante al abrir las notificaciones.
+const AVATAR_PRECACHE_REFS = [];
+if (typeof window !== "undefined" && typeof Image !== "undefined") {
+  const fuentes = [
+    avatarSofia,
+    avatarMateo,
+    avatarLucas,
+    avatarSofiaGesto,
+    avatarMateoGesto,
+    avatarLucasGesto,
+  ];
+  for (const src of fuentes) {
+    const img = new Image();
+    img.decoding = "sync";
+    img.src = src;
+    if (typeof img.decode === "function") {
+      img.decode().catch(() => {});
+    }
+    AVATAR_PRECACHE_REFS.push(img);
+  }
+}
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");

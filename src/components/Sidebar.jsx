@@ -1,53 +1,55 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  ShoppingCart,
-  CalendarDays,
-  Car,
-  Wallet,
-  Banknote,
-  ArrowLeftRight,
   ChevronDown,
   ChevronRight,
-  Home,
-  Coins,
-  HeartPulse,
-  Bot,
   ChevronsLeft,
   ChevronsRight,
-  BookUser,
-  Gift,
-  CheckSquare,
-  Plane,
   MoreHorizontal,
   Pin,
   PinOff,
   X,
   RotateCcw,
-  Cpu,
 } from "lucide-react";
 import { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
+import {
+  IconoInicio,
+  IconoMovimientos,
+  IconoCompras,
+  IconoCalendario,
+  IconoChecklist,
+  IconoFinanzas,
+  IconoPresupuesto,
+  IconoDeudas,
+  IconoSalud,
+  IconoRegalos,
+  IconoViajes,
+  IconoPatrimonio,
+  IconoDirectorio,
+  IconoAgentes,
+  IconoConsultor,
+} from "./NavFlatIcons.jsx";
 
 const PINNED_STORAGE_KEY = "smart-finance-sidebar-pinned-v1";
 
 const ALL_NAV_ITEMS = [
-  { id: "inicio", label: "Inicio", icon: Home },
-  { id: "movimientos", label: "Movimientos", icon: ArrowLeftRight },
+  { id: "inicio", label: "Inicio", icon: IconoInicio },
+  { id: "movimientos", label: "Movimientos", icon: IconoMovimientos },
   {
     id: "compras",
     label: "Compras",
-    icon: ShoppingCart,
+    icon: IconoCompras,
     children: [
       { id: "catalogo", label: "Catálogo" },
       { id: "ordenes-compra", label: "Órdenes de compra" },
     ],
   },
-  { id: "calendario", label: "Calendario", icon: CalendarDays },
-  { id: "checklist-pagos", label: "Checklist de pagos", icon: CheckSquare },
+  { id: "calendario", label: "Calendario", icon: IconoCalendario },
+  { id: "checklist-pagos", label: "Checklist de pagos", icon: IconoChecklist },
   {
     id: "dinero-cuentas",
     label: "Finanzas",
-    icon: Coins,
+    icon: IconoFinanzas,
     children: [
       { id: "cuentas", label: "Cuentas" },
       { id: "ingresos", label: "Ingresos" },
@@ -59,7 +61,7 @@ const ALL_NAV_ITEMS = [
     id: "presupuesto",
     defaultTab: "presupuesto-mensual",
     label: "Presupuesto",
-    icon: Wallet,
+    icon: IconoPresupuesto,
     children: [
       { id: "presupuesto-metodologia", label: "Tipos de Presupuesto" },
       { id: "presupuesto-categoria-gasto", label: "Categoría de gasto" },
@@ -69,7 +71,7 @@ const ALL_NAV_ITEMS = [
   {
     id: "deudas-pagos",
     label: "Deudas y Pagos fijos",
-    icon: Banknote,
+    icon: IconoDeudas,
     children: [
       { id: "prestamos", label: "Préstamos" },
       { id: "tarjetas", label: "Tarjetas" },
@@ -83,7 +85,7 @@ const ALL_NAV_ITEMS = [
     defaultTab: "salud",
     groupOnly: true,
     label: "Salud",
-    icon: HeartPulse,
+    icon: IconoSalud,
     children: [
       { id: "salud", label: "Chequeos y médicos" },
       { id: "habitos", label: "Salud y Hábitos" },
@@ -94,7 +96,7 @@ const ALL_NAV_ITEMS = [
     defaultTab: "lista-deseos",
     groupOnly: true,
     label: "Deseos y Regalos",
-    icon: Gift,
+    icon: IconoRegalos,
     children: [
       { id: "lista-deseos", label: "Lista de deseos" },
       { id: "lista-regalos", label: "Lista de regalos" },
@@ -105,7 +107,7 @@ const ALL_NAV_ITEMS = [
     defaultTab: "vacaciones",
     groupOnly: true,
     label: "Viajes",
-    icon: Plane,
+    icon: IconoViajes,
     children: [
       { id: "vacaciones", label: "Vacaciones" },
       { id: "vuelos", label: "Consultar Vuelos" },
@@ -116,7 +118,7 @@ const ALL_NAV_ITEMS = [
     defaultTab: "activos",
     groupOnly: true,
     label: "Patrimonio y Wallet",
-    icon: Car,
+    icon: IconoPatrimonio,
     children: [
       { id: "activos", label: "Activos" },
       { id: "seguros", label: "Seguros" },
@@ -129,14 +131,14 @@ const ALL_NAV_ITEMS = [
     defaultTab: "contactos",
     groupOnly: true,
     label: "Directorio",
-    icon: BookUser,
+    icon: IconoDirectorio,
     children: [
       { id: "contactos", label: "Contactos" },
       { id: "entidades", label: "Entidades" },
     ],
   },
-  { id: "agentes", label: "Agentes", icon: Cpu },
-  { id: "asistente", label: "Consultor Financiero", icon: Bot },
+  { id: "agentes", label: "Agentes", icon: IconoAgentes },
+  { id: "asistente", label: "Consultor Financiero", icon: IconoConsultor },
 ];
 
 const DEFAULT_PINNED_IDS = [
@@ -384,16 +386,12 @@ export default function Sidebar({
                 title={collapsed ? item.label : undefined}
                 className={`despensa-tab-font despensa-navitem${active ? " is-active" : ""}`}
                 style={{
-                  color: active ? "var(--sage)" : "var(--ink)",
+                  color: active ? "var(--sage)" : "var(--ink-soft)",
                   justifyContent: collapsed ? "center" : "flex-start",
                   paddingRight: !collapsed && canUnpin ? (hasChildren ? 46 : 30) : undefined,
                 }}
               >
-                <Icon
-                  size={16}
-                  strokeWidth={active ? 2.2 : 1.9}
-                  style={{ flexShrink: 0, fill: "none" }}
-                />
+                <Icon size={18} active={active} />
                 {!collapsed && (
                   <span
                     className="despensa-navlabel"
@@ -616,7 +614,7 @@ export default function Sidebar({
                       >
                         <Pin size={11} />
                       </button>
-                      <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
+                      <Icon size={20} active={active} />
                       <span style={{ fontSize: 11.5, fontWeight: active ? 600 : 500, lineHeight: 1.2 }}>
                         {item.label}
                       </span>

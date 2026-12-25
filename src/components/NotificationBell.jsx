@@ -18,6 +18,7 @@ import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagad
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
+import { IconoCampana } from "./NavFlatIcons.jsx";
 
 const UMBRAL_DIAS = 7;
 
@@ -1375,13 +1376,13 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
           height: 34,
           border: "1px solid var(--line)",
           borderRadius: 8,
-          background: "var(--card)",
-          color: "var(--ink-soft)",
+          background: open ? "var(--sage-bg)" : "var(--card)",
+          color: open ? "var(--sage)" : "var(--ink-soft)",
           cursor: "pointer",
         }}
       >
         <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-          <Bell size={16} />
+          <IconoCampana active={open} size={17} />
           {noLeidas.length > 0 && (
             <span
               className="despensa-mono"
@@ -1403,7 +1404,6 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                 border: "1.5px solid var(--card)",
                 lineHeight: 1,
                 pointerEvents: "none",
-                boxShadow: "0 1px 3px rgba(0, 0, 0, 0.35)",
               }}
             >
               {noLeidas.length > 99 ? "99+" : noLeidas.length}

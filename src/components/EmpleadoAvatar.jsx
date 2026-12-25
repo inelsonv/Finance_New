@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
 
 function resolverClaseMovimiento(id) {
@@ -7,7 +7,7 @@ function resolverClaseMovimiento(id) {
   return "agente-vivo-asistente";
 }
 
-export default function EmpleadoAvatar({
+function EmpleadoAvatar({
   agente,
   agenteId,
   size = 36,
@@ -21,6 +21,7 @@ export default function EmpleadoAvatar({
   // Fases dentro del círculo: "idle" | "blink-in" | "gesto" | "blink-out"
   const [fase, setFase] = useState("idle");
   const [animKey, setAnimKey] = useState(0);
+  const [gestoMontado, setGestoMontado] = useState(false);
   const timersRef = useRef([]);
   const rafRef = useRef(null);
 
@@ -57,6 +58,7 @@ export default function EmpleadoAvatar({
     if (!interactive) return;
     e.stopPropagation();
     limpiarTimers();
+    if (!gestoMontado) setGestoMontado(true);
     setFase("idle");
 
     rafRef.current = requestAnimationFrame(() => {
@@ -127,6 +129,11 @@ export default function EmpleadoAvatar({
             <img
               src={info.avatar}
               alt={info.nombre}
+              width={size}
+              height={size}
+              loading="eager"
+              decoding="sync"
+              fetchPriority="high"
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
               style={{
@@ -136,11 +143,15 @@ export default function EmpleadoAvatar({
                 opacity: mostrarIdle ? 1 : 0,
               }}
             />
-            {info.avatarBlink && (
+            {gestoMontado && info.avatarBlink && (
               <img
                 src={info.avatarBlink}
                 alt=""
                 aria-hidden="true"
+                width={size}
+                height={size}
+                loading="eager"
+                decoding="sync"
                 referrerPolicy="no-referrer"
                 style={{
                   ...baseImgStyle,
@@ -150,23 +161,34 @@ export default function EmpleadoAvatar({
                 }}
               />
             )}
-            <img
-              src={info.avatarGesto}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              style={{
-                ...baseImgStyle,
-                objectPosition: info.gestoPosition || "center center",
-                transform: "scale(1.01)",
-                opacity: mostrarGesto ? 1 : 0,
-              }}
-            />
+            {gestoMontado && (
+              <img
+                src={info.avatarGesto}
+                alt=""
+                aria-hidden="true"
+                width={size}
+                height={size}
+                loading="eager"
+                decoding="sync"
+                referrerPolicy="no-referrer"
+                style={{
+                  ...baseImgStyle,
+                  objectPosition: info.gestoPosition || "center center",
+                  transform: "scale(1.01)",
+                  opacity: mostrarGesto ? 1 : 0,
+                }}
+              />
+            )}
           </div>
         ) : (
           <img
             src={info.avatar}
             alt={info.nombre}
+            width={size}
+            height={size}
+            loading="eager"
+            decoding="sync"
+            fetchPriority="high"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
             style={{
@@ -255,4 +277,7 @@ export default function EmpleadoAvatar({
     </button>
   );
 }
+
+export default memo(EmpleadoAvatar);
+
 
