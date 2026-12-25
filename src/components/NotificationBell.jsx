@@ -8,7 +8,8 @@ import { watchNotifConfig, saveNotifConfig } from "../lib/db";
 import { periodoDeFecha } from "../lib/rachaHabito";
 import { consumoPresupuesto, quincenaDeFecha } from "../lib/presupuestoConsumo";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
-import { periodoActualConfigurado } from "../lib/quincenaConfig";
+import { periodoActualConfigurado, rangoFechasQuincenaConfigurado, sumarDiasAFechaStr } from "../lib/quincenaConfig";
+import { esCategoriaConsumoGradual } from "../lib/generadorChecklistItems";
 import { obtenerConsejoDelDia } from "../lib/consejosFinancieros";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { fetchInflacionRD } from "../lib/inflacionRD";
@@ -698,7 +699,10 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       };
 
       if (year === presupuestoYear) {
+        const pendientesPresupuesto = [];
+
         for (const categoria of Object.keys(presupuesto)) {
+          if (!categoria || categoria.startsWith("_")) continue;
           if (!nombresCategoriasGasto.has(categoria)) continue;
           const catObj = categoriasMap[categoria];
 
@@ -714,6 +718,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             }
           }
           const pagadoEnCheck = !!itemCheck?.pagado;
+          const eliminadoEnCheck = !!itemCheck?.eliminado || !!itemCheck?.omitido;
 
           // Movimiento generado desde el checklist para esta categoría en la quincena
           const tieneMovimientoChecklist = (movimientos || []).some((m) => {
@@ -743,6 +748,23 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
           const gastado = Number(resultado.gastado) || 0;
           const presupuestado = Number(resultado.presupuestado) || 0;
           if (presupuestado <= 0 && gastado <= 0) continue;
+
+          // Verificar si esta categoría del presupuesto sigue pendiente de marcar o atender en esta quincena
+          const esGradual = esCategoriaConsumoGradual(catObj || categoria);
+          const yaCumplida =
+            pagadoEnCheck ||
+            eliminadoEnCheck ||
+            tieneMovimientoChecklist ||
+            (esGradual ? gastado >= presupuestado * 0.9 : gastado > 0);
+
+          if (!yaCumplida && presupuestado > 0) {
+            pendientesPresupuesto.push({
+              categoria,
+              presupuestado,
+              gastado,
+              restante: Math.max(0, presupuestado - gastado),
+            });
+          }
 
           // 1. CASO: GASTO FIJO O MARCADO EN EL CHECKLIST
           // Los gastos fijos no tienen un "tope" como los variables; pagar lo presupuestado o marcar el check es cumplir la obligación.
@@ -808,6 +830,49 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               subtitulo: `Has consumido ${formatMoneyNotif(gastado)} de ${formatMoneyNotif(presupuestado)}. Te quedan ${formatMoneyNotif(presupuestado - gastado)}.`,
               dias: 0,
               tab: "presupuesto-mensual",
+            });
+          }
+        }
+
+        // Notificación cuando quedan categorías del presupuesto pendientes por marcar/atender
+        // y faltan pocos días (<= UMBRAL_DIAS) para el próximo pago / corte de quincena.
+        if (pendientesPresupuesto.length > 0) {
+          const rangoActual = rangoFechasQuincenaConfigurado(year, month, quincena, diasCobro);
+          const proximoPagoStr = rangoActual?.fechaFin ? sumarDiasAFechaStr(rangoActual.fechaFin, 1) : null;
+          const diasParaProximoPago = proximoPagoStr ? diasHastaFecha(proximoPagoStr) : null;
+
+          if (diasParaProximoPago != null && diasParaProximoPago >= 0 && diasParaProximoPago <= UMBRAL_DIAS) {
+            const totalPendiente = pendientesPresupuesto.reduce((s, p) => s + p.restante, 0);
+            const [, pm, pd] = proximoPagoStr.split("-");
+            const fechaPagoCorta = `${pd}/${pm}`;
+            const textoDias =
+              diasParaProximoPago === 0
+                ? "hoy es el próximo pago"
+                : diasParaProximoPago === 1
+                ? "falta 1 día para el próximo pago"
+                : `faltan ${diasParaProximoPago} días para el próximo pago`;
+
+            const esSoloUna = pendientesPresupuesto.length === 1;
+            const nombresResumen = pendientesPresupuesto
+              .slice(0, 4)
+              .map((p) => p.categoria)
+              .join(", ");
+            const extraTxt = pendientesPresupuesto.length > 4 ? ` (+${pendientesPresupuesto.length - 4} más)` : "";
+
+            list.push({
+              id: `presupuesto-pendiente-${year}-${month}-${quincena}`,
+              icon: ListTodo,
+              color: diasParaProximoPago <= 2 ? "var(--stamp)" : "var(--amber)",
+              tipoNotif: diasParaProximoPago <= 2 ? "alerta" : "advertencia",
+              titulo: esSoloUna
+                ? `Pendiente por marcar: ${pendientesPresupuesto[0].categoria}`
+                : `${pendientesPresupuesto.length} categorías del presupuesto pendientes`,
+              subtitulo: esSoloUna
+                ? `${formatMoneyNotif(totalPendiente)} sin marcar en tu checklist — ${textoDias} (${fechaPagoCorta}). Toca para gestionarlo.`
+                : `${nombresResumen}${extraTxt} (${formatMoneyNotif(totalPendiente)}) sin marcar — ${textoDias} (${fechaPagoCorta}). Toca para revisar tu checklist.`,
+              dias: diasParaProximoPago,
+              tab: "checklist-pagos",
+              periodoObjetivo: { year, month, quincena },
             });
           }
         }

@@ -256,8 +256,9 @@ export function obtenerBadgeDeNotificacion(notificacion) {
     return { Icon, bgColor: notificacion.esFarmacia ? "#0EA5E9" : "#0D9488" };
   }
 
-  // 5. Gastos no presupuestados / Servicios / Contratos
+  // 5. Categorías del presupuesto pendientes / Gastos no presupuestados / Servicios / Contratos
   if (
+    id.startsWith("presupuesto-pendiente-") ||
     id.startsWith("c-") ||
     id.startsWith("no-presupuestado-") ||
     notificacion.noPresupuestado ||
