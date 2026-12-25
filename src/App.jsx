@@ -33,6 +33,7 @@ import { Menu, Home, Trophy, Bot, X, PanelLeftClose, PanelLeftOpen } from "lucid
 import { SmartFinanceMark } from "./components/SmartFinanceLogo.jsx";
 import Catalogo from "./components/Catalogo.jsx";
 import Compras from "./components/Compras.jsx";
+import { precargarImagenesProductos } from "./components/ProductoImagen.jsx";
 import Finanzas from "./components/Finanzas.jsx";
 import PagosFijos from "./components/PagosFijos.jsx";
 import Vacaciones from "./components/Vacaciones.jsx";
@@ -816,6 +817,7 @@ export default function App() {
       clearTimeout(syncTimeout);
       setProducts(p);
       setLoading(false);
+      precargarImagenesProductos((p || []).map((item) => item?.imageUrl));
     }, handleError);
     const unsubList = watchList(setList, handleError);
     const unsubEntidades = watchEntidades(setEntidades, handleError);

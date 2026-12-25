@@ -727,7 +727,7 @@ export default function Compras({
         )}
       </div>
 
-      {vista === "catalogo" ? (
+      <div style={{ display: vista === "catalogo" ? "block" : "none" }}>
         <Catalogo
           products={products}
           entidades={entidades}
@@ -740,7 +740,8 @@ export default function Compras({
           focusProductId={focusProductId}
           onClearFocus={onClearFocus}
         />
-      ) : vista === "agendar" ? (
+      </div>
+      {vista === "agendar" ? (
         <AgendaSupermercado
           entidades={entidades}
           eventos={eventos}
@@ -748,7 +749,7 @@ export default function Compras({
           diasCobro={diasCobro}
           ordenActiva={ordenActiva}
         />
-      ) : (
+      ) : vista === "orden" ? (
         <>
       {/* Primero: Orden de compra habilitada y su listado */}
       <div style={{ marginBottom: 22 }}>
@@ -1183,7 +1184,7 @@ export default function Compras({
         </div>
       )}
         </>
-      )}
+      ) : null}
     </div>
   );
 }

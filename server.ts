@@ -195,12 +195,49 @@ async function fetchPublicImageWithRedirects(rawUrl: string, maxRedirects = 3) {
   throw new Error('Demasiadas redirecciones');
 }
 
+// Caché LRU acotado en memoria para imágenes proxied (evita volver a descargar de tiendas externas)
+const IMAGEN_PROXY_CACHE_MAX_ITEMS = 150;
+const IMAGEN_PROXY_CACHE_MAX_BYTES = 25 * 1024 * 1024;
+const IMAGEN_PROXY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const imagenProxyCache = new Map<string, { buffer: Buffer; contentType: string; cachedAt: number }>();
+let imagenProxyCacheBytes = 0;
+
+function setImagenProxyCache(url: string, buffer: Buffer, contentType: string) {
+  if (buffer.byteLength > 2 * 1024 * 1024) return;
+  const prev = imagenProxyCache.get(url);
+  if (prev) {
+    imagenProxyCacheBytes -= prev.buffer.byteLength;
+    imagenProxyCache.delete(url);
+  }
+  while (
+    imagenProxyCache.size >= IMAGEN_PROXY_CACHE_MAX_ITEMS ||
+    imagenProxyCacheBytes + buffer.byteLength > IMAGEN_PROXY_CACHE_MAX_BYTES
+  ) {
+    const oldestKey = imagenProxyCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldestVal = imagenProxyCache.get(oldestKey);
+    if (oldestVal) imagenProxyCacheBytes -= oldestVal.buffer.byteLength;
+    imagenProxyCache.delete(oldestKey);
+  }
+  imagenProxyCache.set(url, { buffer, contentType, cachedAt: Date.now() });
+  imagenProxyCacheBytes += buffer.byteLength;
+}
+
 // Proxy seguro de imágenes externas para evitar bloqueos de Referer/hotlinking o CORS
 app.get('/api/imagen-proxy', async (req, res) => {
   try {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     if (!rawUrl || rawUrl.length > 2048) {
       return res.status(400).send('URL inválida');
+    }
+    const cached = imagenProxyCache.get(rawUrl);
+    if (cached && Date.now() - cached.cachedAt < IMAGEN_PROXY_CACHE_TTL_MS) {
+      imagenProxyCache.delete(rawUrl);
+      imagenProxyCache.set(rawUrl, cached);
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      return res.send(cached.buffer);
     }
     const resp = await fetchPublicImageWithRedirects(rawUrl);
     if (!resp.ok) {
@@ -219,10 +256,12 @@ app.get('/api/imagen-proxy', async (req, res) => {
     if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > maxBytes) {
       return res.status(413).send('Tamaño de imagen no válido');
     }
+    const buffer = Buffer.from(arrayBuffer);
+    setImagenProxyCache(rawUrl, buffer, rawContentType);
     res.setHeader('Content-Type', rawContentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    return res.send(Buffer.from(arrayBuffer));
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    return res.send(buffer);
   } catch (err: any) {
     return res.status(400).send(err?.message || 'Error cargando imagen');
   }
