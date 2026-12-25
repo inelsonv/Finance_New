@@ -51,6 +51,88 @@ function formatMoneyNotif(n) {
   return "$" + v.toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+const NOTIF_TIEMPOS_KEY = "smart-finance-notif-tiempos-v2";
+
+function extraerMsTimestamp(valor) {
+  if (!valor) return null;
+  if (typeof valor === "number" && Number.isFinite(valor)) return valor;
+  if (typeof valor?.toDate === "function") {
+    const ms = valor.toDate().getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof valor?.seconds === "number") {
+    return valor.seconds * 1000;
+  }
+  if (valor instanceof Date) {
+    const ms = valor.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof valor === "string") {
+    const str = /^\d{4}-\d{2}-\d{2}$/.test(valor) ? `${valor}T12:00:00` : valor;
+    const ms = new Date(str).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+function leerTiemposNotif() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NOTIF_TIEMPOS_KEY) || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function guardarTiemposNotif(mapa) {
+  try {
+    const ahora = Date.now();
+    const limite = 45 * 86400000;
+    const limpio = {};
+    for (const [k, v] of Object.entries(mapa || {})) {
+      if (typeof v === "number" && Number.isFinite(v) && ahora - v <= limite) {
+        limpio[k] = v;
+      }
+    }
+    localStorage.setItem(NOTIF_TIEMPOS_KEY, JSON.stringify(limpio));
+  } catch {
+    // localStorage no disponible
+  }
+}
+
+export function tiempoRelativoNotificacion(timestampMs, ahoraMs = Date.now()) {
+  if (!Number.isFinite(timestampMs)) return "Ahora";
+  const diffSeg = Math.max(0, Math.floor((ahoraMs - timestampMs) / 1000));
+  if (diffSeg < 60) return "Ahora";
+  const diffMin = Math.floor(diffSeg / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHoras = Math.floor(diffMin / 60);
+  if (diffHoras < 24) return `${diffHoras}h`;
+  const diffDias = Math.floor(diffHoras / 24);
+  if (diffDias < 7) return `${diffDias}d`;
+  const diffSem = Math.floor(diffDias / 7);
+  if (diffDias < 30) return `${diffSem} sem`;
+  const diffMeses = Math.floor(diffDias / 30);
+  return diffMeses === 1 ? "1 mes" : `${diffMeses} meses`;
+}
+
+function estimarInicioVentanaMs(dias, umbral, hoyBaseMs, itemCreatedAt = null) {
+  if (!Number.isFinite(dias)) return hoyBaseMs;
+  const u = Number.isFinite(umbral) && umbral >= 0 ? umbral : UMBRAL_DIAS;
+  let ts;
+  if (dias < 0) {
+    ts = hoyBaseMs + dias * 86400000;
+  } else {
+    const diasEnVentana = Math.max(0, u - dias);
+    ts = hoyBaseMs - diasEnVentana * 86400000;
+  }
+  const creadoMs = extraerMsTimestamp(itemCreatedAt);
+  if (creadoMs != null && creadoMs > ts) {
+    ts = creadoMs;
+  }
+  return ts;
+}
+
 function diasHasta(diaPago, today, diasGracia = 0) {
   const diaConGracia = (Number(diaPago) || 0) + (Number(diasGracia) || 0);
   const { year, month, day } = today;
@@ -118,6 +200,14 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
 
   return useMemo(() => {
     const today = todayInfo();
+    const ahoraMs = Date.now();
+    const hoy7amMs = new Date(today.year, today.month - 1, today.day, 7, 0, 0).getTime();
+    const hoyInicioMs = new Date(today.year, today.month - 1, today.day, 0, 5, 0).getTime();
+    const hoyBaseMs = ahoraMs >= hoy7amMs ? hoy7amMs : Math.min(ahoraMs, hoyInicioMs);
+    const inicioMesMs = Math.min(
+      ahoraMs,
+      new Date(today.year, today.month - 1, 1, 8, 0, 0).getTime()
+    );
     const list = [];
 
     // Nivel de endeudamiento: cuotas mensuales de deuda (préstamos + pago
@@ -160,6 +250,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             titulo: `Endeudamiento: ${nivel.texto} (${Math.round(nivelEndeudamiento * 100)}%)`,
             subtitulo: nivel.recomendacion,
             dias: 0,
+            creadaEnMs: inicioMesMs,
             tab: "estrategia-deudas",
           });
         }
@@ -202,6 +293,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             ? "Gastas más de lo que ganas y tu deuda ya es alta — es momento de recortar gastos y buscar ingreso extra antes de que se vuelva insostenible."
             : "Revisa en qué se está yendo el dinero — un mes malo pasa, pero un patrón sostenido es una señal a atender.",
           dias: esRiesgoAlto ? -1 : 0,
+          creadaEnMs: inicioMesMs + 300000,
           tab: "movimientos",
         });
       }
@@ -257,6 +349,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: esMicro ? `Microcrédito · ${etiquetaPrestamo}` : `Cuota préstamo ${etiquetaPrestamo}`,
               subtitulo: `Vence ${c.fecha.split("-").reverse().join("/")} · RD$ ${Number(c.monto || 0).toLocaleString("es", { minimumFractionDigits: 2 })}`,
               dias,
+              creadaEnMs: estimarInicioVentanaMs(dias, UMBRAL_DIAS, hoyBaseMs, p.createdAt),
               tab: "prestamos",
             });
           }
@@ -274,6 +367,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: esMicro ? `Vence microcrédito · ${etiquetaPrestamo}` : `Vence préstamo ${etiquetaPrestamo}`,
               subtitulo: `Fecha límite ${fechaLim.split("-").reverse().join("/")}${p.montoAprobado ? ` · ${formatMoneyNotif(Number(p.montoAprobado))}` : ""}`,
               dias,
+              creadaEnMs: estimarInicioVentanaMs(dias, UMBRAL_DIAS, hoyBaseMs, p.createdAt),
               tab: "prestamos",
             });
           }
@@ -295,6 +389,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             ? `Según tu plan de ${estrategiaDeudas.metodo === "bola" ? "bola de nieve" : "avalancha"}, esta es tu deuda prioritaria y sigue pendiente`
             : p.entidadName || "Sin entidad",
           dias,
+          creadaEnMs: estimarInicioVentanaMs(dias, UMBRAL_DIAS, hoyBaseMs, p.createdAt),
           tab: "prestamos",
         });
       }
@@ -314,6 +409,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             ? `Según tu plan de ${estrategiaDeudas.metodo === "bola" ? "bola de nieve" : "avalancha"}, esta es tu deuda prioritaria y sigue pendiente`
             : t.entidadName || "Sin entidad",
           dias,
+          creadaEnMs: estimarInicioVentanaMs(dias, UMBRAL_DIAS, hoyBaseMs, t.createdAt),
           tab: "tarjetas",
         });
       }
@@ -341,6 +437,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
                 ? `Venció el ${formatDateDisplay(m.fechaExpiracion)} (${m.tipo || "Suscripción"})`
                 : `Vence el ${formatDateDisplay(m.fechaExpiracion)} · Alerta configurada a ${umbralExp} días`,
             dias: Math.max(0, diasExp),
+            creadaEnMs: estimarInicioVentanaMs(diasExp, umbralExp, hoyBaseMs, m.createdAt),
             urgente: diasExp <= 2,
             tab: "membresias",
           });
@@ -358,6 +455,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             titulo: `Renovación de ${m.nombre}`,
             subtitulo: m.tipo || "Membresía",
             dias,
+            creadaEnMs: estimarInicioVentanaMs(dias, umbralPago, hoyBaseMs, m.createdAt),
             tab: "membresias",
           });
         }
@@ -388,6 +486,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             ? `${c.tipo || "Servicio"} · Día ${c.diaPago}${tieneMontoEstimado ? ` · $${Number(c.montoEstimado).toLocaleString("es")}` : ""}`
             : `⚠️ ${c.tipo || "Servicio"} · Día ${c.diaPago} (Sin presupuestar)`,
           dias,
+          creadaEnMs: estimarInicioVentanaMs(dias, UMBRAL_DIAS, hoyBaseMs, c.createdAt),
           tab: "contratos",
           contrato: c,
           noPresupuestado: !estaPresupuestado,
@@ -418,6 +517,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: `Pedido automático solicitado: ${p.name}`,
               subtitulo: `Solicitado a ${entNombre} (${p.ultimoPedidoAutomatico.cantidad || 1} paquete(s)). Apruébalo en los próximos ${Math.max(0, 5 - diasDesdePedido)} día(s) para generar el prorrateo en 4 quincenas.`,
               dias: 0,
+              creadaEnMs: extraerMsTimestamp(p.ultimoPedidoAutomatico.fecha),
               tab: "catalogo",
               productId: p.id,
               aprobarPedido: {
@@ -451,6 +551,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
             titulo: dias <= 0 ? `Se acabó: ${p.name}` : `Se acaba pronto: ${p.name}${cantTxt}`,
             subtitulo,
             dias,
+            creadaEnMs: estimarInicioVentanaMs(dias, p.diasAviso ?? 5, hoyBaseMs, p.createdAt),
             tab: "catalogo",
             productId: p.id,
             entidad,
@@ -481,6 +582,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
           titulo: e.titulo,
           subtitulo: e.entidadName ? `${e.tipo} · ${e.entidadName}` : e.tipo,
           dias,
+          creadaEnMs: estimarInicioVentanaMs(dias, e.diasAviso ?? 1, hoyBaseMs, e.createdAt),
           tab: "calendario",
         });
       }
@@ -499,6 +601,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
           titulo: dias < 0 ? `Vencido: ${s.nombre}` : `Por vencer: ${s.nombre}`,
           subtitulo: s.entidadName ? `${s.tipo} · ${s.entidadName}` : s.tipo,
           dias,
+          creadaEnMs: estimarInicioVentanaMs(dias, s.diasAviso ?? 15, hoyBaseMs, s.createdAt),
           tab: "seguros",
         });
       }
@@ -525,6 +628,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
           titulo: `Día de cobro: ${f.nombre}`,
           subtitulo: "Ver checklist de pagos de la quincena",
           dias: mejorDias,
+          creadaEnMs: estimarInicioVentanaMs(mejorDias, UMBRAL_DIAS, hoyBaseMs, f.createdAt),
           tab: "checklist-pagos",
           periodoObjetivo,
         });
@@ -544,6 +648,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         titulo: `Te sobraron ${formatMoneyNotif(sug.excedente)} esta quincena`,
         subtitulo: "Ya cumpliste tus obligaciones — considera destinarlo a un fondo de emergencia, ahorro o inversión.",
         dias: 0,
+        creadaEnMs: extraerMsTimestamp(sug.evaluadoEn),
         tab: "puntos",
       });
     }
@@ -561,6 +666,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: `Tu racha de "${pen.habitoNombre}" quedó protegida`,
               subtitulo: `Usaste un protector de racha (premio de un cofre) — llevabas ${pen.rachaPrevia} seguidos y no se perdió. Márcalo pronto para seguir la racha.`,
               dias: 0,
+              creadaEnMs: extraerMsTimestamp(pen.createdAt),
               tab: "habitos",
             }
           : {
@@ -569,6 +675,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: `Se rompió tu racha de "${pen.habitoNombre}"`,
               subtitulo: `Llevabas ${pen.rachaPrevia} seguidos — se restaron ${Math.abs(pen.puntos)} puntos. Vuelve a marcarlo para empezar de nuevo.`,
               dias: 0,
+              creadaEnMs: extraerMsTimestamp(pen.createdAt),
               tab: "habitos",
             }
       );
@@ -581,6 +688,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         titulo: "Tu versículo de hoy",
         subtitulo: `${versiculoHoy.referencia} — toca para leerlo`,
         dias: 0,
+        creadaEnMs: hoyBaseMs,
         tab: "versiculo-modal",
       });
     }
@@ -592,6 +700,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       titulo: "Consejo financiero de hoy",
       subtitulo: `"${consejoHoy.texto}" — ${consejoHoy.autor}`,
       dias: 0,
+      creadaEnMs: hoyBaseMs + 60000,
       tab: "consejo-modal",
     });
 
@@ -606,6 +715,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         titulo: `Inflación anual: ${inflacionRD.valor.toFixed(2)}% (${inflacionRD.anio})`,
         subtitulo: "Lo que presupuestaste hace un año probablemente ya cuesta más — revisa si tus categorías de gastos fijos (comida, transporte, servicios) siguen alcanzando.",
         dias: 0,
+        creadaEnMs: inicioMesMs - 86400000,
         tab: "presupuesto-mensual",
       });
     }
@@ -635,6 +745,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               ? "Es el día que fijaste para esta tarea — márcala desde Calendario."
               : "Es el día que fijaste para este hábito semanal — no olvides marcarlo.",
           dias: 0,
+          creadaEnMs: hoyBaseMs + 120000,
           tab: h.categoria === "Tarea" ? "calendario" : "habitos",
         });
       }
@@ -669,6 +780,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         titulo: `Ajustamos "${aj.categoria}" a ${formatMoneyNotif(aj.montoNuevo)}`,
         subtitulo: `Ajustamos tu presupuesto para reflejar tu consumo real de ${formatMoneyNotif(aj.gastado)} en la quincena pasada.`,
         dias: -1,
+        creadaEnMs: extraerMsTimestamp(aj.createdAt),
         tab: "presupuesto-mensual",
       });
     }
@@ -683,6 +795,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         titulo: `${ip.tipo} próximo: ${formatMoneyNotif(ip.monto)}`,
         subtitulo: `${ip.fuenteIngresoNombre || "Sin fuente"} — decide qué harás con ese ingreso`,
         dias,
+        creadaEnMs: estimarInicioVentanaMs(dias, UMBRAL_DIAS, hoyBaseMs, ip.createdAt),
         tab: "ingresos",
       });
     }
@@ -699,6 +812,8 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       };
 
       if (year === presupuestoYear) {
+        const rangoActual = rangoFechasQuincenaConfigurado(year, month, quincena, diasCobro);
+        const inicioQuincenaMs = extraerMsTimestamp(rangoActual?.fechaInicio);
         const pendientesPresupuesto = [];
 
         for (const categoria of Object.keys(presupuesto)) {
@@ -720,14 +835,26 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
           const pagadoEnCheck = !!itemCheck?.pagado;
           const eliminadoEnCheck = !!itemCheck?.eliminado || !!itemCheck?.omitido;
 
-          // Movimiento generado desde el checklist para esta categoría en la quincena
-          const tieneMovimientoChecklist = (movimientos || []).some((m) => {
-            if (m.type !== "Gasto") return false;
-            if (m.category !== categoria && m.category?.trim().toLowerCase() !== categoria.trim().toLowerCase()) return false;
+          // Movimientos de esta categoría en la quincena (para detectar check y fecha real del último movimiento)
+          const normCatLower = categoria.trim().toLowerCase();
+          let tieneMovimientoChecklist = false;
+          let ultimoMovCatMs = null;
+          for (const m of movimientos || []) {
+            if (m.type !== "Gasto") continue;
+            if (m.category !== categoria && m.category?.trim().toLowerCase() !== normCatLower) continue;
             const q = quincenaDeFecha(m.date, diasCobro);
-            if (!q || q.year !== year || q.month !== month || q.quincena !== quincena) return false;
-            return !!m.origenChecklist;
-          });
+            if (!q || q.year !== year || q.month !== month || q.quincena !== quincena) continue;
+            if (m.origenChecklist) tieneMovimientoChecklist = true;
+            const mMs = extraerMsTimestamp(m.createdAt) ?? extraerMsTimestamp(m.date);
+            if (mMs != null && (ultimoMovCatMs == null || mMs > ultimoMovCatMs)) {
+              ultimoMovCatMs = mMs;
+            }
+          }
+          const checkMs = extraerMsTimestamp(itemCheck?.updatedAt || itemCheck?.fechaPago || itemCheck?.fecha);
+          const fechaPresupCatMs =
+            ultimoMovCatMs != null && checkMs != null
+              ? Math.max(ultimoMovCatMs, checkMs)
+              : ultimoMovCatMs ?? checkMs ?? inicioQuincenaMs;
 
           // Determinar si es gasto fijo:
           // 1) clasificacion explícita "Fijo"
@@ -778,6 +905,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
                 titulo: `${categoria}: Completaste el pago`,
                 subtitulo: `Pagaste lo presupuestado (${formatMoneyNotif(gastado || presupuestado)}) para esta quincena.`,
                 dias: 0,
+                creadaEnMs: fechaPresupCatMs,
                 tab: "checklist-pagos",
               });
             } else if (gastado > presupuestado + 1) {
@@ -789,6 +917,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
                 titulo: `${categoria}: Completaste el pago`,
                 subtitulo: `Pagaste ${formatMoneyNotif(gastado)} (presupuestado: ${formatMoneyNotif(presupuestado)}) para esta quincena.`,
                 dias: 0,
+                creadaEnMs: fechaPresupCatMs,
                 tab: "checklist-pagos",
               });
             }
@@ -810,6 +939,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: `${categoria}: Completaste el presupuesto`,
               subtitulo: `Alcanzaste el 100% presupuestado (${formatMoneyNotif(gastado)}) sin excederte.`,
               dias: 0,
+              creadaEnMs: fechaPresupCatMs,
               tab: "presupuesto-mensual",
             });
           } else if (excedido) {
@@ -820,6 +950,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: `${categoria}: Superaste el presupuesto`,
               subtitulo: `Gastaste ${formatMoneyNotif(gastado)} — superó por ${formatMoneyNotif(diferencia)} los ${formatMoneyNotif(presupuestado)} presupuestados.`,
               dias: -1,
+              creadaEnMs: fechaPresupCatMs,
               tab: "presupuesto-mensual",
             });
           } else {
@@ -829,6 +960,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
               titulo: `${categoria}: ${Math.round(resultado.pct)}% del presupuesto usado`,
               subtitulo: `Has consumido ${formatMoneyNotif(gastado)} de ${formatMoneyNotif(presupuestado)}. Te quedan ${formatMoneyNotif(presupuestado - gastado)}.`,
               dias: 0,
+              creadaEnMs: fechaPresupCatMs,
               tab: "presupuesto-mensual",
             });
           }
@@ -837,7 +969,6 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         // Notificación cuando quedan categorías del presupuesto pendientes por marcar/atender
         // y faltan pocos días (<= UMBRAL_DIAS) para el próximo pago / corte de quincena.
         if (pendientesPresupuesto.length > 0) {
-          const rangoActual = rangoFechasQuincenaConfigurado(year, month, quincena, diasCobro);
           const proximoPagoStr = rangoActual?.fechaFin ? sumarDiasAFechaStr(rangoActual.fechaFin, 1) : null;
           const diasParaProximoPago = proximoPagoStr ? diasHastaFecha(proximoPagoStr) : null;
 
@@ -894,6 +1025,15 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
     if (noPresup.totalNoPresupuestado > 0 && noPresup.cantidadGastos > 0) {
       const topCats = noPresup.porCategoria.slice(0, 3).map((c) => c.categoria).join(", ");
       const extraCount = noPresup.porCategoria.length > 3 ? ` (+${noPresup.porCategoria.length - 3})` : "";
+      const movsById = new Map((movimientos || []).map((m) => [m.id, m]));
+      let ultimoNoPresupMs = null;
+      for (const g of noPresup.gastos || []) {
+        const orig = g.movimientoId ? movsById.get(g.movimientoId) : null;
+        const gMs = extraerMsTimestamp(orig?.createdAt) ?? extraerMsTimestamp(g.date);
+        if (gMs != null && (ultimoNoPresupMs == null || gMs > ultimoNoPresupMs)) {
+          ultimoNoPresupMs = gMs;
+        }
+      }
       list.push({
         id: `no-presupuestado-${periodoAct.year}-${periodoAct.month}-${periodoAct.quincena}`,
         icon: Receipt,
@@ -902,6 +1042,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         titulo: `Gastos no presupuestados: ${formatMoneyNotif(noPresup.totalNoPresupuestado)}`,
         subtitulo: `${noPresup.cantidadGastos} gasto(s) sin presupuestar esta quincena (${topCats}${extraCount}). Toca para ver el resumen.`,
         dias: 0,
+        creadaEnMs: ultimoNoPresupMs,
         tab: "gastos-no-presupuestados-modal",
         esGastosNoPresupuestados: true,
       });
@@ -930,12 +1071,37 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
           .filter(Boolean)
           .join(" · "),
         dias: d,
+        creadaEnMs: estimarInicioVentanaMs(d, UMBRAL_DIAS, hoyBaseMs, c.createdAt),
         tab: "salud",
         recordId: c.id,
       });
     }
 
-    return list.sort((a, b) => a.dias - b.dias);
+    const tiemposGuardados = leerTiemposNotif();
+    let huboCambioTiempos = false;
+
+    const conTiempo = list.map((n) => {
+      const claveTiempo = n.id;
+      let ts = extraerMsTimestamp(n.creadaEnMs);
+      if (ts != null) {
+        ts = Math.min(ts, ahoraMs);
+      } else if (typeof tiemposGuardados[claveTiempo] === "number" && Number.isFinite(tiemposGuardados[claveTiempo])) {
+        ts = Math.min(tiemposGuardados[claveTiempo], ahoraMs);
+      } else {
+        // Si es una notificación recién recibida sin fecha histórica previa, registra el instante actual.
+        ts = n.dias < 0 ? hoyBaseMs + n.dias * 86400000 : ahoraMs;
+        tiemposGuardados[claveTiempo] = ts;
+        huboCambioTiempos = true;
+      }
+      return { ...n, timestampMs: ts };
+    });
+
+    if (huboCambioTiempos) {
+      guardarTiemposNotif(tiemposGuardados);
+    }
+
+    // Ordenar de la más reciente (arriba) a la más vieja (abajo), igual que Facebook
+    return conTiempo.sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0));
   }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles]);
 }
 
@@ -997,6 +1163,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const [savingEmail, setSavingEmail] = useState(false);
   const [leidas, setLeidas] = useState(() => leerNotifLeidas());
   const [recienVistas, setRecienVistas] = useState(() => new Set());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const ref = useRef(null);
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
@@ -1060,6 +1227,13 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
 
   // Si ya está abierta la bandeja y llega una nueva notificación mientras el usuario la revisa,
   // también se considera revisada para mantener el comportamiento tipo Facebook/Instagram.
+  useEffect(() => {
+    if (!open) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, [open]);
+
   useEffect(() => {
     if (!open || notificaciones.length === 0) return;
     const hayPendientes = notificaciones.some((n) => !leidas.has(firma(n)));
@@ -1237,7 +1411,6 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
             </div>
           ) : (
             notificaciones.map((n) => {
-              const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
               const agente = obtenerAgenteDeNotificacion(n);
               const badge = obtenerBadgeDeNotificacion(n);
               const f = firma(n);
@@ -1303,6 +1476,16 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                     </div>
                     <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1.5 }}>
                       <span style={{ color: agente.colorAcento, fontWeight: 600 }}>{agente.nombreCorto}</span> · {agente.cargo}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: yaLeida ? 400 : 600,
+                        color: yaLeida ? "var(--ink-soft)" : "var(--blue)",
+                        marginTop: 2.5,
+                      }}
+                    >
+                      {tiempoRelativoNotificacion(n.timestampMs, nowMs)}
                     </div>
                     {n.esGastosNoPresupuestados && (
                       <button
@@ -1405,24 +1588,6 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                       <MessageCircle size={13} />
                     </button>
                   )}
-                  <span
-                    className="despensa-mono"
-                    style={{
-                      fontSize: 9.5,
-                      fontWeight: 600,
-                      padding: "2px 6px",
-                      borderRadius: 10,
-                      background: etiqueta.bg,
-                      color: etiqueta.color,
-                      whiteSpace: "nowrap",
-                      flexShrink: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 3,
-                    }}
-                  >
-                    <Clock size={9} /> {etiqueta.label}
-                  </span>
                 </div>
               );
             })

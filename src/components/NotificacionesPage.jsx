@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { MessageCircle, Check, MoreHorizontal, Pill, Plus } from "lucide-react";
 import {
   useNotificaciones,
-  etiquetaDias,
+  tiempoRelativoNotificacion,
   NOTIF_LEIDAS_EVENT,
   firmaNotificacion,
   leerNotifLeidas,
@@ -15,8 +15,7 @@ import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 
-function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido }) {
-  const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
+function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido }) {
   const agente = obtenerAgenteDeNotificacion(n);
   const badge = obtenerBadgeDeNotificacion(n);
   return (
@@ -57,6 +56,16 @@ function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido 
         </div>
         <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2.5 }}>
           <span style={{ color: agente.colorAcento, fontWeight: 600 }}>{agente.nombreCorto}</span> · {agente.cargo}
+        </div>
+        <div
+          style={{
+            fontSize: 12,
+            fontWeight: yaLeida ? 400 : 600,
+            color: yaLeida ? "var(--ink-soft)" : "var(--blue)",
+            marginTop: 3,
+          }}
+        >
+          {tiempoRelativoNotificacion(n.timestampMs, nowMs)}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
           {n.noPresupuestado && n.contrato && (
@@ -173,6 +182,12 @@ export default function NotificacionesPage({
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const [leidas, setLeidas] = useState(() => leerNotifLeidas());
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
 
   const notificaciones = useNotificaciones({
     prestamos,
@@ -306,6 +321,7 @@ export default function NotificacionesPage({
                   key={n.id}
                   n={n}
                   yaLeida={false}
+                  nowMs={nowMs}
                   onOpen={() => abrir(n)}
                   onWhatsapp={pedirPorWhatsapp}
                   onPresupuestar={setContratoParaPresupuestar}
@@ -324,6 +340,7 @@ export default function NotificacionesPage({
                   key={n.id}
                   n={n}
                   yaLeida={true}
+                  nowMs={nowMs}
                   onOpen={() => abrir(n)}
                   onWhatsapp={pedirPorWhatsapp}
                   onPresupuestar={setContratoParaPresupuestar}
