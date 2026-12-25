@@ -68,7 +68,7 @@ function extraerMsTimestamp(valor) {
     return Number.isFinite(ms) ? ms : null;
   }
   if (typeof valor === "string") {
-    const str = /^\d{4}-\d{2}-\d{2}$/.test(valor) ? `${valor}T12:00:00` : valor;
+    const str = /^\d{4}-\d{2}-\d{2}$/.test(valor) ? `${valor}T00:05:00` : valor;
     const ms = new Date(str).getTime();
     return Number.isFinite(ms) ? ms : null;
   }
@@ -201,9 +201,8 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
   return useMemo(() => {
     const today = todayInfo();
     const ahoraMs = Date.now();
-    const hoy7amMs = new Date(today.year, today.month - 1, today.day, 7, 0, 0).getTime();
     const hoyInicioMs = new Date(today.year, today.month - 1, today.day, 0, 5, 0).getTime();
-    const hoyBaseMs = ahoraMs >= hoy7amMs ? hoy7amMs : Math.min(ahoraMs, hoyInicioMs);
+    const hoyBaseMs = Math.min(ahoraMs, hoyInicioMs);
     const inicioMesMs = Math.min(
       ahoraMs,
       new Date(today.year, today.month - 1, 1, 8, 0, 0).getTime()
@@ -1093,15 +1092,19 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         tiemposGuardados[claveTiempo] = ts;
         huboCambioTiempos = true;
       }
-      return { ...n, timestampMs: ts };
+      return { ...n, timestampMs: Number.isFinite(ts) ? ts : ahoraMs };
     });
 
     if (huboCambioTiempos) {
       guardarTiemposNotif(tiemposGuardados);
     }
 
-    // Ordenar de la más reciente (arriba) a la más vieja (abajo), igual que Facebook
-    return conTiempo.sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0));
+    // Ordenar estrictamente de la más reciente (arriba) a la más vieja (abajo), igual que Facebook
+    return [...conTiempo].sort((a, b) => {
+      const diff = (Number(b.timestampMs) || 0) - (Number(a.timestampMs) || 0);
+      if (diff !== 0) return diff;
+      return String(a.id || "").localeCompare(String(b.id || ""));
+    });
   }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles]);
 }
 
@@ -1530,6 +1533,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                     padding: "9px 10px 9px 12px",
                     background: rowBg,
                     border: "none",
+                    borderTop: "1px solid var(--line-soft)",
                     cursor: "pointer",
                     textAlign: "left",
                     transition: "background-color 150ms ease",

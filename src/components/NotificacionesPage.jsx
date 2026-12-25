@@ -39,6 +39,7 @@ function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPres
         padding: "10px 8px 10px 12px",
         background: rowBg,
         border: "none",
+        borderBottom: "1px solid var(--line-soft)",
         cursor: "pointer",
         textAlign: "left",
         transition: "background-color 150ms ease",
