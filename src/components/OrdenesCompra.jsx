@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Plus,
@@ -18,11 +18,31 @@ import {
   ShoppingCart,
   ExternalLink,
   Camera,
+  MapPin,
 } from "lucide-react";
-import { addOrdenCompra, updateOrdenCompra, deleteOrdenCompra, registrarCompraProducto, deleteHistorialCompra, addMovimiento, deleteMovimiento, agregarItemABorrador } from "../lib/db";
+import {
+  addOrdenCompra,
+  updateOrdenCompra,
+  deleteOrdenCompra,
+  registrarCompraProducto,
+  deleteHistorialCompra,
+  addMovimiento,
+  deleteMovimiento,
+  agregarItemABorrador,
+  watchMapaSupermercado,
+  guardarMapaSupermercado,
+  registrarUbicacionProductoMapa,
+} from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import {
+  normalizarClaveTienda,
+  normalizarClaveProducto,
+  normalizarMapa,
+  calcularRutaCompra,
+} from "../lib/mapaSupermercado";
 import ProductoImagen from "./ProductoImagen.jsx";
+import MapaSupermercado from "./MapaSupermercado.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -100,6 +120,15 @@ export default function OrdenesCompra({
   const [verHistorial, setVerHistorial] = useState(false);
   const [modalPagoOrden, setModalPagoOrden] = useState(null);
   const [compraFinalizadaInfo, setCompraFinalizadaInfo] = useState(null);
+  const [mapaTiendaRaw, setMapaTiendaRaw] = useState(null);
+  const [ordenarPorRuta, setOrdenarPorRuta] = useState(true);
+  const [zonaFiltradaId, setZonaFiltradaId] = useState(null);
+  const [productoParaUbicar, setProductoParaUbicar] = useState(null);
+  const [avisoMapa, setAvisoMapa] = useState("");
+  const caminataRef = useRef({ grabando: false, mx: 0, my: 0, pasos: 0, headingDeg: 0 });
+  const handleEstadoCaminataChange = useCallback((st) => {
+    caminataRef.current = st;
+  }, []);
 
   useEffect(() => {
     if (!autoOpenOrdenId) return;
@@ -110,6 +139,85 @@ export default function OrdenesCompra({
       if (onAutoOpenDone) onAutoOpenDone();
     }
   }, [autoOpenOrdenId, ordenes, onAutoOpenDone]);
+
+  const ordenActivaMapa = modoCompraId ? (ordenes || []).find((o) => o.id === modoCompraId) : null;
+  const tiendaKeyActiva = ordenActivaMapa
+    ? normalizarClaveTienda(ordenActivaMapa.proveedorId, ordenActivaMapa.proveedorNombre)
+    : null;
+  const tiendaNombreActiva = ordenActivaMapa?.proveedorNombre || "Supermercado";
+
+  useEffect(() => {
+    setZonaFiltradaId(null);
+    setProductoParaUbicar(null);
+    setAvisoMapa("");
+    if (!tiendaKeyActiva) {
+      setMapaTiendaRaw(null);
+      return;
+    }
+    const unsub = watchMapaSupermercado(
+      tiendaKeyActiva,
+      (docData) => setMapaTiendaRaw(docData),
+      () => {}
+    );
+    return () => unsub && unsub();
+  }, [tiendaKeyActiva]);
+
+  const mapaActivo = useMemo(
+    () => normalizarMapa(mapaTiendaRaw, tiendaKeyActiva, tiendaNombreActiva),
+    [mapaTiendaRaw, tiendaKeyActiva, tiendaNombreActiva]
+  );
+
+  const rutaCompra = useMemo(
+    () => calcularRutaCompra(ordenActivaMapa?.items || [], mapaActivo),
+    [ordenActivaMapa, mapaActivo]
+  );
+
+  const guardarUbicacionProducto = async ({ productKey, productId, productName, zonaId, estante, x, y, ordenRecorrido }) => {
+    if (!tiendaKeyActiva || !productKey) return;
+    const zonaObj = mapaActivo.zonas.find((z) => z.id === zonaId);
+    try {
+      await registrarUbicacionProductoMapa(tiendaKeyActiva, {
+        tiendaNombre: tiendaNombreActiva,
+        zonasDefault: mapaActivo.zonas,
+        productKey,
+        productId,
+        productName,
+        zonaId,
+        estante,
+        x,
+        y,
+        ordenRecorrido,
+      });
+      setProductoParaUbicar(null);
+      if (zonaObj) {
+        setAvisoMapa(`"${productName}" ubicado en ${zonaObj.nombre}`);
+        setTimeout(() => setAvisoMapa(""), 2600);
+      }
+    } catch (err) {
+      console.error("Error guardando ubicación en mapa:", err);
+    }
+  };
+
+  const guardarPlanoTienda = async (nuevasZonas) => {
+    if (!tiendaKeyActiva) return;
+    await guardarMapaSupermercado(tiendaKeyActiva, {
+      tiendaNombre: tiendaNombreActiva,
+      zonas: nuevasZonas,
+    });
+    setAvisoMapa("Plano del supermercado guardado");
+    setTimeout(() => setAvisoMapa(""), 2600);
+  };
+
+  const guardarTrazoCaminadoTienda = async ({ trazoCaminado, etiquetasCaminadas }) => {
+    if (!tiendaKeyActiva) return;
+    await guardarMapaSupermercado(tiendaKeyActiva, {
+      tiendaNombre: tiendaNombreActiva,
+      trazoCaminado,
+      etiquetasCaminadas,
+    });
+    setAvisoMapa("Recorrido guardado en el mapa");
+    setTimeout(() => setAvisoMapa(""), 2600);
+  };
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -210,8 +318,71 @@ export default function OrdenesCompra({
   };
 
   const toggleCompradoItem = async (orden, idx) => {
-    const nuevosItems = orden.items.map((it, i) => (i === idx ? { ...it, comprado: !it.comprado } : it));
+    const itemActual = (orden.items || [])[idx];
+    const seraComprado = !itemActual?.comprado;
+    const compradosAntes = (orden.items || []).filter((it) => it.comprado).length;
+    const nuevosItems = orden.items.map((it, i) => (i === idx ? { ...it, comprado: seraComprado } : it));
     await updateOrdenCompra(orden.id, { items: nuevosItems });
+
+    // Aprendizaje automático de recorrido y sugerencia rápida de mapeo al marcar un producto
+    if (seraComprado && itemActual && modoCompraId === orden.id && tiendaKeyActiva) {
+      const secuenciaPick = compradosAntes + 1;
+      const entry = rutaCompra.enriquecidos.find((e) => e.originalIdx === idx);
+      const productKey = entry?.productKey || normalizarClaveProducto(itemActual.productId, itemActual.productName);
+      const productoCatalogo = itemActual.productId
+        ? (products || []).find((p) => p.id === itemActual.productId)
+        : null;
+
+      const cam = caminataRef.current;
+      const tienePinCaminado = Boolean(
+        entry?.ubicacion &&
+          Number.isFinite(Number(entry.ubicacion.mx)) &&
+          Number.isFinite(Number(entry.ubicacion.my))
+      );
+
+      if (cam?.grabando) {
+        registrarUbicacionProductoMapa(tiendaKeyActiva, {
+          tiendaNombre: tiendaNombreActiva,
+          zonasDefault: mapaActivo.zonas,
+          productKey,
+          productId: itemActual.productId || null,
+          productName: itemActual.productName || "",
+          ordenRecorrido: secuenciaPick,
+          mx: cam.mx,
+          my: cam.my,
+        }).catch(() => {});
+        setAvisoMapa(`Pin fijado en tu recorrido: "${itemActual.productName}"`);
+        setTimeout(() => setAvisoMapa(""), 2400);
+        if (productoParaUbicar?.productKey === productKey) {
+          setProductoParaUbicar(null);
+        }
+      } else {
+        // Guarda automáticamente el orden real de recogida para optimizar la próxima visita
+        registrarUbicacionProductoMapa(tiendaKeyActiva, {
+          tiendaNombre: tiendaNombreActiva,
+          zonasDefault: mapaActivo.zonas,
+          productKey,
+          productId: itemActual.productId || null,
+          productName: itemActual.productName || "",
+          ordenRecorrido: secuenciaPick,
+        }).catch(() => {});
+
+        // Si aún no tiene pasillo ni pin caminado, ofrecer ubicarlo en 1 toque
+        if (!entry?.estaMapeado && !tienePinCaminado) {
+          setProductoParaUbicar({
+            productKey,
+            productId: itemActual.productId || null,
+            productName: itemActual.productName || "",
+            categoria: productoCatalogo?.category || orden.categoriaGasto || "",
+            zonaId: null,
+            estante: "",
+            ordenRecorrido: secuenciaPick,
+          });
+        } else if (productoParaUbicar?.productKey === productKey) {
+          setProductoParaUbicar(null);
+        }
+      }
+    }
   };
 
   const eliminarItemOrden = async (orden, idx) => {
@@ -549,7 +720,7 @@ export default function OrdenesCompra({
           </div>
         </div>
 
-        <div style={{ height: 8, background: "var(--line-soft)", borderRadius: 4, overflow: "hidden", marginBottom: 18 }}>
+        <div style={{ height: 8, background: "var(--line-soft)", borderRadius: 4, overflow: "hidden", marginBottom: 14 }}>
           <div
             style={{
               height: "100%",
@@ -561,105 +732,274 @@ export default function OrdenesCompra({
           />
         </div>
 
+        {/* Mapa indoor interactivo tipo retail + ruta inteligente */}
+        <MapaSupermercado
+          tiendaNombre={tiendaNombreActiva}
+          mapa={mapaActivo}
+          ruta={rutaCompra}
+          zonaFiltradaId={zonaFiltradaId}
+          onSelectZonaFiltro={setZonaFiltradaId}
+          productoParaUbicar={productoParaUbicar}
+          onCancelarUbicar={() => setProductoParaUbicar(null)}
+          onGuardarUbicacionProducto={guardarUbicacionProducto}
+          onGuardarPlano={guardarPlanoTienda}
+          onGuardarTrazoCaminado={guardarTrazoCaminadoTienda}
+          onEstadoCaminataChange={handleEstadoCaminataChange}
+          ordenarPorRuta={ordenarPorRuta}
+          onToggleOrdenarPorRuta={setOrdenarPorRuta}
+        />
+
+        {avisoMapa && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "8px 12px",
+              marginBottom: 12,
+              borderRadius: 10,
+              background: "var(--sage-bg)",
+              border: "1px solid var(--sage)",
+              color: "var(--sage)",
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            <Check size={14} />
+            <span>{avisoMapa}</span>
+          </div>
+        )}
+
+        {zonaFiltradaId && (() => {
+          const zFil = mapaActivo.zonas.find((z) => z.id === zonaFiltradaId);
+          return zFil ? (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                marginBottom: 10,
+                padding: "6px 10px",
+                borderRadius: 8,
+                background: "var(--paper)",
+                border: "1px solid var(--line)",
+                fontSize: 12,
+              }}
+            >
+              <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+                Filtrando pasillo: {zFil.nombre}
+              </span>
+              <button
+                type="button"
+                onClick={() => setZonaFiltradaId(null)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--blue)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                Ver toda la lista
+              </button>
+            </div>
+          ) : null;
+        })()}
+
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 90 }}>
           {items.length === 0 && (
             <div style={{ fontSize: 13, color: "var(--ink-soft)", textAlign: "center", padding: "2rem 0" }}>Sin productos en esta orden.</div>
           )}
-          {items.map((it, idx) => {
-            const producto = it.productId ? (products || []).find((p) => p.id === it.productId) : null;
-            const imgSrc = it.imagenUrl || producto?.imageUrl || "";
-            const esImgExterna = Boolean(it.imagenUrl);
-            return (
-              <div
-                key={idx}
-                onClick={() => toggleCompradoItem(ordenEnModoCompra, idx)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    toggleCompradoItem(ordenEnModoCompra, idx);
-                  }
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 14,
-                  width: "100%",
-                  textAlign: "left",
-                  background: it.comprado ? "var(--sage-bg)" : "var(--card)",
-                  border: it.comprado ? "1px solid var(--sage)" : "1px solid var(--line)",
-                  borderRadius: 12,
-                  padding: 14,
-                  cursor: "pointer",
-                }}
-              >
+          {(() => {
+            const listaBase = ordenarPorRuta ? rutaCompra.ordenados : rutaCompra.enriquecidos;
+            const listaVisible = zonaFiltradaId
+              ? listaBase.filter((e) => e.zona?.id === zonaFiltradaId)
+              : listaBase;
+
+            if (items.length > 0 && listaVisible.length === 0) {
+              return (
+                <div style={{ fontSize: 12.5, color: "var(--ink-soft)", textAlign: "center", padding: "1.5rem 0" }}>
+                  No hay productos de esta orden ubicados en este pasillo todavía. Toca el ícono de ubicación en cualquier producto para asignarlo aquí.
+                </div>
+              );
+            }
+
+            return listaVisible.map((entry) => {
+              const it = entry.item;
+              const idx = entry.originalIdx;
+              const producto = it.productId ? (products || []).find((p) => p.id === it.productId) : null;
+              const imgSrc = it.imagenUrl || producto?.imageUrl || "";
+              const esImgExterna = Boolean(it.imagenUrl);
+              const estaSeleccionadoUbicar = productoParaUbicar?.productKey === entry.productKey;
+              const tienePinCaminado = Boolean(
+                entry.ubicacion &&
+                  Number.isFinite(Number(entry.ubicacion.mx)) &&
+                  Number.isFinite(Number(entry.ubicacion.my))
+              );
+              const ubicadoEnMapa = entry.estaMapeado || tienePinCaminado;
+
+              return (
                 <div
+                  key={idx}
+                  onClick={() => toggleCompradoItem(ordenEnModoCompra, idx)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      toggleCompradoItem(ordenEnModoCompra, idx);
+                    }
+                  }}
                   style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: 10,
-                    flexShrink: 0,
-                    background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
-                    border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
-                    padding: imgSrc && esImgExterna ? 3 : 0,
                     display: "flex",
                     alignItems: "center",
-                    justifyContent: "center",
-                    overflow: "hidden",
+                    gap: 12,
+                    width: "100%",
+                    textAlign: "left",
+                    background: it.comprado ? "var(--sage-bg)" : "var(--card)",
+                    border: estaSeleccionadoUbicar
+                      ? "1.5px solid var(--blue)"
+                      : it.comprado
+                      ? "1px solid var(--sage)"
+                      : "1px solid var(--line)",
+                    borderRadius: 12,
+                    padding: 12,
+                    cursor: "pointer",
                   }}
                 >
-                  {imgSrc ? (
-                    <ProductoImagen
-                      src={imgSrc}
-                      alt={it.productName || ""}
-                      fit={esImgExterna ? "contain" : "cover"}
-                      fallback={<Package size={24} style={{ color: "var(--ink-soft)" }} />}
-                    />
-                  ) : (
-                    <Package size={24} style={{ color: "var(--ink-soft)" }} />
-                  )}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 15, fontWeight: 600, textDecoration: it.comprado ? "line-through" : "none", color: it.comprado ? "var(--ink-soft)" : "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <span>{it.productName}</span>
-                    {it.enlace && (
-                      <a
-                        href={it.enlace}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        title="Ver en SupermercadosRD"
-                        style={{ color: "var(--sage)", display: "inline-flex", alignItems: "center" }}
-                      >
-                        <ExternalLink size={13} />
-                      </a>
+                  <div
+                    style={{
+                      width: 54,
+                      height: 54,
+                      borderRadius: 10,
+                      flexShrink: 0,
+                      background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                      border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
+                      padding: imgSrc && esImgExterna ? 3 : 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {imgSrc ? (
+                      <ProductoImagen
+                        src={imgSrc}
+                        alt={it.productName || ""}
+                        fit={esImgExterna ? "contain" : "cover"}
+                        fallback={<Package size={24} style={{ color: "var(--ink-soft)" }} />}
+                      />
+                    ) : (
+                      <Package size={24} style={{ color: "var(--ink-soft)" }} />
                     )}
                   </div>
-                  <div className="despensa-mono" style={{ fontSize: 12.5, color: "var(--ink-soft)", marginTop: 2 }}>
-                    {it.presentacion ? `${it.presentacion} · ` : ""}x{it.cantidad}
-                    {it.precioUnitario != null && ` · ${formatMoney(it.precioUnitario * it.cantidad)}`}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 15, fontWeight: 600, textDecoration: it.comprado ? "line-through" : "none", color: it.comprado ? "var(--ink-soft)" : "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span>{it.productName}</span>
+                      {it.enlace && (
+                        <a
+                          href={it.enlace}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title="Ver en SupermercadosRD"
+                          style={{ color: "var(--sage)", display: "inline-flex", alignItems: "center" }}
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                      )}
+                    </div>
+                    <div className="despensa-mono" style={{ fontSize: 12.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                      {it.presentacion ? `${it.presentacion} · ` : ""}x{it.cantidad}
+                      {it.precioUnitario != null && ` · ${formatMoney(it.precioUnitario * it.cantidad)}`}
+                    </div>
+                    <div style={{ fontSize: 11.5, marginTop: 3, color: ubicadoEnMapa && !it.comprado ? "var(--blue)" : "var(--ink-soft)", fontWeight: ubicadoEnMapa ? 500 : 400 }}>
+                      {entry.estaMapeado ? (
+                        <>
+                          {entry.numeroParada ? `Parada #${entry.numeroParada} · ` : ""}
+                          {entry.zona.nombre}
+                          {entry.ubicacion?.estante ? ` · ${entry.ubicacion.estante}` : ""}
+                        </>
+                      ) : tienePinCaminado ? (
+                        <>
+                          {entry.numeroParada ? `Parada #${entry.numeroParada} · ` : ""}
+                          Pin guardado en tu recorrido
+                        </>
+                      ) : entry.ordenRecorrido != null ? (
+                        "Orden aprendido · Toca el pin para fijar pasillo"
+                      ) : (
+                        "Sin ubicar en el mapa"
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setProductoParaUbicar(
+                        estaSeleccionadoUbicar
+                          ? null
+                          : {
+                              productKey: entry.productKey,
+                              productId: it.productId || null,
+                              productName: it.productName || "",
+                              categoria: producto?.category || ordenEnModoCompra.categoriaGasto || "",
+                              zonaId: entry.zona?.id || null,
+                              estante: entry.ubicacion?.estante || "",
+                            }
+                      );
+                    }}
+                    title={ubicadoEnMapa ? "Cambiar ubicación en el plano" : "Ubicar producto en el mapa"}
+                    aria-label={`Ubicar ${it.productName} en el mapa`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 34,
+                      height: 34,
+                      borderRadius: 9,
+                      flexShrink: 0,
+                      border: estaSeleccionadoUbicar
+                        ? "1px solid var(--blue)"
+                        : "1px solid var(--line)",
+                      background: estaSeleccionadoUbicar
+                        ? "var(--blue)"
+                        : ubicadoEnMapa
+                        ? "var(--blue-bg)"
+                        : "var(--paper)",
+                      color: estaSeleccionadoUbicar
+                        ? "#fff"
+                        : ubicadoEnMapa
+                        ? "var(--blue)"
+                        : "var(--ink-soft)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <MapPin size={15} />
+                  </button>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 38,
+                      height: 38,
+                      borderRadius: "50%",
+                      flexShrink: 0,
+                      border: it.comprado ? "none" : "2px solid var(--line)",
+                      background: it.comprado ? "var(--sage)" : "transparent",
+                      color: "#fff",
+                    }}
+                  >
+                    {it.comprado && <Check size={20} />}
                   </div>
                 </div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 40,
-                    height: 40,
-                    borderRadius: "50%",
-                    flexShrink: 0,
-                    border: it.comprado ? "none" : "2px solid var(--line)",
-                    background: it.comprado ? "var(--sage)" : "transparent",
-                    color: "#fff",
-                  }}
-                >
-                  {it.comprado && <Check size={22} />}
-                </div>
-              </div>
-            );
-          })}
+              );
+            });
+          })()}
         </div>
 
         <div style={{ position: "sticky", bottom: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>

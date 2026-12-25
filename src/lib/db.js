@@ -7839,3 +7839,122 @@ export async function deleteReporteSupermercado(id) {
   await deleteDoc(doc(db, "reportesSupermercado", id));
 }
 
+// =========================================================================
+// MAPA INDOOR DE SUPERMERCADOS (plano por tienda + ubicación y ruta aprendida)
+// =========================================================================
+
+export function watchMapaSupermercado(tiendaKey, onChange, onError) {
+  if (!tiendaKey) return () => {};
+  return onSnapshot(
+    doc(db, "mapasSupermercado", tiendaKey),
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      onChange({ id: snap.id, ...snap.data() });
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function guardarMapaSupermercado(
+  tiendaKey,
+  { tiendaNombre, zonas, productos, trazoCaminado, etiquetasCaminadas }
+) {
+  if (!tiendaKey) return;
+  const payload = {
+    tiendaKey,
+    tiendaNombre: String(tiendaNombre || "Supermercado").trim().slice(0, 80),
+    updatedAt: serverTimestamp(),
+  };
+  if (Array.isArray(zonas)) {
+    payload.zonas = zonas;
+  }
+  if (productos && typeof productos === "object") {
+    payload.productos = productos;
+  }
+  if (Array.isArray(trazoCaminado)) {
+    payload.trazoCaminado = trazoCaminado.slice(-600).map((p) => ({
+      mx: Math.round((Number(p.mx) || 0) * 100) / 100,
+      my: Math.round((Number(p.my) || 0) * 100) / 100,
+    }));
+  }
+  if (Array.isArray(etiquetasCaminadas)) {
+    payload.etiquetasCaminadas = etiquetasCaminadas.slice(0, 40).map((e, idx) => ({
+      id: String(e.id || `etq-${idx}`),
+      nombre: String(e.nombre || "").trim().slice(0, 40),
+      mx: Math.round((Number(e.mx) || 0) * 100) / 100,
+      my: Math.round((Number(e.my) || 0) * 100) / 100,
+    }));
+  }
+  await setDoc(doc(db, "mapasSupermercado", tiendaKey), payload, { merge: true });
+}
+
+export async function registrarUbicacionProductoMapa(
+  tiendaKey,
+  {
+    tiendaNombre,
+    zonasDefault,
+    productKey,
+    productId,
+    productName,
+    zonaId,
+    estante,
+    x,
+    y,
+    mx,
+    my,
+    ordenRecorrido,
+  }
+) {
+  if (!tiendaKey || !productKey) return;
+  const ref = doc(db, "mapasSupermercado", tiendaKey);
+  const snap = await getDoc(ref);
+  const existente = snap.exists() ? snap.data() : null;
+  const prevProd = existente?.productos?.[productKey] || {};
+
+  const visitasPrev = Number(prevProd.visitas) || 0;
+  let ordenNuevo = Number.isFinite(Number(prevProd.ordenRecorrido))
+    ? Number(prevProd.ordenRecorrido)
+    : null;
+  if (Number.isFinite(Number(ordenRecorrido))) {
+    const val = Number(ordenRecorrido);
+    ordenNuevo =
+      ordenNuevo != null && visitasPrev > 0
+        ? Math.round(((ordenNuevo * visitasPrev + val) / (visitasPrev + 1)) * 10) / 10
+        : val;
+  }
+
+  const nextProd = {
+    productId: productId || prevProd.productId || null,
+    productName: String(productName || prevProd.productName || "").trim().slice(0, 140),
+    zonaId: zonaId !== undefined ? zonaId : prevProd.zonaId || null,
+    estante: estante !== undefined ? String(estante || "").trim().slice(0, 80) : prevProd.estante || "",
+    x: Number.isFinite(Number(x)) ? Math.round(Number(x) * 10) / 10 : prevProd.x ?? null,
+    y: Number.isFinite(Number(y)) ? Math.round(Number(y) * 10) / 10 : prevProd.y ?? null,
+    mx: Number.isFinite(Number(mx)) ? Math.round(Number(mx) * 100) / 100 : prevProd.mx ?? null,
+    my: Number.isFinite(Number(my)) ? Math.round(Number(my) * 100) / 100 : prevProd.my ?? null,
+    ordenRecorrido: ordenNuevo,
+    visitas: Number.isFinite(Number(ordenRecorrido)) ? visitasPrev + 1 : Math.max(1, visitasPrev),
+    updatedAt: Date.now(),
+  };
+
+  const nextProductos = {
+    ...(existente?.productos || {}),
+    [productKey]: nextProd,
+  };
+
+  const payload = {
+    tiendaKey,
+    tiendaNombre: String(tiendaNombre || existente?.tiendaNombre || "Supermercado").trim().slice(0, 80),
+    productos: nextProductos,
+    updatedAt: serverTimestamp(),
+  };
+  if (!existente?.zonas && Array.isArray(zonasDefault)) {
+    payload.zonas = zonasDefault;
+  }
+  await setDoc(ref, payload, { merge: true });
+}
+
+

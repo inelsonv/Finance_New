@@ -1,10 +1,22 @@
-import React, { useMemo, useState } from "react";
-import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu, MapPin } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
-import { updateOrdenCompra } from "../lib/db";
+import {
+  updateOrdenCompra,
+  watchMapaSupermercado,
+  guardarMapaSupermercado,
+  registrarUbicacionProductoMapa,
+} from "../lib/db";
+import {
+  normalizarClaveTienda,
+  normalizarClaveProducto,
+  normalizarMapa,
+  calcularRutaCompra,
+} from "../lib/mapaSupermercado";
 import ProductoImagen from "./ProductoImagen.jsx";
 import Catalogo from "./Catalogo.jsx";
 import AgendaSupermercado from "./AgendaSupermercado.jsx";
+import MapaSupermercado from "./MapaSupermercado.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -27,6 +39,441 @@ function formatDateDisplay(dateStr) {
 
 function totalOrden(orden) {
   return (orden.items || []).reduce((s, it) => s + (Number(it.precioUnitario) || 0) * (Number(it.cantidad) || 0), 0);
+}
+
+function ChecklistPresencialConMapa({
+  orden,
+  productMap,
+  onToggleItem,
+  onCambiarCantidad,
+}) {
+  const items = orden.items || [];
+  const tiendaKey = normalizarClaveTienda(orden.proveedorId, orden.proveedorNombre);
+  const tiendaNombre = orden.proveedorNombre || "Supermercado";
+
+  const [mapaRaw, setMapaRaw] = useState(null);
+  const [ordenarPorRuta, setOrdenarPorRuta] = useState(true);
+  const [zonaFiltradaId, setZonaFiltradaId] = useState(null);
+  const [productoParaUbicar, setProductoParaUbicar] = useState(null);
+  const [avisoMapa, setAvisoMapa] = useState("");
+  const caminataRef = useRef({ grabando: false, mx: 0, my: 0, pasos: 0, headingDeg: 0 });
+  const handleEstadoCaminataChange = useCallback((st) => {
+    caminataRef.current = st;
+  }, []);
+
+  useEffect(() => {
+    setZonaFiltradaId(null);
+    setProductoParaUbicar(null);
+    const unsub = watchMapaSupermercado(
+      tiendaKey,
+      (docData) => setMapaRaw(docData),
+      () => {}
+    );
+    return () => unsub && unsub();
+  }, [tiendaKey]);
+
+  const mapaActivo = useMemo(
+    () => normalizarMapa(mapaRaw, tiendaKey, tiendaNombre),
+    [mapaRaw, tiendaKey, tiendaNombre]
+  );
+
+  const rutaCompra = useMemo(
+    () => calcularRutaCompra(items, mapaActivo),
+    [items, mapaActivo]
+  );
+
+  const guardarUbicacion = async ({ productKey, productId, productName, zonaId, estante, x, y, ordenRecorrido }) => {
+    if (!productKey) return;
+    const zonaObj = mapaActivo.zonas.find((z) => z.id === zonaId);
+    try {
+      await registrarUbicacionProductoMapa(tiendaKey, {
+        tiendaNombre,
+        zonasDefault: mapaActivo.zonas,
+        productKey,
+        productId,
+        productName,
+        zonaId,
+        estante,
+        x,
+        y,
+        ordenRecorrido,
+      });
+      setProductoParaUbicar(null);
+      if (zonaObj) {
+        setAvisoMapa(`"${productName}" ubicado en ${zonaObj.nombre}`);
+        setTimeout(() => setAvisoMapa(""), 2600);
+      }
+    } catch (err) {
+      console.error("Error guardando ubicación en mapa:", err);
+    }
+  };
+
+  const guardarPlano = async (nuevasZonas) => {
+    await guardarMapaSupermercado(tiendaKey, {
+      tiendaNombre,
+      zonas: nuevasZonas,
+    });
+    setAvisoMapa("Plano del supermercado guardado");
+    setTimeout(() => setAvisoMapa(""), 2600);
+  };
+
+  const guardarTrazoCaminado = async ({ trazoCaminado, etiquetasCaminadas }) => {
+    await guardarMapaSupermercado(tiendaKey, {
+      tiendaNombre,
+      trazoCaminado,
+      etiquetasCaminadas,
+    });
+    setAvisoMapa("Recorrido guardado en el mapa");
+    setTimeout(() => setAvisoMapa(""), 2600);
+  };
+
+  const handleToggleConAprendizaje = async (entry) => {
+    const it = entry.item;
+    const seraComprado = !it.comprado;
+    const compradosAntes = items.filter((x) => x.comprado).length;
+    await onToggleItem(orden, entry.originalIdx);
+
+    if (seraComprado) {
+      const secuenciaPick = compradosAntes + 1;
+      const productKey = entry.productKey || normalizarClaveProducto(it.productId, it.productName);
+      const producto = it.productId ? productMap.get(it.productId) : null;
+      const cam = caminataRef.current;
+      const tienePinCaminado = Boolean(
+        entry.ubicacion &&
+          Number.isFinite(Number(entry.ubicacion.mx)) &&
+          Number.isFinite(Number(entry.ubicacion.my))
+      );
+
+      if (cam?.grabando) {
+        registrarUbicacionProductoMapa(tiendaKey, {
+          tiendaNombre,
+          zonasDefault: mapaActivo.zonas,
+          productKey,
+          productId: it.productId || null,
+          productName: it.productName || "",
+          ordenRecorrido: secuenciaPick,
+          mx: cam.mx,
+          my: cam.my,
+        }).catch(() => {});
+        setAvisoMapa(`Pin fijado en tu recorrido: "${it.productName}"`);
+        setTimeout(() => setAvisoMapa(""), 2400);
+        if (productoParaUbicar?.productKey === productKey) {
+          setProductoParaUbicar(null);
+        }
+      } else {
+        registrarUbicacionProductoMapa(tiendaKey, {
+          tiendaNombre,
+          zonasDefault: mapaActivo.zonas,
+          productKey,
+          productId: it.productId || null,
+          productName: it.productName || "",
+          ordenRecorrido: secuenciaPick,
+        }).catch(() => {});
+
+        if (!entry.estaMapeado && !tienePinCaminado) {
+          setProductoParaUbicar({
+            productKey,
+            productId: it.productId || null,
+            productName: it.productName || "",
+            categoria: producto?.category || orden.categoriaGasto || "",
+            zonaId: null,
+            estante: "",
+            ordenRecorrido: secuenciaPick,
+          });
+        } else if (productoParaUbicar?.productKey === productKey) {
+          setProductoParaUbicar(null);
+        }
+      }
+    }
+  };
+
+  const listaBase = ordenarPorRuta ? rutaCompra.ordenados : rutaCompra.enriquecidos;
+  const listaVisible = zonaFiltradaId
+    ? listaBase.filter((e) => e.zona?.id === zonaFiltradaId)
+    : listaBase;
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <MapaSupermercado
+        tiendaNombre={tiendaNombre}
+        mapa={mapaActivo}
+        ruta={rutaCompra}
+        zonaFiltradaId={zonaFiltradaId}
+        onSelectZonaFiltro={setZonaFiltradaId}
+        productoParaUbicar={productoParaUbicar}
+        onCancelarUbicar={() => setProductoParaUbicar(null)}
+        onGuardarUbicacionProducto={guardarUbicacion}
+        onGuardarPlano={guardarPlano}
+        onGuardarTrazoCaminado={guardarTrazoCaminado}
+        onEstadoCaminataChange={handleEstadoCaminataChange}
+        ordenarPorRuta={ordenarPorRuta}
+        onToggleOrdenarPorRuta={setOrdenarPorRuta}
+      />
+
+      {avisoMapa && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "8px 12px",
+            marginBottom: 10,
+            borderRadius: 10,
+            background: "var(--sage-bg)",
+            border: "1px solid var(--sage)",
+            color: "var(--sage)",
+            fontSize: 12,
+            fontWeight: 600,
+          }}
+        >
+          <Check size={14} />
+          <span>{avisoMapa}</span>
+        </div>
+      )}
+
+      {zonaFiltradaId && (() => {
+        const zFil = mapaActivo.zonas.find((z) => z.id === zonaFiltradaId);
+        return zFil ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              marginBottom: 8,
+              padding: "6px 10px",
+              borderRadius: 8,
+              background: "var(--paper)",
+              border: "1px solid var(--line)",
+              fontSize: 12,
+            }}
+          >
+            <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+              Pasillo: {zFil.nombre}
+            </span>
+            <button
+              type="button"
+              onClick={() => setZonaFiltradaId(null)}
+              style={{
+                border: "none",
+                background: "transparent",
+                color: "var(--blue)",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              Ver toda la lista
+            </button>
+          </div>
+        ) : null;
+      })()}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {items.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: "var(--ink-soft)", padding: "12px 6px" }}>
+            Esta orden todavía no tiene productos agregados.
+          </div>
+        ) : listaVisible.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: "var(--ink-soft)", padding: "14px 6px", textAlign: "center" }}>
+            Sin productos ubicados en este pasillo todavía. Toca el ícono de ubicación en cualquier producto para asignarlo aquí.
+          </div>
+        ) : (
+          listaVisible.map((entry) => {
+            const it = entry.item;
+            const idx = entry.originalIdx;
+            const producto = it.productId ? productMap.get(it.productId) : null;
+            const imgSrc = it.imagenUrl || producto?.imageUrl || "";
+            const esImgExterna = Boolean(it.imagenUrl);
+            const qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
+            const precioUnit = Number(it.precioUnitario) || 0;
+            const checked = Boolean(it.comprado);
+            const estaSeleccionadoUbicar = productoParaUbicar?.productKey === entry.productKey;
+            const tienePinCaminado = Boolean(
+              entry.ubicacion &&
+                Number.isFinite(Number(entry.ubicacion.mx)) &&
+                Number.isFinite(Number(entry.ubicacion.my))
+            );
+            const ubicadoEnMapa = entry.estaMapeado || tienePinCaminado;
+
+            return (
+              <div
+                key={`${orden.id}-${idx}-${it.productId || it.productName}`}
+                role="checkbox"
+                aria-checked={checked}
+                onClick={() => handleToggleConAprendizaje(entry)}
+                className={`despensa-orden-item-row${checked ? " despensa-orden-item-row--checked" : ""}`}
+                style={{
+                  cursor: "pointer",
+                  outline: estaSeleccionadoUbicar ? "1.5px solid var(--blue)" : "none",
+                  borderRadius: 10,
+                }}
+              >
+                <span
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: "50%",
+                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: checked ? "var(--sage)" : "transparent",
+                    border: checked ? "none" : "2px solid var(--ink-soft)",
+                    color: "#fff",
+                  }}
+                >
+                  {checked && <Check size={16} strokeWidth={2.75} />}
+                </span>
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 8,
+                    flexShrink: 0,
+                    background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                    padding: imgSrc && esImgExterna ? 2 : 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                  }}
+                >
+                  {imgSrc ? (
+                    <ProductoImagen
+                      src={imgSrc}
+                      alt={it.productName || ""}
+                      fit={esImgExterna ? "contain" : "cover"}
+                      fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
+                    />
+                  ) : (
+                    <Package size={18} style={{ color: "var(--ink-soft)" }} />
+                  )}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 500,
+                      lineHeight: 1.25,
+                      textDecoration: checked ? "line-through" : "none",
+                      color: checked ? "var(--ink-soft)" : "var(--ink)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                    title={it.productName}
+                  >
+                    {it.productName}
+                  </div>
+                  <div style={{ fontSize: 11, marginTop: 2, color: ubicadoEnMapa && !checked ? "var(--blue)" : "var(--ink-soft)", fontWeight: ubicadoEnMapa ? 500 : 400, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {entry.estaMapeado ? (
+                      <>
+                        {entry.numeroParada ? `Parada #${entry.numeroParada} · ` : ""}
+                        {entry.zona.nombre}
+                        {entry.ubicacion?.estante ? ` · ${entry.ubicacion.estante}` : ""}
+                      </>
+                    ) : tienePinCaminado ? (
+                      <>
+                        {entry.numeroParada ? `Parada #${entry.numeroParada} · ` : ""}
+                        Pin guardado en tu recorrido
+                      </>
+                    ) : (
+                      precioUnit > 0 ? `${formatMoney(precioUnit)} c/u · Sin ubicar` : "Sin ubicar en el mapa"
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setProductoParaUbicar(
+                      estaSeleccionadoUbicar
+                        ? null
+                        : {
+                            productKey: entry.productKey,
+                            productId: it.productId || null,
+                            productName: it.productName || "",
+                            categoria: producto?.category || orden.categoriaGasto || "",
+                            zonaId: entry.zona?.id || null,
+                            estante: entry.ubicacion?.estante || "",
+                          }
+                    );
+                  }}
+                  title={ubicadoEnMapa ? "Cambiar ubicación en el mapa" : "Ubicar producto en el mapa"}
+                  aria-label={`Ubicar ${it.productName} en el mapa`}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    flexShrink: 0,
+                    border: estaSeleccionadoUbicar
+                      ? "1px solid var(--blue)"
+                      : "1px solid var(--line)",
+                    background: estaSeleccionadoUbicar
+                      ? "var(--blue)"
+                      : ubicadoEnMapa
+                      ? "var(--blue-bg)"
+                      : "var(--card)",
+                    color: estaSeleccionadoUbicar
+                      ? "#fff"
+                      : ubicadoEnMapa
+                      ? "var(--blue)"
+                      : "var(--ink-soft)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <MapPin size={14} />
+                </button>
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+                >
+                  <button
+                    type="button"
+                    className="despensa-orden-qty-btn"
+                    disabled={qty <= 1}
+                    onClick={() => onCambiarCantidad(orden, idx, qty - 1)}
+                    aria-label={`Quitar cantidad de ${it.productName}`}
+                    title="Quitar cantidad"
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <span
+                    className="despensa-mono"
+                    style={{ minWidth: 22, textAlign: "center", fontSize: 13.5, fontWeight: 700, color: checked ? "var(--ink-soft)" : "var(--ink)" }}
+                  >
+                    {qty}
+                  </span>
+                  <button
+                    type="button"
+                    className="despensa-orden-qty-btn"
+                    onClick={() => onCambiarCantidad(orden, idx, qty + 1)}
+                    aria-label={`Agregar cantidad de ${it.productName}`}
+                    title="Agregar cantidad"
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
+                {it.precioUnitario != null && (
+                  <span
+                    className="despensa-mono despensa-orden-subtotal"
+                    style={{ fontSize: 13, fontWeight: 700, minWidth: 72, textAlign: "right", flexShrink: 0, color: checked ? "var(--ink-soft)" : "var(--ink)" }}
+                  >
+                    {formatMoney(precioUnit * qty)}
+                  </span>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function Compras({
@@ -465,139 +912,123 @@ export default function Compras({
                     </div>
                   )}
 
-                  {/* Listado amplio, sin contornos ni separaciones */}
-                  <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 2 }}>
-                    {items.length === 0 ? (
-                      <div style={{ fontSize: 12.5, color: "var(--ink-soft)", padding: "12px 6px" }}>
-                        Esta orden todavía no tiene productos agregados.
-                      </div>
-                    ) : (
-                      items.map((it, idx) => {
-                        const producto = it.productId ? productMap.get(it.productId) : null;
-                        const imgSrc = it.imagenUrl || producto?.imageUrl || "";
-                        const esImgExterna = Boolean(it.imagenUrl);
-                        const qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
-                        const precioUnit = Number(it.precioUnitario) || 0;
-                        const checked = esPresencial && Boolean(it.comprado);
-                        return (
-                          <div
-                            key={`${o.id}-${idx}-${it.productId || it.productName}`}
-                            role={esPresencial ? "checkbox" : undefined}
-                            aria-checked={esPresencial ? checked : undefined}
-                            onClick={() => {
-                              if (esPresencial) toggleCompradoItem(o, idx);
-                            }}
-                            className={`despensa-orden-item-row${checked ? " despensa-orden-item-row--checked" : ""}`}
-                            style={{ cursor: esPresencial ? "pointer" : "default" }}
-                          >
-                            {esPresencial && (
-                              <span
+                  {/* Listado con Mapa Indoor cuando la compra presencial está activa */}
+                  {esPresencial ? (
+                    <ChecklistPresencialConMapa
+                      orden={o}
+                      productMap={productMap}
+                      onToggleItem={toggleCompradoItem}
+                      onCambiarCantidad={cambiarCantidadItem}
+                    />
+                  ) : (
+                    <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 2 }}>
+                      {items.length === 0 ? (
+                        <div style={{ fontSize: 12.5, color: "var(--ink-soft)", padding: "12px 6px" }}>
+                          Esta orden todavía no tiene productos agregados.
+                        </div>
+                      ) : (
+                        items.map((it, idx) => {
+                          const producto = it.productId ? productMap.get(it.productId) : null;
+                          const imgSrc = it.imagenUrl || producto?.imageUrl || "";
+                          const esImgExterna = Boolean(it.imagenUrl);
+                          const qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
+                          const precioUnit = Number(it.precioUnitario) || 0;
+                          return (
+                            <div
+                              key={`${o.id}-${idx}-${it.productId || it.productName}`}
+                              className="despensa-orden-item-row"
+                              style={{ cursor: "default" }}
+                            >
+                              <div
                                 style={{
-                                  width: 28,
-                                  height: 28,
-                                  borderRadius: "50%",
+                                  width: 42,
+                                  height: 42,
+                                  borderRadius: 8,
                                   flexShrink: 0,
+                                  background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                                  padding: imgSrc && esImgExterna ? 2 : 0,
                                   display: "flex",
                                   alignItems: "center",
                                   justifyContent: "center",
-                                  background: checked ? "var(--sage)" : "transparent",
-                                  border: checked ? "none" : "2px solid var(--ink-soft)",
-                                  color: "#fff",
-                                }}
-                              >
-                                {checked && <Check size={16} strokeWidth={2.75} />}
-                              </span>
-                            )}
-                            <div
-                              style={{
-                                width: 42,
-                                height: 42,
-                                borderRadius: 8,
-                                flexShrink: 0,
-                                background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
-                                padding: imgSrc && esImgExterna ? 2 : 0,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                overflow: "hidden",
-                              }}
-                            >
-                              {imgSrc ? (
-                                <ProductoImagen
-                                  src={imgSrc}
-                                  alt={it.productName || ""}
-                                  fit={esImgExterna ? "contain" : "cover"}
-                                  fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
-                                />
-                              ) : (
-                                <Package size={18} style={{ color: "var(--ink-soft)" }} />
-                              )}
-                            </div>
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontSize: 15,
-                                  fontWeight: 500,
-                                  lineHeight: 1.25,
-                                  textDecoration: checked ? "line-through" : "none",
-                                  color: checked ? "var(--ink-soft)" : "var(--ink)",
                                   overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  whiteSpace: "nowrap",
                                 }}
-                                title={it.productName}
                               >
-                                {it.productName}
+                                {imgSrc ? (
+                                  <ProductoImagen
+                                    src={imgSrc}
+                                    alt={it.productName || ""}
+                                    fit={esImgExterna ? "contain" : "cover"}
+                                    fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
+                                  />
+                                ) : (
+                                  <Package size={18} style={{ color: "var(--ink-soft)" }} />
+                                )}
                               </div>
-                              {precioUnit > 0 && (
-                                <div className="despensa-mono" style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
-                                  {formatMoney(precioUnit)} c/u
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div
+                                  style={{
+                                    fontSize: 15,
+                                    fontWeight: 500,
+                                    lineHeight: 1.25,
+                                    color: "var(--ink)",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                  title={it.productName}
+                                >
+                                  {it.productName}
                                 </div>
+                                {precioUnit > 0 && (
+                                  <div className="despensa-mono" style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                                    {formatMoney(precioUnit)} c/u
+                                  </div>
+                                )}
+                              </div>
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+                              >
+                                <button
+                                  type="button"
+                                  className="despensa-orden-qty-btn"
+                                  disabled={qty <= 1}
+                                  onClick={() => cambiarCantidadItem(o, idx, qty - 1)}
+                                  aria-label={`Quitar cantidad de ${it.productName}`}
+                                  title="Quitar cantidad"
+                                >
+                                  <Minus size={14} />
+                                </button>
+                                <span
+                                  className="despensa-mono"
+                                  style={{ minWidth: 24, textAlign: "center", fontSize: 14, fontWeight: 700, color: "var(--ink)" }}
+                                >
+                                  {qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="despensa-orden-qty-btn"
+                                  onClick={() => cambiarCantidadItem(o, idx, qty + 1)}
+                                  aria-label={`Agregar cantidad de ${it.productName}`}
+                                  title="Agregar cantidad"
+                                >
+                                  <Plus size={14} />
+                                </button>
+                              </div>
+                              {it.precioUnitario != null && (
+                                <span
+                                  className="despensa-mono despensa-orden-subtotal"
+                                  style={{ fontSize: 13.5, fontWeight: 700, minWidth: 78, textAlign: "right", flexShrink: 0, color: "var(--ink)" }}
+                                >
+                                  {formatMoney(precioUnit * qty)}
+                                </span>
                               )}
                             </div>
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}
-                            >
-                              <button
-                                type="button"
-                                className="despensa-orden-qty-btn"
-                                disabled={qty <= 1}
-                                onClick={() => cambiarCantidadItem(o, idx, qty - 1)}
-                                aria-label={`Quitar cantidad de ${it.productName}`}
-                                title="Quitar cantidad"
-                              >
-                                <Minus size={14} />
-                              </button>
-                              <span
-                                className="despensa-mono"
-                                style={{ minWidth: 24, textAlign: "center", fontSize: 14, fontWeight: 700, color: checked ? "var(--ink-soft)" : "var(--ink)" }}
-                              >
-                                {qty}
-                              </span>
-                              <button
-                                type="button"
-                                className="despensa-orden-qty-btn"
-                                onClick={() => cambiarCantidadItem(o, idx, qty + 1)}
-                                aria-label={`Agregar cantidad de ${it.productName}`}
-                                title="Agregar cantidad"
-                              >
-                                <Plus size={14} />
-                              </button>
-                            </div>
-                            {it.precioUnitario != null && (
-                              <span
-                                className="despensa-mono despensa-orden-subtotal"
-                                style={{ fontSize: 13.5, fontWeight: 700, minWidth: 78, textAlign: "right", flexShrink: 0, color: checked ? "var(--ink-soft)" : "var(--ink)" }}
-                              >
-                                {formatMoney(precioUnit * qty)}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
 
                   {/* Resumen y total después del listado de la orden */}
                   <div
