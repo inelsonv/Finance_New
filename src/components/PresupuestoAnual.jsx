@@ -39,6 +39,7 @@ import { IconoSuperior } from "./CategoriaGasto.jsx";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import PresupuestoPorMesChart, { PRESUPUESTO_LINE_COLORS } from "./PresupuestoPorMesChart.jsx";
+import PresupuestoMovil from "./PresupuestoMovil.jsx";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const QUINCENAS = ["Q1", "Q2"];
@@ -623,6 +624,23 @@ export default function PresupuestoAnual({
       return false;
     }
   });
+  const [esMovil, setEsMovil] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 768px)").matches : false
+  );
+  const [verTablaEnMovil, setVerTablaEnMovil] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 768px)");
+    const onChange = (e) => setEsMovil(e.matches);
+    setEsMovil(mq.matches);
+    if (mq.addEventListener) {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
 
   const abrirDistribucionQuincena = (mes = null, q = null) => {
     if (mes && q) {
@@ -2289,8 +2307,89 @@ export default function PresupuestoAnual({
   };
   const columnaQuincena = (mes, quincena) => 2 + (mes - 1) * 2 + (quincena === "Q2" ? 1 : 0);
 
+  const mostrarVistaMovil = esMovil && !verTablaEnMovil;
+
+  const getCeldaTarjetasMinimoTodos = (mes, quincena) => {
+    let total = 0;
+    for (let idx = 0; idx < tarjetasConPagoMinimo.length; idx++) {
+      const t = tarjetasConPagoMinimo[idx];
+      const keyRD = `tarjeta:${t.id || idx}-rd`;
+      const keyUSD = `tarjeta:${t.id || idx}-usd`;
+      if (tarjetaTieneFilaRD(t) && !desactivadasEmulacion.has(keyRD)) {
+        total += getCeldaTarjetaMinimo(t, mes, quincena, "RD");
+      }
+      if (tarjetaTieneFilaUSD(t) && !desactivadasEmulacion.has(keyUSD)) {
+        total += getCeldaTarjetaMinimo(t, mes, quincena, "USD");
+      }
+    }
+    if (!desactivadasEmulacion.has("tarjeta-pendiente")) {
+      total += getCeldaTarjetaPendiente(mes, quincena);
+    }
+    return total;
+  };
+
+  const getCeldaMetasTodos = (mes, quincena) =>
+    metasActivas
+      .filter((meta) => !desactivadasEmulacion.has(`meta:${meta.id}`))
+      .reduce((s, meta) => s + getCeldaMeta(meta, mes, quincena), 0);
+
+  const getCeldaDiezmoMes = (_mes, alcance) => {
+    if (diezmoMensual <= 0 || desactivadasEmulacion.has("diezmo")) return 0;
+    return alcance === "MES" ? getCeldaDiezmo() * 2 : getCeldaDiezmo();
+  };
+
+  const getCeldaAhorroMes = (_mes, alcance) => {
+    if (ahorroMensual <= 0 || desactivadasEmulacion.has("ahorro")) return 0;
+    return alcance === "MES" ? getCeldaAhorroAuto() * 2 : getCeldaAhorroAuto();
+  };
+
+  const getIngresoMesMovil = (mes, alcance) => {
+    if (alcance === "MES") {
+      return (getIngresoEsperadoQuincena(mes, "Q1") || 0) + (getIngresoEsperadoQuincena(mes, "Q2") || 0);
+    }
+    return getIngresoEsperadoQuincena(mes, alcance) || 0;
+  };
+
   return (
     <div>
+      {mostrarVistaMovil ? (
+        <PresupuestoMovil
+          year={year}
+          initialMonth={mesActual}
+          initialQuincena={quincenaActual}
+          categorias={categorias}
+          movimientos={movimientos}
+          diasCobro={diasCobro}
+          getCelda={getCelda}
+          getCeldaEventoCategoria={getCeldaEventoCategoria}
+          getCeldaPrestamosTodos={getCeldaPrestamosTodos}
+          getCeldaContratosTodos={getCeldaContratosTodos}
+          getCeldaTarjetasMinimoTodos={getCeldaTarjetasMinimoTodos}
+          getCeldaMetasTodos={getCeldaMetasTodos}
+          getCeldaDiezmoMes={getCeldaDiezmoMes}
+          getCeldaAhorroMes={getCeldaAhorroMes}
+          getIngresoMes={getIngresoMesMovil}
+          onSaveCelda={handleBlur}
+          onChangeYear={onChangeYear}
+          onOpenTablaAnual={() => setVerTablaEnMovil(true)}
+          onOpenChecklist={onOpenChecklist}
+          esVistaCompartida={esVistaCompartida}
+          savingKey={savingKey}
+        />
+      ) : (
+        <>
+          {esMovil && (
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+              <button
+                type="button"
+                onClick={() => setVerTablaEnMovil(false)}
+                className="despensa-pm-tabla-btn"
+              >
+                <PieChart size={14} />
+                <span>Volver a vista resumen</span>
+              </button>
+            </div>
+          )}
       <style>{`
         ${mesActivo ? `.presupuesto-grid tbody tr > td:nth-child(${columnaQuincena(mesActivo, quincenaActiva)}) { box-shadow: inset 0 0 0 999px var(--sage-bg) !important; }` : ""}
         ${mesProximo ? `.presupuesto-grid tbody tr > td:nth-child(${columnaQuincena(mesProximo, quincenaProxima)}) { box-shadow: inset 0 0 0 999px var(--amber-bg) !important; }` : ""}
@@ -6319,6 +6418,8 @@ export default function PresupuestoAnual({
         simulacionActiva={desactivadasEmulacion.size > 0}
         reduccionTotalAnual={reduccionTotalAnual}
       />
+        </>
+      )}
 
       <MetodologiaPresupuestoModal
         isOpen={modalMetodologiaAbierto}
