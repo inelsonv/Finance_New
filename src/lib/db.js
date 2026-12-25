@@ -186,7 +186,7 @@ export function watchList(onChange, onError) {
   );
 }
 
-export async function addProduct({ name, category, unit, price, codigoBarras, urlReferencia, proteinaPor100g, imageUrl, tienda }) {
+export async function addProduct({ name, category, unit, price, codigoBarras, urlReferencia, proteinaPor100g, imageUrl, tienda, entidadId, entidadName }) {
   const docRef = await addDoc(collection(db, "productos"), {
     name,
     category,
@@ -198,6 +198,8 @@ export async function addProduct({ name, category, unit, price, codigoBarras, ur
     urlReferencia: urlReferencia || null,
     proteinaPor100g: proteinaPor100g != null ? Number(proteinaPor100g) : null,
     tienda: tienda || null,
+    entidadId: entidadId || null,
+    entidadName: entidadName || "",
   });
   return docRef;
 }
@@ -739,13 +741,15 @@ export function watchEntidades(onChange, onError) {
   );
 }
 
-export async function addEntidad({ name, type, address, phone, notes }) {
+export async function addEntidad({ name, type, address, phone, notes, logoUrl, notificarWhatsapp }) {
   const docRef = await addDoc(collection(db, "entidades"), {
     name,
     type,
     address: address || "",
     phone: phone || "",
     notes: notes || "",
+    logoUrl: logoUrl || "",
+    notificarWhatsapp: notificarWhatsapp !== false,
     createdAt: serverTimestamp(),
   });
   return docRef;

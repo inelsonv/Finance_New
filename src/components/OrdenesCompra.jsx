@@ -42,6 +42,7 @@ import {
   calcularRutaCompra,
 } from "../lib/mapaSupermercado";
 import ProductoImagen from "./ProductoImagen.jsx";
+import EntidadLogoBadge, { resolverEntidadProducto } from "./EntidadLogoBadge.jsx";
 import MapaSupermercado from "./MapaSupermercado.jsx";
 
 const ESTADO_COLORES = {
@@ -831,6 +832,9 @@ export default function OrdenesCompra({
               const it = entry.item;
               const idx = entry.originalIdx;
               const producto = it.productId ? (products || []).find((p) => p.id === it.productId) : null;
+              const entidadProducto =
+                resolverEntidadProducto(producto, entidades) ||
+                resolverEntidadProducto({ tienda: it.tienda, urlReferencia: it.enlace }, entidades);
               const imgSrc = it.imagenUrl || producto?.imageUrl || "";
               const esImgExterna = Boolean(it.imagenUrl);
               const estaSeleccionadoUbicar = productoParaUbicar?.productKey === entry.productKey;
@@ -870,30 +874,39 @@ export default function OrdenesCompra({
                     cursor: "pointer",
                   }}
                 >
-                  <div
-                    style={{
-                      width: 54,
-                      height: 54,
-                      borderRadius: 10,
-                      flexShrink: 0,
-                      background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
-                      border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
-                      padding: imgSrc && esImgExterna ? 3 : 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      overflow: "hidden",
-                    }}
-                  >
-                    {imgSrc ? (
-                      <ProductoImagen
-                        src={imgSrc}
-                        alt={it.productName || ""}
-                        fit={esImgExterna ? "contain" : "cover"}
-                        fallback={<Package size={24} style={{ color: "var(--ink-soft)" }} />}
+                  <div style={{ position: "relative", flexShrink: 0 }}>
+                    <div
+                      style={{
+                        width: 54,
+                        height: 54,
+                        borderRadius: 10,
+                        background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                        border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
+                        padding: imgSrc && esImgExterna ? 3 : 0,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {imgSrc ? (
+                        <ProductoImagen
+                          src={imgSrc}
+                          alt={it.productName || ""}
+                          fit={esImgExterna ? "contain" : "cover"}
+                          fallback={<Package size={24} style={{ color: "var(--ink-soft)" }} />}
+                        />
+                      ) : (
+                        <Package size={24} style={{ color: "var(--ink-soft)" }} />
+                      )}
+                    </div>
+                    {entidadProducto && (
+                      <EntidadLogoBadge
+                        entidad={entidadProducto}
+                        size={20}
+                        borderColor="var(--card)"
+                        style={{ position: "absolute", right: -4, bottom: -4, zIndex: 2 }}
                       />
-                    ) : (
-                      <Package size={24} style={{ color: "var(--ink-soft)" }} />
                     )}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -1409,6 +1422,9 @@ export default function OrdenesCompra({
                     )}
                     {(o.items || []).map((it, idx) => {
                       const producto = it.productId ? (products || []).find((p) => p.id === it.productId) : null;
+                      const entidadProducto =
+                        resolverEntidadProducto(producto, entidades) ||
+                        resolverEntidadProducto({ tienda: it.tienda, urlReferencia: it.enlace }, entidades);
                       const imgSrc = it.imagenUrl || producto?.imageUrl || "";
                       const esImgExterna = Boolean(it.imagenUrl);
                       const modoCompra = o.estado === "Compra presencial" && editandoId !== o.id;
@@ -1426,35 +1442,51 @@ export default function OrdenesCompra({
                           }}
                         >
                           {modoCompra && (
-                            <div
-                              style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 6,
-                                flexShrink: 0,
-                                background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
-                                border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
-                                padding: imgSrc && esImgExterna ? 2 : 0,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                overflow: "hidden",
-                              }}
-                            >
-                              {imgSrc ? (
-                                <ProductoImagen
-                                  src={imgSrc}
-                                  alt={it.productName || ""}
-                                  fit={esImgExterna ? "contain" : "cover"}
-                                  fallback={<Package size={16} style={{ color: "var(--ink-soft)" }} />}
+                            <div style={{ position: "relative", flexShrink: 0 }}>
+                              <div
+                                style={{
+                                  width: 36,
+                                  height: 36,
+                                  borderRadius: 6,
+                                  background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                                  border: imgSrc && esImgExterna ? "1px solid var(--line)" : "none",
+                                  padding: imgSrc && esImgExterna ? 2 : 0,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  overflow: "hidden",
+                                }}
+                              >
+                                {imgSrc ? (
+                                  <ProductoImagen
+                                    src={imgSrc}
+                                    alt={it.productName || ""}
+                                    fit={esImgExterna ? "contain" : "cover"}
+                                    fallback={<Package size={16} style={{ color: "var(--ink-soft)" }} />}
+                                  />
+                                ) : (
+                                  <Package size={16} style={{ color: "var(--ink-soft)" }} />
+                                )}
+                              </div>
+                              {entidadProducto && (
+                                <EntidadLogoBadge
+                                  entidad={entidadProducto}
+                                  size={16}
+                                  borderColor="var(--paper)"
+                                  style={{ position: "absolute", right: -4, bottom: -4, zIndex: 2 }}
                                 />
-                              ) : (
-                                <Package size={16} style={{ color: "var(--ink-soft)" }} />
                               )}
                             </div>
                           )}
                           {!modoCompra && o.estado === "Compra presencial" && (
                             <input type="checkbox" checked={!!it.comprado} onChange={() => toggleCompradoItem(o, idx)} />
+                          )}
+                          {!modoCompra && entidadProducto && (
+                            <EntidadLogoBadge
+                              entidad={entidadProducto}
+                              size={18}
+                              borderColor="var(--paper)"
+                            />
                           )}
                           <span style={{ flex: 1, fontSize: 12, minWidth: 0, textDecoration: it.comprado ? "line-through" : "none", color: it.comprado ? "var(--ink-soft)" : "var(--ink)" }}>
                             {it.productName}

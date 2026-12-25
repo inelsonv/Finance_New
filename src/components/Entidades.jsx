@@ -5,6 +5,7 @@ import { confirm } from "../lib/confirm";
 import Pagination from "./Pagination.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
+import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 
 const PAGE_SIZE = 10;
 
@@ -31,7 +32,7 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", notificarWhatsapp: true });
+  const [form, setForm] = useState({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", logoUrl: "", notificarWhatsapp: true });
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -102,7 +103,7 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
     setFormError(null);
     try {
       await addEntidad({ ...form, name });
-      setForm({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", notificarWhatsapp: true });
+      setForm({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", logoUrl: "", notificarWhatsapp: true });
       setShowForm(false);
     } catch (err) {
       setFormError(err.message || String(err));
@@ -119,6 +120,7 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
       address: e.address || "",
       phone: e.phone || "",
       notes: e.notes || "",
+      logoUrl: e.logoUrl || "",
       notificarWhatsapp: e.notificarWhatsapp !== false,
     });
     setEditError(null);
@@ -206,6 +208,17 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
           onChange={(ev) => setEditForm({ ...editForm, phone: ev.target.value })}
           style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
         />
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <input
+          placeholder="URL del logo (opcional, ej. https://.../logo.png)"
+          value={editForm.logoUrl || ""}
+          onChange={(ev) => setEditForm({ ...editForm, logoUrl: ev.target.value })}
+          style={{ flex: 1, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+        />
+        {editForm.name.trim() && (
+          <EntidadLogoBadge entidad={editForm} size={30} borderColor="var(--line)" />
+        )}
       </div>
       <input
         placeholder="Notas (opcional)"
@@ -358,6 +371,18 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
               style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
             />
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <input
+              placeholder="URL del logo (opcional, ej. https://.../logo.png)"
+              value={form.logoUrl}
+              onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+              style={{ flex: 1, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+            {form.name.trim() && (
+              <EntidadLogoBadge entidad={form} size={30} borderColor="var(--line)" />
+            )}
+          </div>
           <input
             placeholder="Notas (opcional)"
             value={form.notes}
@@ -431,9 +456,12 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
               label: "Entidad",
               wrap: true,
               render: (e) => (
-                <div>
-                  <div style={{ fontWeight: 600, color: "var(--ink)" }}>{e.name}</div>
-                  {e.notes && <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{e.notes}</div>}
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <EntidadLogoBadge entidad={e} size={26} borderColor="var(--line)" />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, color: "var(--ink)" }}>{e.name}</div>
+                    {e.notes && <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{e.notes}</div>}
+                  </div>
                 </div>
               ),
             },
@@ -527,6 +555,7 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
                   >
                     #{e.num}
                   </span>
+                  <EntidadLogoBadge entidad={e} size={28} borderColor="var(--line)" />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <span style={{ fontSize: 14, fontWeight: 500 }}>{e.name}</span>

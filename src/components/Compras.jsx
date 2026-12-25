@@ -14,6 +14,7 @@ import {
   calcularRutaCompra,
 } from "../lib/mapaSupermercado";
 import ProductoImagen from "./ProductoImagen.jsx";
+import EntidadLogoBadge, { resolverEntidadProducto } from "./EntidadLogoBadge.jsx";
 import Catalogo from "./Catalogo.jsx";
 import AgendaSupermercado from "./AgendaSupermercado.jsx";
 import MapaSupermercado from "./MapaSupermercado.jsx";
@@ -44,6 +45,7 @@ function totalOrden(orden) {
 function ChecklistPresencialConMapa({
   orden,
   productMap,
+  entidades = [],
   onToggleItem,
   onCambiarCantidad,
 }) {
@@ -284,6 +286,9 @@ function ChecklistPresencialConMapa({
             const it = entry.item;
             const idx = entry.originalIdx;
             const producto = it.productId ? productMap.get(it.productId) : null;
+            const entidadProducto =
+              resolverEntidadProducto(producto, entidades) ||
+              resolverEntidadProducto({ tienda: it.tienda, urlReferencia: it.enlace }, entidades);
             const imgSrc = it.imagenUrl || producto?.imageUrl || "";
             const esImgExterna = Boolean(it.imagenUrl);
             const qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
@@ -326,29 +331,38 @@ function ChecklistPresencialConMapa({
                 >
                   {checked && <Check size={16} strokeWidth={2.75} />}
                 </span>
-                <div
-                  style={{
-                    width: 42,
-                    height: 42,
-                    borderRadius: 8,
-                    flexShrink: 0,
-                    background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
-                    padding: imgSrc && esImgExterna ? 2 : 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    overflow: "hidden",
-                  }}
-                >
-                  {imgSrc ? (
-                    <ProductoImagen
-                      src={imgSrc}
-                      alt={it.productName || ""}
-                      fit={esImgExterna ? "contain" : "cover"}
-                      fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
+                <div style={{ position: "relative", flexShrink: 0 }}>
+                  <div
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 8,
+                      background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                      padding: imgSrc && esImgExterna ? 2 : 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {imgSrc ? (
+                      <ProductoImagen
+                        src={imgSrc}
+                        alt={it.productName || ""}
+                        fit={esImgExterna ? "contain" : "cover"}
+                        fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
+                      />
+                    ) : (
+                      <Package size={18} style={{ color: "var(--ink-soft)" }} />
+                    )}
+                  </div>
+                  {entidadProducto && (
+                    <EntidadLogoBadge
+                      entidad={entidadProducto}
+                      size={18}
+                      borderColor="var(--card)"
+                      style={{ position: "absolute", right: -4, bottom: -4, zIndex: 2 }}
                     />
-                  ) : (
-                    <Package size={18} style={{ color: "var(--ink-soft)" }} />
                   )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -917,6 +931,7 @@ export default function Compras({
                     <ChecklistPresencialConMapa
                       orden={o}
                       productMap={productMap}
+                      entidades={entidades}
                       onToggleItem={toggleCompradoItem}
                       onCambiarCantidad={cambiarCantidadItem}
                     />
@@ -929,6 +944,9 @@ export default function Compras({
                       ) : (
                         items.map((it, idx) => {
                           const producto = it.productId ? productMap.get(it.productId) : null;
+                          const entidadProducto =
+                            resolverEntidadProducto(producto, entidades) ||
+                            resolverEntidadProducto({ tienda: it.tienda, urlReferencia: it.enlace }, entidades);
                           const imgSrc = it.imagenUrl || producto?.imageUrl || "";
                           const esImgExterna = Boolean(it.imagenUrl);
                           const qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
@@ -939,29 +957,38 @@ export default function Compras({
                               className="despensa-orden-item-row"
                               style={{ cursor: "default" }}
                             >
-                              <div
-                                style={{
-                                  width: 42,
-                                  height: 42,
-                                  borderRadius: 8,
-                                  flexShrink: 0,
-                                  background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
-                                  padding: imgSrc && esImgExterna ? 2 : 0,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  overflow: "hidden",
-                                }}
-                              >
-                                {imgSrc ? (
-                                  <ProductoImagen
-                                    src={imgSrc}
-                                    alt={it.productName || ""}
-                                    fit={esImgExterna ? "contain" : "cover"}
-                                    fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
+                              <div style={{ position: "relative", flexShrink: 0 }}>
+                                <div
+                                  style={{
+                                    width: 42,
+                                    height: 42,
+                                    borderRadius: 8,
+                                    background: imgSrc && esImgExterna ? "#ffffff" : "var(--line-soft)",
+                                    padding: imgSrc && esImgExterna ? 2 : 0,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    overflow: "hidden",
+                                  }}
+                                >
+                                  {imgSrc ? (
+                                    <ProductoImagen
+                                      src={imgSrc}
+                                      alt={it.productName || ""}
+                                      fit={esImgExterna ? "contain" : "cover"}
+                                      fallback={<Package size={18} style={{ color: "var(--ink-soft)" }} />}
+                                    />
+                                  ) : (
+                                    <Package size={18} style={{ color: "var(--ink-soft)" }} />
+                                  )}
+                                </div>
+                                {entidadProducto && (
+                                  <EntidadLogoBadge
+                                    entidad={entidadProducto}
+                                    size={18}
+                                    borderColor="var(--card)"
+                                    style={{ position: "absolute", right: -4, bottom: -4, zIndex: 2 }}
                                   />
-                                ) : (
-                                  <Package size={18} style={{ color: "var(--ink-soft)" }} />
                                 )}
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>

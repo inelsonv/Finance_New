@@ -25,6 +25,7 @@ import BarcodeScanner from "./BarcodeScanner.jsx";
 import ComprasProrateadas from "./ComprasProrateadas.jsx";
 import ProductoImagen from "./ProductoImagen.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
+import EntidadLogoBadge, { resolverEntidadProducto } from "./EntidadLogoBadge.jsx";
 import { buscarImagenParaProducto, buscarProductosSupermercadosRd, formatearPrecioRD } from "../lib/supermercadosRd";
 
 const CATEGORIES = ["Limpieza", "Higiene personal", "Alimentos", "Bebidas", "Otros"];
@@ -50,7 +51,7 @@ async function buscarProductoPorCodigo(codigo) {
 export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, onGoToOrdenActiva, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus }) {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "" });
+  const [form, setForm] = useState({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "", entidadId: "" });
   const [productoUrl, setProductoUrl] = useState("");
   const [importandoUrl, setImportandoUrl] = useState(false);
   const [importarUrlMsg, setImportarUrlMsg] = useState(null);
@@ -335,6 +336,9 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
     setFormError(null);
     try {
       const price = parseFloat(form.price);
+      const entidadSeleccionada = form.entidadId
+        ? (entidades || []).find((e) => e.docId === form.entidadId)
+        : null;
       const docRef = await addProduct({
         name,
         category: form.category,
@@ -342,6 +346,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         price: Number.isFinite(price) ? price : 0,
         codigoBarras: form.codigoBarras || null,
         urlReferencia: urlReferenciaGuardada || null,
+        entidadId: entidadSeleccionada?.docId || null,
+        entidadName: entidadSeleccionada?.name || "",
       });
       if (formImage) {
         await uploadProductImage(docRef.id, formImage);
@@ -350,7 +356,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
           setProductImageUrl(docRef.id, imagenPendienteUrl).catch(() => {})
         );
       }
-      setForm({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "" });
+      setForm({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "", entidadId: "" });
       setFormImage(null);
       setFormImagePreview(null);
       setProductoUrl("");
@@ -967,6 +973,30 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
 
             </div>
           </div>
+          {(entidades || []).length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+              <select
+                value={form.entidadId}
+                onChange={(e) => setForm({ ...form, entidadId: e.target.value })}
+                aria-label="Supermercado o entidad asociada"
+                style={{ flex: 1, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+              >
+                <option value="">Supermercado o entidad (opcional)</option>
+                {(entidades || []).map((e) => (
+                  <option key={e.docId} value={e.docId}>
+                    {e.name}{e.type ? ` · ${e.type}` : ""}
+                  </option>
+                ))}
+              </select>
+              {form.entidadId && (
+                <EntidadLogoBadge
+                  entidad={(entidades || []).find((e) => e.docId === form.entidadId)}
+                  size={30}
+                  borderColor="var(--line)"
+                />
+              )}
+            </div>
+          )}
           <button
             onClick={handleAdd}
             disabled={!form.name.trim() || saving}
@@ -1011,7 +1041,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                 (unidadesInv != null && unidadesInv <= 5)
               )
             );
-            const entidadCard = p.entidadId ? (entidades || []).find((e) => e.docId === p.entidadId) : null;
+            const entidadCard = resolverEntidadProducto(p, entidades);
             const esFarmaciaCard = entidadCard?.type === "Farmacia" || /farmacia|hidalgos|medicament|pastilla|medicina|remedio|salud|dosis|tableta/i.test(`${p.name} ${p.category || ""}`);
             const mostrarStockOverlay = Boolean(p.seguimiento && (diasInv != null || unidadesInv != null));
             return (
@@ -1091,37 +1121,51 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                     <ImageIcon size={26} />
                   )}
                 </button>
-                {mostrarStockOverlay && (
+                {(mostrarStockOverlay || entidadCard) && (
                   <div className="despensa-catalogo-stock-overlay">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openConfig(p);
-                      }}
-                      title="Editar o reasignar inventario"
-                      className={`despensa-catalogo-stock-badge${bajoExistencia ? " despensa-catalogo-stock-badge--low" : ""}`}
-                    >
-                      {esFarmaciaCard ? <Pill size={10} /> : <Clock size={10} />}
-                      <span>
-                        {unidadesInv != null ? `${unidadesInv} un.` : ""}
-                        {diasInv != null ? `${unidadesInv != null ? " · " : ""}${diasInv <= 0 ? "Agotado" : `${diasInv}d`}` : ""}
-                        {p.pedidoAutomatico ? " · Auto" : ""}
-                      </span>
-                    </button>
-                    {bajoExistencia && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          pedirAFarmaciaDirecto(p, entidadCard);
-                        }}
-                        title="Pedir a farmacia por WhatsApp"
-                        className="despensa-catalogo-pedir-chip"
-                      >
-                        <MessageCircle size={10} />
-                        <span>Pedir</span>
-                      </button>
+                    {entidadCard && (
+                      <EntidadLogoBadge
+                        entidad={entidadCard}
+                        size={26}
+                        borderColor={p.imageUrl ? "#ffffff" : "var(--card)"}
+                        onClick={() => openConfig(p)}
+                        title={`${entidadCard.name} · Toca para cambiar entidad`}
+                        style={{ pointerEvents: "auto" }}
+                      />
+                    )}
+                    {mostrarStockOverlay && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openConfig(p);
+                          }}
+                          title="Editar o reasignar inventario"
+                          className={`despensa-catalogo-stock-badge${bajoExistencia ? " despensa-catalogo-stock-badge--low" : ""}`}
+                        >
+                          {esFarmaciaCard ? <Pill size={10} /> : <Clock size={10} />}
+                          <span>
+                            {unidadesInv != null ? `${unidadesInv} un.` : ""}
+                            {diasInv != null ? `${unidadesInv != null ? " · " : ""}${diasInv <= 0 ? "Agotado" : `${diasInv}d`}` : ""}
+                            {p.pedidoAutomatico ? " · Auto" : ""}
+                          </span>
+                        </button>
+                        {bajoExistencia && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              pedirAFarmaciaDirecto(p, entidadCard);
+                            }}
+                            title="Pedir a farmacia por WhatsApp"
+                            className="despensa-catalogo-pedir-chip"
+                          >
+                            <MessageCircle size={10} />
+                            <span>Pedir</span>
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -1593,6 +1637,88 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                 </div>
               )}
 
+              {/* Asociación con Supermercado / Entidad (siempre disponible) */}
+              <div style={{ marginBottom: 14, padding: "12px", background: "var(--paper)", borderRadius: 10, border: "1px solid var(--line)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 7, color: "var(--ink)" }}>
+                    {entidadActual ? (
+                      <EntidadLogoBadge entidad={entidadActual} size={22} borderColor="var(--line)" />
+                    ) : (
+                      <Package size={14} color="var(--sage)" />
+                    )}
+                    <span>Supermercado / Entidad asociada</span>
+                  </div>
+                  {esFarmacia && (!entidadActual || !/hidalgos/i.test(entidadActual.name)) && (
+                    <button
+                      type="button"
+                      onClick={asociarFarmaciaLosHidalgos}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "4px 10px",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        background: "var(--sage)",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: 6,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Pill size={12} /> Asociar Farmacia Los Hidalgos
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={configForm.entidadId}
+                  onChange={(e) => setConfigForm({ ...configForm, entidadId: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12.5, background: "var(--card)" }}
+                >
+                  <option value="">Sin entidad asociada</option>
+                  {entidades.map((e) => (
+                    <option key={e.docId} value={e.docId}>
+                      {e.name}{e.type ? ` · ${e.type}` : ""}{e.phone ? ` · ${e.phone}` : ""}
+                    </option>
+                  ))}
+                </select>
+
+                {entidadActual && (
+                  <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11.5 }}>
+                    <div style={{ color: "var(--ink-soft)" }}>
+                      {entidadActual.phone ? (
+                        <>WhatsApp: <strong style={{ color: "var(--ink)" }}>{entidadActual.phone}</strong></>
+                      ) : (
+                        <>Asociado a <strong style={{ color: "var(--ink)" }}>{entidadActual.name}</strong></>
+                      )}
+                      {entidadActual.address && <span style={{ marginLeft: 6 }}>({entidadActual.address})</span>}
+                    </div>
+                    {esFarmacia && (
+                      <button
+                        type="button"
+                        onClick={() => pedirAFarmaciaDirecto(producto, entidadActual)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "4px 10px",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          background: "var(--sage-bg)",
+                          color: "var(--sage)",
+                          border: "1px solid var(--sage)",
+                          borderRadius: 6,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <MessageCircle size={12} /> Probar mensaje WhatsApp
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 12, cursor: "pointer", fontWeight: 600 }}>
                 <input
                   type="checkbox"
@@ -1790,83 +1916,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                           : `Desde ${fechaDisplay} se descontará ${consumoNum} unidad${consumoNum !== 1 ? "es" : ""} automáticamente cada día.`}
                       </div>
                     </div>
-                  </div>
-
-                  {/* Sección de Asociación con Farmacia */}
-                  <div style={{ marginBottom: 14, padding: "12px", background: "var(--paper)", borderRadius: 10, border: "1px solid var(--line)" }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, color: "var(--ink)" }}>
-                        <Pill size={14} color="var(--sage)" /> Farmacia / Proveedor asociado
-                      </div>
-                      {(!entidadActual || !/hidalgos/i.test(entidadActual.name)) && (
-                        <button
-                          type="button"
-                          onClick={asociarFarmaciaLosHidalgos}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            padding: "4px 10px",
-                            fontSize: 11,
-                            fontWeight: 600,
-                            background: "var(--sage)",
-                            color: "#fff",
-                            border: "none",
-                            borderRadius: 6,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <Pill size={12} /> Asociar Farmacia Los Hidalgos
-                        </button>
-                      )}
-                    </div>
-
-                    <select
-                      value={configForm.entidadId}
-                      onChange={(e) => setConfigForm({ ...configForm, entidadId: e.target.value })}
-                      style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12.5, background: "var(--card)" }}
-                    >
-                      <option value="">Selecciona una entidad (o usa Farmacia Los Hidalgos)</option>
-                      {entidades.map((e) => (
-                        <option key={e.docId} value={e.docId}>
-                          {e.name} {e.phone ? `· WhatsApp: ${e.phone}` : "(sin teléfono)"}
-                        </option>
-                      ))}
-                    </select>
-
-                    {entidadActual && (
-                      <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11.5 }}>
-                        <div>
-                          WhatsApp: <strong style={{ color: "var(--ink)" }}>{entidadActual.phone || "No configurado"}</strong>
-                          {entidadActual.address && <span style={{ color: "var(--ink-soft)", marginLeft: 6 }}>({entidadActual.address})</span>}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => pedirAFarmaciaDirecto(producto, entidadActual)}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            padding: "4px 10px",
-                            fontSize: 11,
-                            fontWeight: 600,
-                            background: "var(--sage-bg)",
-                            color: "var(--sage)",
-                            border: "1px solid var(--sage)",
-                            borderRadius: 6,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <MessageCircle size={12} /> Probar mensaje WhatsApp
-                        </button>
-                      </div>
-                    )}
-
-                    {!entidadActual && (
-                      <div style={{ marginTop: 6, fontSize: 11, color: "var(--ink-soft)" }}>
-                        Haz clic en <strong>Asociar Farmacia Los Hidalgos</strong> para vincular el servicio de Telefarmacia a domicilio (WhatsApp: 809-541-4141).
-                      </div>
-                    )}
                   </div>
 
                   {/* Sección de Pedido Automático */}
