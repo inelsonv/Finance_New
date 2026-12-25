@@ -1124,26 +1124,37 @@ button:active {
 .despensa-catalogo-acciones {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 
-.despensa-catalogo-btn-add {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
+.despensa-catalogo-fab-add {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--sage);
+  color: var(--paper);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 0 8px;
-  border-radius: 7px;
-  border: 1px solid color-mix(in srgb, var(--sage) 35%, transparent);
-  background: var(--sage-bg);
-  color: var(--sage);
-  font-size: 12px;
-  font-weight: 600;
+  padding: 0;
   cursor: pointer;
-  white-space: nowrap;
+  box-shadow: none;
+  transition: transform 0.12s ease, opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.despensa-catalogo-fab-add:active {
+  transform: scale(0.92);
+}
+
+.despensa-catalogo-fab-add.is-added {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .despensa-catalogo-btn-icon {
@@ -1172,9 +1183,11 @@ button:active {
   .despensa-catalogo-precio-valor {
     font-size: 15.5px;
   }
-  .despensa-catalogo-btn-add {
-    padding: 0 6px;
-    font-size: 11.5px;
+  .despensa-catalogo-fab-add {
+    width: 36px;
+    height: 36px;
+    right: 7px;
+    bottom: 7px;
   }
   .despensa-asistente-flotante {
     display: none;

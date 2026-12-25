@@ -1191,7 +1191,8 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                   style={{
                     position: "absolute",
                     bottom: 6,
-                    right: 6,
+                    left: p.imageUrl ? 34 : 6,
+                    zIndex: 2,
                     width: 24,
                     height: 24,
                     borderRadius: "50%",
@@ -1205,6 +1206,25 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                   }}
                 >
                   <LinkIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleAddToList(p.id);
+                  }}
+                  title={agregadoId === p.id ? "Agregado a la orden" : "Agregar a orden de compra"}
+                  aria-label={agregadoId === p.id ? `${p.name} agregado` : `Agregar ${p.name} a orden de compra`}
+                  className={`despensa-catalogo-fab-add${agregadoId === p.id ? " is-added" : ""}`}
+                  style={{
+                    borderColor: p.imageUrl ? "#ffffff" : "var(--card)",
+                  }}
+                >
+                  {agregadoId === p.id ? (
+                    <Check size={19} strokeWidth={2.75} />
+                  ) : (
+                    <Plus size={20} strokeWidth={2.5} />
+                  )}
                 </button>
                 {urlPickerId === p.id && (
                   <div
@@ -1334,18 +1354,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
                 )}
 
                 <div className="despensa-catalogo-acciones">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleAddToList(p.id);
-                    }}
-                    title="Agregar a orden de compra"
-                    className="despensa-catalogo-btn-add"
-                  >
-                    <Plus size={14} />
-                    <span>{agregadoId === p.id ? "Agregado" : "Agregar"}</span>
-                  </button>
                   <button
                     type="button"
                     onClick={(e) => {
