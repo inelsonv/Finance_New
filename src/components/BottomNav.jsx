@@ -1,11 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
-  Home,
-  CalendarDays,
   TrendingDown,
-  ShoppingCart,
-  Bell,
-  ArrowLeftRight,
   CheckSquare,
   X,
   ChevronRight,
@@ -18,6 +13,134 @@ import {
   leerNotifLeidas,
   marcarTodasNotifComoLeidas,
 } from "./NotificationBell.jsx";
+
+function IconoCalendario({ active }) {
+  if (active) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="16" rx="3" fill="currentColor" />
+        <rect x="7.2" y="2.5" width="2.2" height="4.2" rx="1.1" fill="currentColor" />
+        <rect x="14.6" y="2.5" width="2.2" height="4.2" rx="1.1" fill="currentColor" />
+        <rect x="3" y="9.2" width="18" height="1.6" fill="var(--card)" />
+        <rect x="7" y="13" width="3" height="2.6" rx="0.7" fill="var(--card)" />
+        <rect x="14" y="13" width="3" height="2.6" rx="0.7" fill="var(--card)" />
+        <rect x="7" y="17" width="3" height="2.4" rx="0.7" fill="var(--card)" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M8 2.8v3.6M16 2.8v3.6M3.5 9.8h17" />
+    </svg>
+  );
+}
+
+function IconoGastos({ active }) {
+  if (active) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="3.5" fill="currentColor" />
+        <path
+          d="M6.8 9.2l3.8 3.8 2.7-2.7 3.9 3.9M14.2 14.2h3v-3"
+          stroke="var(--card)"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 7.5l6.2 6.2 3.8-3.8 7 7" />
+      <path d="M15.5 16.9h5v-5" />
+    </svg>
+  );
+}
+
+function IconoInicio({ active }) {
+  if (active) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M3.2 10.6L11.2 3.7a1.25 1.25 0 0 1 1.6 0l8 6.9a1 1 0 0 1 .35.76V19.3A1.7 1.7 0 0 1 19.45 21h-4.7v-5.6a1.1 1.1 0 0 0-1.1-1.1h-3.3a1.1 1.1 0 0 0-1.1 1.1V21h-4.7a1.7 1.7 0 0 1-1.7-1.7v-7.94a1 1 0 0 1 .35-.76Z"
+          fill="currentColor"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 10.5L12 3.5l8.5 7v8.7a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3v-8.7Z" />
+      <path d="M9.5 20.5v-6.2h5v6.2" />
+    </svg>
+  );
+}
+
+function IconoCompras({ active }) {
+  if (active) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M2.8 4.4h2.5a1 1 0 0 1 .97.76l.5 2.04h13.5a1 1 0 0 1 .97 1.24l-1.5 6.1a2 2 0 0 1-1.94 1.52H8.56a2 2 0 0 1-1.95-1.56L4.6 6.4H2.8a1 1 0 1 1 0-2Z"
+          fill="currentColor"
+        />
+        <circle cx="9.2" cy="19.6" r="1.75" fill="currentColor" />
+        <circle cx="17.6" cy="19.6" r="1.75" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 4.8h2.4l2.1 9.6a1.4 1.4 0 0 0 1.37 1.1h8.7a1.4 1.4 0 0 0 1.36-1.07l1.37-5.63H6.5" />
+      <circle cx="9.2" cy="19.5" r="1.35" />
+      <circle cx="17.5" cy="19.5" r="1.35" />
+    </svg>
+  );
+}
+
+function IconoMovimientos({ active }) {
+  if (active) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="3.5" fill="currentColor" />
+        <path
+          d="M7.2 9.4h9.6m0 0-2.2-2.2m2.2 2.2-2.2 2.2M16.8 14.6H7.2m0 0 2.2-2.2m-2.2 2.2 2.2 2.2"
+          stroke="var(--card)"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4.5 8.5h15m0 0-3.2-3.2m3.2 3.2-3.2 3.2M19.5 15.5h-15m0 0 3.2-3.2m-3.2 3.2 3.2 3.2" />
+    </svg>
+  );
+}
+
+function IconoCampana({ active }) {
+  if (active) {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M18.2 9.3a6.2 6.2 0 1 0-12.4 0c0 4.5-1.6 6.2-2.3 6.9a.85.85 0 0 0 .6 1.45h15.8a.85.85 0 0 0 .6-1.45c-.7-.7-2.3-2.4-2.3-6.9Z"
+          fill="currentColor"
+        />
+        <path d="M9.4 19a2.7 2.7 0 0 0 5.2 0H9.4Z" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M18 9.3a6 6 0 0 0-12 0c0 4.8-1.9 6.5-2.5 7.1h17c-.6-.6-2.5-2.3-2.5-7.1Z" />
+      <path d="M9.8 19.3a2.3 2.3 0 0 0 4.4 0" />
+    </svg>
+  );
+}
 
 function activoEnGrupo(tab, grupoId) {
   if (tab === grupoId) return true;
@@ -122,11 +245,7 @@ export default function BottomNav({
               title="Calendario"
               style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
             >
-              <CalendarDays
-                size={22}
-                strokeWidth={act ? 2.25 : 1.9}
-                style={{ fill: "none" }}
-              />
+              <IconoCalendario active={act} />
               {act && <span className="despensa-bottomnav-dot" />}
             </button>
           );
@@ -141,11 +260,7 @@ export default function BottomNav({
               title="Registrar gasto o Checklist de pagos"
               style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
             >
-              <TrendingDown
-                size={22}
-                strokeWidth={act ? 2.25 : 1.9}
-                style={{ fill: "none" }}
-              />
+              <IconoGastos active={act} />
               {act && <span className="despensa-bottomnav-dot" />}
             </button>
           );
@@ -160,11 +275,7 @@ export default function BottomNav({
               title="Inicio"
               style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
             >
-              <Home
-                size={22}
-                strokeWidth={act ? 2.25 : 1.9}
-                style={{ fill: "none" }}
-              />
+              <IconoInicio active={act} />
               {act && <span className="despensa-bottomnav-dot" />}
             </button>
           );
@@ -180,11 +291,7 @@ export default function BottomNav({
                 title="Compras"
                 style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
               >
-                <ShoppingCart
-                  size={22}
-                  strokeWidth={act ? 2.25 : 1.9}
-                  style={{ fill: "none" }}
-                />
+                <IconoCompras active={act} />
                 {act && <span className="despensa-bottomnav-dot" />}
               </button>
             );
@@ -199,11 +306,7 @@ export default function BottomNav({
                 title="Movimientos"
                 style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
               >
-                <ArrowLeftRight
-                  size={22}
-                  strokeWidth={act ? 2.25 : 1.9}
-                  style={{ fill: "none" }}
-                />
+                <IconoMovimientos active={act} />
                 {act && <span className="despensa-bottomnav-dot" />}
               </button>
             );
@@ -226,11 +329,7 @@ export default function BottomNav({
               style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
             >
               <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-                <Bell
-                  size={22}
-                  strokeWidth={act ? 2.25 : 1.9}
-                  style={{ fill: "none" }}
-                />
+                <IconoCampana active={act} />
                 {noLeidas > 0 && (
                   <span
                     className="despensa-mono"
@@ -250,7 +349,6 @@ export default function BottomNav({
                       justifyContent: "center",
                       padding: "0 3.5px",
                       border: "1.5px solid var(--card)",
-                      boxShadow: "0 1px 3px rgba(0, 0, 0, 0.35)",
                       lineHeight: 1,
                       pointerEvents: "none",
                       zIndex: 2,

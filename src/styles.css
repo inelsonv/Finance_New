@@ -1287,6 +1287,7 @@ button:active {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 2px;
   background: transparent !important;
   border: none;
@@ -1296,37 +1297,37 @@ button:active {
   font-family: Inter, sans-serif;
   position: relative;
   flex: 1;
-  transition: color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.14s ease, transform 0.12s ease;
+}
+
+.despensa-bottomnav-item:active {
+  transform: scale(0.92);
 }
 
 .despensa-bottomnav-item svg {
-  transition: stroke 0.18s ease, stroke-width 0.18s ease, fill 0.18s ease, filter 0.18s ease, transform 0.18s ease;
+  filter: none !important;
+  transition: color 0.14s ease, opacity 0.14s ease;
 }
 
-/* Hover: resalta SOLO el borde del ícono sin fondo */
 .despensa-bottomnav-item:hover {
   background: transparent !important;
   color: var(--sage) !important;
 }
 
 .despensa-bottomnav-item:hover svg {
-  stroke: var(--sage) !important;
-  stroke-width: 2.35px !important;
-  filter: drop-shadow(0 0 7px rgba(16, 185, 129, 0.7));
-  transform: translateY(-2px) scale(1.1);
+  filter: none !important;
+  transform: none;
 }
 
-/* Activo: colorea las líneas del ícono sin rellenarlo */
+/* Activo: ícono plano en el color del tema, sin brillo ni efecto neón */
 .despensa-bottomnav-item.is-active {
   background: transparent !important;
   color: var(--sage) !important;
 }
 
 .despensa-bottomnav-item.is-active svg {
-  fill: none !important;
-  stroke: currentColor !important;
-  stroke-width: 2.35px !important;
-  filter: drop-shadow(0 2px 6px rgba(16, 185, 129, 0.35));
+  filter: none !important;
 }
 
 .despensa-bottomnav-dot {
