@@ -1534,15 +1534,16 @@ export default function Calendario({
             justifyContent: "center",
             width: 32,
             height: 32,
-            border: "1px solid var(--line)",
+            border: "none",
             borderRadius: 8,
-            background: "var(--card)",
-            color: "var(--ink-soft)",
+            background: "var(--sage)",
+            color: "var(--paper)",
             cursor: "pointer",
-            transition: "background-color 0.14s ease, color 0.14s ease",
+            transition: "opacity 0.14s ease",
+            boxShadow: "none",
           }}
         >
-          <ChevronLeft size={18} strokeWidth={2.2} />
+          <ChevronLeft size={18} strokeWidth={2.75} />
         </button>
         <div className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 600, minWidth: 170, textAlign: "center" }}>
           {MESES[viewDate.getMonth()]} {viewDate.getFullYear()}
@@ -1556,15 +1557,16 @@ export default function Calendario({
             justifyContent: "center",
             width: 32,
             height: 32,
-            border: "1px solid var(--line)",
+            border: "none",
             borderRadius: 8,
-            background: "var(--card)",
-            color: "var(--ink-soft)",
+            background: "var(--sage)",
+            color: "var(--paper)",
             cursor: "pointer",
-            transition: "background-color 0.14s ease, color 0.14s ease",
+            transition: "opacity 0.14s ease",
+            boxShadow: "none",
           }}
         >
-          <ChevronRight size={18} strokeWidth={2.2} />
+          <ChevronRight size={18} strokeWidth={2.75} />
         </button>
         <button
           onClick={irHoy}

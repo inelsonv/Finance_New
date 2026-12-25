@@ -1362,16 +1362,17 @@ export default function ChecklistPagos({
             justifyContent: "center",
             width: 32,
             height: 32,
-            border: "1px solid var(--line)",
+            border: "none",
             borderRadius: 8,
-            background: "var(--card)",
-            color: "var(--ink-soft)",
+            background: "var(--sage)",
+            color: "var(--paper)",
+            opacity: moviendoKey ? 0.55 : 1,
             cursor: moviendoKey ? "not-allowed" : "pointer",
-            transition: "border-color 0.15s ease, color 0.15s ease",
+            transition: "opacity 0.15s ease",
             boxShadow: "none",
           }}
         >
-          <ChevronLeft size={18} strokeWidth={2.5} />
+          <ChevronLeft size={18} strokeWidth={2.75} />
         </button>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 220 }}>
           <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, textAlign: "center", color: "var(--ink)" }}>
@@ -1434,16 +1435,17 @@ export default function ChecklistPagos({
             justifyContent: "center",
             width: 32,
             height: 32,
-            border: "1px solid var(--line)",
+            border: "none",
             borderRadius: 8,
-            background: "var(--card)",
-            color: "var(--ink-soft)",
+            background: "var(--sage)",
+            color: "var(--paper)",
+            opacity: moviendoKey ? 0.55 : 1,
             cursor: moviendoKey ? "not-allowed" : "pointer",
-            transition: "border-color 0.15s ease, color 0.15s ease",
+            transition: "opacity 0.15s ease",
             boxShadow: "none",
           }}
         >
-          <ChevronRight size={18} strokeWidth={2.5} />
+          <ChevronRight size={18} strokeWidth={2.75} />
         </button>
       </div>
 
