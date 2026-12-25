@@ -69,6 +69,7 @@ import HabitTracker from "./components/HabitTracker.jsx";
 import Salud from "./components/Salud.jsx";
 import Wallet from "./components/Wallet.jsx";
 import Asistente from "./components/Asistente.jsx";
+import AgentesEspecializados from "./components/AgentesEspecializados.jsx";
 import AgenteAvatar from "./components/AgenteAvatar.jsx";
 import FondosSostenibles from "./components/FondosSostenibles.jsx";
 import Sidebar from "./components/Sidebar.jsx";
@@ -119,6 +120,7 @@ const TITLES = {
   salud: "Salud y Chequeos",
   habitos: "Salud y Hábitos",
   asistente: "Consultor Financiero",
+  agentes: "Agentes Especializados",
   "ordenes-compra": "Órdenes de compra",
   "lista-deseos": "Lista de deseos",
   "lista-regalos": "Lista de regalos",
@@ -2016,6 +2018,34 @@ export default function App() {
         )}
         {tab === "asistente" && (
           <Asistente {...asistenteProps} />
+        )}
+        {tab === "agentes" && (
+          <AgentesEspecializados
+            user={authUser}
+            isOwner={esPropietario}
+            products={products}
+            ordenesCompra={ordenesCompra}
+            historialCompras={historialCompras}
+            movimientos={movimientos}
+            presupuestoAnual={presupuestoAnual}
+            presupuestoYear={presupuestoYear}
+            listaDeseos={listaDeseos}
+            entidades={entidades}
+            eventos={eventos}
+            diasCobro={diasCobro}
+            fuentesIngreso={fuentesIngreso}
+            prestamos={prestamos}
+            tarjetas={tarjetas}
+            membresias={membresias}
+            contratos={contratos}
+            seguros={seguros}
+            saludControles={saludControles}
+            onNavigate={seleccionarTab}
+            onOpenOrdenChecklist={(ordenId) => {
+              setAutoOpenOrdenId(ordenId);
+              seleccionarTab("ordenes-compra");
+            }}
+          />
         )}
         {tab === "fondos-sostenibles" && <FondosSostenibles categoriasGasto={categoriasGasto} presupuesto={presupuestoAnual} />}
         {tab === "salud" && (

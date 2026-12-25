@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays } from "lucide-react";
+import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import { updateOrdenCompra } from "../lib/db";
 import ProductoImagen from "./ProductoImagen.jsx";
@@ -219,6 +219,27 @@ export default function Compras({
           >
             <CalendarDays size={14} />
             <span>Agendar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate && onNavigate("agentes")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 12px",
+              fontSize: 12.5,
+              fontWeight: 500,
+              background: "transparent",
+              color: "var(--sage)",
+              border: "none",
+              borderRadius: 7,
+              cursor: "pointer",
+            }}
+          >
+            <Cpu size={14} />
+            <span>Agente</span>
           </button>
         </div>
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, MessageCircle, Check, MoreHorizontal, Pill, Plus, Zap } from "lucide-react";
+import { MessageCircle, Check, MoreHorizontal, Pill, Plus } from "lucide-react";
 import {
   useNotificaciones,
   etiquetaDias,
@@ -10,12 +10,14 @@ import {
   marcarTodasNotifComoLeidas,
 } from "./NotificationBell.jsx";
 import { formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
+import { obtenerAgenteDeNotificacion } from "../lib/agentesConfig";
+import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 
 function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido }) {
-  const Icon = n.icon;
   const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
+  const agente = obtenerAgenteDeNotificacion(n);
   return (
     <div
       role="button"
@@ -35,27 +37,20 @@ function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido 
         textAlign: "left",
       }}
     >
-      <div
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: "50%",
-          background: etiqueta.bg,
-          color: etiqueta.color,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-        }}
-      >
-        {n.dias <= 0 ? <AlertCircle size={17} /> : <Icon size={17} />}
-      </div>
+      <EmpleadoAvatar
+        agente={agente}
+        size={42}
+        ringColor={n.dias <= 0 ? "var(--stamp)" : etiqueta.color}
+      />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13.5, color: "var(--ink)", lineHeight: 1.35 }}>
           <span style={{ fontWeight: yaLeida ? 500 : 700 }}>{n.titulo}</span>
         </div>
         <div style={{ fontSize: 12, color: n.noPresupuestado ? "var(--amber)" : "var(--ink-soft)", fontWeight: n.noPresupuestado ? 600 : 400, marginTop: 2 }}>
           {n.subtitulo}
+        </div>
+        <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2.5 }}>
+          <span style={{ color: agente.colorAcento, fontWeight: 600 }}>{agente.nombreCorto}</span> · {agente.cargo}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
           {n.noPresupuestado && n.contrato && (

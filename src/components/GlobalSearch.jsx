@@ -57,6 +57,8 @@ const MODULOS = [
   { nombre: "Salud y Hábitos", tab: "habitos" },
   { nombre: "Configuración", tab: "configuracion" },
   { nombre: "Registrar compra (factura)", tab: "escanear-factura" },
+  { nombre: "Sofía · Asistente Personal (Agentes)", tab: "agentes" },
+  { nombre: "Mateo · Agente de Compras (Agentes)", tab: "agentes" },
 ];
 
 export default function GlobalSearch({

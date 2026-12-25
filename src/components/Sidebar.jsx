@@ -24,6 +24,7 @@ import {
   PinOff,
   X,
   RotateCcw,
+  Cpu,
 } from "lucide-react";
 import { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
 
@@ -134,6 +135,7 @@ const ALL_NAV_ITEMS = [
       { id: "entidades", label: "Entidades" },
     ],
   },
+  { id: "agentes", label: "Agentes", icon: Cpu },
   { id: "asistente", label: "Consultor Financiero", icon: Bot },
 ];
 
@@ -141,6 +143,7 @@ const DEFAULT_PINNED_IDS = [
   "inicio",
   "movimientos",
   "compras",
+  "agentes",
   "calendario",
   "checklist-pagos",
   "dinero-cuentas",

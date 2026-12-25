@@ -15,6 +15,8 @@ import { fetchInflacionRD } from "../lib/inflacionRD";
 import { diasRestantesProducto, unidadesRestantesProducto, formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
+import { obtenerAgenteDeNotificacion } from "../lib/agentesConfig";
+import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 
 const UMBRAL_DIAS = 7;
 
@@ -1170,8 +1172,8 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
             </div>
           ) : (
             notificaciones.map((n) => {
-              const Icon = n.icon;
               const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
+              const agente = obtenerAgenteDeNotificacion(n);
               const f = firma(n);
               const esRecienVista = recienVistas.has(f);
               const yaLeida = leidas.has(f) && !esRecienVista;
@@ -1216,27 +1218,20 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                     opacity: yaLeida ? 0.5 : 1,
                   }}
                 >
-                  <div
-                    style={{
-                      width: 30,
-                      height: 30,
-                      borderRadius: "50%",
-                      background: etiqueta.bg,
-                      color: etiqueta.color,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    {n.dias <= 0 ? <AlertCircle size={14} /> : <Icon size={14} />}
-                  </div>
+                  <EmpleadoAvatar
+                    agente={agente}
+                    size={34}
+                    ringColor={n.dias <= 0 ? "var(--stamp)" : etiqueta.color}
+                  />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {n.titulo}
                     </div>
                     <div style={{ fontSize: 10.5, color: n.noPresupuestado || n.esGastosNoPresupuestados ? "var(--amber)" : "var(--ink-soft)", fontWeight: n.noPresupuestado || n.esGastosNoPresupuestados ? 600 : 400 }}>
                       {n.subtitulo}
+                    </div>
+                    <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1.5 }}>
+                      <span style={{ color: agente.colorAcento, fontWeight: 600 }}>{agente.nombreCorto}</span> · {agente.cargo}
                     </div>
                     {n.esGastosNoPresupuestados && (
                       <button

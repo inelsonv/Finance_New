@@ -22,7 +22,7 @@ const port = Number.isFinite(argPort) ? argPort : (process.env.PORT ? parseInt(p
 
 // Habilitar CORS para permitir llamadas tanto locales como desde GitHub Pages
 app.use((req, res, next) => {
-  if (req.path.startsWith('/api/push')) {
+  if (req.path.startsWith('/api/push') || req.path.startsWith('/api/agentes')) {
     return next();
   }
   res.header('Access-Control-Allow-Origin', '*');
@@ -2713,6 +2713,780 @@ app.post('/api/push/sync-reminders', requirePushAuth, (req, res) => {
   });
 
   return res.json({ ok: true, count: items.length });
+});
+
+// ==================== AGENTES ESPECIALIZADOS ====================
+
+app.use('/api/agentes', restrictPushCors);
+
+const AGENTE_COMPRAS_SCHEMA = {
+  type: 'object',
+  properties: {
+    respuesta: {
+      type: 'string',
+      description: 'Respuesta clara, directa y práctica en español con montos en RD$ basada únicamente en los datos reales proporcionados.',
+    },
+    alertas: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Hasta 3 avisos breves relevantes (presupuesto, productos urgentes por reponer o ahorros detectados).',
+    },
+    comparativaBravo: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          productId: { type: 'string' },
+          producto: { type: 'string' },
+          nombreBravo: { type: 'string' },
+          precioActual: { type: 'number' },
+          precioBravo: { type: 'number' },
+          diferencia: { type: 'number' },
+        },
+        required: ['producto', 'nombreBravo', 'precioActual', 'precioBravo', 'diferencia'],
+      },
+      description: 'Comparaciones reales de precio entre productos del usuario y el catálogo Bravo entregado en el contexto.',
+    },
+    acciones: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          tipo: {
+            type: 'string',
+            enum: [
+              'agregar_orden',
+              'crear_orden',
+              'actualizar_precios',
+              'agendar_supermercado',
+              'abrir_escaner_factura',
+              'abrir_orden',
+            ],
+          },
+          titulo: { type: 'string' },
+          descripcion: { type: 'string' },
+          proveedorNombre: { type: 'string' },
+          notas: { type: 'string' },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                productId: { type: 'string' },
+                productName: { type: 'string' },
+                cantidad: { type: 'integer' },
+                precioUnitario: { type: 'number' },
+              },
+              required: ['productName', 'cantidad', 'precioUnitario'],
+            },
+          },
+          actualizacionesPrecio: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                productId: { type: 'string' },
+                productName: { type: 'string' },
+                precioAnterior: { type: 'number' },
+                precioNuevo: { type: 'number' },
+              },
+              required: ['productId', 'productName', 'precioAnterior', 'precioNuevo'],
+            },
+          },
+          evento: {
+            type: 'object',
+            properties: {
+              titulo: { type: 'string' },
+              fecha: { type: 'string', description: 'Formato YYYY-MM-DD' },
+              hora: { type: 'string', description: 'Formato HH:MM en 24h' },
+              proveedorNombre: { type: 'string' },
+              montoEstimado: { type: 'number' },
+              notas: { type: 'string' },
+            },
+            required: ['titulo', 'fecha'],
+          },
+        },
+        required: ['tipo', 'titulo', 'descripcion'],
+      },
+      description: 'Acciones concretas y ejecutables que el usuario puede aplicar con un clic.',
+    },
+  },
+  required: ['respuesta', 'alertas', 'comparativaBravo', 'acciones'],
+};
+
+function buscarCoincidenciasBravoParaAgente(
+  catalogoBravo: BravoCatalogItem[],
+  productosRef: Array<{ id?: string; name: string; price?: number }>,
+  mensaje: string
+) {
+  const mapaExacto = new Map<string, BravoCatalogItem>();
+  for (const item of catalogoBravo) {
+    mapaExacto.set(normalizarTextoSimple(item.nombre), item);
+    if (item.nombreOriginal) {
+      mapaExacto.set(normalizarTextoSimple(item.nombreOriginal), item);
+    }
+  }
+
+  const comparativas: Array<{
+    productId: string;
+    productoUsuario: string;
+    precioUsuario: number;
+    nombreBravo: string;
+    precioBravo: number;
+    diferencia: number;
+  }> = [];
+
+  for (const p of productosRef.slice(0, 60)) {
+    const clave = normalizarTextoSimple(p.name);
+    if (!clave) continue;
+    let match = mapaExacto.get(clave) || null;
+    if (!match) {
+      const words = clave.split(' ').filter((w) => w.length > 2);
+      if (words.length >= 2) {
+        match =
+          catalogoBravo.find((b) => {
+            const bn = normalizarTextoSimple(b.nombre);
+            return words.every((w) => bn.includes(w));
+          }) || null;
+      } else if (words.length === 1 && words[0].length >= 4) {
+        match =
+          catalogoBravo.find((b) => normalizarTextoSimple(b.nombre).includes(words[0])) || null;
+      }
+    }
+    if (match) {
+      const precioUsuario = Number(p.price) || 0;
+      comparativas.push({
+        productId: String(p.id || ''),
+        productoUsuario: p.name,
+        precioUsuario,
+        nombreBravo: match.nombre,
+        precioBravo: match.precio,
+        diferencia: Number((match.precio - precioUsuario).toFixed(2)),
+      });
+    }
+  }
+
+  // También buscar productos relevantes en Bravo según palabras clave del mensaje del usuario
+  const stopWords = new Set([
+    'para', 'como', 'quiero', 'puedo', 'tengo', 'hazme', 'arma', 'armame', 'orden', 'compra',
+    'compras', 'agrega', 'agregar', 'poner', 'lista', 'precio', 'precios', 'bravo', 'supermercado',
+    'cuanto', 'cuanto', 'mes', 'este', 'esta', 'unos', 'unas', 'con', 'sin', 'del', 'las', 'los',
+    'por', 'que', 'mas', 'menos', 'todo', 'todos', 'favor', 'dime', 'compara', 'comparar', 'ahorrar',
+  ]);
+  const tokensMensaje = normalizarTextoSimple(mensaje)
+    .split(' ')
+    .filter((w) => w.length >= 3 && !stopWords.has(w))
+    .slice(0, 8);
+
+  const sugerenciasBravo: Array<{ nombre: string; precio: number; categoria: string; unidad: string }> = [];
+  const vistos = new Set<string>();
+  for (const token of tokensMensaje) {
+    let encontradosToken = 0;
+    for (const item of catalogoBravo) {
+      if (encontradosToken >= 4 || sugerenciasBravo.length >= 24) break;
+      const bn = normalizarTextoSimple(item.nombre);
+      if (bn.includes(token) && !vistos.has(bn)) {
+        vistos.add(bn);
+        sugerenciasBravo.push({
+          nombre: item.nombre,
+          precio: item.precio,
+          categoria: item.categoria,
+          unidad: item.unidad,
+        });
+        encontradosToken++;
+      }
+    }
+  }
+
+  return {
+    comparativas: comparativas.slice(0, 30),
+    sugerenciasBravo,
+  };
+}
+
+app.post('/api/agentes/compras', requirePushAuth, async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        ok: false,
+        error: 'No hay una clave de Gemini configurada en el servidor.',
+      });
+    }
+
+    const body = req.body || {};
+    const mensaje = typeof body.mensaje === 'string' ? body.mensaje.trim().slice(0, 2000) : '';
+    if (!mensaje) {
+      return res.status(400).json({ ok: false, error: 'Escribe una instrucción para el Agente de Compras.' });
+    }
+
+    const historial = Array.isArray(body.historial)
+      ? body.historial
+          .slice(-10)
+          .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
+          .map((m: any) => ({
+            role: m.role,
+            texto: m.texto.trim().slice(0, 900),
+          }))
+      : [];
+
+    const prefsRaw = body.preferencias && typeof body.preferencias === 'object' ? body.preferencias : {};
+    const preferencias = {
+      supermercadoPreferido: typeof prefsRaw.supermercadoPreferido === 'string' ? prefsRaw.supermercadoPreferido.trim().slice(0, 80) : 'Supermercados Bravo',
+      presupuestoMaxCompra: Number.isFinite(Number(prefsRaw.presupuestoMaxCompra)) && Number(prefsRaw.presupuestoMaxCompra) > 0
+        ? Math.round(Number(prefsRaw.presupuestoMaxCompra))
+        : null,
+      personasHogar: Number.isFinite(Number(prefsRaw.personasHogar)) && Number(prefsRaw.personasHogar) > 0
+        ? Math.min(20, Math.round(Number(prefsRaw.personasHogar)))
+        : null,
+      prioridad: typeof prefsRaw.prioridad === 'string' ? prefsRaw.prioridad.trim().slice(0, 60) : 'Equilibrio precio-calidad',
+      notas: typeof prefsRaw.notas === 'string' ? prefsRaw.notas.trim().slice(0, 300) : '',
+    };
+
+    const ctx = body.contexto && typeof body.contexto === 'object' ? body.contexto : {};
+
+    const ordenActivaRaw = ctx.ordenActiva && typeof ctx.ordenActiva === 'object' ? ctx.ordenActiva : null;
+    const ordenActiva = ordenActivaRaw
+      ? {
+          id: typeof ordenActivaRaw.id === 'string' ? ordenActivaRaw.id.slice(0, 80) : '',
+          folio: typeof ordenActivaRaw.folio === 'string' ? ordenActivaRaw.folio.slice(0, 40) : '',
+          estado: typeof ordenActivaRaw.estado === 'string' ? ordenActivaRaw.estado.slice(0, 40) : '',
+          proveedorNombre: typeof ordenActivaRaw.proveedorNombre === 'string' ? ordenActivaRaw.proveedorNombre.slice(0, 80) : '',
+          fechaPlaneada: typeof ordenActivaRaw.fechaPlaneada === 'string' ? ordenActivaRaw.fechaPlaneada.slice(0, 20) : '',
+          items: Array.isArray(ordenActivaRaw.items)
+            ? ordenActivaRaw.items.slice(0, 100).map((it: any) => ({
+                productId: typeof it?.productId === 'string' ? it.productId.slice(0, 80) : '',
+                productName: typeof it?.productName === 'string' ? it.productName.slice(0, 120) : '',
+                cantidad: Math.max(1, Math.min(999, Math.round(Number(it?.cantidad) || 1))),
+                precioUnitario: Number.isFinite(Number(it?.precioUnitario)) ? Number(it.precioUnitario) : 0,
+              }))
+            : [],
+        }
+      : null;
+
+    const catalogo = Array.isArray(ctx.catalogo)
+      ? ctx.catalogo.slice(0, 220).map((p: any) => ({
+          id: typeof p?.id === 'string' ? p.id.slice(0, 80) : '',
+          name: typeof p?.name === 'string' ? p.name.slice(0, 120) : '',
+          category: typeof p?.category === 'string' ? p.category.slice(0, 60) : '',
+          price: Number.isFinite(Number(p?.price)) ? Number(p.price) : 0,
+          unit: typeof p?.unit === 'string' ? p.unit.slice(0, 30) : 'unidad',
+          tienda: typeof p?.tienda === 'string' ? p.tienda.slice(0, 60) : '',
+        })).filter((p: any) => p.name)
+      : [];
+
+    const reabastecer = Array.isArray(ctx.reabastecer)
+      ? ctx.reabastecer.slice(0, 40).map((r: any) => ({
+          productId: typeof r?.productId === 'string' ? r.productId.slice(0, 80) : '',
+          productName: typeof r?.productName === 'string' ? r.productName.slice(0, 120) : '',
+          promedioDias: Number(r?.promedioDias) || 0,
+          diasDesdeUltima: Number(r?.diasDesdeUltima) || 0,
+          vencido: Boolean(r?.vencido),
+        }))
+      : [];
+
+    const presupuestoCompras = ctx.presupuestoCompras && typeof ctx.presupuestoCompras === 'object'
+      ? {
+          mesActual: typeof ctx.presupuestoCompras.mesActual === 'string' ? ctx.presupuestoCompras.mesActual.slice(0, 40) : '',
+          presupuestoTotal: Number(ctx.presupuestoCompras.presupuestoTotal) || 0,
+          gastadoMes: Number(ctx.presupuestoCompras.gastadoMes) || 0,
+          disponible: Number(ctx.presupuestoCompras.disponible) || 0,
+        }
+      : null;
+
+    const deseos = Array.isArray(ctx.deseos)
+      ? ctx.deseos.slice(0, 25).map((d: any) => ({
+          producto: typeof d?.producto === 'string' ? d.producto.slice(0, 120) : '',
+          precioEstimado: Number(d?.precioEstimado) || 0,
+          prioridad: typeof d?.prioridad === 'string' ? d.prioridad.slice(0, 30) : '',
+        })).filter((d: any) => d.producto)
+      : [];
+
+    const eventosSuper = Array.isArray(ctx.eventosSuper)
+      ? ctx.eventosSuper.slice(0, 10).map((e: any) => ({
+          titulo: typeof e?.titulo === 'string' ? e.titulo.slice(0, 120) : '',
+          fecha: typeof e?.fecha === 'string' ? e.fecha.slice(0, 20) : '',
+          hora: typeof e?.hora === 'string' ? e.hora.slice(0, 10) : '',
+          estado: typeof e?.estado === 'string' ? e.estado.slice(0, 30) : '',
+        }))
+      : [];
+
+    const diasCobro = Array.isArray(ctx.diasCobro)
+      ? ctx.diasCobro.map(Number).filter((d: number) => Number.isInteger(d) && d >= 1 && d <= 31).slice(0, 6)
+      : [15, 30];
+
+    // Enriquecimiento en vivo con catálogo real de Supermercados Bravo
+    const catalogoBravo = await getBravoCatalog(false).catch(() => []);
+    const productosReferenciaParaBravo: Array<{ id?: string; name: string; price?: number }> = [];
+    const idsAgregados = new Set<string>();
+
+    if (ordenActiva) {
+      for (const it of ordenActiva.items) {
+        const key = normalizarTextoSimple(it.productName);
+        if (key && !idsAgregados.has(key)) {
+          idsAgregados.add(key);
+          productosReferenciaParaBravo.push({ id: it.productId, name: it.productName, price: it.precioUnitario });
+        }
+      }
+    }
+    for (const r of reabastecer) {
+      const prod = catalogo.find((p: any) => p.id === r.productId);
+      const key = normalizarTextoSimple(r.productName);
+      if (key && !idsAgregados.has(key)) {
+        idsAgregados.add(key);
+        productosReferenciaParaBravo.push({ id: r.productId, name: r.productName, price: prod?.price || 0 });
+      }
+    }
+    for (const p of catalogo.slice(0, 40)) {
+      const key = normalizarTextoSimple(p.name);
+      if (key && !idsAgregados.has(key)) {
+        idsAgregados.add(key);
+        productosReferenciaParaBravo.push({ id: p.id, name: p.name, price: p.price });
+      }
+    }
+
+    const bravoData = buscarCoincidenciasBravoParaAgente(catalogoBravo, productosReferenciaParaBravo, mensaje);
+    const hoyISO = new Date().toISOString().slice(0, 10);
+
+    const systemInstruction = `Eres el Agente de Compras especializado de Smart Finance (República Dominicana, moneda RD$).
+Tu trabajo es ayudar al usuario a planificar, optimizar, comparar precios y ejecutar compras de supermercado y despensa de forma inteligente.
+
+REGLAS ESTRICTAS:
+1. Usa ÚNICAMENTE los datos reales suministrados en el contexto (catálogo del usuario, orden activa, historial de reabastecimiento, presupuesto de compras, lista de deseos, agenda y referencias reales del catálogo de Supermercados Bravo). Nunca inventes IDs de producto ni precios que no estén en el contexto o en Bravo.
+2. Cuando propongas agregar productos a la orden ("agregar_orden") o crear una nueva orden ("crear_orden"), usa exactamente el "productId" del catálogo del usuario si el producto existe allí; si proviene del catálogo Bravo o es nuevo, deja "productId" vacío "" y pon el nombre claro y su precio unitario real.
+3. Cuando detectes diferencias reales entre el precio del catálogo del usuario y el precio actual de Bravo (solo para productos con productId real del catálogo del usuario), puedes proponer una acción "actualizar_precios" y listar las diferencias en "comparativaBravo".
+4. Cuando el usuario pida agendar una compra en el calendario, genera una acción "agendar_supermercado" con fecha YYYY-MM-DD válida a partir de hoy (${hoyISO}), considerando sus días de cobro (${diasCobro.join(', ')}) y su supermercado preferido (${preferencias.supermercadoPreferido}).
+5. Respeta el presupuesto disponible del mes y el tope por compra si el usuario lo definió. Si la compra supera el presupuesto, adviértelo en "alertas" y sugiere recortes concretos.
+6. Sé directo, útil y estructurado en español. Evita relleno innecesario. Si no aplica ninguna acción ejecutable, devuelve "acciones": []. Si no hay comparativas relevantes, devuelve "comparativaBravo": [].`;
+
+    const contextoCompacto = {
+      hoy: hoyISO,
+      preferencias,
+      presupuestoCompras,
+      diasCobro,
+      ordenActiva,
+      reabastecerPendiente: reabastecer,
+      catalogoUsuario: catalogo,
+      deseos,
+      eventosSupermercadoProximos: eventosSuper,
+      comparativaBravoEnVivo: bravoData.comparativas,
+      referenciasBravoPorConsulta: bravoData.sugerenciasBravo,
+    };
+
+    const historialTexto = historial.length > 0
+      ? `\nCONVERSACIÓN RECIENTE:\n${historial.map((h: { role: string; texto: string }) => `${h.role === 'user' ? 'Usuario' : 'Agente'}: ${h.texto}`).join('\n')}\n`
+      : '';
+
+    const promptCompleto = `CONTEXTO REAL DE COMPRAS DEL USUARIO (JSON):
+${JSON.stringify(contextoCompacto)}
+${historialTexto}
+SOLICITUD ACTUAL DEL USUARIO:
+${mensaje}`;
+
+    const modelCandidates = ['gemini-helium', 'gemini-3.5-flash-lite'];
+    let interaction: any = null;
+    let modeloUsado = '';
+    let lastErr: any = null;
+
+    for (const model of modelCandidates) {
+      try {
+        const resInteraction = await ai.interactions.create({
+          model,
+          system_instruction: systemInstruction,
+          input: promptCompleto,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: AGENTE_COMPRAS_SCHEMA as any,
+          },
+        });
+        if (resInteraction?.output_text) {
+          interaction = resInteraction;
+          modeloUsado = model;
+          break;
+        }
+      } catch (err: any) {
+        lastErr = err;
+        console.warn(`Reintento Agente de Compras con ${model}:`, err?.message || err);
+      }
+    }
+
+    if (!interaction?.output_text) {
+      const msg = lastErr?.message || 'No se pudo obtener respuesta del Agente de Compras en este momento.';
+      const status = lastErr?.status === 429 ? 429 : lastErr?.status === 403 ? 403 : 502;
+      return res.status(status).json({ ok: false, error: msg });
+    }
+
+    let raw = interaction.output_text.trim();
+    if (raw.startsWith('```')) {
+      raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    }
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (match) {
+        parsed = JSON.parse(match[0]);
+      } else {
+        return res.status(502).json({
+          ok: false,
+          error: 'El agente devolvió una respuesta en formato inesperado. Intenta de nuevo.',
+        });
+      }
+    }
+
+    // Normalizar respuesta segura para el frontend
+    const safeAcciones = Array.isArray(parsed.acciones)
+      ? parsed.acciones.slice(0, 6).map((a: any, idx: number) => ({
+          id: `acc-${Date.now()}-${idx}`,
+          tipo: typeof a?.tipo === 'string' ? a.tipo : 'abrir_orden',
+          titulo: typeof a?.titulo === 'string' ? a.titulo.slice(0, 140) : 'Acción sugerida',
+          descripcion: typeof a?.descripcion === 'string' ? a.descripcion.slice(0, 260) : '',
+          proveedorNombre: typeof a?.proveedorNombre === 'string' ? a.proveedorNombre.slice(0, 80) : '',
+          notas: typeof a?.notas === 'string' ? a.notas.slice(0, 240) : '',
+          items: Array.isArray(a?.items)
+            ? a.items.slice(0, 40).map((it: any) => ({
+                productId: typeof it?.productId === 'string' ? it.productId.slice(0, 80) : '',
+                productName: typeof it?.productName === 'string' ? it.productName.slice(0, 120) : '',
+                cantidad: Math.max(1, Math.min(99, Math.round(Number(it?.cantidad) || 1))),
+                precioUnitario: Number.isFinite(Number(it?.precioUnitario)) ? Math.max(0, Number(it.precioUnitario)) : 0,
+              })).filter((it: any) => it.productName)
+            : [],
+          actualizacionesPrecio: Array.isArray(a?.actualizacionesPrecio)
+            ? a.actualizacionesPrecio.slice(0, 30).map((u: any) => ({
+                productId: typeof u?.productId === 'string' ? u.productId.slice(0, 80) : '',
+                productName: typeof u?.productName === 'string' ? u.productName.slice(0, 120) : '',
+                precioAnterior: Number.isFinite(Number(u?.precioAnterior)) ? Number(u.precioAnterior) : 0,
+                precioNuevo: Number.isFinite(Number(u?.precioNuevo)) ? Number(u.precioNuevo) : 0,
+              })).filter((u: any) => u.productId && u.precioNuevo > 0)
+            : [],
+          evento: a?.evento && typeof a.evento === 'object' && typeof a.evento.fecha === 'string'
+            ? {
+                titulo: typeof a.evento.titulo === 'string' ? a.evento.titulo.slice(0, 120) : 'Compra en supermercado',
+                fecha: /^\d{4}-\d{2}-\d{2}$/.test(a.evento.fecha) ? a.evento.fecha : hoyISO,
+                hora: typeof a.evento.hora === 'string' && /^\d{2}:\d{2}$/.test(a.evento.hora) ? a.evento.hora : '10:00',
+                proveedorNombre: typeof a.evento.proveedorNombre === 'string' ? a.evento.proveedorNombre.slice(0, 80) : preferencias.supermercadoPreferido,
+                montoEstimado: Number.isFinite(Number(a.evento.montoEstimado)) ? Math.max(0, Number(a.evento.montoEstimado)) : null,
+                notas: typeof a.evento.notas === 'string' ? a.evento.notas.slice(0, 240) : '',
+              }
+            : null,
+        }))
+      : [];
+
+    const safeComparativa = Array.isArray(parsed.comparativaBravo)
+      ? parsed.comparativaBravo.slice(0, 15).map((c: any) => ({
+          productId: typeof c?.productId === 'string' ? c.productId : '',
+          producto: typeof c?.producto === 'string' ? c.producto : '',
+          nombreBravo: typeof c?.nombreBravo === 'string' ? c.nombreBravo : '',
+          precioActual: Number(c?.precioActual) || 0,
+          precioBravo: Number(c?.precioBravo) || 0,
+          diferencia: Number(c?.diferencia) || 0,
+        })).filter((c: any) => c.producto && c.precioBravo > 0)
+      : [];
+
+    return res.json({
+      ok: true,
+      modelo: modeloUsado,
+      respuesta: typeof parsed.respuesta === 'string' ? parsed.respuesta : '',
+      alertas: Array.isArray(parsed.alertas)
+        ? parsed.alertas.filter((a: any) => typeof a === 'string' && a.trim()).slice(0, 4)
+        : [],
+      comparativaBravo: safeComparativa,
+      acciones: safeAcciones,
+    });
+  } catch (err: any) {
+    console.error('Error en Agente de Compras:', err);
+    return res.status(500).json({
+      ok: false,
+      error: err?.message || 'Error inesperado al consultar el Agente de Compras.',
+    });
+  }
+});
+
+const ASISTENTE_PERSONAL_SCHEMA = {
+  type: 'object',
+  properties: {
+    respuesta: {
+      type: 'string',
+      description: 'Respuesta ejecutiva, clara y práctica en español de Sofía (Asistente Personal) basada únicamente en las fechas, eventos y compromisos reales suministrados.',
+    },
+    alertas: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Hasta 4 avisos breves prioritarios sobre días de cobro, citas o vencimientos cercanos.',
+    },
+    agendaSugerida: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          fecha: { type: 'string', description: 'YYYY-MM-DD' },
+          hora: { type: 'string', description: 'HH:MM o cadena vacía' },
+          titulo: { type: 'string' },
+          categoria: { type: 'string' },
+          detalle: { type: 'string' },
+        },
+        required: ['fecha', 'titulo', 'categoria'],
+      },
+      description: 'Resumen cronológico de fechas y compromisos relevantes.',
+    },
+    acciones: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          tipo: {
+            type: 'string',
+            enum: [
+              'agendar_evento',
+              'abrir_calendario',
+              'abrir_checklist',
+              'abrir_notificaciones',
+              'abrir_salud',
+              'abrir_pagos_fijos',
+            ],
+          },
+          titulo: { type: 'string' },
+          descripcion: { type: 'string' },
+          evento: {
+            type: 'object',
+            properties: {
+              titulo: { type: 'string' },
+              tipo: { type: 'string', description: 'Ej: Recordatorio, Pago, Cita médica, Trámite, Personal' },
+              fecha: { type: 'string', description: 'Formato YYYY-MM-DD' },
+              hora: { type: 'string', description: 'Formato HH:MM en 24h' },
+              diasAviso: { type: 'integer' },
+              montoEstimado: { type: 'number' },
+              notas: { type: 'string' },
+            },
+            required: ['titulo', 'fecha'],
+          },
+        },
+        required: ['tipo', 'titulo', 'descripcion'],
+      },
+      description: 'Acciones concretas aplicables en un clic.',
+    },
+  },
+  required: ['respuesta', 'alertas', 'agendaSugerida', 'acciones'],
+};
+
+app.post('/api/agentes/asistente-personal', requirePushAuth, async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        ok: false,
+        error: 'No hay una clave de Gemini configurada en el servidor.',
+      });
+    }
+
+    const body = req.body || {};
+    const mensaje = typeof body.mensaje === 'string' ? body.mensaje.trim().slice(0, 2000) : '';
+    if (!mensaje) {
+      return res.status(400).json({ ok: false, error: 'Escribe una instrucción para tu Asistente Personal.' });
+    }
+
+    const historial = Array.isArray(body.historial)
+      ? body.historial
+          .slice(-10)
+          .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
+          .map((m: any) => ({
+            role: m.role,
+            texto: m.texto.trim().slice(0, 900),
+          }))
+      : [];
+
+    const prefsRaw = body.preferencias && typeof body.preferencias === 'object' ? body.preferencias : {};
+    const preferencias = {
+      diasAnticipacion: Number.isFinite(Number(prefsRaw.diasAnticipacion))
+        ? Math.max(0, Math.min(14, Math.round(Number(prefsRaw.diasAnticipacion))))
+        : 2,
+      horaPreferida: typeof prefsRaw.horaPreferida === 'string' && /^\d{2}:\d{2}$/.test(prefsRaw.horaPreferida)
+        ? prefsRaw.horaPreferida
+        : '09:00',
+      enfoqueCobro: typeof prefsRaw.enfoqueCobro === 'string' ? prefsRaw.enfoqueCobro.trim().slice(0, 80) : 'Separar pagos fijos y ahorro primero',
+      notas: typeof prefsRaw.notas === 'string' ? prefsRaw.notas.trim().slice(0, 300) : '',
+    };
+
+    const ctx = body.contexto && typeof body.contexto === 'object' ? body.contexto : {};
+
+    const diasCobro = Array.isArray(ctx.diasCobro)
+      ? ctx.diasCobro.map(Number).filter((d: number) => Number.isInteger(d) && d >= 1 && d <= 31).slice(0, 6)
+      : [15, 30];
+
+    const fuentesIngreso = Array.isArray(ctx.fuentesIngreso)
+      ? ctx.fuentesIngreso.slice(0, 15).map((f: any) => ({
+          nombre: typeof f?.nombre === 'string' ? f.nombre.slice(0, 80) : '',
+          frecuencia: typeof f?.frecuencia === 'string' ? f.frecuencia.slice(0, 40) : '',
+          diaCobro: f?.diaCobro ?? null,
+          proximoCobroDias: Number.isFinite(Number(f?.proximoCobroDias)) ? Number(f.proximoCobroDias) : null,
+        })).filter((f: any) => f.nombre)
+      : [];
+
+    const eventos = Array.isArray(ctx.eventos)
+      ? ctx.eventos.slice(0, 40).map((e: any) => ({
+          titulo: typeof e?.titulo === 'string' ? e.titulo.slice(0, 120) : '',
+          tipo: typeof e?.tipo === 'string' ? e.tipo.slice(0, 60) : '',
+          fecha: typeof e?.fecha === 'string' ? e.fecha.slice(0, 20) : '',
+          hora: typeof e?.hora === 'string' ? e.hora.slice(0, 10) : '',
+          estado: typeof e?.estado === 'string' ? e.estado.slice(0, 30) : '',
+          montoEstimado: Number.isFinite(Number(e?.montoEstimado)) ? Number(e.montoEstimado) : null,
+        })).filter((e: any) => e.titulo && e.fecha)
+      : [];
+
+    const vencimientos = Array.isArray(ctx.vencimientos)
+      ? ctx.vencimientos.slice(0, 50).map((v: any) => ({
+          titulo: typeof v?.titulo === 'string' ? v.titulo.slice(0, 120) : '',
+          categoria: typeof v?.categoria === 'string' ? v.categoria.slice(0, 50) : '',
+          diasRestantes: Number.isFinite(Number(v?.diasRestantes)) ? Number(v.diasRestantes) : null,
+          fecha: typeof v?.fecha === 'string' ? v.fecha.slice(0, 20) : '',
+          monto: Number.isFinite(Number(v?.monto)) ? Number(v.monto) : null,
+        })).filter((v: any) => v.titulo)
+      : [];
+
+    const saludControles = Array.isArray(ctx.saludControles)
+      ? ctx.saludControles.slice(0, 20).map((c: any) => ({
+          titulo: typeof c?.titulo === 'string' ? c.titulo.slice(0, 120) : '',
+          especialidad: typeof c?.especialidad === 'string' ? c.especialidad.slice(0, 60) : '',
+          fecha: typeof c?.fecha === 'string' ? c.fecha.slice(0, 20) : '',
+        })).filter((c: any) => c.titulo)
+      : [];
+
+    const hoyISO = new Date().toISOString().slice(0, 10);
+
+    const systemInstruction = `Eres Sofía, la Asistente Personal especializada en agenda, fechas clave, días de cobro, vencimientos y recordatorios dentro de Smart Finance (República Dominicana, moneda RD$).
+Trabajas como una asistente ejecutiva confiable para el usuario.
+
+REGLAS ESTRICTAS:
+1. Usa ÚNICAMENTE los datos reales proporcionados en el contexto (fecha de hoy ${hoyISO}, días de cobro, eventos de calendario, vencimientos de tarjetas/préstamos/contratos/membresías/seguros y controles de salud). Nunca inventes citas ni montos.
+2. Cuando el usuario pida agendar un recordatorio, cita, pago o fecha importante, genera una acción "agendar_evento" con fecha YYYY-MM-DD válida a partir de hoy (${hoyISO}) y hora HH:MM.
+3. Cuando el usuario pregunte por su día de cobro, su semana o sus fechas cercanas, organiza la información de forma cronológica en "agendaSugerida" y resalta prioridades en "alertas".
+4. Respeta las preferencias del usuario (anticipación de ${preferencias.diasAnticipacion} día(s), hora preferida ${preferencias.horaPreferida}, enfoque de cobro: ${preferencias.enfoqueCobro}).
+5. Sé cordial, clara, organizada y concisa en español. Si no corresponde ninguna acción ejecutable, devuelve "acciones": [].`;
+
+    const contextoCompacto = {
+      hoy: hoyISO,
+      preferencias,
+      diasCobro,
+      fuentesIngreso,
+      eventosProximos: eventos,
+      vencimientosProximos: vencimientos,
+      controlesSalud: saludControles,
+    };
+
+    const historialTexto = historial.length > 0
+      ? `\nCONVERSACIÓN RECIENTE:\n${historial.map((h: { role: string; texto: string }) => `${h.role === 'user' ? 'Usuario' : 'Sofía'}: ${h.texto}`).join('\n')}\n`
+      : '';
+
+    const promptCompleto = `CONTEXTO REAL DE AGENDA Y FECHAS DEL USUARIO (JSON):
+${JSON.stringify(contextoCompacto)}
+${historialTexto}
+SOLICITUD ACTUAL DEL USUARIO:
+${mensaje}`;
+
+    const modelCandidates = ['gemini-helium', 'gemini-3.5-flash-lite'];
+    let interaction: any = null;
+    let modeloUsado = '';
+    let lastErr: any = null;
+
+    for (const model of modelCandidates) {
+      try {
+        const resInteraction = await ai.interactions.create({
+          model,
+          system_instruction: systemInstruction,
+          input: promptCompleto,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: ASISTENTE_PERSONAL_SCHEMA as any,
+          },
+        });
+        if (resInteraction?.output_text) {
+          interaction = resInteraction;
+          modeloUsado = model;
+          break;
+        }
+      } catch (err: any) {
+        lastErr = err;
+        console.warn(`Reintento Asistente Personal con ${model}:`, err?.message || err);
+      }
+    }
+
+    if (!interaction?.output_text) {
+      const msg = lastErr?.message || 'No se pudo obtener respuesta de tu Asistente Personal en este momento.';
+      const status = lastErr?.status === 429 ? 429 : lastErr?.status === 403 ? 403 : 502;
+      return res.status(status).json({ ok: false, error: msg });
+    }
+
+    let raw = interaction.output_text.trim();
+    if (raw.startsWith('```')) {
+      raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    }
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (match) {
+        parsed = JSON.parse(match[0]);
+      } else {
+        return res.status(502).json({
+          ok: false,
+          error: 'Tu asistente devolvió una respuesta en formato inesperado. Intenta de nuevo.',
+        });
+      }
+    }
+
+    const safeAgenda = Array.isArray(parsed.agendaSugerida)
+      ? parsed.agendaSugerida.slice(0, 12).map((a: any) => ({
+          fecha: typeof a?.fecha === 'string' ? a.fecha.slice(0, 20) : hoyISO,
+          hora: typeof a?.hora === 'string' ? a.hora.slice(0, 10) : '',
+          titulo: typeof a?.titulo === 'string' ? a.titulo.slice(0, 120) : '',
+          categoria: typeof a?.categoria === 'string' ? a.categoria.slice(0, 40) : 'Agenda',
+          detalle: typeof a?.detalle === 'string' ? a.detalle.slice(0, 180) : '',
+        })).filter((a: any) => a.titulo)
+      : [];
+
+    const safeAcciones = Array.isArray(parsed.acciones)
+      ? parsed.acciones.slice(0, 6).map((a: any, idx: number) => ({
+          id: `acc-ap-${Date.now()}-${idx}`,
+          tipo: typeof a?.tipo === 'string' ? a.tipo : 'abrir_calendario',
+          titulo: typeof a?.titulo === 'string' ? a.titulo.slice(0, 140) : 'Acción sugerida',
+          descripcion: typeof a?.descripcion === 'string' ? a.descripcion.slice(0, 260) : '',
+          evento: a?.evento && typeof a.evento === 'object' && typeof a.evento.fecha === 'string'
+            ? {
+                titulo: typeof a.evento.titulo === 'string' ? a.evento.titulo.slice(0, 120) : 'Recordatorio',
+                tipo: typeof a.evento.tipo === 'string' ? a.evento.tipo.slice(0, 60) : 'Recordatorio',
+                fecha: /^\d{4}-\d{2}-\d{2}$/.test(a.evento.fecha) ? a.evento.fecha : hoyISO,
+                hora: typeof a.evento.hora === 'string' && /^\d{2}:\d{2}$/.test(a.evento.hora) ? a.evento.hora : preferencias.horaPreferida,
+                diasAviso: Number.isFinite(Number(a.evento.diasAviso)) ? Math.max(0, Math.min(14, Math.round(Number(a.evento.diasAviso)))) : preferencias.diasAnticipacion,
+                montoEstimado: Number.isFinite(Number(a.evento.montoEstimado)) && Number(a.evento.montoEstimado) > 0 ? Number(a.evento.montoEstimado) : null,
+                notas: typeof a.evento.notas === 'string' ? a.evento.notas.slice(0, 240) : '',
+              }
+            : null,
+        }))
+      : [];
+
+    return res.json({
+      ok: true,
+      modelo: modeloUsado,
+      respuesta: typeof parsed.respuesta === 'string' ? parsed.respuesta : '',
+      alertas: Array.isArray(parsed.alertas)
+        ? parsed.alertas.filter((a: any) => typeof a === 'string' && a.trim()).slice(0, 4)
+        : [],
+      agendaSugerida: safeAgenda,
+      acciones: safeAcciones,
+    });
+  } catch (err: any) {
+    console.error('Error en Asistente Personal:', err);
+    return res.status(500).json({
+      ok: false,
+      error: err?.message || 'Error inesperado al consultar tu Asistente Personal.',
+    });
+  }
 });
 
 async function startServer() {

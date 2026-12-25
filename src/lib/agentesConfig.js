@@ -1,0 +1,348 @@
+import { auth } from "../firebase";
+import avatarSofia from "../assets/images/avatar_asistente_personal_1798179833524.jpg";
+import avatarMateo from "../assets/images/avatar_agente_compras_1798179832649.jpg";
+import avatarLucas from "../assets/images/avatar_consultor_financiero_1798179834741.jpg";
+
+function buildApiUrl(path) {
+  const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  return base ? `${base}${path}` : path;
+}
+
+export const EMPLEADOS_AGENTES = {
+  "asistente-personal": {
+    id: "asistente-personal",
+    nombreCorto: "Sofía",
+    nombre: "Sofía · Asistente Personal",
+    cargo: "Asistente Personal",
+    rol: "Agenda, días de cobro, vencimientos y recordatorios",
+    descripcion:
+      "Lleva tu calendario al día, te avisa tus días de cobro, coordina citas médicas y vencimientos próximos, y agenda recordatorios en un clic.",
+    avatar: avatarSofia,
+    iniciales: "SP",
+    colorAcento: "var(--blue)",
+    colorFondo: "var(--blue-bg)",
+    soloPropietario: false,
+    misiones: [
+      {
+        id: "semana",
+        titulo: "Resumen de mi semana",
+        subtitulo: "Fechas clave, cobros y citas próximas",
+        prompt:
+          "Dame el resumen ejecutivo de mi agenda para los próximos 14 días: día de cobro, eventos del calendario, vencimientos cercanos y controles de salud.",
+      },
+      {
+        id: "cobro",
+        titulo: "Preparar día de cobro",
+        subtitulo: "Organiza pagos y recordatorios de tu quincena",
+        prompt:
+          "¿Cuándo es mi próximo día de cobro y qué compromisos o pagos debo dejar listos alrededor de esa fecha?",
+      },
+      {
+        id: "vencimientos",
+        titulo: "Revisar vencimientos pronto",
+        subtitulo: "Tarjetas, préstamos, contratos y seguros",
+        prompt:
+          "Revisa todos mis vencimientos próximos (tarjetas, préstamos, contratos, membresías y seguros) en orden de urgencia y dime cuáles requieren atención inmediata.",
+      },
+      {
+        id: "agendar-recordatorio",
+        titulo: "Agendar recordatorio",
+        subtitulo: "Crea un evento con aviso en tu calendario",
+        prompt:
+          "Sugiéreme y prepara un recordatorio en el calendario para revisar mi checklist de pagos un día antes de mi próximo día de cobro.",
+      },
+      {
+        id: "salud",
+        titulo: "Citas y controles de salud",
+        subtitulo: "Chequeos pendientes en tu agenda",
+        prompt:
+          "Revisa mis controles médicos y citas pendientes de salud, y ayúdame a organizar las próximas fechas importantes.",
+      },
+    ],
+  },
+  compras: {
+    id: "compras",
+    nombreCorto: "Mateo",
+    nombre: "Mateo · Agente de Compras",
+    cargo: "Agente de Compras",
+    rol: "Supermercado, reposición y comparación de precios",
+    descripcion:
+      "Analiza tu catálogo, historial de reabastecimiento, presupuesto mensual y precios de Supermercados Bravo para armar u optimizar tus órdenes y agendar tus compras.",
+    avatar: avatarMateo,
+    iniciales: "MC",
+    colorAcento: "var(--sage)",
+    colorFondo: "var(--sage-bg)",
+    soloPropietario: true,
+    misiones: [
+      {
+        id: "reposicion",
+        titulo: "Armar compra de reposición",
+        subtitulo: "Según tu historial y presupuesto del mes",
+        prompt:
+          "Revisa los productos que ya toca reabastecer según mi historial y mi presupuesto disponible de este mes. Propón los productos y cantidades exactas para agregar a mi orden activa.",
+      },
+      {
+        id: "auditar",
+        titulo: "Auditar orden activa",
+        subtitulo: "Detecta sobrecostos y oportunidades de ahorro",
+        prompt:
+          "Audita mi orden de compra activa frente a mi presupuesto disponible y los precios actuales de Supermercados Bravo. Dime si excede el presupuesto, qué ajustar y cuánto puedo ahorrar.",
+      },
+      {
+        id: "comparar-bravo",
+        titulo: "Comparar precios con Bravo",
+        subtitulo: "Contrasta tu catálogo con precios vigentes",
+        prompt:
+          "Compara los precios de mi orden activa y mi catálogo con el catálogo vigente de Supermercados Bravo. Muéstrame las diferencias reales y prepárame la acción para actualizar los precios que hayan cambiado.",
+      },
+      {
+        id: "agendar",
+        titulo: "Agendar próxima compra",
+        subtitulo: "Elige el mejor día según tus cobros",
+        prompt:
+          "Según mis días de cobro, mis eventos actuales y los productos pendientes por reponer, sugiéreme la mejor fecha y hora para mi próxima compra en el supermercado y prepara la acción para agendarla en el calendario.",
+      },
+      {
+        id: "deseos",
+        titulo: "Evaluar lista de deseos",
+        subtitulo: "Prioriza qué conviene comprar primero",
+        prompt:
+          "Revisa mi lista de deseos junto con mi presupuesto disponible de compras y recomiéndame qué artículo conviene priorizar ahora o esperar para la próxima quincena.",
+      },
+    ],
+  },
+  financiero: {
+    id: "financiero",
+    nombreCorto: "Lucas",
+    nombre: "Lucas · Consultor Financiero",
+    cargo: "Consultor Financiero",
+    rol: "Deudas, presupuesto, flujo de caja e inversiones",
+    descripcion:
+      "Evalúa tu nivel de endeudamiento, flujo de caja, presupuesto mensual, pagos a capital y oportunidades de ahorro o inversión.",
+    avatar: avatarLucas,
+    iniciales: "LF",
+    colorAcento: "var(--amber)",
+    colorFondo: "var(--amber-bg)",
+    soloPropietario: false,
+    misiones: [],
+  },
+};
+
+export const AGENTES_ESPECIALIZADOS = [
+  EMPLEADOS_AGENTES["asistente-personal"],
+  EMPLEADOS_AGENTES.compras,
+  EMPLEADOS_AGENTES.financiero,
+];
+
+/**
+ * Determina qué empleado-agente es responsable de una notificación concreta
+ * para mostrar su avatar y nombre en la bandeja de notificaciones.
+ */
+export function obtenerAgenteDeNotificacion(notificacion) {
+  if (!notificacion) return EMPLEADOS_AGENTES["asistente-personal"];
+  const id = String(notificacion.id || "").toLowerCase();
+  const tab = String(notificacion.tab || "").toLowerCase();
+  const texto = `${notificacion.titulo || ""} ${notificacion.subtitulo || ""}`.toLowerCase();
+
+  // 1. Agente de Compras (Mateo): catálogo, reabastecimiento, pedidos y compras de supermercado
+  if (
+    id.startsWith("prod-") ||
+    tab === "catalogo" ||
+    tab === "ordenes-compra" ||
+    tab === "compras" ||
+    (id.startsWith("evt-") && (texto.includes("supermercado") || texto.includes("compra en")))
+  ) {
+    return EMPLEADOS_AGENTES.compras;
+  }
+
+  // 2. Asistente Personal (Sofía): días de cobro, calendario, vencimientos de fechas, citas de salud, hábitos y briefing diario
+  if (
+    id.startsWith("cobro-") ||
+    id.startsWith("evt-") ||
+    id.startsWith("m-") ||
+    id.startsWith("c-") ||
+    id.startsWith("seguro-") ||
+    id.startsWith("salud-control-") ||
+    id.startsWith("recordatorio-habito-") ||
+    id.startsWith("habito-penalizacion-") ||
+    id.startsWith("versiculo-") ||
+    id.startsWith("consejo-") ||
+    tab === "calendario" ||
+    tab === "salud" ||
+    tab === "habitos" ||
+    tab === "membresias" ||
+    tab === "contratos" ||
+    tab === "seguros"
+  ) {
+    return EMPLEADOS_AGENTES["asistente-personal"];
+  }
+
+  // 3. Consultor Financiero (Lucas): deudas, préstamos, tarjetas, flujo, presupuesto, inflación, inversiones
+  if (
+    id.startsWith("endeudamiento-") ||
+    id.startsWith("flujo-negativo-") ||
+    id.startsWith("p-") ||
+    id.startsWith("t-") ||
+    id.startsWith("presupuesto-") ||
+    id.startsWith("ajuste-presupuesto-") ||
+    id.startsWith("no-presupuestado-") ||
+    id.startsWith("inflacion-") ||
+    id.startsWith("ingreso-puntual-") ||
+    id.startsWith("sugerencia-inversion-") ||
+    tab === "prestamos" ||
+    tab === "tarjetas" ||
+    tab === "estrategia-deudas" ||
+    tab === "presupuesto-mensual" ||
+    tab === "movimientos" ||
+    tab === "ingresos" ||
+    tab === "puntos"
+  ) {
+    return EMPLEADOS_AGENTES.financiero;
+  }
+
+  return EMPLEADOS_AGENTES["asistente-personal"];
+}
+
+export const DEFAULT_PREFS_COMPRAS = {
+  supermercadoPreferido: "Supermercados Bravo",
+  presupuestoMaxCompra: "",
+  personasHogar: "2",
+  prioridad: "Equilibrio precio-calidad",
+  notas: "",
+};
+
+export const DEFAULT_PREFS_ASISTENTE_PERSONAL = {
+  diasAnticipacion: "2",
+  horaPreferida: "09:00",
+  enfoqueCobro: "Separar pagos fijos y ahorro primero",
+  notas: "",
+};
+
+const PREFS_KEY_PREFIX = "smart-finance-agente-compras-prefs-v1";
+const CHAT_KEY_PREFIX = "smart-finance-agente-compras-chat-v1";
+const PREFS_AP_KEY_PREFIX = "smart-finance-agente-personal-prefs-v1";
+const CHAT_AP_KEY_PREFIX = "smart-finance-agente-personal-chat-v1";
+
+export function leerPrefsAgenteCompras(uid) {
+  try {
+    const key = uid ? `${PREFS_KEY_PREFIX}:${uid}` : PREFS_KEY_PREFIX;
+    const raw = localStorage.getItem(key);
+    if (!raw) return { ...DEFAULT_PREFS_COMPRAS };
+    return { ...DEFAULT_PREFS_COMPRAS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_PREFS_COMPRAS };
+  }
+}
+
+export function guardarPrefsAgenteCompras(uid, prefs) {
+  try {
+    const key = uid ? `${PREFS_KEY_PREFIX}:${uid}` : PREFS_KEY_PREFIX;
+    localStorage.setItem(key, JSON.stringify({ ...DEFAULT_PREFS_COMPRAS, ...prefs }));
+  } catch {}
+}
+
+export function leerHistorialAgenteCompras(uid) {
+  try {
+    const key = uid ? `${CHAT_KEY_PREFIX}:${uid}` : CHAT_KEY_PREFIX;
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-24) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function guardarHistorialAgenteCompras(uid, mensajes) {
+  try {
+    const key = uid ? `${CHAT_KEY_PREFIX}:${uid}` : CHAT_KEY_PREFIX;
+    localStorage.setItem(key, JSON.stringify((mensajes || []).slice(-24)));
+  } catch {}
+}
+
+export function leerPrefsAsistentePersonal(uid) {
+  try {
+    const key = uid ? `${PREFS_AP_KEY_PREFIX}:${uid}` : PREFS_AP_KEY_PREFIX;
+    const raw = localStorage.getItem(key);
+    if (!raw) return { ...DEFAULT_PREFS_ASISTENTE_PERSONAL };
+    return { ...DEFAULT_PREFS_ASISTENTE_PERSONAL, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_PREFS_ASISTENTE_PERSONAL };
+  }
+}
+
+export function guardarPrefsAsistentePersonal(uid, prefs) {
+  try {
+    const key = uid ? `${PREFS_AP_KEY_PREFIX}:${uid}` : PREFS_AP_KEY_PREFIX;
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...DEFAULT_PREFS_ASISTENTE_PERSONAL, ...prefs })
+    );
+  } catch {}
+}
+
+export function leerHistorialAsistentePersonal(uid) {
+  try {
+    const key = uid ? `${CHAT_AP_KEY_PREFIX}:${uid}` : CHAT_AP_KEY_PREFIX;
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-24) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function guardarHistorialAsistentePersonal(uid, mensajes) {
+  try {
+    const key = uid ? `${CHAT_AP_KEY_PREFIX}:${uid}` : CHAT_AP_KEY_PREFIX;
+    localStorage.setItem(key, JSON.stringify((mensajes || []).slice(-24)));
+  } catch {}
+}
+
+async function postAgenteAutenticado(path, payload) {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error("Inicia sesión para consultar a tus agentes.");
+  }
+  const token = await user.getIdToken();
+  const res = await fetch(buildApiUrl(path), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  if (!ct.includes("application/json")) {
+    throw new Error(
+      "Este acceso no tiene conectado el servidor de agentes. Abre la aplicación desde su enlace con servidor activo."
+    );
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `No se pudo completar la consulta (HTTP ${res.status}).`);
+  }
+  return data;
+}
+
+export async function consultarAgenteCompras({ mensaje, historial = [], preferencias = {}, contexto = {} }) {
+  return postAgenteAutenticado("/api/agentes/compras", {
+    mensaje,
+    historial,
+    preferencias,
+    contexto,
+  });
+}
+
+export async function consultarAsistentePersonal({ mensaje, historial = [], preferencias = {}, contexto = {} }) {
+  return postAgenteAutenticado("/api/agentes/asistente-personal", {
+    mensaje,
+    historial,
+    preferencias,
+    contexto,
+  });
+}
