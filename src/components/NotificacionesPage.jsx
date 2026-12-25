@@ -4,10 +4,14 @@ import {
   useNotificaciones,
   tiempoRelativoNotificacion,
   NOTIF_LEIDAS_EVENT,
+  NOTIF_ABIERTAS_EVENT,
   firmaNotificacion,
   leerNotifLeidas,
-  guardarNotifLeidas,
+  leerNotifAbiertas,
+  marcarNotifComoAbierta,
+  alternarNotifAbierta,
   marcarTodasNotifComoLeidas,
+  marcarTodasNotifComoAbiertas,
 } from "./NotificationBell.jsx";
 import { formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
 import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
@@ -15,9 +19,11 @@ import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 
-function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido }) {
+function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPresupuestar, onAprobarPedido }) {
   const agente = obtenerAgenteDeNotificacion(n);
   const badge = obtenerBadgeDeNotificacion(n);
+  const rowBg = yaAbierta ? "transparent" : "var(--notif-unread-bg)";
+
   return (
     <div
       role="button"
@@ -26,15 +32,16 @@ function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobar
       onKeyDown={(e) => e.key === "Enter" && onOpen()}
       style={{
         display: "flex",
-        alignItems: "flex-start",
-        gap: 14,
+        alignItems: "center",
+        gap: 11,
         width: "100%",
-        padding: "12px 6px",
-        background: yaLeida ? "transparent" : "var(--sage-bg)",
+        minHeight: 88,
+        padding: "10px 8px 10px 12px",
+        background: rowBg,
         border: "none",
-        borderBottom: "1px solid var(--line-soft)",
         cursor: "pointer",
         textAlign: "left",
+        transition: "background-color 150ms ease",
       }}
     >
       <EmpleadoAvatar
@@ -44,30 +51,61 @@ function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobar
         badge={{
           Icon: badge.Icon,
           bgColor: badge.bgColor,
-          borderColor: yaLeida ? "var(--paper)" : "var(--sage-bg)",
+          borderColor: yaAbierta ? "var(--paper)" : "var(--notif-unread-bg)",
         }}
       />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13.5, color: "var(--ink)", lineHeight: 1.35 }}>
-          <span style={{ fontWeight: yaLeida ? 500 : 700 }}>{n.titulo}</span>
-        </div>
-        <div style={{ fontSize: 12, color: n.noPresupuestado ? "var(--amber)" : "var(--ink-soft)", fontWeight: n.noPresupuestado ? 600 : 400, marginTop: 2 }}>
-          {n.subtitulo}
-        </div>
-        <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2.5 }}>
-          <span style={{ color: agente.colorAcento, fontWeight: 600 }}>{agente.nombreCorto}</span> · {agente.cargo}
-        </div>
         <div
           style={{
-            fontSize: 12,
-            fontWeight: yaLeida ? 400 : 600,
-            color: yaLeida ? "var(--ink-soft)" : "var(--blue)",
-            marginTop: 3,
+            fontSize: 13.5,
+            fontWeight: yaAbierta ? 600 : 700,
+            color: "var(--ink)",
+            lineHeight: 1.28,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
           }}
         >
-          {tiempoRelativoNotificacion(n.timestampMs, nowMs)}
+          {n.titulo}
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+        {n.subtitulo && (
+          <div
+            style={{
+              fontSize: 12.2,
+              lineHeight: 1.32,
+              marginTop: 2,
+              color: n.noPresupuestado ? "var(--amber)" : "var(--ink-soft)",
+              fontWeight: n.noPresupuestado ? 600 : 400,
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
+            {n.subtitulo}
+          </div>
+        )}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 6,
+            marginTop: 4,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: yaAbierta ? 400 : 600,
+              color: yaAbierta ? "var(--ink-soft)" : "var(--blue)",
+            }}
+          >
+            {tiempoRelativoNotificacion(n.timestampMs, nowMs)}
+          </span>
+          <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+            · <span style={{ color: agente.colorAcento, fontWeight: 500 }}>{agente.nombreCorto}</span>
+          </span>
           {n.noPresupuestado && n.contrato && (
             <button
               onClick={(e) => {
@@ -77,9 +115,9 @@ function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobar
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 5,
-                padding: "5px 12px",
-                fontSize: 12,
+                gap: 4,
+                padding: "2px 8px",
+                fontSize: 11,
                 fontWeight: 600,
                 background: "var(--amber-bg)",
                 color: "var(--amber)",
@@ -89,7 +127,7 @@ function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobar
               }}
               title="Definir monto estimado para este servicio en el presupuesto"
             >
-              <Plus size={13} /> Agregar al presupuesto
+              <Plus size={11} /> Presupuestar
             </button>
           )}
           {n.aprobarPedido && (
@@ -101,9 +139,9 @@ function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobar
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 5,
-                padding: "5px 12px",
-                fontSize: 12,
+                gap: 4,
+                padding: "2px 8px",
+                fontSize: 11,
                 fontWeight: 700,
                 background: "var(--sage)",
                 color: "#fff",
@@ -113,18 +151,18 @@ function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobar
               }}
               title="Aprobar pedido y generar compra prorateada en 4 quincenas (nómina)"
             >
-              <Check size={13} /> Aprobar pedido (nómina)
+              <Check size={11} /> Aprobar pedido
             </button>
           )}
           {n.whatsapp && (
             <button
               onClick={(e) => onWhatsapp(n, e)}
               style={{
-                display: "flex",
+                display: "inline-flex",
                 alignItems: "center",
-                gap: 5,
-                padding: "5px 10px",
-                fontSize: 11.5,
+                gap: 4,
+                padding: "2px 8px",
+                fontSize: 11,
                 fontWeight: 500,
                 background: "var(--sage)",
                 color: "#fff",
@@ -133,15 +171,33 @@ function Fila({ n, yaLeida, nowMs, onOpen, onWhatsapp, onPresupuestar, onAprobar
                 cursor: "pointer",
               }}
             >
-              {n.whatsapp.esFarmacia ? <Pill size={12} /> : <MessageCircle size={12} />}
-              {n.whatsapp.esFarmacia ? "Pedir a la Farmacia por WhatsApp" : "Pedir por WhatsApp"}
+              {n.whatsapp.esFarmacia ? <Pill size={11} /> : <MessageCircle size={11} />}
+              WhatsApp
             </button>
           )}
         </div>
       </div>
       <button
-        onClick={(e) => e.stopPropagation()}
-        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, flexShrink: 0, background: "transparent", border: "none", color: "var(--ink-soft)", cursor: "pointer" }}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleAbierta?.();
+        }}
+        title={yaAbierta ? "Marcar como no leída" : "Marcar como leída"}
+        aria-label={yaAbierta ? "Marcar como no leída" : "Marcar como leída"}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 22,
+          height: 22,
+          flexShrink: 0,
+          background: "transparent",
+          border: "none",
+          color: "var(--ink-soft)",
+          cursor: "pointer",
+          padding: 0,
+        }}
       >
         <MoreHorizontal size={16} />
       </button>
@@ -182,6 +238,7 @@ export default function NotificacionesPage({
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const [leidas, setLeidas] = useState(() => leerNotifLeidas());
+  const [abiertas, setAbiertas] = useState(() => leerNotifAbiertas());
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -219,44 +276,45 @@ export default function NotificacionesPage({
   });
 
   useEffect(() => {
-    const sync = () => setLeidas(leerNotifLeidas());
-    window.addEventListener(NOTIF_LEIDAS_EVENT, sync);
-    window.addEventListener("storage", sync);
+    const syncLeidas = () => setLeidas(leerNotifLeidas());
+    const syncAbiertas = () => setAbiertas(leerNotifAbiertas());
+    window.addEventListener(NOTIF_LEIDAS_EVENT, syncLeidas);
+    window.addEventListener(NOTIF_ABIERTAS_EVENT, syncAbiertas);
+    window.addEventListener("storage", syncLeidas);
+    window.addEventListener("storage", syncAbiertas);
     return () => {
-      window.removeEventListener(NOTIF_LEIDAS_EVENT, sync);
-      window.removeEventListener("storage", sync);
+      window.removeEventListener(NOTIF_LEIDAS_EVENT, syncLeidas);
+      window.removeEventListener(NOTIF_ABIERTAS_EVENT, syncAbiertas);
+      window.removeEventListener("storage", syncLeidas);
+      window.removeEventListener("storage", syncAbiertas);
     };
   }, []);
 
+  // Limpia el contador rojo de la campana al abrir la bandeja,
+  // pero conserva el fondo resaltado en cada notificación a la que aún no has entrado.
   useEffect(() => {
     if (notificaciones.length === 0) return;
-    const hayPendientes = notificaciones.some((n) => !leidas.has(firmaNotificacion(n)));
-    if (hayPendientes) {
+    const haySinVerEnCampana = notificaciones.some((n) => !leidas.has(firmaNotificacion(n)));
+    if (haySinVerEnCampana) {
       const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
       setLeidas(actualizadas);
     }
   }, [notificaciones, leidas]);
 
   const codigoEmpleado = (fuentesIngreso || []).find((f) => f.estado === "Activo" && f.codigoEmpleado)?.codigoEmpleado || "";
-
   const firma = firmaNotificacion;
-
-  const marcarLeida = (n) => {
-    setLeidas((prev) => {
-      const nuevo = new Set(prev);
-      nuevo.add(firma(n));
-      guardarNotifLeidas(nuevo);
-      return nuevo;
-    });
-  };
+  const cantidadSinAbrir = notificaciones.filter((n) => !abiertas.has(firma(n))).length;
 
   const marcarTodasLeidas = () => {
-    const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
-    setLeidas(actualizadas);
+    const { leidas: nextLeidas, abiertas: nextAbiertas } = marcarTodasNotifComoAbiertas(notificaciones);
+    setLeidas(nextLeidas);
+    setAbiertas(nextAbiertas);
   };
 
   const pedirPorWhatsapp = (n, e) => {
     e.stopPropagation();
+    const nextAbiertas = marcarNotifComoAbierta(n);
+    setAbiertas(nextAbiertas);
     if (!n.whatsapp?.telefono) return;
     const msg = n.whatsapp.esFarmacia
       ? construirMensajePedidoFarmacia(
@@ -273,35 +331,51 @@ export default function NotificacionesPage({
     window.open(formatWhatsappUrl(n.whatsapp.telefono, msg), "_blank");
   };
 
-  const nuevas = notificaciones.filter((n) => !leidas.has(firma(n)));
-  const anteriores = notificaciones.filter((n) => leidas.has(firma(n)));
-
   const abrir = (n) => {
-    marcarLeida(n);
+    const nextAbiertas = marcarNotifComoAbierta(n);
+    setAbiertas(nextAbiertas);
     onNavigate(n.tab, n.periodoObjetivo, n.productId);
+  };
+
+  const toggleAbierta = (n) => {
+    const nextAbiertas = alternarNotifAbierta(n);
+    setAbiertas(nextAbiertas);
   };
 
   return (
     <div>
-      {notificaciones.length > 0 && nuevas.length > 0 && (
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
-          <button
-            onClick={marcarTodasLeidas}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "6px 12px",
-              fontSize: 12,
-              fontWeight: 500,
-              background: "transparent",
-              color: "var(--sage)",
-              border: "none",
-              cursor: "pointer",
-            }}
-          >
-            <Check size={13} /> Marcar todas como leídas
-          </button>
+      {notificaciones.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 8,
+            padding: "0 2px",
+          }}
+        >
+          <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700 }}>
+            Recientes
+          </div>
+          {cantidadSinAbrir > 0 && (
+            <button
+              onClick={marcarTodasLeidas}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "5px 8px",
+                fontSize: 12,
+                fontWeight: 600,
+                background: "transparent",
+                color: "var(--blue)",
+                border: "none",
+                cursor: "pointer",
+              }}
+            >
+              <Check size={13} /> Marcar todas como leídas
+            </button>
+          )}
         </div>
       )}
 
@@ -310,45 +384,26 @@ export default function NotificacionesPage({
           No tienes alertas próximas por ahora.
         </div>
       ) : (
-        <div>
-          {nuevas.length > 0 && (
-            <div style={{ marginBottom: 8 }}>
-              <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, padding: "4px", marginBottom: 2 }}>
-                Nuevas
-              </div>
-              {nuevas.map((n) => (
-                <Fila
-                  key={n.id}
-                  n={n}
-                  yaLeida={false}
-                  nowMs={nowMs}
-                  onOpen={() => abrir(n)}
-                  onWhatsapp={pedirPorWhatsapp}
-                  onPresupuestar={setContratoParaPresupuestar}
-                  onAprobarPedido={setPedidoAprobar}
-                />
-              ))}
-            </div>
-          )}
-          {anteriores.length > 0 && (
-            <div>
-              <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, padding: "4px", marginBottom: 2, marginTop: nuevas.length > 0 ? 14 : 0 }}>
-                Anteriores
-              </div>
-              {anteriores.map((n) => (
-                <Fila
-                  key={n.id}
-                  n={n}
-                  yaLeida={true}
-                  nowMs={nowMs}
-                  onOpen={() => abrir(n)}
-                  onWhatsapp={pedirPorWhatsapp}
-                  onPresupuestar={setContratoParaPresupuestar}
-                  onAprobarPedido={setPedidoAprobar}
-                />
-              ))}
-            </div>
-          )}
+        <div style={{ margin: "0 -10px", borderRadius: 8, overflow: "hidden" }}>
+          {notificaciones.map((n) => (
+            <Fila
+              key={n.id}
+              n={n}
+              yaAbierta={abiertas.has(firma(n))}
+              nowMs={nowMs}
+              onOpen={() => abrir(n)}
+              onToggleAbierta={() => toggleAbierta(n)}
+              onWhatsapp={pedirPorWhatsapp}
+              onPresupuestar={(contrato) => {
+                setAbiertas(marcarNotifComoAbierta(n));
+                setContratoParaPresupuestar(contrato);
+              }}
+              onAprobarPedido={(pedido) => {
+                setAbiertas(marcarNotifComoAbierta(n));
+                setPedidoAprobar(pedido);
+              }}
+            />
+          ))}
         </div>
       )}
 

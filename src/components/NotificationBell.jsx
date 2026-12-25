@@ -1115,6 +1115,8 @@ export function etiquetaDias(dias, tipoNotif) {
 
 export const NOTIF_LEIDAS_KEY = "smart-finance-notif-leidas";
 export const NOTIF_LEIDAS_EVENT = "smart-finance-notif-leidas-changed";
+export const NOTIF_ABIERTAS_KEY = "smart-finance-notif-abiertas";
+export const NOTIF_ABIERTAS_EVENT = "smart-finance-notif-abiertas-changed";
 
 export function firmaNotificacion(n) {
   return `${n.id}:${n.dias}`;
@@ -1139,6 +1141,52 @@ export function guardarNotifLeidas(setLeidas) {
   }
 }
 
+export function leerNotifAbiertas() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(NOTIF_ABIERTAS_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+export function guardarNotifAbiertas(setAbiertas) {
+  try {
+    localStorage.setItem(NOTIF_ABIERTAS_KEY, JSON.stringify([...setAbiertas]));
+  } catch {
+    // localStorage no disponible
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(NOTIF_ABIERTAS_EVENT));
+  }
+}
+
+export function marcarNotifComoAbierta(n) {
+  const f = firmaNotificacion(n);
+  const abiertas = leerNotifAbiertas();
+  if (!abiertas.has(f)) {
+    abiertas.add(f);
+    guardarNotifAbiertas(abiertas);
+  }
+  const leidas = leerNotifLeidas();
+  if (!leidas.has(f)) {
+    leidas.add(f);
+    guardarNotifLeidas(leidas);
+  }
+  return abiertas;
+}
+
+export function alternarNotifAbierta(n) {
+  const f = firmaNotificacion(n);
+  const abiertas = leerNotifAbiertas();
+  if (abiertas.has(f)) {
+    abiertas.delete(f);
+  } else {
+    abiertas.add(f);
+  }
+  guardarNotifAbiertas(abiertas);
+  return abiertas;
+}
+
 export function marcarTodasNotifComoLeidas(notificaciones = []) {
   const nuevo = leerNotifLeidas();
   let cambio = false;
@@ -1155,6 +1203,23 @@ export function marcarTodasNotifComoLeidas(notificaciones = []) {
   return nuevo;
 }
 
+export function marcarTodasNotifComoAbiertas(notificaciones = []) {
+  const leidas = marcarTodasNotifComoLeidas(notificaciones);
+  const abiertas = leerNotifAbiertas();
+  let cambio = false;
+  for (const n of notificaciones) {
+    const f = firmaNotificacion(n);
+    if (!abiertas.has(f)) {
+      abiertas.add(f);
+      cambio = true;
+    }
+  }
+  if (cambio) {
+    guardarNotifAbiertas(abiertas);
+  }
+  return { leidas, abiertas };
+}
+
 export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [] }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -1162,7 +1227,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const [emailInput, setEmailInput] = useState("");
   const [savingEmail, setSavingEmail] = useState(false);
   const [leidas, setLeidas] = useState(() => leerNotifLeidas());
-  const [recienVistas, setRecienVistas] = useState(() => new Set());
+  const [abiertas, setAbiertas] = useState(() => leerNotifAbiertas());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const ref = useRef(null);
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
@@ -1172,14 +1237,20 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
 
   const firma = firmaNotificacion;
   const noLeidas = notificaciones.filter((n) => !leidas.has(firma(n)));
+  const cantidadSinAbrir = notificaciones.filter((n) => !abiertas.has(firma(n))).length;
 
   useEffect(() => {
-    const sync = () => setLeidas(leerNotifLeidas());
-    window.addEventListener(NOTIF_LEIDAS_EVENT, sync);
-    window.addEventListener("storage", sync);
+    const syncLeidas = () => setLeidas(leerNotifLeidas());
+    const syncAbiertas = () => setAbiertas(leerNotifAbiertas());
+    window.addEventListener(NOTIF_LEIDAS_EVENT, syncLeidas);
+    window.addEventListener(NOTIF_ABIERTAS_EVENT, syncAbiertas);
+    window.addEventListener("storage", syncLeidas);
+    window.addEventListener("storage", syncAbiertas);
     return () => {
-      window.removeEventListener(NOTIF_LEIDAS_EVENT, sync);
-      window.removeEventListener("storage", sync);
+      window.removeEventListener(NOTIF_LEIDAS_EVENT, syncLeidas);
+      window.removeEventListener(NOTIF_ABIERTAS_EVENT, syncAbiertas);
+      window.removeEventListener("storage", syncLeidas);
+      window.removeEventListener("storage", syncAbiertas);
     };
   }, []);
 
@@ -1199,30 +1270,22 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   }, [noLeidas.length]);
 
   const marcarLeida = (n) => {
-    const f = firma(n);
-    setRecienVistas((prev) => {
-      if (!prev.has(f)) return prev;
-      const next = new Set(prev);
-      next.delete(f);
-      return next;
-    });
-    setLeidas((prev) => {
-      const nuevo = new Set(prev);
-      nuevo.add(f);
-      guardarNotifLeidas(nuevo);
-      return nuevo;
-    });
+    const nextAbiertas = marcarNotifComoAbierta(n);
+    setAbiertas(nextAbiertas);
+    setLeidas(leerNotifLeidas());
   };
 
   const marcarTodasAlAbrir = () => {
-    const nuevas = new Set(
-      notificaciones.filter((n) => !leidas.has(firma(n))).map((n) => firma(n))
-    );
-    setRecienVistas(nuevas);
     if (notificaciones.length > 0) {
       const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
       setLeidas(actualizadas);
     }
+  };
+
+  const marcarTodasComoAbiertas = () => {
+    const { leidas: nextLeidas, abiertas: nextAbiertas } = marcarTodasNotifComoAbiertas(notificaciones);
+    setLeidas(nextLeidas);
+    setAbiertas(nextAbiertas);
   };
 
   // Si ya está abierta la bandeja y llega una nueva notificación mientras el usuario la revisa,
@@ -1283,7 +1346,6 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
     const onClickOutside = (e) => {
       if (ref.current && !ref.current.contains(e.target)) {
         setOpen(false);
-        setRecienVistas(new Set());
       }
     };
     document.addEventListener("mousedown", onClickOutside);
@@ -1298,8 +1360,6 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
           setOpen(next);
           if (next) {
             marcarTodasAlAbrir();
-          } else {
-            setRecienVistas(new Set());
           }
         }}
         title="Notificaciones"
@@ -1355,30 +1415,48 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
             position: "absolute",
             top: "calc(100% + 8px)",
             right: 0,
-            width: "min(300px, calc(100vw - 24px))",
-            maxHeight: 380,
+            width: "min(395px, calc(100vw - 16px))",
+            maxHeight: 420,
             overflowY: "auto",
             background: "var(--card)",
             border: "1px solid var(--line)",
             borderRadius: 10,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.16)",
             zIndex: 50,
           }}
         >
-          <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--line-soft)", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--line-soft)", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <Bell size={13} /> Notificaciones
             </span>
-            <button
-              onClick={() => {
-                setEmailInput(emailConfig?.email || "");
-                setShowSettings((s) => !s);
-              }}
-              title="Configurar aviso diario por correo"
-              style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--ink-soft)", border: "none", cursor: "pointer" }}
-            >
-              <Settings size={13} />
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {cantidadSinAbrir > 0 && (
+                <button
+                  onClick={marcarTodasComoAbiertas}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--blue)",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    padding: "2px 4px",
+                  }}
+                >
+                  Marcar leídas
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setEmailInput(emailConfig?.email || "");
+                  setShowSettings((s) => !s);
+                }}
+                title="Configurar aviso diario por correo"
+                style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, background: "transparent", color: "var(--ink-soft)", border: "none", cursor: "pointer" }}
+              >
+                <Settings size={13} />
+              </button>
+            </div>
           </div>
 
           {showSettings && (
@@ -1414,8 +1492,8 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
               const agente = obtenerAgenteDeNotificacion(n);
               const badge = obtenerBadgeDeNotificacion(n);
               const f = firma(n);
-              const esRecienVista = recienVistas.has(f);
-              const yaLeida = leidas.has(f) && !esRecienVista;
+              const yaAbierta = abiertas.has(f);
+              const rowBg = yaAbierta ? "transparent" : "var(--notif-unread-bg)";
               return (
                 <div
                   key={n.id}
@@ -1445,16 +1523,16 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                   }}
                   style={{
                     display: "flex",
-                    alignItems: "flex-start",
-                    gap: 12,
+                    alignItems: "center",
+                    gap: 10,
                     width: "100%",
-                    padding: "11px 12px",
-                    background: esRecienVista ? "var(--sage-bg)" : "transparent",
+                    minHeight: 78,
+                    padding: "9px 10px 9px 12px",
+                    background: rowBg,
                     border: "none",
-                    borderTop: "1px solid var(--line-soft)",
                     cursor: "pointer",
                     textAlign: "left",
-                    opacity: yaLeida ? 0.5 : 1,
+                    transition: "background-color 150ms ease",
                   }}
                 >
                   <EmpleadoAvatar
@@ -1464,108 +1542,139 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                     badge={{
                       Icon: badge.Icon,
                       bgColor: badge.bgColor,
-                      borderColor: esRecienVista ? "var(--sage-bg)" : "var(--card)",
+                      borderColor: yaAbierta ? "var(--card)" : "var(--notif-unread-bg)",
                     }}
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {n.titulo}
-                    </div>
-                    <div style={{ fontSize: 10.5, color: n.noPresupuestado || n.esGastosNoPresupuestados ? "var(--amber)" : "var(--ink-soft)", fontWeight: n.noPresupuestado || n.esGastosNoPresupuestados ? 600 : 400 }}>
-                      {n.subtitulo}
-                    </div>
-                    <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1.5 }}>
-                      <span style={{ color: agente.colorAcento, fontWeight: 600 }}>{agente.nombreCorto}</span> · {agente.cargo}
-                    </div>
                     <div
                       style={{
-                        fontSize: 11,
-                        fontWeight: yaLeida ? 400 : 600,
-                        color: yaLeida ? "var(--ink-soft)" : "var(--blue)",
-                        marginTop: 2.5,
+                        fontSize: 12.5,
+                        fontWeight: yaAbierta ? 600 : 700,
+                        color: "var(--ink)",
+                        lineHeight: 1.26,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
                       }}
                     >
-                      {tiempoRelativoNotificacion(n.timestampMs, nowMs)}
+                      {n.titulo}
                     </div>
-                    {n.esGastosNoPresupuestados && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          marcarLeida(n);
-                          setShowModalNoPresupuestados(true);
-                          setOpen(false);
-                        }}
+                    {n.subtitulo && (
+                      <div
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          marginTop: 4,
-                          padding: "3px 8px",
-                          fontSize: 10.5,
-                          fontWeight: 600,
-                          borderRadius: 5,
-                          background: "var(--amber-bg)",
-                          color: "var(--amber)",
-                          border: "1px solid var(--amber)",
-                          cursor: "pointer",
+                          fontSize: 11.2,
+                          lineHeight: 1.3,
+                          marginTop: 2,
+                          color: n.noPresupuestado || n.esGastosNoPresupuestados ? "var(--amber)" : "var(--ink-soft)",
+                          fontWeight: n.noPresupuestado || n.esGastosNoPresupuestados ? 600 : 400,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
                         }}
-                        title="Abrir resumen de gastos no presupuestados"
                       >
-                        <Receipt size={11} /> Ver resumen
-                      </button>
+                        {n.subtitulo}
+                      </div>
                     )}
-                    {n.noPresupuestado && n.contrato && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setContratoParaPresupuestar(n.contrato);
-                        }}
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 6,
+                        marginTop: 4,
+                      }}
+                    >
+                      <span
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          marginTop: 4,
-                          padding: "3px 8px",
-                          fontSize: 10.5,
-                          fontWeight: 600,
-                          borderRadius: 5,
-                          background: "var(--amber-bg)",
-                          color: "var(--amber)",
-                          border: "1px solid var(--amber)",
-                          cursor: "pointer",
+                          fontSize: 11,
+                          fontWeight: yaAbierta ? 400 : 600,
+                          color: yaAbierta ? "var(--ink-soft)" : "var(--blue)",
                         }}
-                        title="Presupuestar monto estimado para este servicio"
                       >
-                        <Plus size={11} /> Presupuestar servicio
-                      </button>
-                    )}
-                    {n.aprobarPedido && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          marcarLeida(n);
-                          setPedidoAprobar(n.aprobarPedido);
-                          setOpen(false);
-                        }}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          marginTop: 4,
-                          padding: "3px 8px",
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          borderRadius: 5,
-                          background: "var(--sage)",
-                          color: "#fff",
-                          border: "none",
-                          cursor: "pointer",
-                        }}
-                        title="Aprobar pedido y generar compra prorateada en 4 quincenas (nómina)"
-                      >
-                        <CheckCircle2 size={11} /> Aprobar pedido
-                      </button>
-                    )}
+                        {tiempoRelativoNotificacion(n.timestampMs, nowMs)}
+                      </span>
+                      <span style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
+                        · <span style={{ color: agente.colorAcento, fontWeight: 500 }}>{agente.nombreCorto}</span>
+                      </span>
+                      {n.esGastosNoPresupuestados && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            marcarLeida(n);
+                            setShowModalNoPresupuestados(true);
+                            setOpen(false);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 3,
+                            padding: "2px 7px",
+                            fontSize: 10,
+                            fontWeight: 600,
+                            borderRadius: 5,
+                            background: "var(--amber-bg)",
+                            color: "var(--amber)",
+                            border: "1px solid var(--amber)",
+                            cursor: "pointer",
+                          }}
+                          title="Abrir resumen de gastos no presupuestados"
+                        >
+                          <Receipt size={10} /> Ver resumen
+                        </button>
+                      )}
+                      {n.noPresupuestado && n.contrato && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            marcarLeida(n);
+                            setContratoParaPresupuestar(n.contrato);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 3,
+                            padding: "2px 7px",
+                            fontSize: 10,
+                            fontWeight: 600,
+                            borderRadius: 5,
+                            background: "var(--amber-bg)",
+                            color: "var(--amber)",
+                            border: "1px solid var(--amber)",
+                            cursor: "pointer",
+                          }}
+                          title="Presupuestar monto estimado para este servicio"
+                        >
+                          <Plus size={10} /> Presupuestar
+                        </button>
+                      )}
+                      {n.aprobarPedido && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            marcarLeida(n);
+                            setPedidoAprobar(n.aprobarPedido);
+                            setOpen(false);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 3,
+                            padding: "2px 7px",
+                            fontSize: 10,
+                            fontWeight: 700,
+                            borderRadius: 5,
+                            background: "var(--sage)",
+                            color: "#fff",
+                            border: "none",
+                            cursor: "pointer",
+                          }}
+                          title="Aprobar pedido y generar compra prorateada en 4 quincenas (nómina)"
+                        >
+                          <CheckCircle2 size={10} /> Aprobar
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {n.whatsapp && (
                     <button
