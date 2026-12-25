@@ -1,7 +1,7 @@
 import { auth } from "../firebase";
-import avatarSofia from "../assets/images/avatar_asistente_personal_1798179833524.jpg";
-import avatarMateo from "../assets/images/avatar_agente_compras_1798179832649.jpg";
-import avatarLucas from "../assets/images/avatar_consultor_financiero_1798179834741.jpg";
+import avatarSofia from "../assets/images/avatar_2x2_asistente_personal_v2_1798180733122.jpg";
+import avatarMateo from "../assets/images/avatar_2x2_agente_compras_1798180694867.jpg";
+import avatarLucas from "../assets/images/avatar_2x2_consultor_financiero_1798180688960.jpg";
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
