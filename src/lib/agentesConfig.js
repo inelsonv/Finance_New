@@ -1,13 +1,10 @@
 import { auth } from "../firebase";
-import avatarSofia from "../assets/images/avatar_bold_sofia_1798181645012.jpg";
-import avatarSofiaBlink from "../assets/images/sofia_blink_frame_1798184322016.jpg";
-import avatarSofiaGesto from "../assets/images/sofia_hair_flip_1798184319655.jpg";
-import avatarMateo from "../assets/images/avatar_bold_mateo_1798181645880.jpg";
-import avatarMateoBlink from "../assets/images/mateo_blink_frame_1798184321372.jpg";
-import avatarMateoGesto from "../assets/images/mateo_wink_gesture_1798184324062.jpg";
-import avatarLucas from "../assets/images/avatar_bold_lucas_1798181645297.jpg";
-import avatarLucasBlink from "../assets/images/lucas_blink_frame_1798184319357.jpg";
-import avatarLucasGesto from "../assets/images/lucas_arms_crossed_1798184318636.jpg";
+import avatarSofia from "../assets/images/duolingo_sofia_idle_1798193588590.jpg";
+import avatarSofiaGesto from "../assets/images/duolingo_sofia_gesto_1798193588513.jpg";
+import avatarMateo from "../assets/images/duolingo_mateo_idle_1798193593082.jpg";
+import avatarMateoGesto from "../assets/images/duolingo_mateo_gesto_1798193592887.jpg";
+import avatarLucas from "../assets/images/duolingo_lucas_idle_1798193593010.jpg";
+import avatarLucasGesto from "../assets/images/duolingo_lucas_gesto_1798193593990.jpg";
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
@@ -24,7 +21,6 @@ export const EMPLEADOS_AGENTES = {
     descripcion:
       "Lleva tu calendario al día, te avisa tus días de cobro, coordina citas médicas y vencimientos próximos, y agenda recordatorios en un clic.",
     avatar: avatarSofia,
-    avatarBlink: avatarSofiaBlink,
     avatarGesto: avatarSofiaGesto,
     gestoPosition: "center 48%",
     iniciales: "SP",
@@ -79,9 +75,8 @@ export const EMPLEADOS_AGENTES = {
     descripcion:
       "Analiza tu catálogo, historial de reabastecimiento, presupuesto mensual y precios de Supermercados Bravo para armar u optimizar tus órdenes y agendar tus compras.",
     avatar: avatarMateo,
-    avatarBlink: avatarMateoBlink,
     avatarGesto: avatarMateoGesto,
-    gestoPosition: "center 52%",
+    gestoPosition: "center 48%",
     iniciales: "MC",
     colorAcento: "var(--sage)",
     colorFondo: "var(--sage-bg)",
@@ -134,9 +129,8 @@ export const EMPLEADOS_AGENTES = {
     descripcion:
       "Evalúa tu nivel de endeudamiento, flujo de caja, presupuesto mensual, pagos a capital y oportunidades de ahorro o inversión.",
     avatar: avatarLucas,
-    avatarBlink: avatarLucasBlink,
     avatarGesto: avatarLucasGesto,
-    gestoPosition: "center 58%",
+    gestoPosition: "center 52%",
     iniciales: "LF",
     colorAcento: "var(--amber)",
     colorFondo: "var(--amber-bg)",

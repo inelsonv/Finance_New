@@ -2557,11 +2557,6 @@ th.presupuesto-col-sticky {
 
 .agente-avatar-circle {
   position: relative;
-  transition: box-shadow 0.22s ease;
-}
-
-.agente-avatar-circle--activo {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
 }
 
 .agente-vivo-stage {
@@ -2644,39 +2639,10 @@ th.presupuesto-col-sticky {
   }
 }
 
-/* Brillo de luz sutil sobre el cabello y lentes al moverse */
-.agente-vivo-sheen {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    115deg,
-    transparent 28%,
-    rgba(255, 255, 255, 0.2) 48%,
-    transparent 68%
-  );
-  animation: agente-sheen-pass 0.95s ease-in-out forwards;
-}
-
-@keyframes agente-sheen-pass {
-  0% {
-    opacity: 0;
-    transform: translateX(-85%);
-  }
-  35% {
-    opacity: 0.75;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(95%);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .agente-vivo-financiero,
   .agente-vivo-asistente,
-  .agente-vivo-compras,
-  .agente-vivo-sheen {
+  .agente-vivo-compras {
     animation: none !important;
   }
 }

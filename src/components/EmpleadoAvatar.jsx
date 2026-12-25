@@ -46,7 +46,7 @@ export default function EmpleadoAvatar({
   const bgAvatar = info.colorAvatarBg || info.colorFondo || "var(--line-soft)";
   const movClass = resolverClaseMovimiento(info.id);
   const animando = fase !== "idle";
-  const tieneFrames = Boolean(interactive && info.avatarBlink && info.avatarGesto);
+  const tieneFrames = Boolean(interactive && info.avatarGesto);
 
   // Dimensiones proporcionales estilo Facebook (círculo pequeño ~43% del principal)
   const BadgeIcon = badge?.Icon || null;
@@ -61,15 +61,17 @@ export default function EmpleadoAvatar({
 
     rafRef.current = requestAnimationFrame(() => {
       setAnimKey((k) => k + 1);
-      // 1) Pestañeo natural breve
-      setFase("blink-in");
-      // 2) Gesto realista dentro del círculo (hombros, cabello, expresión)
-      const t1 = setTimeout(() => setFase("gesto"), 135);
-      // 3) Pestañeo suave al volver
-      const t2 = setTimeout(() => setFase("blink-out"), 960);
-      // 4) Reposo natural
-      const t3 = setTimeout(() => setFase("idle"), 1110);
-      timersRef.current = [t1, t2, t3];
+      if (info.avatarBlink) {
+        setFase("blink-in");
+        const t1 = setTimeout(() => setFase("gesto"), 135);
+        const t2 = setTimeout(() => setFase("blink-out"), 960);
+        const t3 = setTimeout(() => setFase("idle"), 1110);
+        timersRef.current = [t1, t2, t3];
+      } else {
+        setFase("gesto");
+        const t1 = setTimeout(() => setFase("idle"), 1020);
+        timersRef.current = [t1];
+      }
     });
   };
 
@@ -81,11 +83,11 @@ export default function EmpleadoAvatar({
     objectFit: "cover",
     display: "block",
     pointerEvents: "none",
-    transition: "opacity 150ms ease-in-out",
+    transition: "opacity 130ms ease-in-out",
   };
 
   const mostrarIdle = fase === "idle";
-  const mostrarBlink = fase === "blink-in" || fase === "blink-out";
+  const mostrarBlink = Boolean(info.avatarBlink) && (fase === "blink-in" || fase === "blink-out");
   const mostrarGesto = fase === "gesto";
 
   const avatarCirculo = (
@@ -114,6 +116,7 @@ export default function EmpleadoAvatar({
       {info.avatar && !imgError ? (
         tieneFrames ? (
           <div
+            data-anim-key={animKey}
             className={`agente-vivo-stage ${animando ? movClass : ""}`.trim()}
             style={{
               position: "relative",
@@ -129,22 +132,24 @@ export default function EmpleadoAvatar({
               style={{
                 ...baseImgStyle,
                 objectPosition: "center center",
-                transform: "scale(1.06)",
+                transform: "scale(1.01)",
                 opacity: mostrarIdle ? 1 : 0,
               }}
             />
-            <img
-              src={info.avatarBlink}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              style={{
-                ...baseImgStyle,
-                objectPosition: "center center",
-                transform: "scale(1.04)",
-                opacity: mostrarBlink ? 1 : 0,
-              }}
-            />
+            {info.avatarBlink && (
+              <img
+                src={info.avatarBlink}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                style={{
+                  ...baseImgStyle,
+                  objectPosition: "center center",
+                  transform: "scale(1.01)",
+                  opacity: mostrarBlink ? 1 : 0,
+                }}
+              />
+            )}
             <img
               src={info.avatarGesto}
               alt=""
@@ -153,17 +158,10 @@ export default function EmpleadoAvatar({
               style={{
                 ...baseImgStyle,
                 objectPosition: info.gestoPosition || "center center",
-                transform: "scale(1.04)",
+                transform: "scale(1.01)",
                 opacity: mostrarGesto ? 1 : 0,
               }}
             />
-            {animando && (
-              <span
-                key={`sheen-${animKey}`}
-                className="agente-vivo-sheen"
-                aria-hidden="true"
-              />
-            )}
           </div>
         ) : (
           <img
@@ -176,7 +174,7 @@ export default function EmpleadoAvatar({
               height: "100%",
               objectFit: "cover",
               objectPosition: "center center",
-              transform: "scale(1.06)",
+              transform: "scale(1.01)",
               display: "block",
               pointerEvents: "none",
             }}
