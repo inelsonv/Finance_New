@@ -15,9 +15,7 @@ export default function EmpleadoAvatar({
     EMPLEADOS_AGENTES[agenteId] ||
     EMPLEADOS_AGENTES["asistente-personal"];
 
-  const borderStyle = ringColor
-    ? `2px solid ${ringColor}`
-    : "1.5px solid var(--line)";
+  const borderStyle = ringColor ? `2px solid ${ringColor}` : "none";
 
   return (
     <div
@@ -29,8 +27,8 @@ export default function EmpleadoAvatar({
         borderRadius: "50%",
         overflow: "hidden",
         flexShrink: 0,
-        background: info.colorFondo || "var(--line-soft)",
-        color: info.colorAcento || "var(--ink)",
+        background: info.colorAvatarBg || info.colorFondo || "var(--line-soft)",
+        color: "#ffffff",
         border: borderStyle,
         display: "flex",
         alignItems: "center",
@@ -51,8 +49,8 @@ export default function EmpleadoAvatar({
             width: "100%",
             height: "100%",
             objectFit: "cover",
-            objectPosition: "center 20%",
-            transform: "scale(1.08)",
+            objectPosition: "center center",
+            transform: "scale(1.06)",
             display: "block",
           }}
         />

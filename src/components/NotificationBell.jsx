@@ -1218,11 +1218,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                     opacity: yaLeida ? 0.5 : 1,
                   }}
                 >
-                  <EmpleadoAvatar
-                    agente={agente}
-                    size={34}
-                    ringColor={n.dias <= 0 ? "var(--stamp)" : etiqueta.color}
-                  />
+                  <EmpleadoAvatar agente={agente} size={36} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {n.titulo}

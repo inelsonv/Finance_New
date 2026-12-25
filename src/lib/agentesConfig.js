@@ -1,7 +1,7 @@
 import { auth } from "../firebase";
-import avatarSofia from "../assets/images/avatar_2x2_asistente_personal_v2_1798180733122.jpg";
-import avatarMateo from "../assets/images/avatar_2x2_agente_compras_1798180694867.jpg";
-import avatarLucas from "../assets/images/avatar_2x2_consultor_financiero_1798180688960.jpg";
+import avatarSofia from "../assets/images/avatar_bold_sofia_1798181645012.jpg";
+import avatarMateo from "../assets/images/avatar_bold_mateo_1798181645880.jpg";
+import avatarLucas from "../assets/images/avatar_bold_lucas_1798181645297.jpg";
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
@@ -21,6 +21,7 @@ export const EMPLEADOS_AGENTES = {
     iniciales: "SP",
     colorAcento: "var(--blue)",
     colorFondo: "var(--blue-bg)",
+    colorAvatarBg: "#2563EB",
     soloPropietario: false,
     misiones: [
       {
@@ -72,6 +73,7 @@ export const EMPLEADOS_AGENTES = {
     iniciales: "MC",
     colorAcento: "var(--sage)",
     colorFondo: "var(--sage-bg)",
+    colorAvatarBg: "#10B981",
     soloPropietario: true,
     misiones: [
       {
@@ -123,6 +125,7 @@ export const EMPLEADOS_AGENTES = {
     iniciales: "LF",
     colorAcento: "var(--amber)",
     colorFondo: "var(--amber-bg)",
+    colorAvatarBg: "#F59E0B",
     soloPropietario: false,
     misiones: [],
   },

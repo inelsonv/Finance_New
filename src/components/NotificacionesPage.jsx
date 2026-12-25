@@ -37,11 +37,7 @@ function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido 
         textAlign: "left",
       }}
     >
-      <EmpleadoAvatar
-        agente={agente}
-        size={42}
-        ringColor={n.dias <= 0 ? "var(--stamp)" : etiqueta.color}
-      />
+      <EmpleadoAvatar agente={agente} size={42} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13.5, color: "var(--ink)", lineHeight: 1.35 }}>
           <span style={{ fontWeight: yaLeida ? 500 : 700 }}>{n.titulo}</span>
