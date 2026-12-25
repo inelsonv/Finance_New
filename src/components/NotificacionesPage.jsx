@@ -37,7 +37,7 @@ function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido 
         textAlign: "left",
       }}
     >
-      <EmpleadoAvatar agente={agente} size={42} />
+      <EmpleadoAvatar agente={agente} size={42} interactive />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13.5, color: "var(--ink)", lineHeight: 1.35 }}>
           <span style={{ fontWeight: yaLeida ? 500 : 700 }}>{n.titulo}</span>
