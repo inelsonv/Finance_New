@@ -1,10 +1,10 @@
 import { auth } from "../firebase";
-import avatarSofia from "../assets/images/duo_sofia_idle_1798194178947.webp?inline";
-import avatarSofiaGesto from "../assets/images/duo_sofia_gesto_1798194181745.webp?inline";
-import avatarMateo from "../assets/images/duo_mateo_idle_1798194186149.webp?inline";
-import avatarMateoGesto from "../assets/images/duo_mateo_gesto_1798194187319.webp?inline";
-import avatarLucas from "../assets/images/duo_lucas_idle_1798194181932.webp?inline";
-import avatarLucasGesto from "../assets/images/duo_lucas_gesto_1798194187019.webp?inline";
+import avatarSofia from "../assets/images/sofia_soft_idle_1798203870595.webp?inline";
+import avatarSofiaGesto from "../assets/images/sofia_soft_gesto_1798203872158.webp?inline";
+import avatarMateo from "../assets/images/mateo_soft_idle_1798203874547.webp?inline";
+import avatarMateoGesto from "../assets/images/mateo_soft_gesto_1798203875064.webp?inline";
+import avatarLucas from "../assets/images/lucas_soft_idle_1798203874168.webp?inline";
+import avatarLucasGesto from "../assets/images/lucas_soft_gesto_1798203878907.webp?inline";
 
 // Mantiene las 6 imágenes ya decodificadas en memoria desde el arranque para
 // que los avatares aparezcan al instante al abrir las notificaciones.
