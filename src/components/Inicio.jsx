@@ -1335,7 +1335,7 @@ function ClimaCardInner() {
                 alignItems: "center",
                 justifyContent: "center",
                 color: "var(--sage)",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.05)",
+                boxShadow: "none",
                 marginBottom: 10,
               }}
             >
@@ -1454,7 +1454,7 @@ function CircularMetaProgress({ pct, Icon, color, bg, size = 175 }) {
             alignItems: "center",
             justifyContent: "center",
             color: color || "var(--ink)",
-            boxShadow: "0 2px 10px rgba(0,0,0,0.06)",
+            boxShadow: "none",
           }}
         >
           <Icon size={42} />
@@ -1465,7 +1465,7 @@ function CircularMetaProgress({ pct, Icon, color, bg, size = 175 }) {
 }
 
 function clasificarProgresoMeta(pct) {
-  if (pct >= 100) return { label: "Completada 🎉", color: "#10b981", bg: "rgba(16, 185, 129, 0.14)" };
+  if (pct >= 100) return { label: "Completada", color: "var(--sage)", bg: "var(--sage-bg)" };
   if (pct >= 75) return { label: "Casi alcanzada", color: "var(--sage)", bg: "var(--sage-bg)" };
   if (pct >= 40) return { label: "En buen camino", color: "var(--sage)", bg: "var(--sage-bg)" };
   if (pct >= 15) return { label: "En progreso", color: "var(--amber)", bg: "var(--amber-bg)" };
@@ -2354,15 +2354,13 @@ function StocksCard({ cuentas = [], onNavigate }) {
                   borderRadius: 8,
                   border: "1px solid var(--line-soft)",
                   cursor: "pointer",
-                  transition: "border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease",
+                  transition: "border-color 0.15s ease",
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.borderColor = "var(--sage)";
-                  e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.08)";
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.borderColor = "var(--line-soft)";
-                  e.currentTarget.style.boxShadow = "none";
                 }}
               >
                 <button
@@ -2956,7 +2954,7 @@ function SortableCard({ id, isTwoCols = false, canMoveLeft = false, canMoveRight
                 height: 4,
                 borderRadius: 2,
                 background: "var(--line)",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
+                boxShadow: "none",
               }}
             />
           </div>

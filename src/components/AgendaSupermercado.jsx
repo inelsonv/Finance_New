@@ -1,19 +1,21 @@
 import React, { useMemo, useState } from "react";
 import {
-  CalendarDays,
   Clock,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  Store,
   Plus,
   Trash2,
   ChevronDown,
   ChevronUp,
-  Car,
-  Sparkles,
   Check,
 } from "lucide-react";
+import {
+  IconoAgendaCalendario,
+  IconoAgendaCheck,
+  IconoAgendaAlerta,
+  IconoAgendaError,
+  IconoAgendaTienda,
+  IconoAgendaAuto,
+  IconoAgendaDestello,
+} from "./AgendaFlatIcons.jsx";
 import {
   addEvento,
   deleteEvento,
@@ -47,19 +49,19 @@ const NIVEL_STYLE = {
     bg: "var(--sage-bg)",
     border: "var(--sage)",
     color: "var(--sage)",
-    icon: CheckCircle2,
+    icon: IconoAgendaCheck,
   },
   moderado: {
     bg: "var(--amber-bg)",
     border: "var(--amber)",
     color: "var(--amber)",
-    icon: AlertTriangle,
+    icon: IconoAgendaAlerta,
   },
   evitar: {
     bg: "var(--stamp-bg)",
     border: "var(--stamp)",
     color: "var(--stamp)",
-    icon: XCircle,
+    icon: IconoAgendaError,
   },
 };
 
@@ -215,8 +217,8 @@ export default function AgendaSupermercado({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <CalendarDays size={17} style={{ color: "var(--sage)" }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 8, "--nav-icon-cutout": "var(--card)" }}>
+            <IconoAgendaCalendario size={17} style={{ color: "var(--sage)" }} />
             <span className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 700 }}>
               Agendar día de compra
             </span>
@@ -238,11 +240,12 @@ export default function AgendaSupermercado({
               borderRadius: 8,
               background: mostrarFormReporte ? "var(--line-soft)" : "var(--amber-bg)",
               color: mostrarFormReporte ? "var(--ink)" : "var(--amber)",
-              border: "none",
+              border: mostrarFormReporte ? "1px solid var(--line)" : "1px solid color-mix(in srgb, var(--amber) 35%, var(--line))",
               cursor: "pointer",
+              "--cal-icon-cutout": mostrarFormReporte ? "var(--line-soft)" : "var(--amber-bg)",
             }}
           >
-            <Car size={13} />
+            <IconoAgendaAuto size={14} />
             {mostrarFormReporte ? "Cancelar reporte" : "Reportar cómo está hoy"}
           </button>
         </div>
@@ -384,8 +387,8 @@ export default function AgendaSupermercado({
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "var(--ink-soft)" }}>
               Supermercado
-              <div style={{ position: "relative" }}>
-                <Store size={14} style={{ position: "absolute", left: 10, top: 10, color: "var(--ink-soft)", pointerEvents: "none" }} />
+              <div style={{ position: "relative", "--cal-icon-cutout": "var(--paper)" }}>
+                <IconoAgendaTienda size={14} style={{ position: "absolute", left: 10, top: 10, color: "var(--ink-soft)", pointerEvents: "none" }} />
                 <select
                   value={superNombre}
                   onChange={(e) => setSuperNombre(e.target.value)}
@@ -455,6 +458,7 @@ export default function AgendaSupermercado({
               display: "flex",
               flexDirection: "column",
               gap: 6,
+              "--cal-icon-cutout": st.bg,
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
@@ -545,7 +549,7 @@ export default function AgendaSupermercado({
       {/* Sugerencias de próximos 7 días */}
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, padding: "0 2px" }}>
-          <Sparkles size={14} style={{ color: "var(--sage)" }} />
+          <IconoAgendaDestello size={14} style={{ color: "var(--sage)" }} />
           <span className="despensa-tab-font" style={{ fontSize: 11.5, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.03em", color: "var(--ink-soft)" }}>
             Mejores días para ir a {superNombre} (próximos 7 días)
           </span>

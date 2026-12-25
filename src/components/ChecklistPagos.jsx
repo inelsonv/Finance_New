@@ -1364,11 +1364,11 @@ export default function ChecklistPagos({
             height: 32,
             border: "1px solid var(--line)",
             borderRadius: 8,
-            background: "var(--blue-bg)",
-            color: "var(--blue)",
+            background: "var(--card)",
+            color: "var(--ink-soft)",
             cursor: moviendoKey ? "not-allowed" : "pointer",
-            transition: "all 0.15s ease",
-            boxShadow: "var(--shadow-sm)",
+            transition: "border-color 0.15s ease, color 0.15s ease",
+            boxShadow: "none",
           }}
         >
           <ChevronLeft size={18} strokeWidth={2.5} />
@@ -1436,11 +1436,11 @@ export default function ChecklistPagos({
             height: 32,
             border: "1px solid var(--line)",
             borderRadius: 8,
-            background: "var(--blue-bg)",
-            color: "var(--blue)",
+            background: "var(--card)",
+            color: "var(--ink-soft)",
             cursor: moviendoKey ? "not-allowed" : "pointer",
-            transition: "all 0.15s ease",
-            boxShadow: "var(--shadow-sm)",
+            transition: "border-color 0.15s ease, color 0.15s ease",
+            boxShadow: "none",
           }}
         >
           <ChevronRight size={18} strokeWidth={2.5} />
@@ -1454,7 +1454,7 @@ export default function ChecklistPagos({
             alignItems: "center",
             justifyContent: "space-between",
             gap: 10,
-            background: "linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(16, 185, 129, 0.08) 100%)",
+            background: "var(--paper)",
             border: "1px solid var(--line)",
             borderRadius: 10,
             padding: "8px 14px",
@@ -1485,7 +1485,7 @@ export default function ChecklistPagos({
               fontWeight: 700,
               color: "var(--sage)",
               cursor: "pointer",
-              boxShadow: "var(--shadow-sm)",
+              boxShadow: "none",
             }}
           >
             Ver {otraQuincena === "Q1" ? "1ra" : "2da"} quincena →
@@ -1502,17 +1502,17 @@ export default function ChecklistPagos({
             justifyContent: "space-between",
             gap: 12,
             padding: "12px 14px",
-            background: whatsappToast.tipo === "exito" ? "rgba(37, 211, 102, 0.14)" : "var(--amber-bg)",
-            border: `1px solid ${whatsappToast.tipo === "exito" ? "#25D366" : "var(--amber)"}`,
+            background: whatsappToast.tipo === "exito" ? "var(--sage-bg)" : "var(--amber-bg)",
+            border: `1px solid ${whatsappToast.tipo === "exito" ? "var(--sage)" : "var(--amber)"}`,
             borderRadius: 10,
             marginBottom: 14,
             width: "100%",
             boxSizing: "border-box",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
+            boxShadow: "none",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
-            <WhatsAppIcon size={20} color={whatsappToast.tipo === "exito" ? "#25D366" : "var(--amber)"} />
+            <WhatsAppIcon size={20} color={whatsappToast.tipo === "exito" ? "var(--sage)" : "var(--amber)"} />
             <div style={{ fontSize: 13, minWidth: 0, flex: 1 }}>
               {whatsappToast.tipo === "exito" ? (
                 <>
@@ -1550,12 +1550,12 @@ export default function ChecklistPagos({
                   padding: "6px 12px",
                   fontSize: 12,
                   fontWeight: 600,
-                  background: "#25D366",
+                  background: "var(--sage)",
                   color: "#ffffff",
                   borderRadius: 7,
                   textDecoration: "none",
                   cursor: "pointer",
-                  boxShadow: "0 1px 3px rgba(37,211,102,0.4)",
+                  boxShadow: "none",
                 }}
               >
                 <Send size={13} />
@@ -1597,8 +1597,8 @@ export default function ChecklistPagos({
             background: resumenAbierto ? "var(--sage-bg)" : "var(--card)",
             color: resumenAbierto ? "var(--sage)" : "var(--ink)",
             cursor: "pointer",
-            boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
-            transition: "all 0.15s ease",
+            boxShadow: "none",
+            transition: "border-color 0.15s ease, background 0.15s ease",
           }}
           aria-expanded={resumenAbierto}
           title={resumenAbierto ? "Ocultar resumen de montos" : "Desplegar totales y desglose"}
@@ -1657,7 +1657,7 @@ export default function ChecklistPagos({
             background: "var(--card)",
             border: "1px solid var(--line)",
             borderRadius: 12,
-            boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
+            boxShadow: "none",
           }}
         >
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, marginBottom: 12 }}>
@@ -1686,12 +1686,12 @@ export default function ChecklistPagos({
                 padding: "8px 14px",
                 fontSize: 12,
                 fontWeight: 700,
-                background: "linear-gradient(135deg, rgba(37, 99, 235, 0.15) 0%, rgba(59, 130, 246, 0.25) 100%)",
-                color: "var(--accent, #3b82f6)",
-                border: "1px solid rgba(59, 130, 246, 0.4)",
+                background: "var(--blue-bg)",
+                color: "var(--blue)",
+                border: "1px solid color-mix(in srgb, var(--blue) 45%, var(--line))",
                 borderRadius: 10,
                 cursor: "pointer",
-                boxShadow: "0 2px 6px rgba(0,0,0,0.05)",
+                boxShadow: "none",
                 width: "100%",
                 justifyContent: "center",
               }}
@@ -1999,17 +1999,17 @@ export default function ChecklistPagos({
                   flexDirection: "column",
                   gap: 8,
                   background: estado.pagado
-                    ? "rgba(16, 185, 129, 0.22)"
+                    ? "var(--sage-bg)"
                     : it.esTarjeta
-                      ? "rgba(147, 51, 234, 0.12)"
+                      ? "var(--cal-super-bg)"
                       : it.esPrestamo
                         ? "var(--amber-bg)"
                         : "var(--card)",
                   border: `1px solid ${
                     estado.pagado
-                      ? "#10b981"
+                      ? "var(--sage)"
                       : it.esTarjeta
-                        ? "rgba(168, 85, 247, 0.55)"
+                        ? "var(--cal-super-border)"
                         : it.esPrestamo
                           ? "var(--amber)"
                           : "var(--line)"
@@ -2017,11 +2017,7 @@ export default function ChecklistPagos({
                   borderRadius: 10,
                   padding: "10px 12px",
                   opacity: 1,
-                  boxShadow: estado.pagado
-                    ? "0 2px 8px rgba(16, 185, 129, 0.2)"
-                    : it.esTarjeta
-                      ? "0 2px 10px rgba(147, 51, 234, 0.18)"
-                      : "none",
+                  boxShadow: "none",
                   transition: "background 0.2s ease, border-color 0.2s ease",
                   width: "100%",
                   boxSizing: "border-box",
@@ -2081,48 +2077,42 @@ export default function ChecklistPagos({
                         ? "2px solid var(--amber)"
                         : modoSeleccion
                           ? seleccionados.has(it.key)
-                            ? "2px solid #10b981"
+                            ? "2px solid var(--sage)"
                             : it.esTarjeta
-                              ? "2px solid #a855f7"
+                              ? "2px solid var(--cal-super-color)"
                               : it.esPrestamo
-                                ? "2px solid var(--amber, #f59e0b)"
-                                : "2px solid var(--ink-soft, #94a3b8)"
+                                ? "2px solid var(--amber)"
+                                : "2px solid var(--ink-soft)"
                           : estado.pagado
-                            ? "2px solid #059669"
+                            ? "2px solid var(--sage)"
                             : it.esTarjeta
-                              ? "2px solid #a855f7"
+                              ? "2px solid var(--cal-super-color)"
                               : it.esPrestamo
-                                ? "2px solid var(--amber, #f59e0b)"
-                                : "2px solid var(--ink-soft, #94a3b8)",
+                                ? "2px solid var(--amber)"
+                                : "2px solid var(--ink-soft)",
                       background: bloqueadoPorAhorro
                         ? "var(--amber-bg)"
                         : modoSeleccion
                           ? seleccionados.has(it.key)
-                            ? "#10b981"
+                            ? "var(--sage)"
                             : it.esTarjeta
-                              ? "rgba(168, 85, 247, 0.22)"
+                              ? "var(--cal-super-bg)"
                               : it.esPrestamo
-                                ? "rgba(245, 158, 11, 0.16)"
-                                : "rgba(148, 163, 184, 0.15)"
+                                ? "var(--amber-bg)"
+                                : "var(--paper)"
                           : estado.pagado
-                            ? "#10b981"
+                            ? "var(--sage)"
                             : it.esTarjeta
-                              ? "rgba(168, 85, 247, 0.22)"
+                              ? "var(--cal-super-bg)"
                               : it.esPrestamo
-                                ? "rgba(245, 158, 11, 0.16)"
-                                : "rgba(148, 163, 184, 0.15)",
+                                ? "var(--amber-bg)"
+                                : "var(--paper)",
                       color: bloqueadoPorAhorro ? "var(--amber)" : "#ffffff",
-                      boxShadow: (modoSeleccion ? seleccionados.has(it.key) : estado.pagado)
-                        ? "0 2px 6px rgba(16, 185, 129, 0.45)"
-                        : it.esTarjeta
-                          ? "0 0 0 1px rgba(168, 85, 247, 0.4)"
-                          : it.esPrestamo
-                            ? "0 0 0 1px rgba(245, 158, 11, 0.25)"
-                            : "none",
+                      boxShadow: "none",
                       cursor: it.bloqueadoPagado || bloqueadoPorAhorro || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
                       flexShrink: 0,
                       opacity: bloqueadoPorAhorro ? 0.75 : modoSeleccion && estado.pagado ? 0.4 : 1,
-                      transition: "all 0.15s ease",
+                      transition: "background 0.15s ease, border-color 0.15s ease",
                       marginTop: 1,
                     }}
                   >
@@ -3708,7 +3698,7 @@ export default function ChecklistPagos({
                     border: "none",
                     borderRadius: 8,
                     cursor: confirmarDeshabilitado ? "not-allowed" : "pointer",
-                    boxShadow: confirmarDeshabilitado ? "none" : "0 2px 8px rgba(16, 185, 129, 0.3)",
+                    boxShadow: "none",
                     textAlign: "center",
                   }}
                 >

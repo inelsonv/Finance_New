@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Pencil, Check, Calendar, Stethoscope, Plane, Cake, Briefcase, Sun, Users, User, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CreditCard, Flag, Heart, ListTodo, Wrench, Car, Sparkles, Landmark, Receipt, ArrowRight, Gift, Upload, ShoppingCart } from "lucide-react";
+import { Plus, Trash2, X, Pencil, Check, Calendar, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Wrench, Car, ArrowRight, Upload } from "lucide-react";
 import { addEvento, deleteEvento, updateEventoEstado, updateEvento, addMovimiento, toggleHabitoRegistro, addHabito, updateHabito, deleteHabito, addMantenimiento, updateSaludControl } from "../lib/db";
 import { calcularRachaHabito, periodoDeFecha } from "../lib/rachaHabito";
 import { clasificarFecha } from "../lib/quincenaConfig";
@@ -15,6 +15,28 @@ import {
   resumirTurnosSabados,
   CSV_TURNOS_SABADOS_DEFAULT,
 } from "../lib/turnosSabados";
+
+import {
+  IconoAgendaCompras,
+  IconoAgendaCalendario,
+  IconoAgendaViajes,
+  IconoAgendaBanco,
+  IconoAgendaCorazon,
+  IconoAgendaRegalo,
+  IconoAgendaSalud,
+  IconoAgendaRecibo,
+  IconoAgendaMaletin,
+  IconoAgendaSol,
+  IconoAgendaUsuarios,
+  IconoAgendaTarjeta,
+  IconoAgendaPastel,
+  IconoAgendaBandera,
+  IconoAgendaLlave,
+  IconoAgendaUsuario,
+  IconoAgendaListaTarea,
+  IconoAgendaCheck,
+  IconoAgendaDestello,
+} from "./AgendaFlatIcons.jsx";
 
 const TIPOS = [
   "Cita médica",
@@ -45,19 +67,19 @@ const DIAS_SEMANA = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
 const TIPO_ICONS = {
-  "Cita médica": Stethoscope,
-  "Mantenimiento de vehículo": Wrench,
-  Vacaciones: Plane,
-  Tarjeta: CreditCard,
-  "Préstamo": Landmark,
-  Cumpleaños: Cake,
-  Trabajo: Briefcase,
-  Personal: User,
-  Feriado: Flag,
-  "Día especial": Heart,
-  Tarea: ListTodo,
-  "Compra en supermercado": ShoppingCart,
-  Otro: Calendar,
+  "Cita médica": IconoAgendaSalud,
+  "Mantenimiento de vehículo": IconoAgendaLlave,
+  Vacaciones: IconoAgendaViajes,
+  Tarjeta: IconoAgendaTarjeta,
+  "Préstamo": IconoAgendaBanco,
+  Cumpleaños: IconoAgendaPastel,
+  Trabajo: IconoAgendaMaletin,
+  Personal: IconoAgendaUsuario,
+  Feriado: IconoAgendaBandera,
+  "Día especial": IconoAgendaCorazon,
+  Tarea: IconoAgendaListaTarea,
+  "Compra en supermercado": IconoAgendaCompras,
+  Otro: IconoAgendaCalendario,
 };
 
 function todayStr() {
@@ -1267,8 +1289,8 @@ export default function Calendario({
             borderRadius: 10,
           }}
         >
-          <div style={{ width: 30, height: 30, borderRadius: "50%", background: "var(--sage-bg)", color: "var(--sage)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <Icon size={14} />
+          <div style={{ "--cal-icon-cutout": "var(--sage-bg)", "--nav-icon-cutout": "var(--sage-bg)", width: 30, height: 30, borderRadius: "50%", background: "var(--sage-bg)", color: "var(--sage)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <Icon size={15} />
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 500 }}>{e.titulo}</div>
@@ -1292,8 +1314,8 @@ export default function Calendario({
             borderRadius: 10,
           }}
         >
-          <div style={{ width: 30, height: 30, borderRadius: "50%", background: "var(--amber-bg)", color: "var(--amber)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <Sparkles size={14} />
+          <div style={{ "--cal-icon-cutout": "var(--amber-bg)", width: 30, height: 30, borderRadius: "50%", background: "var(--amber-bg)", color: "var(--amber)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <IconoAgendaDestello size={15} />
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 500 }}>{e.titulo}</div>
@@ -1341,10 +1363,12 @@ export default function Calendario({
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
             <div
               style={{
+                "--cal-icon-cutout": esSupermercado ? "var(--card)" : "var(--sage-bg)",
+                "--nav-icon-cutout": esSupermercado ? "var(--card)" : "var(--sage-bg)",
                 width: 30,
                 height: 30,
                 borderRadius: "50%",
-                background: esSupermercado ? "rgba(59, 130, 246, 0.22)" : "var(--sage-bg)",
+                background: esSupermercado ? "var(--card)" : "var(--sage-bg)",
                 color: esSupermercado ? "var(--cal-super-color)" : "var(--sage)",
                 display: "flex",
                 alignItems: "center",
@@ -1352,7 +1376,7 @@ export default function Calendario({
                 flexShrink: 0,
               }}
             >
-              <Icon size={14} />
+              <Icon size={15} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -1442,7 +1466,7 @@ export default function Calendario({
                       cursor: "pointer",
                     }}
                   >
-                    <ShoppingCart size={12} />
+                    <IconoAgendaCompras size={12} />
                     {ordenAsociadaId
                       ? `Abrir orden${e.ordenFolio ? ` ${e.ordenFolio}` : ""}`
                       : "Ir a órdenes de compra"}
@@ -1512,14 +1536,13 @@ export default function Calendario({
             height: 32,
             border: "1px solid var(--line)",
             borderRadius: 8,
-            background: "var(--blue-bg)",
-            color: "var(--blue)",
+            background: "var(--card)",
+            color: "var(--ink-soft)",
             cursor: "pointer",
-            transition: "all 0.15s ease",
-            boxShadow: "var(--shadow-sm)",
+            transition: "background-color 0.14s ease, color 0.14s ease",
           }}
         >
-          <ChevronLeft size={18} strokeWidth={2.5} />
+          <ChevronLeft size={18} strokeWidth={2.2} />
         </button>
         <div className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 600, minWidth: 170, textAlign: "center" }}>
           {MESES[viewDate.getMonth()]} {viewDate.getFullYear()}
@@ -1535,14 +1558,13 @@ export default function Calendario({
             height: 32,
             border: "1px solid var(--line)",
             borderRadius: 8,
-            background: "var(--blue-bg)",
-            color: "var(--blue)",
+            background: "var(--card)",
+            color: "var(--ink-soft)",
             cursor: "pointer",
-            transition: "all 0.15s ease",
-            boxShadow: "var(--shadow-sm)",
+            transition: "background-color 0.14s ease, color 0.14s ease",
           }}
         >
-          <ChevronRight size={18} strokeWidth={2.5} />
+          <ChevronRight size={18} strokeWidth={2.2} />
         </button>
         <button
           onClick={irHoy}
@@ -1676,47 +1698,43 @@ export default function Calendario({
                   {cell.day}
                 </span>
                 {esHoy && <span className="calendario-hoy-tag">Hoy</span>}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 13 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 14 }}>
                   {esDiaCobro && (
-                    <Receipt
-                      className="calendario-cobro-icon"
-                      strokeWidth={2.2}
-                    />
+                    <IconoAgendaRecibo className="calendario-cobro-icon" size={13} />
                   )}
                   {cobroInfo?.extrasDia?.length > 0 && (
-                    <Gift
-                      size={12}
-                      style={{ color: "var(--cal-cobro-color)", flexShrink: 0 }}
+                    <IconoAgendaRegalo
+                      size={13}
+                      style={{ color: "var(--cal-cobro-color)" }}
                     />
                   )}
                   {turnoSabado?.enOficinaInelson && !yaMuestraIconoTrabajo && (
-                    <Briefcase
-                      size={12}
+                    <IconoAgendaMaletin
+                      size={13}
                       className="calendario-trabajo-icon"
-                      strokeWidth={2.2}
                     />
                   )}
                   {turnoSabado && !turnoSabado.enOficinaInelson && !yaMuestraLibre && (
-                    <Sun
-                      size={12}
-                      style={{ color: "var(--amber)", flexShrink: 0 }}
+                    <IconoAgendaSol
+                      size={13}
+                      style={{ color: "var(--amber)" }}
                     />
                   )}
                   {turnoSabado?.coincideConJoan && (
-                    <Users
-                      size={11}
-                      style={{ color: "var(--sage)", flexShrink: 0 }}
+                    <IconoAgendaUsuarios
+                      size={12}
+                      style={{ color: "var(--sage)" }}
                     />
                   )}
                   {esDiaSupermercado && !yaMuestraIconoSuper && (
-                    <ShoppingCart
+                    <IconoAgendaCompras
                       className="calendario-super-icon"
-                      strokeWidth={2.2}
+                      size={13}
                     />
                   )}
                   {IconDia && (
                     <IconDia
-                      size={12}
+                      size={13}
                       style={{
                         color:
                           eventoDestacado?.tipo === "Compra en supermercado"
@@ -1724,7 +1742,6 @@ export default function Calendario({
                             : tieneEventoUrgente
                               ? "var(--stamp)"
                               : "var(--sage)",
-                        flexShrink: 0,
                       }}
                     />
                   )}
@@ -1735,9 +1752,9 @@ export default function Calendario({
                   )}
                   {tareasDia.length > 0 &&
                     (todasCompletadasEseDia ? (
-                      <Check size={12} style={{ color: "var(--sage)", flexShrink: 0 }} />
+                      <IconoAgendaCheck size={13} style={{ color: "var(--sage)" }} />
                     ) : (
-                      <ListTodo size={12} style={{ color: "var(--amber, #d9a441)", flexShrink: 0 }} />
+                      <IconoAgendaListaTarea size={13} style={{ color: "var(--amber, #d9a441)" }} />
                     ))}
                 </div>
                 {cobroInfo ? (
@@ -1760,7 +1777,7 @@ export default function Calendario({
                       className="calendario-desktop-preview"
                       style={{
                         color: turnoSabado.enOficinaInelson
-                          ? "#9333ea"
+                          ? "var(--cal-trabajo-color)"
                           : "var(--amber)",
                         fontWeight: 600,
                       }}
@@ -1781,29 +1798,29 @@ export default function Calendario({
           <span className="calendario-legend-item">
             <span
               className="calendario-legend-dot"
-              style={{ background: "rgba(147, 51, 234, 0.25)", border: "1.5px solid #9333ea" }}
+              style={{ background: "var(--cal-trabajo-bg)", border: "1px solid var(--cal-trabajo-border)" }}
             />
             Trabajo en oficina
           </span>
           <span className="calendario-legend-item">
-            <Sun size={11} style={{ color: "var(--amber)" }} />
+            <IconoAgendaSol size={12} style={{ color: "var(--amber)" }} />
             Sábado libre
           </span>
           <span className="calendario-legend-item">
-            <Users size={11} style={{ color: "var(--sage)" }} />
+            <IconoAgendaUsuarios size={12} style={{ color: "var(--sage)" }} />
             Con Joan
           </span>
           <span className="calendario-legend-item">
             <span
               className="calendario-legend-dot"
-              style={{ background: "var(--cal-cobro-bg)", border: "1.5px solid var(--cal-cobro-border)" }}
+              style={{ background: "var(--cal-cobro-bg)", border: "1px solid var(--cal-cobro-border)" }}
             />
             Día de cobro
           </span>
           <span className="calendario-legend-item">
             <span
               className="calendario-legend-dot"
-              style={{ background: "var(--cal-super-bg)", border: "1.5px solid var(--cal-super-border)" }}
+              style={{ background: "var(--cal-super-bg)", border: "1px solid var(--cal-super-border)" }}
             />
             Compra en supermercado
           </span>
@@ -1830,7 +1847,7 @@ export default function Calendario({
               cursor: cargandoFeriados ? "not-allowed" : "pointer",
             }}
           >
-            <Flag size={13} />
+            <IconoAgendaBandera size={13} />
             {cargandoFeriados ? "Agregando…" : `Cargar feriados de RD 2026-2027 (${feriadosPendientes.length})`}
           </button>
           {mensajeFeriados && <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--ink-soft)" }}>{mensajeFeriados}</div>}
@@ -1851,23 +1868,24 @@ export default function Calendario({
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
               <span
                 style={{
+                  "--cal-icon-cutout": "var(--cal-trabajo-bg)",
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
                   width: 28,
                   height: 28,
                   borderRadius: 8,
-                  background: "rgba(147, 51, 234, 0.14)",
-                  color: "#9333ea",
+                  background: "var(--cal-trabajo-bg)",
+                  color: "var(--cal-trabajo-color)",
                   flexShrink: 0,
                 }}
               >
-                <Briefcase size={14} />
+                <IconoAgendaMaletin size={15} />
               </span>
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>Sábados · InelsonV</span>
               <span
                 className="despensa-mono"
-                style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "rgba(147, 51, 234, 0.14)", color: "#9333ea" }}
+                style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--cal-trabajo-bg)", color: "var(--cal-trabajo-color)" }}
               >
                 {resumenSabados.totalEnOficina} en oficina
               </span>
@@ -1875,13 +1893,13 @@ export default function Calendario({
                 className="despensa-mono"
                 style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--amber-bg)", color: "var(--amber)", display: "inline-flex", alignItems: "center", gap: 4 }}
               >
-                <Sun size={11} /> {resumenSabados.totalLibres} libres
+                <IconoAgendaSol size={11} /> {resumenSabados.totalLibres} libres
               </span>
               <span
                 className="despensa-mono"
                 style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, background: "var(--sage-bg)", color: "var(--sage)", display: "inline-flex", alignItems: "center", gap: 4 }}
               >
-                <Users size={11} /> {resumenSabados.totalCoincidenJoan} con Joan
+                <IconoAgendaUsuarios size={11} /> {resumenSabados.totalCoincidenJoan} con Joan
               </span>
             </div>
             <button
@@ -1924,7 +1942,7 @@ export default function Calendario({
                   gap: 4,
                 }}
               >
-                <Briefcase size={11} />
+                <IconoAgendaMaletin size={11} />
                 Próximo oficina: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximoOficina.fecha)}</strong>
               </button>
             )}
@@ -1945,7 +1963,7 @@ export default function Calendario({
                   gap: 4,
                 }}
               >
-                <Sun size={11} />
+                <IconoAgendaSol size={11} />
                 Próximo libre: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximoLibre.fecha)}</strong>
               </button>
             )}
@@ -1966,7 +1984,7 @@ export default function Calendario({
                   gap: 4,
                 }}
               >
-                <Users size={11} />
+                <IconoAgendaUsuarios size={11} />
                 Con Joan: <strong className="despensa-mono">{formatDateDisplay(resumenSabados.proximaCoincidenciaJoan.fecha)}</strong>
               </button>
             )}
@@ -1990,7 +2008,7 @@ export default function Calendario({
                   cursor: agendandoSabados ? "not-allowed" : "pointer",
                 }}
               >
-                <Briefcase size={12} />
+                <IconoAgendaMaletin size={12} />
                 {agendandoSabados ? "Agendando…" : `Agendar oficina (${sabadosPendientesAgendar.length})`}
               </button>
             )}
@@ -2049,7 +2067,7 @@ export default function Calendario({
                       cursor: agendandoSabados ? "not-allowed" : "pointer",
                     }}
                   >
-                    <Sun size={12} />
+                    <IconoAgendaSol size={12} />
                     {agendandoSabados ? "Agendando…" : `Agendar libres (${libresPendientesAgendar.length})`}
                   </button>
                 )}
@@ -2204,7 +2222,7 @@ export default function Calendario({
         <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600 }}>
-              <ListTodo size={14} /> Tareas recurrentes
+              <IconoAgendaListaTarea size={14} style={{ color: "var(--sage)" }} /> Tareas recurrentes
             </div>
             <button
               onClick={() => setShowFormTarea((s) => !s)}
@@ -2415,7 +2433,7 @@ export default function Calendario({
                     padding: "11px 13px",
                     marginBottom: 10,
                     background: "var(--cal-cobro-bg)",
-                    border: "1.5px solid var(--cal-cobro-border)",
+                    border: "1px solid var(--cal-cobro-border)",
                     borderRadius: 10,
                     cursor: onOpenChecklist ? "pointer" : "default",
                     textAlign: "left",
@@ -2426,10 +2444,11 @@ export default function Calendario({
                   <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                     <div
                       style={{
+                        "--cal-icon-cutout": "var(--card)",
                         width: 32,
                         height: 32,
                         borderRadius: "50%",
-                        background: "rgba(16, 185, 129, 0.22)",
+                        background: "var(--card)",
                         color: "var(--cal-cobro-color)",
                         display: "flex",
                         alignItems: "center",
@@ -2437,7 +2456,7 @@ export default function Calendario({
                         flexShrink: 0,
                       }}
                     >
-                      <Receipt size={16} />
+                      <IconoAgendaRecibo size={16} />
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--cal-cobro-color)" }}>
@@ -2481,8 +2500,8 @@ export default function Calendario({
                     gap: 10,
                     padding: "11px 13px",
                     marginBottom: 10,
-                    background: turnoSeleccionado.enOficinaInelson ? "var(--blue-bg)" : "var(--amber-bg)",
-                    border: turnoSeleccionado.enOficinaInelson ? "1.5px solid var(--blue)" : "1.5px solid var(--amber)",
+                    background: turnoSeleccionado.enOficinaInelson ? "var(--cal-trabajo-bg)" : "var(--amber-bg)",
+                    border: turnoSeleccionado.enOficinaInelson ? "1px solid var(--cal-trabajo-border)" : "1px solid var(--amber)",
                     borderRadius: 10,
                     flexWrap: "wrap",
                   }}
@@ -2490,18 +2509,19 @@ export default function Calendario({
                   <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                     <div
                       style={{
+                        "--cal-icon-cutout": "var(--card)",
                         width: 32,
                         height: 32,
                         borderRadius: "50%",
                         background: "var(--card)",
-                        color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--amber)",
+                        color: turnoSeleccionado.enOficinaInelson ? "var(--cal-trabajo-color)" : "var(--amber)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                         flexShrink: 0,
                       }}
                     >
-                      {turnoSeleccionado.enOficinaInelson ? <Briefcase size={15} /> : <Sun size={15} />}
+                      {turnoSeleccionado.enOficinaInelson ? <IconoAgendaMaletin size={15} /> : <IconoAgendaSol size={15} />}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
@@ -2509,7 +2529,7 @@ export default function Calendario({
                           style={{
                             fontSize: 13.5,
                             fontWeight: 700,
-                            color: turnoSeleccionado.enOficinaInelson ? "var(--blue)" : "var(--amber)",
+                            color: turnoSeleccionado.enOficinaInelson ? "var(--cal-trabajo-color)" : "var(--amber)",
                           }}
                         >
                           {turnoSeleccionado.enOficinaInelson ? "Trabajo en oficina · InelsonV" : "Sábado libre · InelsonV"}
@@ -2529,7 +2549,7 @@ export default function Calendario({
                               border: "1px solid var(--sage)",
                             }}
                           >
-                            <Users size={11} /> Coincides con Joan
+                            <IconoAgendaUsuarios size={11} /> Coincides con Joan
                           </span>
                         )}
                       </div>
