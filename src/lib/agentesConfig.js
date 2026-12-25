@@ -1,10 +1,10 @@
 import { auth } from "../firebase";
-import avatarSofia from "../assets/images/duolingo_sofia_idle_1798193588590.jpg";
-import avatarSofiaGesto from "../assets/images/duolingo_sofia_gesto_1798193588513.jpg";
-import avatarMateo from "../assets/images/duolingo_mateo_idle_1798193593082.jpg";
-import avatarMateoGesto from "../assets/images/duolingo_mateo_gesto_1798193592887.jpg";
-import avatarLucas from "../assets/images/duolingo_lucas_idle_1798193593010.jpg";
-import avatarLucasGesto from "../assets/images/duolingo_lucas_gesto_1798193593990.jpg";
+import avatarSofia from "../assets/images/duo_sofia_idle_1798194178947.jpg";
+import avatarSofiaGesto from "../assets/images/duo_sofia_gesto_1798194181745.jpg";
+import avatarMateo from "../assets/images/duo_mateo_idle_1798194186149.jpg";
+import avatarMateoGesto from "../assets/images/duo_mateo_gesto_1798194187319.jpg";
+import avatarLucas from "../assets/images/duo_lucas_idle_1798194181932.jpg";
+import avatarLucasGesto from "../assets/images/duo_lucas_gesto_1798194187019.jpg";
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
