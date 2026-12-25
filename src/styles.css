@@ -2064,12 +2064,13 @@ th.presupuesto-col-sticky {
   background: var(--cal-trabajo-bg-hover);
 }
 
-.calendario-cell--trabajo.calendario-cell--today {
+.calendario-cell--trabajo.calendario-cell--today,
+.calendario-cell--trabajo.calendario-cell--today:hover,
+.calendario-cell--trabajo.calendario-cell--today.calendario-cell--selected,
+.calendario-cell--trabajo.calendario-cell--today.calendario-cell--selected:hover {
+  --cal-icon-cutout: var(--cal-trabajo-color);
+  --nav-icon-cutout: var(--cal-trabajo-color);
   border: 1.5px solid var(--cal-trabajo-color);
-  background: var(--cal-trabajo-bg);
-}
-
-.calendario-cell--trabajo .calendario-day-num--today {
   background: var(--cal-trabajo-color);
   color: #ffffff;
 }
@@ -2107,25 +2108,13 @@ th.presupuesto-col-sticky {
   flex-shrink: 0;
 }
 
-.calendario-cell--today {
-  --cal-icon-cutout: var(--stamp-bg);
-  --nav-icon-cutout: var(--stamp-bg);
+.calendario-cell--today,
+.calendario-cell--today:hover {
+  --cal-icon-cutout: var(--stamp);
+  --nav-icon-cutout: var(--stamp);
   border: 1.5px solid var(--stamp);
-  background: var(--stamp-bg);
-}
-
-.calendario-cell--cobro.calendario-cell--today {
-  --cal-icon-cutout: var(--cal-cobro-bg);
-  --nav-icon-cutout: var(--cal-cobro-bg);
-  border: 1.5px solid var(--cal-cobro-color);
-  background: var(--cal-cobro-bg);
-}
-
-.calendario-cell--supermercado.calendario-cell--today {
-  --cal-icon-cutout: var(--cal-super-bg);
-  --nav-icon-cutout: var(--cal-super-bg);
-  border: 1.5px solid var(--cal-super-color);
-  background: var(--cal-super-bg);
+  background: var(--stamp);
+  color: #ffffff;
 }
 
 .calendario-cell--selected {
@@ -2140,6 +2129,15 @@ th.presupuesto-col-sticky {
   --cal-icon-cutout: var(--sage-bg);
   --nav-icon-cutout: var(--sage-bg);
   background: var(--sage-bg);
+}
+
+.calendario-cell--today.calendario-cell--selected,
+.calendario-cell--today.calendario-cell--selected:hover {
+  --cal-icon-cutout: var(--sage);
+  --nav-icon-cutout: var(--sage);
+  border: 2px solid var(--sage);
+  background: var(--sage);
+  color: #ffffff;
 }
 
 .calendario-cell--cobro.calendario-cell--selected {
@@ -2168,6 +2166,33 @@ th.presupuesto-col-sticky {
   background: var(--cal-super-bg-hover);
 }
 
+.calendario-cell--cobro.calendario-cell--today,
+.calendario-cell--cobro.calendario-cell--today:hover,
+.calendario-cell--cobro.calendario-cell--today.calendario-cell--selected,
+.calendario-cell--cobro.calendario-cell--today.calendario-cell--selected:hover {
+  --cal-icon-cutout: var(--cal-cobro-color);
+  --nav-icon-cutout: var(--cal-cobro-color);
+  border: 1.5px solid var(--cal-cobro-color);
+  background: var(--cal-cobro-color);
+  color: #ffffff;
+}
+
+.calendario-cell--supermercado.calendario-cell--today,
+.calendario-cell--supermercado.calendario-cell--today:hover,
+.calendario-cell--supermercado.calendario-cell--today.calendario-cell--selected,
+.calendario-cell--supermercado.calendario-cell--today.calendario-cell--selected:hover {
+  --cal-icon-cutout: var(--cal-super-color);
+  --nav-icon-cutout: var(--cal-super-color);
+  border: 1.5px solid var(--cal-super-color);
+  background: var(--cal-super-color);
+  color: #ffffff;
+}
+
+.calendario-cell--today .calendario-cell-icons,
+.calendario-cell--today .calendario-cell-icons * {
+  color: #ffffff !important;
+}
+
 .calendario-cobro-icon {
   width: 13px;
   height: 13px;
@@ -2190,30 +2215,10 @@ th.presupuesto-col-sticky {
 }
 
 .calendario-day-num--today {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  background: var(--stamp);
+  background: transparent;
   color: #ffffff;
   font-weight: 700;
   box-shadow: none;
-}
-
-.calendario-cell--selected .calendario-day-num--today {
-  background: var(--sage);
-}
-
-.calendario-cell--cobro .calendario-day-num--today {
-  background: var(--cal-cobro-color);
-  color: #ffffff;
-}
-
-.calendario-cell--supermercado .calendario-day-num--today {
-  background: var(--cal-super-color);
-  color: #ffffff;
 }
 
 .calendario-hoy-tag {
@@ -2269,9 +2274,8 @@ th.presupuesto-col-sticky {
   }
 
   .calendario-day-num--today {
-    min-width: 38px;
-    height: 38px;
-    font-size: 21px;
+    font-size: 23px;
+    color: #ffffff;
   }
 
   .calendario-hoy-tag {
@@ -2281,19 +2285,11 @@ th.presupuesto-col-sticky {
     letter-spacing: 0.05em;
     text-transform: uppercase;
     line-height: 1;
-    color: var(--stamp);
+    color: rgba(255, 255, 255, 0.92);
   }
 
-  .calendario-cell--selected .calendario-hoy-tag {
-    color: var(--sage);
-  }
-
-  .calendario-cell--cobro.calendario-cell--today .calendario-hoy-tag {
-    color: var(--cal-cobro-color);
-  }
-
-  .calendario-cell--supermercado.calendario-cell--today .calendario-hoy-tag {
-    color: var(--cal-super-color);
+  .calendario-cell--today .calendario-desktop-preview {
+    color: rgba(255, 255, 255, 0.92);
   }
 
   .calendario-cobro-icon,

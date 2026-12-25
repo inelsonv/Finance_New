@@ -1698,7 +1698,7 @@ export default function Calendario({
                   {cell.day}
                 </span>
                 {esHoy && <span className="calendario-hoy-tag">Hoy</span>}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 14 }}>
+                <div className="calendario-cell-icons" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 14 }}>
                   {esDiaCobro && (
                     <IconoAgendaRecibo className="calendario-cobro-icon" size={13} />
                   )}
