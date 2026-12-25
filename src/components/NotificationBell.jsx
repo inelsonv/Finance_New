@@ -15,7 +15,7 @@ import { fetchInflacionRD } from "../lib/inflacionRD";
 import { diasRestantesProducto, unidadesRestantesProducto, formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
-import { obtenerAgenteDeNotificacion } from "../lib/agentesConfig";
+import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 
 const UMBRAL_DIAS = 7;
@@ -1174,6 +1174,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
             notificaciones.map((n) => {
               const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
               const agente = obtenerAgenteDeNotificacion(n);
+              const badge = obtenerBadgeDeNotificacion(n);
               const f = firma(n);
               const esRecienVista = recienVistas.has(f);
               const yaLeida = leidas.has(f) && !esRecienVista;
@@ -1206,10 +1207,10 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                   }}
                   style={{
                     display: "flex",
-                    alignItems: "center",
-                    gap: 10,
+                    alignItems: "flex-start",
+                    gap: 12,
                     width: "100%",
-                    padding: "10px 12px",
+                    padding: "11px 12px",
                     background: esRecienVista ? "var(--sage-bg)" : "transparent",
                     border: "none",
                     borderTop: "1px solid var(--line-soft)",
@@ -1218,7 +1219,16 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                     opacity: yaLeida ? 0.5 : 1,
                   }}
                 >
-                  <EmpleadoAvatar agente={agente} size={36} interactive />
+                  <EmpleadoAvatar
+                    agente={agente}
+                    size={46}
+                    interactive
+                    badge={{
+                      Icon: badge.Icon,
+                      bgColor: badge.bgColor,
+                      borderColor: esRecienVista ? "var(--sage-bg)" : "var(--card)",
+                    }}
+                  />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {n.titulo}

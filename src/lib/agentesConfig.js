@@ -221,6 +221,98 @@ export function obtenerAgenteDeNotificacion(notificacion) {
   return EMPLEADOS_AGENTES["asistente-personal"];
 }
 
+/**
+ * Devuelve el ícono y color de fondo para el círculo pequeño superpuesto
+ * (estilo notificación de Facebook) según la temática de cada notificación.
+ */
+export function obtenerBadgeDeNotificacion(notificacion) {
+  if (!notificacion) return { Icon: null, bgColor: "#1877F2" };
+  const id = String(notificacion.id || "").toLowerCase();
+  const tab = String(notificacion.tab || "").toLowerCase();
+  const Icon = notificacion.icon || null;
+
+  // 1. Éxito / Completado / Pedido automático solicitado
+  if (notificacion.tipoNotif === "exito" || id.startsWith("prod-auto-")) {
+    return { Icon, bgColor: "#16A34A" };
+  }
+
+  // 2. Salud / Controles médicos
+  if (id.startsWith("salud-control-") || tab === "salud") {
+    return { Icon, bgColor: "#F43F5E" };
+  }
+
+  // 3. Alertas urgentes / Flujo negativo / Presupuesto excedido / Racha rota
+  if (
+    notificacion.tipoNotif === "alerta" ||
+    id.startsWith("flujo-negativo-") ||
+    (id.startsWith("habito-penalizacion-") && !String(notificacion.titulo || "").toLowerCase().includes("protegida")) ||
+    (id.startsWith("presupuesto-") && Number(notificacion.dias) < 0)
+  ) {
+    return { Icon, bgColor: "#E11D48" };
+  }
+
+  // 4. Farmacia / Inventario / Reposición
+  if (id.startsWith("prod-") || tab === "catalogo") {
+    return { Icon, bgColor: notificacion.esFarmacia ? "#0EA5E9" : "#0D9488" };
+  }
+
+  // 5. Gastos no presupuestados / Servicios / Contratos
+  if (
+    id.startsWith("c-") ||
+    id.startsWith("no-presupuestado-") ||
+    notificacion.noPresupuestado ||
+    notificacion.esGastosNoPresupuestados ||
+    tab === "contratos"
+  ) {
+    return { Icon, bgColor: "#EA580C" };
+  }
+
+  // 6. Membresías / Suscripciones
+  if (id.startsWith("m-") || tab === "membresias") {
+    return { Icon, bgColor: "#9333EA" };
+  }
+
+  // 7. Préstamos / Tarjetas / Endeudamiento
+  if (
+    id.startsWith("p-") ||
+    id.startsWith("t-") ||
+    id.startsWith("endeudamiento-") ||
+    tab === "prestamos" ||
+    tab === "tarjetas" ||
+    tab === "estrategia-deudas"
+  ) {
+    return { Icon, bgColor: "#2563EB" };
+  }
+
+  // 8. Seguros / Racha protegida
+  if (id.startsWith("seguro-") || id.startsWith("habito-penalizacion-") || tab === "seguros") {
+    return { Icon, bgColor: "#0284C7" };
+  }
+
+  // 9. Cobro / Ingresos / Inversión / Presupuesto / Inflación
+  if (
+    id.startsWith("cobro-") ||
+    id.startsWith("ingreso-puntual-") ||
+    id.startsWith("sugerencia-inversion-") ||
+    id.startsWith("presupuesto-") ||
+    id.startsWith("ajuste-presupuesto-") ||
+    id.startsWith("inflacion-")
+  ) {
+    return { Icon, bgColor: "#059669" };
+  }
+
+  // 10. Versículo y Consejo diario
+  if (id.startsWith("versiculo-")) {
+    return { Icon, bgColor: "#7C3AED" };
+  }
+  if (id.startsWith("consejo-")) {
+    return { Icon, bgColor: "#D97706" };
+  }
+
+  // 11. Calendario / Recordatorios / Hábitos (azul Facebook clásico)
+  return { Icon, bgColor: "#1877F2" };
+}
+
 export const DEFAULT_PREFS_COMPRAS = {
   supermercadoPreferido: "Supermercados Bravo",
   presupuestoMaxCompra: "",

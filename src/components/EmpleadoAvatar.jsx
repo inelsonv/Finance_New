@@ -13,6 +13,7 @@ export default function EmpleadoAvatar({
   size = 36,
   ringColor = null,
   interactive = false,
+  badge = null,
   className = "",
   style = {},
 }) {
@@ -46,6 +47,11 @@ export default function EmpleadoAvatar({
   const movClass = resolverClaseMovimiento(info.id);
   const animando = fase !== "idle";
   const tieneFrames = Boolean(interactive && info.avatarBlink && info.avatarGesto);
+
+  // Dimensiones proporcionales estilo Facebook (círculo pequeño ~43% del principal)
+  const BadgeIcon = badge?.Icon || null;
+  const badgeSize = Math.max(18, Math.round(size * 0.43));
+  const badgeIconSize = Math.max(10, Math.round(badgeSize * 0.54));
 
   const dispararGesto = (e) => {
     if (!interactive) return;
@@ -85,7 +91,7 @@ export default function EmpleadoAvatar({
   const avatarCirculo = (
     <div
       title={info.nombre}
-      className={`agente-avatar-circle ${animando ? "agente-avatar-circle--activo" : ""} ${interactive ? "" : className}`.trim()}
+      className={`agente-avatar-circle ${animando ? "agente-avatar-circle--activo" : ""} ${interactive || BadgeIcon ? "" : className}`.trim()}
       style={{
         width: size,
         height: size,
@@ -102,7 +108,7 @@ export default function EmpleadoAvatar({
         fontWeight: 700,
         fontSize: Math.max(10, Math.round(size * 0.36)),
         letterSpacing: "-0.02em",
-        ...(interactive ? {} : style),
+        ...(interactive || BadgeIcon ? {} : style),
       }}
     >
       {info.avatar && !imgError ? (
@@ -182,8 +188,49 @@ export default function EmpleadoAvatar({
     </div>
   );
 
+  const badgeOverlay = BadgeIcon ? (
+    <span
+      aria-hidden="true"
+      style={{
+        position: "absolute",
+        right: -2,
+        bottom: -2,
+        width: badgeSize,
+        height: badgeSize,
+        borderRadius: "50%",
+        background: badge.bgColor || "#1877F2",
+        color: "#ffffff",
+        border: `2px solid ${badge.borderColor || "var(--card)"}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxShadow: "0 1px 4px rgba(0, 0, 0, 0.32)",
+        pointerEvents: "none",
+        zIndex: 3,
+      }}
+    >
+      <BadgeIcon size={badgeIconSize} strokeWidth={2.3} />
+    </span>
+  ) : null;
+
   if (!interactive) {
-    return avatarCirculo;
+    if (!badgeOverlay) return avatarCirculo;
+    return (
+      <div
+        className={className}
+        style={{
+          position: "relative",
+          width: size,
+          height: size,
+          flexShrink: 0,
+          display: "inline-flex",
+          ...style,
+        }}
+      >
+        {avatarCirculo}
+        {badgeOverlay}
+      </div>
+    );
   }
 
   return (
@@ -206,6 +253,7 @@ export default function EmpleadoAvatar({
       }}
     >
       {avatarCirculo}
+      {badgeOverlay}
     </button>
   );
 }

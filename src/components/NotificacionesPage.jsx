@@ -10,7 +10,7 @@ import {
   marcarTodasNotifComoLeidas,
 } from "./NotificationBell.jsx";
 import { formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
-import { obtenerAgenteDeNotificacion } from "../lib/agentesConfig";
+import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
@@ -18,6 +18,7 @@ import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido }) {
   const etiqueta = etiquetaDias(n.dias, n.tipoNotif);
   const agente = obtenerAgenteDeNotificacion(n);
+  const badge = obtenerBadgeDeNotificacion(n);
   return (
     <div
       role="button"
@@ -27,9 +28,9 @@ function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido 
       style={{
         display: "flex",
         alignItems: "flex-start",
-        gap: 12,
+        gap: 14,
         width: "100%",
-        padding: "12px 4px",
+        padding: "12px 6px",
         background: yaLeida ? "transparent" : "var(--sage-bg)",
         border: "none",
         borderBottom: "1px solid var(--line-soft)",
@@ -37,7 +38,16 @@ function Fila({ n, yaLeida, onOpen, onWhatsapp, onPresupuestar, onAprobarPedido 
         textAlign: "left",
       }}
     >
-      <EmpleadoAvatar agente={agente} size={42} interactive />
+      <EmpleadoAvatar
+        agente={agente}
+        size={56}
+        interactive
+        badge={{
+          Icon: badge.Icon,
+          bgColor: badge.bgColor,
+          borderColor: yaLeida ? "var(--paper)" : "var(--sage-bg)",
+        }}
+      />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13.5, color: "var(--ink)", lineHeight: 1.35 }}>
           <span style={{ fontWeight: yaLeida ? 500 : 700 }}>{n.titulo}</span>
