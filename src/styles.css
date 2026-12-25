@@ -2533,7 +2533,7 @@ th.presupuesto-col-sticky {
   }
 }
 
-/* Animaciones 3D: el personaje sale del círculo haciendo su gesto y regresa */
+/* Gesto leve y realista dentro del círculo (hombros, cabello y pestañeo) */
 .agente-avatar-btn {
   position: relative;
   display: inline-flex;
@@ -2547,165 +2547,136 @@ th.presupuesto-col-sticky {
   flex-shrink: 0;
   cursor: pointer;
   user-select: none;
-  overflow: visible;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.14s ease;
-  z-index: 1;
-}
-
-.agente-avatar-btn--activo {
-  z-index: 25;
 }
 
 .agente-avatar-btn:active {
-  transform: scale(0.93);
+  transform: scale(0.95);
 }
 
 .agente-avatar-circle {
   position: relative;
-  z-index: 1;
+  transition: box-shadow 0.22s ease;
+}
+
+.agente-avatar-circle--activo {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.agente-vivo-stage {
+  transform-origin: 50% 84%;
   will-change: transform;
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
 }
 
-.agente-avatar-circle--squish {
-  transform: scale(0.94, 0.91) translateY(1.5px);
+/* Lucas (Financiero): leve acomodo de hombros + postura segura con brazos cruzados */
+.agente-vivo-financiero {
+  animation: agente-vivo-lucas 1.12s cubic-bezier(0.37, 0, 0.25, 1) both;
 }
 
-.agente-avatar-circle--portal {
-  box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.26), 0 0 0 2px rgba(255, 255, 255, 0.22);
-}
-
-.agente-popout-stage {
-  position: absolute;
-  pointer-events: none;
-  z-index: 4;
-  overflow: visible;
-}
-
-.agente-popout-char {
-  position: absolute;
-  object-fit: cover;
-  display: block;
-  pointer-events: none;
-  transform-origin: center 88%;
-  transform: translateY(0) scale(1);
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.16));
-  will-change: transform, opacity, filter;
-  transition: opacity 65ms ease-out;
-}
-
-/* Lucas (Financiero): sale firme fuera del círculo con brazos cruzados y vuelve a entrar */
-.agente-popout-financiero {
-  animation: agente-popout-lucas 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes agente-popout-lucas {
+@keyframes agente-vivo-lucas {
   0% {
-    transform: translateY(4%) scale(0.96) rotate(0deg);
-    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg);
   }
-  22% {
-    transform: translateY(-27%) scale(1.34) rotate(-2.5deg);
-    filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.34));
+  16% {
+    transform: translate3d(0, -1.6px, 0) scale(1.025, 1.015) rotate(-0.8deg) skewX(-0.5deg);
   }
-  48% {
-    transform: translateY(-23%) scale(1.31) rotate(1.8deg);
-    filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.32));
+  38% {
+    transform: translate3d(0.6px, -0.6px, 0) scale(1.045, 1.035) rotate(1.6deg) skewX(0.9deg);
   }
-  74% {
-    transform: translateY(-24%) scale(1.31) rotate(0deg);
-    filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.3));
+  68% {
+    transform: translate3d(-0.4px, 0.4px, 0) scale(1.03, 1.02) rotate(-1deg) skewX(-0.6deg);
+  }
+  88% {
+    transform: translate3d(0, -0.4px, 0) scale(1.01) rotate(0.4deg) skewX(0.2deg);
   }
   100% {
-    transform: translateY(0%) scale(1) rotate(0deg);
-    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg);
   }
 }
 
-/* Sofía (Asistente Personal): sale inclinándose suavemente acomodándose el pelo y regresa */
-.agente-popout-asistente {
-  animation: agente-popout-sofia 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+/* Sofía (Asistente Personal): leve inclinación y vaivén suave del cabello al acomodarlo */
+.agente-vivo-asistente {
+  animation: agente-vivo-sofia 1.12s cubic-bezier(0.37, 0, 0.25, 1) both;
 }
 
-@keyframes agente-popout-sofia {
+@keyframes agente-vivo-sofia {
   0% {
-    transform: translateY(4%) scale(0.96) rotate(0deg);
-    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg);
   }
-  23% {
-    transform: translateY(-27%) scale(1.35) rotate(4.5deg);
-    filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.34));
+  18% {
+    transform: translate3d(-0.5px, -1.2px, 0) scale(1.02) rotate(-1.4deg) skewX(-0.9deg);
   }
-  50% {
-    transform: translateY(-23%) scale(1.31) rotate(-2deg);
-    filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.32));
+  42% {
+    transform: translate3d(0.9px, -1.6px, 0) scale(1.045, 1.03) rotate(2.8deg) skewX(1.6deg);
   }
-  75% {
-    transform: translateY(-24%) scale(1.31) rotate(1.5deg);
-    filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.3));
+  68% {
+    transform: translate3d(0.3px, -0.5px, 0) scale(1.03, 1.02) rotate(1.2deg) skewX(-0.8deg);
+  }
+  86% {
+    transform: translate3d(-0.3px, 0.3px, 0) scale(1.01) rotate(-0.7deg) skewX(0.4deg);
   }
   100% {
-    transform: translateY(0%) scale(1) rotate(0deg);
-    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg);
   }
 }
 
-/* Mateo (Compras): salta fuera del círculo guiñando con pulgar arriba y regresa */
-.agente-popout-compras {
-  animation: agente-popout-mateo 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+/* Mateo (Compras): leve levantamiento de hombros + guiño natural y cabeceo suave */
+.agente-vivo-compras {
+  animation: agente-vivo-mateo 1.12s cubic-bezier(0.37, 0, 0.25, 1) both;
 }
 
-@keyframes agente-popout-mateo {
+@keyframes agente-vivo-mateo {
   0% {
-    transform: translateY(5%) scale(0.95) rotate(0deg);
-    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg);
   }
-  22% {
-    transform: translateY(-28%) scale(1.36) rotate(-3.5deg);
-    filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.34));
+  16% {
+    transform: translate3d(0, -1.8px, 0) scale(1.025, 1.015) rotate(-1.8deg) skewX(-1deg);
   }
-  49% {
-    transform: translateY(-23%) scale(1.31) rotate(2.5deg);
-    filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.32));
+  40% {
+    transform: translate3d(0.8px, -1.2px, 0) scale(1.045, 1.03) rotate(2.1deg) skewX(1.2deg);
   }
-  74% {
-    transform: translateY(-24%) scale(1.31) rotate(0deg);
-    filter: drop-shadow(0 9px 11px rgba(0, 0, 0, 0.3));
+  70% {
+    transform: translate3d(-0.3px, 0.4px, 0) scale(1.025) rotate(-0.9deg) skewX(-0.5deg);
   }
   100% {
-    transform: translateY(0%) scale(1) rotate(0deg);
-    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg);
   }
 }
 
-/* Onda expansiva sutil en el borde del círculo al salir */
-.agente-avatar-ripple {
+/* Brillo de luz sutil sobre el cabello y lentes al moverse */
+.agente-vivo-sheen {
   position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
+  inset: 0;
   pointer-events: none;
-  z-index: 0;
-  animation: agente-ripple-out 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  background: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.2) 48%,
+    transparent 68%
+  );
+  animation: agente-sheen-pass 0.95s ease-in-out forwards;
 }
 
-@keyframes agente-ripple-out {
+@keyframes agente-sheen-pass {
   0% {
-    opacity: 0.72;
-    transform: scale(1);
+    opacity: 0;
+    transform: translateX(-85%);
+  }
+  35% {
+    opacity: 0.75;
   }
   100% {
     opacity: 0;
-    transform: scale(1.52);
+    transform: translateX(95%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agente-popout-financiero,
-  .agente-popout-asistente,
-  .agente-popout-compras,
-  .agente-avatar-ripple {
+  .agente-vivo-financiero,
+  .agente-vivo-asistente,
+  .agente-vivo-compras,
+  .agente-vivo-sheen {
     animation: none !important;
   }
 }
