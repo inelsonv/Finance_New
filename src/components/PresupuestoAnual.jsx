@@ -627,7 +627,6 @@ export default function PresupuestoAnual({
   const [esMovil, setEsMovil] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 768px)").matches : false
   );
-  const [verTablaEnMovil, setVerTablaEnMovil] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2307,7 +2306,7 @@ export default function PresupuestoAnual({
   };
   const columnaQuincena = (mes, quincena) => 2 + (mes - 1) * 2 + (quincena === "Q2" ? 1 : 0);
 
-  const mostrarVistaMovil = esMovil && !verTablaEnMovil;
+  const mostrarVistaMovil = esMovil;
 
   const getCeldaTarjetasMinimoTodos = (mes, quincena) => {
     let total = 0;
@@ -2371,25 +2370,12 @@ export default function PresupuestoAnual({
           getIngresoMes={getIngresoMesMovil}
           onSaveCelda={handleBlur}
           onChangeYear={onChangeYear}
-          onOpenTablaAnual={() => setVerTablaEnMovil(true)}
           onOpenChecklist={onOpenChecklist}
           esVistaCompartida={esVistaCompartida}
           savingKey={savingKey}
         />
       ) : (
         <>
-          {esMovil && (
-            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
-              <button
-                type="button"
-                onClick={() => setVerTablaEnMovil(false)}
-                className="despensa-pm-tabla-btn"
-              >
-                <PieChart size={14} />
-                <span>Volver a vista resumen</span>
-              </button>
-            </div>
-          )}
       <style>{`
         ${mesActivo ? `.presupuesto-grid tbody tr > td:nth-child(${columnaQuincena(mesActivo, quincenaActiva)}) { box-shadow: inset 0 0 0 999px var(--sage-bg) !important; }` : ""}
         ${mesProximo ? `.presupuesto-grid tbody tr > td:nth-child(${columnaQuincena(mesProximo, quincenaProxima)}) { box-shadow: inset 0 0 0 999px var(--amber-bg) !important; }` : ""}

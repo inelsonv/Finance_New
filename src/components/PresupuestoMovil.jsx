@@ -24,7 +24,6 @@ import {
   Shirt,
   Sparkles,
   Tag,
-  Table2,
   X,
   Check,
   Lock,
@@ -173,7 +172,6 @@ export default function PresupuestoMovil({
   getIngresoMes,
   onSaveCelda,
   onChangeYear,
-  onOpenTablaAnual,
   onOpenChecklist,
   esVistaCompartida = false,
   savingKey = null,
@@ -537,17 +535,6 @@ export default function PresupuestoMovil({
           >
             <ChevronRight size={17} strokeWidth={2.75} />
           </button>
-          {onOpenTablaAnual && (
-            <button
-              type="button"
-              onClick={onOpenTablaAnual}
-              title="Ver tabla anual completa"
-              className="despensa-pm-tabla-btn"
-            >
-              <Table2 size={15} />
-              <span>Tabla</span>
-            </button>
-          )}
         </div>
       </div>
 
