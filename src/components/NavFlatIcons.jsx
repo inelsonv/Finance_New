@@ -2,7 +2,7 @@ import React from "react";
 
 const CUTOUT = "var(--nav-icon-cutout, var(--card))";
 
-export function IconoInicio({ active = false, size = 22 }) {
+export function IconoInicio({ active = false, size = 22, strokeWidth = 2 }) {
   if (active) {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
@@ -14,7 +14,7 @@ export function IconoInicio({ active = false, size = 22 }) {
     );
   }
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
       <path d="M3.5 10.5L12 3.5l8.5 7v8.7a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3v-8.7Z" />
       <path d="M9.5 20.5v-6.2h5v6.2" />
     </svg>

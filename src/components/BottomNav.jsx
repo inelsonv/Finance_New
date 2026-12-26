@@ -166,7 +166,7 @@ export default function BottomNav({
             >
               <span className="despensa-bottomnav-home-bump" aria-hidden="true" />
               <span className="despensa-bottomnav-home-circle">
-                <IconoInicio active={act} size={22} />
+                <IconoInicio active={false} size={22} strokeWidth={act ? 2.2 : 2} />
               </span>
               <span className="despensa-bottomnav-label">Inicio</span>
             </button>
