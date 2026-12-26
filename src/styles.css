@@ -4206,10 +4206,83 @@ th.presupuesto-col-sticky {
   line-height: 1.4;
 }
 
+.despensa-perfil-segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  width: 100%;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-sizing: border-box;
+}
+
+.despensa-perfil-seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: var(--line);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.despensa-perfil-seg-thumb.is-second {
+  transform: translateX(100%);
+}
+
+:root[data-theme="light"] .despensa-perfil-segmented,
+:root[data-theme="slate"] .despensa-perfil-segmented,
+:root[data-theme="latte"] .despensa-perfil-segmented {
+  background: var(--line-soft);
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .despensa-perfil-seg-thumb,
+:root[data-theme="slate"] .despensa-perfil-seg-thumb,
+:root[data-theme="latte"] .despensa-perfil-seg-thumb {
+  background: var(--card);
+}
+
+.despensa-perfil-seg-btn {
+  position: relative;
+  z-index: 1;
+  min-height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.despensa-perfil-seg-btn.is-active {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.despensa-perfil-tab-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .despensa-perfil-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .despensa-perfil-section-title {

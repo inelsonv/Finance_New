@@ -81,6 +81,7 @@ export default function MiPerfil({
   const [showQr, setShowQr] = useState(false);
   const [showUsuarios, setShowUsuarios] = useState(false);
   const [usuariosLista, setUsuariosLista] = useState([]);
+  const [perfilTab, setPerfilTab] = useState("indicadores");
 
   useEffect(() => {
     const unsub1 = watchPerfilPersonal(
@@ -253,21 +254,63 @@ export default function MiPerfil({
         )}
       </section>
 
-      {/* Indicadores financieros personales */}
-      <section className="despensa-perfil-section" aria-label="Indicadores financieros">
-        <div className="despensa-perfil-section-title">Indicadores financieros</div>
-        <PerfilIndicadorEndeudamiento
-          prestamos={prestamos}
-          tarjetas={tarjetas}
-          fuentesIngreso={fuentesIngreso}
-          movimientos={movimientos}
-          tipoCambio={tipoCambio}
-          onNavigate={onNavigate}
+      {/* Selector segmentado de pestañas del perfil */}
+      <div
+        className="despensa-perfil-segmented"
+        role="tablist"
+        aria-label="Secciones del perfil"
+      >
+        <span
+          className={`despensa-perfil-seg-thumb${perfilTab === "cuenta" ? " is-second" : ""}`}
+          aria-hidden="true"
         />
-      </section>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={perfilTab === "indicadores"}
+          className={`despensa-tab-font despensa-perfil-seg-btn${
+            perfilTab === "indicadores" ? " is-active" : ""
+          }`}
+          onClick={() => setPerfilTab("indicadores")}
+        >
+          Indicadores
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={perfilTab === "cuenta"}
+          className={`despensa-tab-font despensa-perfil-seg-btn${
+            perfilTab === "cuenta" ? " is-active" : ""
+          }`}
+          onClick={() => setPerfilTab("cuenta")}
+        >
+          Cuenta
+        </button>
+      </div>
 
-      {/* Bloque 1: Preferencias y cuenta */}
-      <section className="despensa-perfil-card" aria-label="Preferencias de cuenta">
+      {/* Pestaña: Indicadores financieros */}
+      {perfilTab === "indicadores" && (
+        <section
+          className="despensa-perfil-section"
+          role="tabpanel"
+          aria-label="Indicadores financieros"
+        >
+          <PerfilIndicadorEndeudamiento
+            prestamos={prestamos}
+            tarjetas={tarjetas}
+            fuentesIngreso={fuentesIngreso}
+            movimientos={movimientos}
+            tipoCambio={tipoCambio}
+            onNavigate={onNavigate}
+          />
+        </section>
+      )}
+
+      {/* Pestaña: Cuenta, preferencias y herramientas */}
+      {perfilTab === "cuenta" && (
+        <div className="despensa-perfil-tab-stack" role="tabpanel" aria-label="Cuenta y preferencias">
+          {/* Bloque 1: Preferencias y cuenta */}
+          <section className="despensa-perfil-card" aria-label="Preferencias de cuenta">
         <button
           type="button"
           className="despensa-perfil-row"
@@ -390,6 +433,8 @@ export default function MiPerfil({
           <ChevronRight size={16} className="despensa-perfil-row-chev" />
         </button>
       </section>
+        </div>
+      )}
 
       {/* Bottom sheet / modal de Editar perfil */}
       {showEditar &&
