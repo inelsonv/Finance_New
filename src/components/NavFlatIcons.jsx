@@ -48,19 +48,26 @@ export function IconoCompras({ active = false, size = 22 }) {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
         <path
-          d="M2.8 4.4h2.5a1 1 0 0 1 .97.76l.5 2.04h13.5a1 1 0 0 1 .97 1.24l-1.5 6.1a2 2 0 0 1-1.94 1.52H8.56a2 2 0 0 1-1.95-1.56L4.6 6.4H2.8a1 1 0 1 1 0-2Z"
+          d="M5.2 3.8h13.6l1.9 4.8A2.9 2.9 0 0 1 14.9 8.6A2.9 2.9 0 0 1 9.1 8.6A2.9 2.9 0 0 1 3.3 8.6L5.2 3.8Z"
           fill="currentColor"
         />
-        <circle cx="9.2" cy="19.6" r="1.75" fill="currentColor" />
-        <circle cx="17.6" cy="19.6" r="1.75" fill="currentColor" />
+        <path
+          d="M4.6 12.1h14.8v6.8a1.7 1.7 0 0 1-1.7 1.7H6.3a1.7 1.7 0 0 1-1.7-1.7v-6.8Z"
+          fill="currentColor"
+        />
+        <path
+          d="M9.7 20.6v-4.9a1.1 1.1 0 0 1 1.1-1.1h2.4a1.1 1.1 0 0 1 1.1 1.1v4.9H9.7Z"
+          fill={CUTOUT}
+        />
       </svg>
     );
   }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <path d="M3 4.8h2.4l2.1 9.6a1.4 1.4 0 0 0 1.37 1.1h8.7a1.4 1.4 0 0 0 1.36-1.07l1.37-5.63H6.5" />
-      <circle cx="9.2" cy="19.5" r="1.35" />
-      <circle cx="17.5" cy="19.5" r="1.35" />
+      <path d="M3.6 8.8 5.3 4.2h13.4l1.7 4.6" />
+      <path d="M3.6 8.8A2.8 2.8 0 0 0 9.2 8.8A2.8 2.8 0 0 0 14.8 8.8A2.8 2.8 0 0 0 20.4 8.8" />
+      <path d="M5 11.6V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7.4" />
+      <path d="M9.7 20.5v-5a1.1 1.1 0 0 1 1.1-1.1h2.4a1.1 1.1 0 0 1 1.1 1.1v5" />
     </svg>
   );
 }
