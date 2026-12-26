@@ -3797,3 +3797,305 @@ th.presupuesto-col-sticky {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   MI PERFIL — VISTA LIMPIA Y UNIFICADA (.despensa-perfil-*)
+   ========================================================================== */
+
+.despensa-perfil-page {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 18px;
+}
+
+.despensa-perfil-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 14px 12px 6px;
+}
+
+.despensa-perfil-avatar-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 14px;
+}
+
+.despensa-perfil-avatar-img,
+.despensa-perfil-avatar-fallback {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  object-fit: cover;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.despensa-perfil-avatar-fallback {
+  background: var(--sage-bg);
+  color: var(--sage);
+  font-size: 34px;
+  font-weight: 800;
+}
+
+.despensa-perfil-sync-dot {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid var(--paper);
+}
+
+.despensa-perfil-sync-dot.is-ok {
+  background: #16a34a;
+}
+
+.despensa-perfil-sync-dot.is-syncing {
+  background: var(--amber);
+}
+
+.despensa-perfil-sync-dot.is-off {
+  background: var(--stamp);
+}
+
+.despensa-perfil-name {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.despensa-perfil-email {
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  word-break: break-word;
+}
+
+.despensa-perfil-meta-line {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.despensa-perfil-dot {
+  color: var(--muted-line);
+}
+
+.despensa-perfil-modes {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.despensa-perfil-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.despensa-perfil-mode-chip.is-sage {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-perfil-mode-chip.is-amber {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.despensa-perfil-edit-btn {
+  margin-top: 16px;
+  min-height: 42px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: none;
+  background: var(--sage);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: none;
+  transition: opacity 0.15s ease;
+}
+
+.despensa-perfil-edit-btn:active {
+  opacity: 0.86;
+}
+
+.despensa-perfil-toast {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  background: var(--sage-bg);
+  color: var(--sage);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.despensa-perfil-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.despensa-perfil-row {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+  transition: background-color 0.14s ease;
+}
+
+.despensa-perfil-row:active {
+  background: var(--line-soft);
+}
+
+.despensa-perfil-row.has-divider {
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-perfil-row.is-danger .despensa-perfil-row-label {
+  color: var(--stamp);
+}
+
+.despensa-perfil-row-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.despensa-perfil-row-icon.is-sage {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-perfil-row-icon.is-blue {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.despensa-perfil-row-icon.is-amber {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.despensa-perfil-row-icon.is-purple {
+  background: var(--cal-super-bg);
+  color: var(--cal-super-color);
+}
+
+.despensa-perfil-row-icon.is-neutral {
+  background: var(--line-soft);
+  color: var(--ink-soft);
+}
+
+.despensa-perfil-row-icon.is-danger {
+  background: var(--stamp-bg);
+  color: var(--stamp);
+}
+
+.despensa-perfil-row-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.despensa-perfil-row-value {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.despensa-perfil-row-chev {
+  color: var(--muted-line);
+  flex-shrink: 0;
+}
+
+.despensa-perfil-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.despensa-perfil-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.despensa-perfil-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.despensa-perfil-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.despensa-perfil-field-hint {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+

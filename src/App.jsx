@@ -76,6 +76,7 @@ import FondosSostenibles from "./components/FondosSostenibles.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 import BottomNav from "./components/BottomNav.jsx";
 import NotificacionesPage from "./components/NotificacionesPage.jsx";
+import MiPerfil from "./components/MiPerfil.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 
 
@@ -126,6 +127,7 @@ const TITLES = {
   "lista-deseos": "Lista de deseos",
   "lista-regalos": "Lista de regalos",
   configuracion: "Configuración",
+  perfil: "Mi perfil",
   "escanear-factura": "Registrar compra (factura)",
 };
 
@@ -1844,6 +1846,8 @@ export default function App() {
                 isOwner={esPropietario}
                 onSignOut={() => signOut(auth)}
                 onOpenSettings={() => setTab("configuracion")}
+                onOpenProfile={() => seleccionarTab("perfil")}
+                isProfileActive={tab === "perfil"}
                 synced={synced}
                 ahorroActivo={!!ahorroAutoConfig?.activo}
                 estrategiaDeudas={estrategiaDeudas}
@@ -2383,6 +2387,21 @@ export default function App() {
             presupuestoYear={presupuestoYear}
             tipoCambio={tipoCambio}
             onNavigate={setTab}
+          />
+        )}
+        {tab === "perfil" && (
+          <MiPerfil
+            user={authUser}
+            isOwner={esPropietario}
+            onSignOut={() => signOut(auth)}
+            onNavigate={seleccionarTab}
+            synced={synced}
+            ahorroActivo={!!ahorroAutoConfig?.activo}
+            estrategiaDeudas={estrategiaDeudas}
+            theme={theme}
+            onSelectTheme={setTheme}
+            planActual={planActual}
+            puntos={puntos}
           />
         )}
         {esPropietario && tab === "escanear-factura" && (

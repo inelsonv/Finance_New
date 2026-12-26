@@ -1292,8 +1292,12 @@ export function watchPerfilPersonal(onChange, onError) {
   );
 }
 
-export async function savePerfilPersonal({ fechaNacimiento }) {
-  await setDoc(doc(db, "config", "perfilPersonal"), { fechaNacimiento: fechaNacimiento || null, updatedAt: serverTimestamp() }, { merge: true });
+export async function savePerfilPersonal(payload = {}) {
+  const data = { updatedAt: serverTimestamp() };
+  if ("fechaNacimiento" in payload) data.fechaNacimiento = payload.fechaNacimiento || null;
+  if ("nombre" in payload) data.nombre = (payload.nombre || "").trim() || null;
+  if ("telefono" in payload) data.telefono = (payload.telefono || "").trim() || null;
+  await setDoc(doc(db, "config", "perfilPersonal"), data, { merge: true });
 }
 
 // ---- Salud: Médicos, Estudios/Controles e Indicadores ----

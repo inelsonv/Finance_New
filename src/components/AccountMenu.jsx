@@ -12,7 +12,7 @@ const APP_URL =
     ? `${window.location.origin}${import.meta.env.BASE_URL}`
     : "https://inelsonv.github.io/Finance_New/";
 
-export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, synced, ahorroActivo, estrategiaDeudas, theme, onSelectTheme, planActual }) {
+export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, onOpenProfile, isProfileActive = false, synced, ahorroActivo, estrategiaDeudas, theme, onSelectTheme, planActual }) {
   const [open, setOpen] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [showUsuarios, setShowUsuarios] = useState(false);
@@ -47,8 +47,17 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
-        onClick={() => setOpen((o) => !o)}
-        title={user.displayName || user.email}
+        type="button"
+        onClick={() => {
+          if (onOpenProfile) {
+            setOpen(false);
+            onOpenProfile();
+          } else {
+            setOpen((o) => !o);
+          }
+        }}
+        title="Mi perfil"
+        aria-label="Ir a mi perfil"
         style={{ padding: 0, border: "none", background: "transparent", cursor: "pointer", display: "flex", position: "relative" }}
       >
         {user.photoURL ? (
@@ -60,7 +69,7 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
               width: 30,
               height: 30,
               borderRadius: "50%",
-              border: open ? "2px solid var(--sage)" : "1px solid var(--line)",
+              border: open || isProfileActive ? "2px solid var(--sage)" : "1px solid var(--line)",
               objectFit: "cover",
               flexShrink: 0,
             }}
@@ -73,7 +82,7 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
               borderRadius: "50%",
               background: "var(--sage-bg)",
               color: "var(--sage)",
-              border: open ? "2px solid var(--sage)" : "1px solid var(--line)",
+              border: open || isProfileActive ? "2px solid var(--sage)" : "1px solid var(--line)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
