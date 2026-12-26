@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu, MapPin, UtensilsCrossed, Pill, Wrench, Truck, Coffee, ShoppingBag, X } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import {
@@ -1332,6 +1333,34 @@ export default function Compras({
       )}
         </>
       ) : null}
+
+      {vista !== "orden" &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <button
+            type="button"
+            className="despensa-store-cart-fab"
+            onClick={() => setVista("orden")}
+            title={
+              totalItemsOrdenActiva > 0
+                ? `Ver lista de compras (${totalItemsOrdenActiva})`
+                : "Ver lista de compras"
+            }
+            aria-label={
+              totalItemsOrdenActiva > 0
+                ? `Abrir lista de compras con ${totalItemsOrdenActiva} productos`
+                : "Abrir lista de compras"
+            }
+          >
+            <ShoppingCart size={23} strokeWidth={2.2} />
+            {totalItemsOrdenActiva > 0 && (
+              <span className="despensa-mono despensa-store-cart-fab-badge">
+                {totalItemsOrdenActiva > 99 ? "99+" : totalItemsOrdenActiva}
+              </span>
+            )}
+          </button>,
+          document.body
+        )}
     </div>
   );
 }

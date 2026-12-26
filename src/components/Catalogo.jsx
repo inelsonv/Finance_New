@@ -624,52 +624,6 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
             </button>
           )}
         </div>
-        {!buscando && (
-          <>
-            <button
-              onClick={() => {
-                setScanMsg(null);
-                setShowScanner(true);
-              }}
-              title="Escanear código de barras"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "8px 14px",
-                fontSize: 13,
-                fontWeight: 500,
-                background: "var(--sage)",
-                color: "#fff",
-                border: "none",
-                borderRadius: 8,
-                cursor: "pointer",
-                flexShrink: 0,
-              }}
-            >
-              <ScanLine size={14} /> Escanear
-            </button>
-            <button
-              onClick={() => setShowForm((s) => !s)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "8px 14px",
-                fontSize: 13,
-                fontWeight: 500,
-                background: "var(--ink)",
-                color: "var(--paper)",
-                border: "none",
-                borderRadius: 8,
-                cursor: "pointer",
-              }}
-            >
-              {showForm ? <X size={14} /> : <Plus size={14} />}
-              {showForm ? "Cancelar" : "Agregar producto"}
-            </button>
-          </>
-        )}
       </div>
 
       {/* Banner de orden activa solo cuando Catálogo se abre fuera de Compras (evita duplicar la pestaña Orden activa) */}

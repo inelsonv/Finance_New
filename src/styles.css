@@ -4416,4 +4416,59 @@ th.presupuesto-col-sticky {
   cursor: pointer;
 }
 
+.despensa-store-cart-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 92px;
+  z-index: 175;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid var(--paper);
+  background: var(--sage);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: none;
+  padding: 0;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.despensa-store-cart-fab:active {
+  transform: scale(0.93);
+}
+
+.despensa-store-cart-fab-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--stamp);
+  color: #ffffff;
+  border: 2px solid var(--paper);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .despensa-store-cart-fab {
+    right: 16px;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    width: 54px;
+    height: 54px;
+  }
+}
+
+
 
