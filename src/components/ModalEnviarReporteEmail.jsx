@@ -441,13 +441,17 @@ export default function ModalEnviarReporteEmail({
                 onClick={() => cambiarPeriodo(-1)}
                 disabled={loading}
                 style={{
-                  background: "transparent",
-                  border: "none",
+                  background: "var(--card)",
+                  border: "1px solid var(--line)",
+                  borderRadius: "50%",
+                  width: 30,
+                  height: 30,
                   color: "var(--ink-soft, #94a3b8)",
                   cursor: "pointer",
                   display: "flex",
                   alignItems: "center",
-                  padding: 4,
+                  justifyContent: "center",
+                  padding: 0,
                 }}
                 title="Quincena anterior"
               >
@@ -468,13 +472,17 @@ export default function ModalEnviarReporteEmail({
                 onClick={() => cambiarPeriodo(1)}
                 disabled={loading}
                 style={{
-                  background: "transparent",
-                  border: "none",
+                  background: "var(--card)",
+                  border: "1px solid var(--line)",
+                  borderRadius: "50%",
+                  width: 30,
+                  height: 30,
                   color: "var(--ink-soft, #94a3b8)",
                   cursor: "pointer",
                   display: "flex",
                   alignItems: "center",
-                  padding: 4,
+                  justifyContent: "center",
+                  padding: 0,
                 }}
                 title="Quincena siguiente"
               >

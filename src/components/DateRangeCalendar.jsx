@@ -90,7 +90,7 @@ export default function DateRangeCalendar({ fechaInicio, fechaFin, onChange }) {
         <button
           type="button"
           onClick={() => irMes(-1)}
-          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "1px solid var(--line)", borderRadius: 6, background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
+          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "1px solid var(--line)", borderRadius: "50%", background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
         >
           <ChevronLeft size={13} />
         </button>
@@ -100,7 +100,7 @@ export default function DateRangeCalendar({ fechaInicio, fechaFin, onChange }) {
         <button
           type="button"
           onClick={() => irMes(1)}
-          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "1px solid var(--line)", borderRadius: 6, background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
+          style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, border: "1px solid var(--line)", borderRadius: "50%", background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
         >
           <ChevronRight size={13} />
         </button>

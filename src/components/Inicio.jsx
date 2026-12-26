@@ -219,7 +219,7 @@ function SelectorAnio({ year, setYear, anioActual }) {
       <button
         onClick={() => setYear((y) => y - 1)}
         title="Año anterior"
-        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: 6, border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
+        style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, borderRadius: "50%", border: "1px solid var(--line)", background: "var(--card)", color: "var(--ink-soft)", cursor: "pointer" }}
       >
         <ChevronLeftIcon size={12} />
       </button>
@@ -234,7 +234,7 @@ function SelectorAnio({ year, setYear, anioActual }) {
           justifyContent: "center",
           width: 22,
           height: 22,
-          borderRadius: 6,
+          borderRadius: "50%",
           border: "1px solid var(--line)",
           background: "var(--card)",
           color: esAnioActual ? "var(--line)" : "var(--ink-soft)",
@@ -701,7 +701,7 @@ function GastosPorCategoriaMesActual({ movimientos, onNavigate }) {
                 width: 22,
                 height: 22,
                 border: "1px solid var(--line)",
-                borderRadius: 6,
+                borderRadius: "50%",
                 background: "var(--paper)",
                 color: "var(--ink-soft)",
                 cursor: "pointer",
@@ -723,7 +723,7 @@ function GastosPorCategoriaMesActual({ movimientos, onNavigate }) {
                 width: 22,
                 height: 22,
                 border: "1px solid var(--line)",
-                borderRadius: 6,
+                borderRadius: "50%",
                 background: "var(--paper)",
                 color: "var(--ink-soft)",
                 cursor: "pointer",
@@ -1655,7 +1655,7 @@ function MetasSlideCard({
               width: 22,
               height: 22,
               border: "1px solid var(--line)",
-              borderRadius: 6,
+              borderRadius: "50%",
               background: "var(--paper)",
               color: "var(--ink-soft)",
               cursor: "pointer",
@@ -1676,7 +1676,7 @@ function MetasSlideCard({
               width: 22,
               height: 22,
               border: "1px solid var(--line)",
-              borderRadius: 6,
+              borderRadius: "50%",
               background: "var(--paper)",
               color: "var(--ink-soft)",
               cursor: "pointer",
@@ -2903,7 +2903,7 @@ function SortableCard({ id, isTwoCols = false, canMoveLeft = false, canMoveRight
               justifyContent: "center",
               width: 20,
               height: 20,
-              borderRadius: 5,
+              borderRadius: "50%",
               border: "none",
               background: "transparent",
               color: "var(--ink-soft)",
@@ -2973,7 +2973,7 @@ function SortableCard({ id, isTwoCols = false, canMoveLeft = false, canMoveRight
               justifyContent: "center",
               width: 20,
               height: 20,
-              borderRadius: 5,
+              borderRadius: "50%",
               border: "none",
               background: "transparent",
               color: "var(--ink-soft)",

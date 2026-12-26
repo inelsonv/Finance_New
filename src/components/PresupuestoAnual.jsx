@@ -3020,12 +3020,12 @@ export default function PresupuestoAnual({
             justifyContent: "center",
             width: 32,
             height: 32,
-            borderRadius: 8,
+            borderRadius: "50%",
             border: "1px solid var(--line)",
             background: "var(--blue-bg)",
             color: "var(--blue)",
             cursor: onChangeYear ? "pointer" : "default",
-            boxShadow: "var(--shadow-sm)",
+            boxShadow: "none",
             transition: "all 0.15s ease",
           }}
         >
@@ -3044,12 +3044,12 @@ export default function PresupuestoAnual({
             justifyContent: "center",
             width: 32,
             height: 32,
-            borderRadius: 8,
+            borderRadius: "50%",
             border: "1px solid var(--line)",
             background: "var(--blue-bg)",
             color: "var(--blue)",
             cursor: onChangeYear ? "pointer" : "default",
-            boxShadow: "var(--shadow-sm)",
+            boxShadow: "none",
             transition: "all 0.15s ease",
           }}
         >

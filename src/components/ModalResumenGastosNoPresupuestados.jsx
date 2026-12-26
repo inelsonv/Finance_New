@@ -271,7 +271,7 @@ export default function ModalResumenGastosNoPresupuestados({
                 justifyContent: "center",
                 background: "var(--card)",
                 border: "1px solid var(--line)",
-                borderRadius: 6,
+                borderRadius: "50%",
                 cursor: "pointer",
                 color: "var(--ink)",
               }}
@@ -292,7 +292,7 @@ export default function ModalResumenGastosNoPresupuestados({
                 justifyContent: "center",
                 background: "var(--card)",
                 border: "1px solid var(--line)",
-                borderRadius: 6,
+                borderRadius: "50%",
                 cursor: "pointer",
                 color: "var(--ink)",
               }}

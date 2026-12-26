@@ -304,7 +304,7 @@ export default function CustomDatePicker({
                 style={{
                   width: 26,
                   height: 26,
-                  borderRadius: 6,
+                  borderRadius: "50%",
                   border: "1px solid var(--line-soft, #334155)",
                   background: "transparent",
                   color: "var(--ink, #fff)",
@@ -323,7 +323,7 @@ export default function CustomDatePicker({
                 style={{
                   width: 26,
                   height: 26,
-                  borderRadius: 6,
+                  borderRadius: "50%",
                   border: "1px solid var(--line-soft, #334155)",
                   background: "transparent",
                   color: "var(--ink, #fff)",
