@@ -1,8 +1,9 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -11,10 +12,43 @@ const ghBase = repoName
   ? (repoName.endsWith('.github.io') ? '/' : `/${repoName}/`)
   : '/Finance/';
 
+function stampPwaBuildVersion(buildId: string) {
+  return {
+    name: 'stamp-pwa-build-version',
+    closeBundle() {
+      const distDir = path.resolve(__dirname, 'dist');
+      if (!fs.existsSync(distDir)) return;
+
+      const swPath = path.join(distDir, 'sw.js');
+      if (fs.existsSync(swPath)) {
+        const swContent = fs.readFileSync(swPath, 'utf8');
+        const updatedSw = swContent
+          .replace(/__SW_BUILD_VERSION__/g, buildId)
+          .replace(/smart-finance-v18/g, `smart-finance-${buildId}`);
+        fs.writeFileSync(swPath, updatedSw, 'utf8');
+      }
+
+      const versionPath = path.join(distDir, 'version.json');
+      fs.writeFileSync(
+        versionPath,
+        JSON.stringify({ buildId, builtAt: new Date().toISOString() }, null, 2),
+        'utf8'
+      );
+    },
+  };
+}
+
 export default defineConfig(() => {
+  const buildId =
+    process.env.GITHUB_SHA?.slice(0, 10) ||
+    Date.now().toString(36);
+
   return {
     base: process.env.GITHUB_ACTIONS ? ghBase : '/',
-    plugins: [react(), tailwindcss()],
+    define: {
+      'import.meta.env.VITE_APP_BUILD_ID': JSON.stringify(buildId),
+    },
+    plugins: [react(), tailwindcss(), stampPwaBuildVersion(buildId)],
     assetsInclude: ['**/*.glb'],
     resolve: {
       alias: {

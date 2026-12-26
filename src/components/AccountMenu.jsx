@@ -6,6 +6,7 @@ import { getThemeById } from "../lib/themes";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
+import { forzarActualizacionApp } from "../lib/actualizarApp";
 import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
 
 const APP_URL =
@@ -276,19 +277,7 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
           <button
             onClick={async () => {
               setOpen(false);
-              try {
-                if ("serviceWorker" in navigator) {
-                  const regs = await navigator.serviceWorker.getRegistrations();
-                  for (const r of regs) await r.unregister();
-                }
-                if ("caches" in window) {
-                  const keys = await caches.keys();
-                  for (const k of keys) await caches.delete(k);
-                }
-              } catch (e) {
-                console.error("Error limpiando cache:", e);
-              }
-              window.location.reload();
+              await forzarActualizacionApp();
             }}
             style={{
               display: "flex",

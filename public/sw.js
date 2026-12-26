@@ -1,5 +1,5 @@
-const CACHE_NAME = "smart-finance-v18";
-const APP_SHELL = ["./", "./index.html", "./icon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./manifest.json"];
+const CACHE_NAME = "smart-finance-__SW_BUILD_VERSION__";
+const APP_SHELL = ["./icon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./manifest.json"];
 
 function sanitizeNotificationUrl(raw) {
   if (typeof raw !== "string") return "./";
@@ -26,9 +26,9 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Estrategia: red primero (para no mostrar datos viejos), con respaldo en caché
-// solo para rutas HTML/app-shell del mismo origen. Nunca interceptar archivos
-// binarios 3D (.glb/.wasm), rutas de API ni módulos Vite/desarrollo.
+// Estrategia: red primero (para no mostrar versiones viejas), con respaldo en caché
+// solo cuando no hay conexión. Nunca interceptar version.json, archivos binarios 3D,
+// rutas de API ni módulos Vite/desarrollo.
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = event.request.url || "";
@@ -40,7 +40,9 @@ self.addEventListener("fetch", (event) => {
     pathname.startsWith("/api/") ||
     pathname.startsWith("/src/") ||
     pathname.startsWith("/node_modules/") ||
-    pathname.startsWith("/@")
+    pathname.startsWith("/@") ||
+    pathname.endsWith("/version.json") ||
+    pathname === "/version.json"
   ) {
     return;
   }
@@ -51,7 +53,7 @@ self.addEventListener("fetch", (event) => {
   const isHtml = event.request.mode === "navigate" || event.request.headers.get("accept")?.includes("text/html");
 
   event.respondWith(
-    fetch(event.request, isHtml ? { cache: "no-cache" } : undefined)
+    fetch(event.request, isHtml ? { cache: "no-store" } : undefined)
       .then((res) => {
         if (res && res.status === 200) {
           const resClone = res.clone();
