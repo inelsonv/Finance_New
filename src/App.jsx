@@ -2123,7 +2123,16 @@ export default function App() {
             user={authUser}
             isOwner={esPropietario}
             onSignOut={() => signOut(auth)}
-            onNavigate={seleccionarTab}
+            onNavigate={(targetTab, opts) => {
+              if (targetTab === "prestamos" && opts?.soloCuotasEndeudamiento) {
+                setPrestamosFiltroEndeudamiento(true);
+                setHighlightId(null);
+                setTab("prestamos");
+                scrollToTop();
+                return;
+              }
+              seleccionarTab(targetTab);
+            }}
             synced={synced}
             ahorroActivo={!!ahorroAutoConfig?.activo}
             estrategiaDeudas={estrategiaDeudas}
@@ -2131,6 +2140,11 @@ export default function App() {
             onSelectTheme={setTheme}
             planActual={planActual}
             puntos={puntos}
+            prestamos={prestamos}
+            tarjetas={tarjetas}
+            fuentesIngreso={fuentesIngreso}
+            movimientos={movimientos}
+            tipoCambio={tipoCambio}
           />
         )}
         {esPropietario && tab === "escanear-factura" && (

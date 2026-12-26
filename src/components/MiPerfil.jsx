@@ -30,6 +30,7 @@ import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
 import { forzarActualizacionApp } from "../lib/actualizarApp";
+import PerfilIndicadorEndeudamiento from "./PerfilIndicadorEndeudamiento.jsx";
 import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
 
 const APP_URL =
@@ -60,6 +61,11 @@ export default function MiPerfil({
   onSelectTheme,
   planActual,
   puntos = 0,
+  prestamos = [],
+  tarjetas = [],
+  fuentesIngreso = [],
+  movimientos = [],
+  tipoCambio = null,
 }) {
   const [perfilPersonal, setPerfilPersonal] = useState(null);
   const [pushActivo, setPushActivo] = useState(true);
@@ -245,6 +251,19 @@ export default function MiPerfil({
             <span>{feedbackPerfil}</span>
           </div>
         )}
+      </section>
+
+      {/* Indicadores financieros personales */}
+      <section className="despensa-perfil-section" aria-label="Indicadores financieros">
+        <div className="despensa-perfil-section-title">Indicadores financieros</div>
+        <PerfilIndicadorEndeudamiento
+          prestamos={prestamos}
+          tarjetas={tarjetas}
+          fuentesIngreso={fuentesIngreso}
+          movimientos={movimientos}
+          tipoCambio={tipoCambio}
+          onNavigate={onNavigate}
+        />
       </section>
 
       {/* Bloque 1: Preferencias y cuenta */}

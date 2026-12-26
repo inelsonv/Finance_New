@@ -17,7 +17,6 @@ import { calcularSaldosCuentas, calcularDesgloseCuenta, calcularSaldoPendientePr
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
-import { calcularCompromisoPrestamosEndeudamiento } from "../lib/endeudamiento";
 import {
   findMatchingTarjetaForBankItem,
   findMatchingPrestamoForBankItem,
@@ -48,13 +47,6 @@ function formatMoney(n) {
 }
 
 const FRECUENCIA_FACTOR = { Semanal: 52 / 12, Quincenal: 2, Mensual: 1, Anual: 1 / 12, Único: 0 };
-
-function clasificarEndeudamiento(pct) {
-  if (pct <= 20) return { label: "Saludable", color: "var(--sage)", bg: "var(--sage-bg)" };
-  if (pct <= 35) return { label: "Moderado", color: "var(--amber)", bg: "var(--amber-bg)" };
-  if (pct <= 50) return { label: "Alto", color: "var(--stamp)", bg: "var(--stamp-bg)" };
-  return { label: "Crítico", color: "#8a2a1d", bg: "var(--stamp-bg)" };
-}
 
 const ZONES_FONDO = [
   { from: 0, to: 3, color: "#8a2a1d" },
@@ -109,13 +101,6 @@ function circularArcPath(cx, cy, r, startAngleDeg, endAngleDeg) {
   const largeArc = diff > 180 ? 1 : 0;
   return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
 }
-
-const ZONES_DEUDA = [
-  { from: 0, to: 20, color: "var(--sage)" },
-  { from: 20, to: 35, color: "#c99a3f" },
-  { from: 35, to: 50, color: "var(--stamp)" },
-  { from: 50, to: 100, color: "#8a2a1d" },
-];
 
 function GaugeChart({ value, maxValue, zones, marks }) {
   const cx = 110;
@@ -2690,7 +2675,6 @@ function StocksCard({ cuentas = [], onNavigate }) {
 
 export const SECTION_IDS_DEFAULT = [
   "balancesBancoPopular",
-  "endeudamiento",
   "fondoEmergencia",
   "capacidadAhorro",
   "salud",
@@ -2710,12 +2694,6 @@ export const MODULOS_INFO = {
     descripcion: "Saldos capturados de cuentas, tarjeta y préstamo, con fecha de corte.",
     icon: Landmark,
     categoria: "Cuentas",
-  },
-  endeudamiento: {
-    nombre: "Nivel de endeudamiento",
-    descripcion: "Cuotas de préstamos y tarjetas frente a tus ingresos.",
-    icon: AlertTriangle,
-    categoria: "KPIs",
   },
   fondoEmergencia: {
     nombre: "Fondo de emergencia",
@@ -2793,7 +2771,6 @@ function normalizarOrden(savedOrder) {
     const result = [];
     for (const id of savedOrder) {
       if (id === "kpis") {
-        if (!result.includes("endeudamiento")) result.push("endeudamiento");
         if (!result.includes("fondoEmergencia")) result.push("fondoEmergencia");
         if (!result.includes("capacidadAhorro")) result.push("capacidadAhorro");
       } else if (id === "gastos") {
@@ -4602,53 +4579,7 @@ export default function Inicio({
     persistirOrdenInicio(modulosDisponibles);
   };
 
-  // Tasa de cambio (de la misma caché que usa la tarjeta de Dólar), solo para
-  // convertir saldos en USD a pesos en el KPI de deuda total. No dispara una
-  // consulta nueva a la API — usa lo que ya haya en caché.
-  const [tipoCambioUSD, setTipoCambioUSD] = useState(null);
-  useEffect(() => {
-    const unsub = watchTipoCambioCache((cache) => {
-      if (cache?.rates?.USD) setTipoCambioUSD(cache.rates.USD);
-    }, () => {});
-    return () => unsub();
-  }, []);
-
-  const cuotaPrestamos = useMemo(
-    () => calcularCompromisoPrestamosEndeudamiento(prestamos, movimientos).total,
-    [prestamos, movimientos]
-  );
-
-  const pagoTarjetas = useMemo(
-    () =>
-      tarjetas
-        .filter((t) => t.estado === "Activa")
-        .reduce((s, t) => {
-          let min = Number(t.pagoMinimo) || 0;
-          if (t.tieneMonedaSecundaria && t.pagoMinimoUSD && tipoCambioUSD) {
-            min += Number(t.pagoMinimoUSD) * tipoCambioUSD;
-          }
-          return s + min;
-        }, 0),
-    [tarjetas, tipoCambioUSD]
-  );
-
-  const deudaTotalTarjetas = useMemo(() => {
-    return tarjetas
-      .filter((t) => t.estado === "Activa")
-      .reduce((s, t) => {
-        let deuda = Number(t.saldoActual) || 0;
-        if (t.tieneMonedaSecundaria && t.saldoActualUSD && tipoCambioUSD) {
-          deuda += Number(t.saldoActualUSD) * tipoCambioUSD;
-        }
-        return s + deuda;
-      }, 0);
-  }, [tarjetas, tipoCambioUSD]);
-
   const ingresoMensual = useMemo(() => ingresoMensualNeto(fuentesIngreso), [fuentesIngreso]);
-
-  const deudaMensual = cuotaPrestamos + pagoTarjetas;
-  const pct = ingresoMensual > 0 ? (deudaMensual / ingresoMensual) * 100 : null;
-  const clasificacion = pct != null ? clasificarEndeudamiento(pct) : null;
 
   const ahorroTotal = useMemo(() => {
     if (!cuentas) return 0;
@@ -4696,102 +4627,6 @@ export default function Inicio({
   const ahorroPotencialMensual = ingresoMensual > 0 ? ingresoMensual - gastoMensualReferencia : 0;
   const pctCapacidadAhorro = ingresoMensual > 0 ? (ahorroPotencialMensual / ingresoMensual) * 100 : 0;
   const clasificacionAhorro = clasificarCapacidadAhorro(pctCapacidadAhorro);
-
-  const endeudamientoContent = (
-    <div className="despensa-dashboard-card" style={{ padding: "1.35rem", textAlign: "center", position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-      <div>
-        <InfoTooltip>
-          (Cuotas de préstamos activos, fechas específicas / fecha límite + pago mínimo de tarjetas activas) ÷ ingreso mensual neto.
-          Saludable por debajo del 35%. No incluye membresías ni gastos variables.
-        </InfoTooltip>
-        <div className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Nivel de endeudamiento</div>
-
-        {ingresoMensual === 0 ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 13, color: "var(--ink-soft)", padding: "24px 0" }}>
-            <AlertTriangle size={15} />
-            Configura al menos una fuente de ingreso activa (sección Ingresos) para calcular este KPI.
-          </div>
-        ) : (
-          <>
-            <GaugeChart value={pct} maxValue={100} zones={ZONES_DEUDA} marks={[0, 20, 35, 50, 100]} />
-            <div
-              role={onNavigate ? "button" : undefined}
-              tabIndex={onNavigate ? 0 : undefined}
-              onClick={onNavigate ? () => onNavigate("prestamos", { soloCuotasEndeudamiento: true }) : undefined}
-              onKeyDown={
-                onNavigate
-                  ? (e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onNavigate("prestamos", { soloCuotasEndeudamiento: true });
-                      }
-                    }
-                  : undefined
-              }
-              title={onNavigate ? "Ver el detalle de préstamos y deudas" : undefined}
-              style={{ cursor: onNavigate ? "pointer" : "default", touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
-            >
-              <div style={{ marginTop: -18, marginBottom: 6 }}>
-                <span className="despensa-mono" style={{ fontSize: 32, fontWeight: 700, color: clasificacion.color }}>
-                  {pct.toFixed(1)}%
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap" }}>
-                <span
-                  className="despensa-tab-font"
-                  style={{ fontSize: 12, fontWeight: 600, padding: "3px 10px", borderRadius: 20, background: clasificacion.bg, color: clasificacion.color }}
-                >
-                  {clasificacion.label}
-                </span>
-                <span style={{ fontSize: 11, color: "var(--ink-soft)", fontWeight: 600 }}>
-                  Óptimo ≤ 30%
-                </span>
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 14, paddingTop: 14, textAlign: "left" }}>
-              <MiniStat
-                icon={Briefcase}
-                label="Ingreso"
-                value={formatMoney(ingresoMensual)}
-                color="var(--sage)"
-                compact
-                onClick={onNavigate ? () => onNavigate("ingresos") : undefined}
-                tooltip="Ver fuentes de ingreso"
-              />
-              <MiniStat
-                icon={Banknote}
-                label="Cuotas"
-                value={formatMoney(cuotaPrestamos)}
-                color="var(--stamp)"
-                compact
-                onClick={onNavigate ? () => onNavigate("prestamos", { soloCuotasEndeudamiento: true }) : undefined}
-                tooltip="Ver el detalle de los préstamos que conforman este monto"
-              />
-              <MiniStat
-                icon={CreditCard}
-                label="Pago mín."
-                value={formatMoney(pagoTarjetas)}
-                color="var(--stamp)"
-                compact
-                onClick={onNavigate ? () => onNavigate("tarjetas") : undefined}
-                tooltip="Ver detalle de tarjetas"
-              />
-              <MiniStat
-                icon={CreditCard}
-                label="Deuda total"
-                value={formatMoney(deudaTotalTarjetas)}
-                color="var(--stamp)"
-                compact
-                onClick={onNavigate ? () => onNavigate("tarjetas") : undefined}
-                tooltip="Ver detalle de tarjetas"
-              />
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
 
   const fondoEmergenciaContent = (
     <div className="despensa-dashboard-card" style={{ padding: "1.35rem", textAlign: "center", position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
@@ -5751,7 +5586,6 @@ export default function Inicio({
 
   const SECTION_CONTENT = {
     balancesBancoPopular: balancesBancoPopularContent,
-    endeudamiento: endeudamientoContent,
     fondoEmergencia: fondoEmergenciaContent,
     capacidadAhorro: capacidadAhorroContent,
     salud: saludContent,
