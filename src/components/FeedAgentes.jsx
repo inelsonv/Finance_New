@@ -51,23 +51,38 @@ function AgentAvatar({ agente, size = 40 }) {
   );
 }
 
+export function FeedPostMedia({ src, alt, tema, agente }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div
+        className="despensa-feed-media-fallback"
+        style={{ background: agente?.colorFondo || "var(--line-soft)" }}
+      >
+        <span className="despensa-tab-font" style={{ color: agente?.colorAcento || "var(--ink)" }}>
+          {tema || agente?.cargo || "Editorial"}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <figure className="despensa-feed-media">
+      <img
+        src={src}
+        alt={alt || tema || "Imagen editorial de la publicación"}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="despensa-feed-media-img"
+      />
+    </figure>
+  );
+}
+
 export default function FeedAgentes({
-  prestamos = [],
-  tarjetas = [],
-  fuentesIngreso = [],
-  movimientos = [],
-  cuentas = [],
-  presupuesto = null,
-  contratos = [],
-  eventos = [],
-  checklistTodos = {},
-  diasCobro,
-  products = [],
-  metasAhorro = [],
-  habitos = [],
-  habitosRegistro = [],
-  saludControles = [],
-  tipoCambio = null,
   isOwner = false,
   onNavigate,
   onOpenAgentProfile,
@@ -80,53 +95,16 @@ export default function FeedAgentes({
 
   const agentesDisponibles = useMemo(() => {
     const lista = [
-      EMPLEADOS_AGENTES["asistente-personal"],
       EMPLEADOS_AGENTES.financiero,
+      EMPLEADOS_AGENTES["asistente-personal"],
     ];
     if (isOwner) lista.push(EMPLEADOS_AGENTES.compras);
     return lista;
   }, [isOwner]);
 
   const publicaciones = useMemo(
-    () =>
-      generarPublicacionesAgentes({
-        prestamos,
-        tarjetas,
-        fuentesIngreso,
-        movimientos,
-        cuentas,
-        presupuesto,
-        contratos,
-        eventos,
-        checklistTodos,
-        diasCobro,
-        products,
-        metasAhorro,
-        habitos,
-        habitosRegistro,
-        saludControles,
-        tipoCambio,
-        isOwner,
-      }),
-    [
-      prestamos,
-      tarjetas,
-      fuentesIngreso,
-      movimientos,
-      cuentas,
-      presupuesto,
-      contratos,
-      eventos,
-      checklistTodos,
-      diasCobro,
-      products,
-      metasAhorro,
-      habitos,
-      habitosRegistro,
-      saludControles,
-      tipoCambio,
-      isOwner,
-    ]
+    () => generarPublicacionesAgentes({ isOwner }),
+    [isOwner]
   );
 
   const toggleSaved = (id) => {
@@ -197,7 +175,7 @@ export default function FeedAgentes({
 
   return (
     <div className="despensa-feed-layout">
-      {/* Columna principal: Feed de publicaciones */}
+      {/* Columna principal: Feed editorial de agentes */}
       <div className="despensa-feed-main">
         {/* Filtros interactivos por agente */}
         <div className="despensa-feed-filters" role="tablist" aria-label="Filtrar publicaciones por agente">
@@ -250,7 +228,7 @@ export default function FeedAgentes({
             <p className="despensa-feed-empty-sub">
               {filtroAgente === "guardados"
                 ? "Usa el ícono de marcador en cualquier publicación para consultarla después."
-                : "Ya revisaste todas las novedades de este filtro. Cuando ocurra un nuevo movimiento o fecha clave, aparecerá aquí."}
+                : "Ya revisaste todas las publicaciones de este filtro. Puedes volver a mostrarlas cuando quieras."}
             </p>
             {cantidadOcultas > 0 && filtroAgente !== "guardados" && (
               <button
@@ -316,38 +294,18 @@ export default function FeedAgentes({
                     )}
                   </header>
 
-                  {/* Contenido */}
+                  {/* Contenido editorial + imagen generada por IA */}
                   <div className="despensa-feed-body">
                     <h3 className="despensa-tab-font despensa-feed-title">{post.titulo}</h3>
                     <p className="despensa-feed-copy">{post.cuerpo}</p>
 
-                    {post.progreso && (
-                      <div className="despensa-feed-progress-wrap">
-                        <div className="despensa-feed-progress-track">
-                          <div
-                            className={`despensa-feed-progress-fill is-${post.progreso.tone || "sage"}`}
-                            style={{ width: `${Math.max(3, Math.min(100, post.progreso.pct))}%` }}
-                          />
-                        </div>
-                        <span className="despensa-mono despensa-feed-progress-caption">
-                          {post.progreso.caption}
-                        </span>
-                      </div>
-                    )}
-
-                    {post.metricas && post.metricas.length > 0 && (
-                      <div className="despensa-feed-metrics">
-                        {post.metricas.map((m) => (
-                          <div key={m.label} className="despensa-feed-metric">
-                            <span className="despensa-feed-metric-label">{m.label}</span>
-                            <span
-                              className={`despensa-mono despensa-feed-metric-val is-${m.tone || "ink"}`}
-                            >
-                              {m.value}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                    {post.imagen && (
+                      <FeedPostMedia
+                        src={post.imagen}
+                        alt={post.imagenAlt}
+                        tema={post.tema}
+                        agente={agente}
+                      />
                     )}
 
                     {post.lista && post.lista.length > 0 && (

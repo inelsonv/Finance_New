@@ -21,6 +21,7 @@ import {
   leerSetLocal,
 } from "../lib/feedAgentesData";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
+import { FeedPostMedia } from "./FeedAgentes.jsx";
 
 export default function PerfilAgente({
   agenteId = "asistente-personal",
@@ -71,45 +72,8 @@ export default function PerfilAgente({
   }, [isOwner, agente.id]);
 
   const todasPublicaciones = useMemo(
-    () =>
-      generarPublicacionesAgentes({
-        prestamos,
-        tarjetas,
-        fuentesIngreso,
-        movimientos,
-        cuentas,
-        presupuesto,
-        contratos,
-        eventos,
-        checklistTodos,
-        diasCobro,
-        products,
-        metasAhorro,
-        habitos,
-        habitosRegistro,
-        saludControles,
-        tipoCambio,
-        isOwner,
-      }),
-    [
-      prestamos,
-      tarjetas,
-      fuentesIngreso,
-      movimientos,
-      cuentas,
-      presupuesto,
-      contratos,
-      eventos,
-      checklistTodos,
-      diasCobro,
-      products,
-      metasAhorro,
-      habitos,
-      habitosRegistro,
-      saludControles,
-      tipoCambio,
-      isOwner,
-    ]
+    () => generarPublicacionesAgentes({ isOwner }),
+    [isOwner]
   );
 
   const publicacionesAgente = useMemo(
@@ -399,33 +363,13 @@ export default function PerfilAgente({
                       <h3 className="despensa-tab-font despensa-feed-title">{post.titulo}</h3>
                       <p className="despensa-feed-copy">{post.cuerpo}</p>
 
-                      {post.progreso && (
-                        <div className="despensa-feed-progress-wrap">
-                          <div className="despensa-feed-progress-track">
-                            <div
-                              className={`despensa-feed-progress-fill is-${post.progreso.tone || "sage"}`}
-                              style={{ width: `${Math.max(3, Math.min(100, post.progreso.pct))}%` }}
-                            />
-                          </div>
-                          <span className="despensa-mono despensa-feed-progress-caption">
-                            {post.progreso.caption}
-                          </span>
-                        </div>
-                      )}
-
-                      {post.metricas && post.metricas.length > 0 && (
-                        <div className="despensa-feed-metrics">
-                          {post.metricas.map((m) => (
-                            <div key={m.label} className="despensa-feed-metric">
-                              <span className="despensa-feed-metric-label">{m.label}</span>
-                              <span
-                                className={`despensa-mono despensa-feed-metric-val is-${m.tone || "ink"}`}
-                              >
-                                {m.value}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
+                      {post.imagen && (
+                        <FeedPostMedia
+                          src={post.imagen}
+                          alt={post.imagenAlt}
+                          tema={post.tema}
+                          agente={agente}
+                        />
                       )}
 
                       {post.lista && post.lista.length > 0 && (

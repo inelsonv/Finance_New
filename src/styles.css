@@ -4764,7 +4764,43 @@ th.presupuesto-col-sticky {
   margin: 0;
   font-size: 13.5px;
   color: var(--ink-soft);
-  line-height: 1.5;
+  line-height: 1.55;
+}
+
+.despensa-feed-media {
+  margin: 4px -16px 0;
+  aspect-ratio: 16 / 9;
+  width: calc(100% + 32px);
+  overflow: hidden;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--paper);
+}
+
+.despensa-feed-media-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.despensa-feed-media-fallback {
+  margin: 4px -16px 0;
+  aspect-ratio: 16 / 9;
+  width: calc(100% + 32px);
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.despensa-feed-media + .despensa-feed-list,
+.despensa-feed-media-fallback + .despensa-feed-list {
+  border-top: none;
+  padding-top: 0;
 }
 
 .despensa-feed-progress-wrap {

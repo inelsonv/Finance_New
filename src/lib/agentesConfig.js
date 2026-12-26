@@ -45,7 +45,7 @@ export const EMPLEADOS_AGENTES = {
     descripcion:
       "Lleva tu calendario al día, te avisa tus días de cobro, coordina citas médicas y vencimientos próximos, y agenda recordatorios en un clic.",
     frecuenciaPublicacion:
-      "Publica al acercarse tu día de cobro, cuando tienes eventos esta semana, controles médicos pendientes o seguimiento de tus hábitos diarios.",
+      "Publica consejos generales de organización semanal, manejo del tiempo, bienestar y micro-hábitos prácticos para tu día a día.",
     tieneChat: true,
     modulosAcceso: [
       { label: "Calendario", detalle: "Eventos y recordatorios", tab: "calendario" },
@@ -110,7 +110,7 @@ export const EMPLEADOS_AGENTES = {
     descripcion:
       "Analiza tu catálogo, historial de reabastecimiento, presupuesto mensual y precios de Supermercados Bravo para armar u optimizar tus órdenes y agendar tus compras.",
     frecuenciaPublicacion:
-      "Publica cuando detecta productos con inventario bajo, oportunidades de reposición o actualizaciones relevantes en tu despensa.",
+      "Publica guías prácticas para planificar compras de supermercado, organizar la despensa y optimizar el gasto mensual del hogar.",
     tieneChat: true,
     modulosAcceso: [
       { label: "Tienda y despensa", detalle: "Reposición y stock actual", tab: "compras" },
@@ -174,7 +174,7 @@ export const EMPLEADOS_AGENTES = {
     descripcion:
       "Evalúa tu nivel de endeudamiento, flujo de caja, presupuesto mensual, pagos a capital y oportunidades de ahorro o inversión.",
     frecuenciaPublicacion:
-      "Publica resúmenes de ejecución de tu presupuesto mensual, variaciones en tu nivel de endeudamiento y el avance de tus metas de ahorro.",
+      "Publica consejos financieros generales sobre ahorro, fondo de emergencia, uso inteligente del crédito y hábitos de salud financiera.",
     tieneChat: false,
     modulosAcceso: [
       { label: "Indicadores en Mi perfil", detalle: "Endeudamiento, emergencia y ahorro", tab: "perfil" },
