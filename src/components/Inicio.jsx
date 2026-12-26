@@ -2702,8 +2702,6 @@ export const SECTION_IDS_DEFAULT = [
   "gastoCategoria",
   "acciones",
   "dolar",
-  "inflacion",
-  "combustible",
 ];
 
 export const MODULOS_INFO = {
@@ -2760,18 +2758,6 @@ export const MODULOS_INFO = {
     descripcion: "Distribución de gastos del mes actual por categoría.",
     icon: PieChartIcon,
     categoria: "Gráficos",
-  },
-  inflacion: {
-    nombre: "Inflación en RD",
-    descripcion: "Variación interanual del IPC (Banco Mundial / BCRD).",
-    icon: TrendingUp,
-    categoria: "Mercado",
-  },
-  combustible: {
-    nombre: "Combustible (RD)",
-    descripcion: "Precios oficiales semanales de gasolina MICM y galones.",
-    icon: Fuel,
-    categoria: "Mercado",
   },
   salud: {
     nombre: "Salud y Chequeos",
@@ -4937,8 +4923,6 @@ export default function Inicio({
     />
   );
 
-  const inflacionContent = <InflacionCard />;
-  const combustibleContent = <CombustibleCard presupuesto={presupuesto} diasCobro={diasCobro} />;
   const saludContent = <SaludChequeosCard saludControles={saludControles} saludIndicadores={saludIndicadores} saludMedicos={saludMedicos} onNavigate={onNavigate} />;
   const habitosContent = <HabitosHoyCard habitos={habitos} habitosRegistro={habitosRegistro} onNavigate={onNavigate} />;
   const estadoServiciosContent = (
@@ -5789,8 +5773,6 @@ export default function Inicio({
     dolar: dolarContent,
     gastoMes: gastoMesContent,
     gastoCategoria: gastoCategoriaContent,
-    inflacion: inflacionContent,
-    combustible: combustibleContent,
     acciones: accionesContent,
   };
 
