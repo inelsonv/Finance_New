@@ -1379,7 +1379,8 @@ button:active {
 }
 
 .despensa-bottomnav-item--home.is-active .despensa-bottomnav-home-circle {
-  background: var(--sage-bg);
+  background: var(--sage);
+  color: var(--card);
 }
 
 .despensa-bottomnav-icon-wrap {
