@@ -457,9 +457,19 @@ export default function PresupuestoMovil({
 
   return (
     <div className="despensa-presupuesto-movil">
-      {/* Cabecera superior limpia: selector de mes + flechas planas azules + acceso a tabla anual */}
+      {/* Cabecera superior limpia: flecha izquierda + selector de mes centrado + flecha derecha */}
       <div className="despensa-pm-header">
-        <div style={{ position: "relative" }}>
+        <button
+          type="button"
+          onClick={() => navegarMes(-1)}
+          title="Mes anterior"
+          aria-label="Mes anterior"
+          className="despensa-pm-arrow-btn"
+        >
+          <ChevronLeft size={17} strokeWidth={2.75} />
+        </button>
+
+        <div className="despensa-pm-month-center">
           <button
             type="button"
             onClick={() => setSelectorMesAbierto((v) => !v)}
@@ -516,26 +526,15 @@ export default function PresupuestoMovil({
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <button
-            type="button"
-            onClick={() => navegarMes(-1)}
-            title="Mes anterior"
-            aria-label="Mes anterior"
-            className="despensa-pm-arrow-btn"
-          >
-            <ChevronLeft size={17} strokeWidth={2.75} />
-          </button>
-          <button
-            type="button"
-            onClick={() => navegarMes(1)}
-            title="Mes siguiente"
-            aria-label="Mes siguiente"
-            className="despensa-pm-arrow-btn"
-          >
-            <ChevronRight size={17} strokeWidth={2.75} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => navegarMes(1)}
+          title="Mes siguiente"
+          aria-label="Mes siguiente"
+          className="despensa-pm-arrow-btn"
+        >
+          <ChevronRight size={17} strokeWidth={2.75} />
+        </button>
       </div>
 
       {/* Control segmentado compacto: Mes completo | Q1 | Q2 */}
