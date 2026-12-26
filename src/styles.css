@@ -1341,11 +1341,11 @@ button:active {
 
 .despensa-bottomnav-home-bump {
   position: absolute;
-  top: -18px;
+  top: -16px;
   left: 50%;
   transform: translateX(-50%);
   width: 56px;
-  height: 13px;
+  height: 11px;
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
@@ -1369,18 +1369,17 @@ button:active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-top: -16px;
+  width: 36px;
+  height: 36px;
+  margin-top: -10px;
+  margin-bottom: 2px;
   border-radius: 50%;
-  background: var(--sage-bg);
-  color: var(--sage);
+  background: transparent;
   transition: background-color 0.16s ease, color 0.14s ease;
 }
 
 .despensa-bottomnav-item--home.is-active .despensa-bottomnav-home-circle {
-  background: var(--sage);
-  color: var(--paper);
+  background: var(--sage-bg);
 }
 
 .despensa-bottomnav-icon-wrap {
@@ -1392,7 +1391,7 @@ button:active {
   height: 28px;
   border-radius: 999px;
   background: transparent;
-  transition: color 0.14s ease;
+  transition: background-color 0.16s ease, color 0.14s ease;
 }
 
 .despensa-bottomnav-label {
@@ -1445,11 +1444,15 @@ button:active {
   transform: none;
 }
 
-/* Activo: ícono relleno y etiqueta en negrita del color del tema (solo Inicio tiene fondo circular) */
+/* Activo: ícono relleno y fondo sutil del tema (circular solo en Inicio, píldora en el resto) */
 .despensa-bottomnav-item.is-active {
   background: transparent !important;
   color: var(--sage) !important;
-  --nav-icon-cutout: var(--card);
+  --nav-icon-cutout: var(--sage-bg);
+}
+
+.despensa-bottomnav-item.is-active .despensa-bottomnav-icon-wrap {
+  background: var(--sage-bg);
 }
 
 .despensa-bottomnav-item.is-active .despensa-bottomnav-label {
