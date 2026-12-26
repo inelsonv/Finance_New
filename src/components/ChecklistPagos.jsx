@@ -130,6 +130,28 @@ export default function ChecklistPagos({
 
   const periodoKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
 
+  const [esMovil, setEsMovil] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 768px)").matches : false
+  );
+  const [itemMovilDetalleKey, setItemMovilDetalleKey] = useState(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 768px)");
+    const onChange = (e) => setEsMovil(e.matches);
+    setEsMovil(mq.matches);
+    if (mq.addEventListener) mq.addEventListener("change", onChange);
+    else mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener("change", onChange);
+      else mq.removeListener(onChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    setItemMovilDetalleKey(null);
+  }, [periodoKey]);
+
   useEffect(() => {
     const unsub = watchChecklistPeriodo(periodoKey, setChecklist, () => {});
     return () => unsub();
@@ -1582,72 +1604,135 @@ export default function ChecklistPagos({
           </div>
         </div>
       )}
-      {/* Barra de control: Botón para desplegar resumen y selección múltiple */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-        <button
-          type="button"
-          onClick={() => setResumenAbierto((prev) => !prev)}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 7,
-            padding: "8px 13px",
-            fontSize: 12.5,
-            fontWeight: 600,
-            borderRadius: 9,
-            border: resumenAbierto ? "1px solid var(--sage)" : "1px solid var(--line)",
-            background: resumenAbierto ? "var(--sage-bg)" : "var(--card)",
-            color: resumenAbierto ? "var(--sage)" : "var(--ink)",
-            cursor: "pointer",
-            boxShadow: "none",
-            transition: "border-color 0.15s ease, background 0.15s ease",
-          }}
-          aria-expanded={resumenAbierto}
-          title={resumenAbierto ? "Ocultar resumen de montos" : "Desplegar totales y desglose"}
-        >
-          <BarChart3 size={15} style={{ color: resumenAbierto ? "var(--sage)" : "var(--ink-soft)" }} />
-          <span>{resumenAbierto ? "Ocultar totales" : "Ver totales y resumen"}</span>
-          {!resumenAbierto && (
-            <span
-              className="despensa-mono"
-              style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                color: totales.pendiente > 0 ? "var(--stamp)" : "var(--sage)",
-                marginLeft: 4,
-                padding: "1px 6px",
-                borderRadius: 6,
-                background: "var(--paper)",
-                border: "1px solid var(--line)",
-              }}
-            >
-              {formatMoney(totales.pendiente)} pend.
-            </span>
-          )}
-          {resumenAbierto ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-        </button>
+      {/* Barra de control: Tarjeta de progreso compacta en móvil o barra clásica en escritorio */}
+      {esMovil ? (() => {
+        const totalItemsCount = items.length;
+        const pagadosCount = itemsPagados.length;
+        const pctProgreso = totalItemsCount > 0 ? Math.round((pagadosCount / totalItemsCount) * 100) : 0;
+        const radio = 25;
+        const circ = 2 * Math.PI * radio;
+        const dashOffset = circ - (pctProgreso / 100) * circ;
+        const todoAlDia = totalItemsCount > 0 && totales.pendiente <= 0;
+        return (
+          <button
+            type="button"
+            className={`despensa-clm-progress-card${resumenAbierto ? " is-open" : ""}`}
+            onClick={() => setResumenAbierto((prev) => !prev)}
+            aria-expanded={resumenAbierto}
+          >
+            <div className="despensa-clm-ring-wrap" aria-hidden="true">
+              <svg width="60" height="60" viewBox="0 0 60 60" className="despensa-clm-ring-svg">
+                <circle cx="30" cy="30" r={radio} className="despensa-clm-ring-track" />
+                <circle
+                  cx="30"
+                  cy="30"
+                  r={radio}
+                  className={`despensa-clm-ring-fill${todoAlDia ? " is-complete" : ""}`}
+                  strokeDasharray={circ}
+                  strokeDashoffset={dashOffset}
+                />
+              </svg>
+              <span className="despensa-mono despensa-clm-ring-pct">{pctProgreso}%</span>
+            </div>
 
-        <div>
-          {modoSeleccion ? (
-            <button
-              type="button"
-              onClick={salirModoSeleccion}
-              disabled={confirmandoLote}
-              style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "transparent", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer" }}
-            >
-              Cancelar selección
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setModoSeleccion(true)}
-              style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage-bg)", color: "var(--sage)", border: "none", borderRadius: 8, cursor: "pointer" }}
-            >
-              Seleccionar varios
-            </button>
-          )}
+            <div className="despensa-clm-progress-body">
+              <div className="despensa-clm-progress-title">Progreso de pagos</div>
+              <div className="despensa-clm-progress-sub">
+                {totalItemsCount === 0
+                  ? "Sin pagos en esta quincena"
+                  : `${pagadosCount} de ${totalItemsCount} pagos listos`}
+              </div>
+              <div className="despensa-clm-progress-meta">
+                {todoAlDia ? (
+                  <span className="despensa-clm-progress-ok">
+                    <Check size={13} strokeWidth={3} /> Todo al día · {formatMoney(totales.pagado)}
+                  </span>
+                ) : (
+                  <>
+                    <span className="despensa-mono despensa-clm-progress-paid">
+                      {formatMoney(totales.pagado)}
+                    </span>
+                    <span className="despensa-clm-dot">·</span>
+                    <span className="despensa-mono despensa-clm-progress-pend">
+                      Faltan {formatMoney(totales.pendiente)}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <span className="despensa-clm-progress-chev" aria-hidden="true">
+              {resumenAbierto ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+            </span>
+          </button>
+        );
+      })() : (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <button
+            type="button"
+            onClick={() => setResumenAbierto((prev) => !prev)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "8px 13px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              borderRadius: 9,
+              border: resumenAbierto ? "1px solid var(--sage)" : "1px solid var(--line)",
+              background: resumenAbierto ? "var(--sage-bg)" : "var(--card)",
+              color: resumenAbierto ? "var(--sage)" : "var(--ink)",
+              cursor: "pointer",
+              boxShadow: "none",
+              transition: "border-color 0.15s ease, background 0.15s ease",
+            }}
+            aria-expanded={resumenAbierto}
+            title={resumenAbierto ? "Ocultar resumen de montos" : "Desplegar totales y desglose"}
+          >
+            <BarChart3 size={15} style={{ color: resumenAbierto ? "var(--sage)" : "var(--ink-soft)" }} />
+            <span>{resumenAbierto ? "Ocultar totales" : "Ver totales y resumen"}</span>
+            {!resumenAbierto && (
+              <span
+                className="despensa-mono"
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: totales.pendiente > 0 ? "var(--stamp)" : "var(--sage)",
+                  marginLeft: 4,
+                  padding: "1px 6px",
+                  borderRadius: 6,
+                  background: "var(--paper)",
+                  border: "1px solid var(--line)",
+                }}
+              >
+                {formatMoney(totales.pendiente)} pend.
+              </span>
+            )}
+            {resumenAbierto ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
+
+          <div>
+            {modoSeleccion ? (
+              <button
+                type="button"
+                onClick={salirModoSeleccion}
+                disabled={confirmandoLote}
+                style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "transparent", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer" }}
+              >
+                Cancelar selección
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setModoSeleccion(true)}
+                style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage-bg)", color: "var(--sage)", border: "none", borderRadius: 8, cursor: "pointer" }}
+              >
+                Seleccionar varios
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Sección desplegable con totales, dashboard y qué hacer con lo pendiente */}
       {resumenAbierto && (
@@ -2847,6 +2932,318 @@ export default function ChecklistPagos({
           );
         };
 
+        if (esMovil) {
+          const obtenerTagMovil = (it) => {
+            if (it.esPrestamo) return { label: "Préstamo", tone: "amber" };
+            if (it.esTarjeta) return { label: "Tarjeta", tone: "purple" };
+            if (it.esMetaAhorro || esItemAhorro(it)) return { label: "Ahorro", tone: "sage" };
+            if (it.esEvento) return { label: "Evento", tone: "blue" };
+            if (it.esDiezmo) return { label: "Diezmo", tone: "sage" };
+            if (it.esRenovacion) return { label: "Renovación", tone: "amber" };
+            if (it.esConsumoGradual) return { label: "Gradual", tone: "neutral" };
+            if (it.esVariable) return { label: "Variable", tone: "neutral" };
+            return { label: "Fijo", tone: "neutral" };
+          };
+
+          const renderFilaCompactaMovil = (it, idx) => {
+            const estadoBase = checklist?.items?.[it.key] || {};
+            const pagado = esItemPagado(it);
+            const bloqueadoPorAhorro = !pagado && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+            const metodoTexto = estadoBase.metodoPago || it.metodoDefault || "Sin método";
+            const tag = obtenerTagMovil(it);
+            const seleccionado = modoSeleccion && seleccionados.has(it.key);
+
+            if (it.esConsumoGradual) {
+              const pct = it.monto > 0 ? Math.min((it.gastadoReal / it.monto) * 100, 100) : 0;
+              const excedido = it.gastadoReal > it.monto;
+              const r = 10;
+              const c = 2 * Math.PI * r;
+              const off = c - (pct / 100) * c;
+              return (
+                <div key={`${periodoKey}:${it.key}`} className={`despensa-clm-row${idx > 0 ? " has-divider" : ""}`}>
+                  <button
+                    type="button"
+                    className="despensa-clm-check-hit"
+                    onClick={() => setItemMovilDetalleKey(it.key)}
+                    aria-label={`Ver consumo gradual de ${it.nombre}`}
+                  >
+                    <svg width="24" height="24" viewBox="0 0 24 24" className="despensa-clm-mini-ring">
+                      <circle cx="12" cy="12" r={r} className="despensa-clm-mini-track" />
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r={r}
+                        className={`despensa-clm-mini-fill${excedido ? " is-over" : ""}`}
+                        strokeDasharray={c}
+                        strokeDashoffset={off}
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="despensa-clm-row-main"
+                    onClick={() => setItemMovilDetalleKey(it.key)}
+                  >
+                    <div className="despensa-clm-row-title">{it.nombre}</div>
+                    <div className="despensa-clm-gradual-line">
+                      <div className="despensa-clm-gradual-bar">
+                        <div
+                          className={`despensa-clm-gradual-fill${excedido ? " is-over" : ""}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="despensa-mono despensa-clm-gradual-pct">
+                        {formatMoney(it.gastadoReal)} · {pct.toFixed(0)}%
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="despensa-clm-row-right"
+                    onClick={() => setItemMovilDetalleKey(it.key)}
+                  >
+                    <span className={`despensa-mono despensa-clm-amount${excedido ? " is-over" : ""}`}>
+                      {formatMoney(it.monto)}
+                    </span>
+                    <span className={`despensa-clm-tag is-${tag.tone}`}>{tag.label}</span>
+                  </button>
+                </div>
+              );
+            }
+
+            const detallesSub = [metodoTexto];
+            if (it.esPrestamo && it.fechaCuota) detallesSub.push(`Vence ${formatoFechaCuota(it.fechaCuota)}`);
+            else if (it.esEvento && it.fechaEvento) detallesSub.push(formatoFechaCuota(it.fechaEvento));
+            else if (it.bloqueadoPagado) detallesSub.push(it.esAbonadoPrestamo ? "Abonado" : "Saldado");
+
+            const handleToggleCheck = () => {
+              if (it.bloqueadoPagado) return;
+              if (bloqueadoPorAhorro) {
+                setAhorroRapidoToast(
+                  `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear este gasto.`
+                );
+                setTimeout(() => setAhorroRapidoToast(null), 5000);
+                return;
+              }
+              if (modoSeleccion) {
+                if (!pagado) toggleSeleccion(it.key);
+                return;
+              }
+              toggleItem(it);
+            };
+
+            const disabledCheck =
+              confirmandoKey === it.key ||
+              it.bloqueadoPagado ||
+              bloqueadoPorAhorro ||
+              confirmandoLote ||
+              (modoSeleccion && pagado);
+
+            return (
+              <div
+                key={`${periodoKey}:${it.key}`}
+                className={`despensa-clm-row${idx > 0 ? " has-divider" : ""}${pagado ? " is-paid" : ""}${seleccionado ? " is-selected" : ""}`}
+              >
+                <button
+                  type="button"
+                  className="despensa-clm-check-hit"
+                  onClick={handleToggleCheck}
+                  disabled={disabledCheck}
+                  aria-label={pagado ? `Desmarcar ${it.nombre}` : `Marcar ${it.nombre} como pagado`}
+                >
+                  <span
+                    className={`despensa-clm-circle${
+                      bloqueadoPorAhorro
+                        ? " is-locked"
+                        : modoSeleccion
+                          ? seleccionado
+                            ? " is-select-on"
+                            : " is-select-off"
+                          : pagado
+                            ? " is-checked"
+                            : ""
+                    }`}
+                  >
+                    {bloqueadoPorAhorro ? (
+                      <Lock size={12} />
+                    ) : (modoSeleccion ? seleccionado : pagado) ? (
+                      <Check size={14} strokeWidth={3} />
+                    ) : null}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="despensa-clm-row-main"
+                  onClick={() => {
+                    if (modoSeleccion && !pagado && !bloqueadoPorAhorro && !it.bloqueadoPagado) {
+                      toggleSeleccion(it.key);
+                    } else {
+                      setItemMovilDetalleKey(it.key);
+                    }
+                  }}
+                >
+                  <div className={`despensa-clm-row-title${pagado ? " is-paid" : ""}`}>
+                    {it.nombre}
+                  </div>
+                  <div className="despensa-clm-row-sub">
+                    {detallesSub.join(" · ")}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="despensa-clm-row-right"
+                  onClick={() => {
+                    if (modoSeleccion && !pagado && !bloqueadoPorAhorro && !it.bloqueadoPagado) {
+                      toggleSeleccion(it.key);
+                    } else {
+                      setItemMovilDetalleKey(it.key);
+                    }
+                  }}
+                >
+                  <span className={`despensa-mono despensa-clm-amount${pagado ? " is-paid" : ""}`}>
+                    {formatMoney(it.monto)}
+                  </span>
+                  <span className={`despensa-clm-tag is-${tag.tone}`}>
+                    {it.bloqueadoPagado ? (it.esAbonadoPrestamo ? "Abonado" : "Saldado") : tag.label}
+                  </span>
+                </button>
+              </div>
+            );
+          };
+
+          const totalSelMovil = items
+            .filter((it) => seleccionados.has(it.key))
+            .reduce((s, it) => s + (Number(it.monto) || 0), 0);
+          const itemMovilVivo = itemMovilDetalleKey
+            ? items.find((x) => x.key === itemMovilDetalleKey) || null
+            : null;
+
+          const bloquesMovil = [];
+          if (itemsPendientes.length > 0) {
+            if (reglaAhorro.priorizarDeudas && deudasPendientes.length > 0) {
+              bloquesMovil.push({ key: "deudas", label: `Prioridad #1 · Deudas (${deudasPendientes.length})`, tone: "stamp", list: deudasPendientes });
+              if (otrosPendientes.length > 0) {
+                bloquesMovil.push({ key: "otros", label: `Otros pagos (${otrosPendientes.length})`, tone: "muted", list: otrosPendientes });
+              }
+            } else if (reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
+              bloquesMovil.push({ key: "ahorros", label: `Primero · Ahorro (${ahorrosPendientes.length})`, tone: "sage", list: ahorrosPendientes });
+              if (noAhorrosPendientes.length > 0) {
+                bloquesMovil.push({ key: "bloqueados", label: `Bloqueados hasta ahorrar (${noAhorrosPendientes.length})`, tone: "amber", list: noAhorrosPendientes });
+              }
+            } else {
+              bloquesMovil.push({ key: "pendientes", label: null, tone: "muted", list: itemsPendientes });
+            }
+          }
+          if (itemsPagados.length > 0) {
+            bloquesMovil.push({
+              key: "pagados",
+              label: itemsPendientes.length > 0 ? `Ya pagados · ${itemsPagados.length} (${formatMoney(totales.pagado)})` : null,
+              tone: "paid",
+              list: itemsPagados,
+            });
+          }
+
+          return (
+            <div className="despensa-clm-wrap">
+              <div className="despensa-clm-section-head">
+                <h3 className="despensa-clm-section-title">Pagos de la quincena</h3>
+                <span className="despensa-mono despensa-clm-section-count">
+                  {itemsPagados.length} pagados · {itemsPendientes.length} pend.
+                </span>
+              </div>
+
+              <div className="despensa-clm-list-card">
+                {bloquesMovil.map((bloque, bIdx) => (
+                  <React.Fragment key={bloque.key}>
+                    {bloque.label && (
+                      <div className={`despensa-clm-group-divider is-${bloque.tone}${bIdx > 0 ? " has-top" : ""}`}>
+                        {bloque.label}
+                      </div>
+                    )}
+                    {bloque.list.map((it, idx) =>
+                      renderFilaCompactaMovil(it, bloque.label ? idx : idx + (bIdx > 0 ? 1 : 0))
+                    )}
+                  </React.Fragment>
+                ))}
+              </div>
+
+              {modoSeleccion ? (
+                <div className="despensa-clm-batch-actions">
+                  <button
+                    type="button"
+                    className="despensa-clm-cancel-btn"
+                    onClick={salirModoSeleccion}
+                    disabled={confirmandoLote}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="despensa-clm-primary-btn"
+                    onClick={confirmarSeleccionados}
+                    disabled={seleccionados.size === 0 || confirmandoLote}
+                  >
+                    {confirmandoLote
+                      ? "Confirmando…"
+                      : seleccionados.size > 0
+                        ? `Confirmar ${seleccionados.size} (${formatMoney(totalSelMovil)})`
+                        : "Selecciona pagos arriba"}
+                  </button>
+                </div>
+              ) : itemsPendientes.length > 0 ? (
+                <button
+                  type="button"
+                  className="despensa-clm-primary-btn"
+                  onClick={() => setModoSeleccion(true)}
+                >
+                  Seleccionar varios para pagar
+                </button>
+              ) : null}
+
+              {itemMovilVivo &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div
+                    className="despensa-clm-sheet-backdrop"
+                    onClick={() => setItemMovilDetalleKey(null)}
+                  >
+                    <div
+                      className="despensa-clm-sheet"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label={`Detalles de ${itemMovilVivo.nombre}`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="despensa-clm-sheet-handle" />
+                      <div className="despensa-clm-sheet-head">
+                        <div>
+                          <div className="despensa-clm-sheet-title">{itemMovilVivo.nombre}</div>
+                          <div className="despensa-clm-sheet-sub">
+                            Edita monto, método de pago, fecha o estado
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="despensa-clm-sheet-close"
+                          onClick={() => setItemMovilDetalleKey(null)}
+                          aria-label="Cerrar detalles"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+                      <div className="despensa-clm-sheet-content">
+                        {renderChecklistItem(itemMovilVivo)}
+                      </div>
+                    </div>
+                  </div>,
+                  document.body
+                )}
+            </div>
+          );
+        }
+
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             {/* Sub-sección 1: Pagos pendientes */}
@@ -3212,7 +3609,7 @@ export default function ChecklistPagos({
       )}
 
 
-      {modoSeleccion && seleccionados.size > 0 && (
+      {!esMovil && modoSeleccion && seleccionados.size > 0 && (
         <div
           style={{
             position: "sticky",

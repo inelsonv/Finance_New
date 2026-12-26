@@ -3232,6 +3232,568 @@ th.presupuesto-col-sticky {
   border-top: 1px solid var(--line-soft);
 }
 
+/* ==========================================================================
+   CHECKLIST DE PAGOS — VISTA MÓVIL COMPACTA (.despensa-clm-*)
+   ========================================================================== */
 
+.despensa-clm-progress-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 14px;
+  margin-bottom: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
 
+.despensa-clm-progress-card.is-open {
+  border-color: var(--sage);
+}
 
+.despensa-clm-progress-card:active {
+  background: var(--paper);
+}
+
+.despensa-clm-ring-wrap {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.despensa-clm-ring-svg {
+  transform: rotate(-90deg);
+  display: block;
+}
+
+.despensa-clm-ring-track {
+  fill: none;
+  stroke: var(--line-soft);
+  stroke-width: 5.5;
+}
+
+.despensa-clm-ring-fill {
+  fill: none;
+  stroke: var(--sage);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.despensa-clm-ring-fill.is-complete {
+  stroke: #16a34a;
+}
+
+.despensa-clm-ring-pct {
+  position: absolute;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.despensa-clm-progress-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.despensa-clm-progress-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.despensa-clm-progress-sub {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.3;
+}
+
+.despensa-clm-progress-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.despensa-clm-progress-paid {
+  font-weight: 700;
+  color: var(--sage);
+}
+
+.despensa-clm-dot {
+  color: var(--muted-line);
+}
+
+.despensa-clm-progress-pend {
+  font-weight: 600;
+  color: var(--stamp);
+}
+
+.despensa-clm-progress-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: #16a34a;
+}
+
+.despensa-clm-progress-chev {
+  color: var(--ink-soft);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.despensa-clm-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.despensa-clm-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 0;
+}
+
+.despensa-clm-section-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.despensa-clm-section-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.despensa-clm-list-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.despensa-clm-group-divider {
+  padding: 7px 14px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--paper);
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.despensa-clm-group-divider.has-top {
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-clm-group-divider.is-paid {
+  color: #16a34a;
+}
+
+.despensa-clm-group-divider.is-stamp {
+  color: var(--stamp);
+}
+
+.despensa-clm-group-divider.is-sage {
+  color: var(--sage);
+}
+
+.despensa-clm-group-divider.is-amber {
+  color: var(--amber);
+}
+
+.despensa-clm-row {
+  display: flex;
+  align-items: center;
+  min-height: 58px;
+  padding: 6px 12px 6px 4px;
+  gap: 4px;
+  background: transparent;
+  transition: background-color 0.14s ease;
+}
+
+.despensa-clm-row.has-divider {
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-clm-row.is-selected {
+  background: var(--sage-bg);
+}
+
+.despensa-clm-check-hit {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.despensa-clm-check-hit:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.despensa-clm-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--muted-line);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.despensa-clm-circle.is-checked {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.despensa-clm-circle.is-select-off {
+  border-color: var(--sage);
+  background: var(--paper);
+}
+
+.despensa-clm-circle.is-select-on {
+  border-color: var(--sage);
+  background: var(--sage);
+  color: var(--paper);
+}
+
+.despensa-clm-circle.is-locked {
+  border-color: var(--amber);
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.despensa-clm-mini-ring {
+  transform: rotate(-90deg);
+  display: block;
+}
+
+.despensa-clm-mini-track {
+  fill: none;
+  stroke: var(--line-soft);
+  stroke-width: 2.5;
+}
+
+.despensa-clm-mini-fill {
+  fill: none;
+  stroke: var(--sage);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.despensa-clm-mini-fill.is-over {
+  stroke: var(--stamp);
+}
+
+.despensa-clm-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: transparent;
+  border: none;
+  padding: 6px 4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.despensa-clm-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.despensa-clm-row-title.is-paid {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.despensa-clm-row-sub {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.despensa-clm-gradual-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.despensa-clm-gradual-bar {
+  flex: 1;
+  max-width: 90px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--line-soft);
+  overflow: hidden;
+}
+
+.despensa-clm-gradual-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--sage);
+}
+
+.despensa-clm-gradual-fill.is-over {
+  background: var(--stamp);
+}
+
+.despensa-clm-gradual-pct {
+  font-size: 11px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.despensa-clm-row-right {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  background: transparent;
+  border: none;
+  padding: 6px 0 6px 6px;
+  text-align: right;
+  cursor: pointer;
+}
+
+.despensa-clm-amount {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.despensa-clm-amount.is-paid {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.despensa-clm-amount.is-over {
+  color: var(--stamp);
+}
+
+.despensa-clm-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1.5px 6.5px;
+  border-radius: 6px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.despensa-clm-tag.is-neutral {
+  background: var(--line-soft);
+  color: var(--ink-soft);
+}
+
+.despensa-clm-tag.is-amber {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.despensa-clm-tag.is-purple {
+  background: var(--cal-super-bg);
+  color: var(--cal-super-color);
+}
+
+.despensa-clm-tag.is-sage {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-clm-tag.is-blue {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.despensa-clm-primary-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 13px;
+  border: none;
+  background: var(--sage);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: none;
+  margin-top: 2px;
+  transition: opacity 0.15s ease;
+}
+
+.despensa-clm-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.despensa-clm-primary-btn:active:not(:disabled) {
+  opacity: 0.88;
+}
+
+.despensa-clm-batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  bottom: 10px;
+  z-index: 20;
+  padding-top: 4px;
+}
+
+.despensa-clm-batch-actions .despensa-clm-primary-btn {
+  flex: 1;
+  margin-top: 0;
+}
+
+.despensa-clm-cancel-btn {
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: none;
+}
+
+/* Bottom Sheet de detalle de pago en móvil */
+.despensa-clm-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.52);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.despensa-clm-sheet {
+  width: 100%;
+  max-width: 540px;
+  max-height: 86vh;
+  overflow-y: auto;
+  background: var(--card);
+  border-top-left-radius: 22px;
+  border-top-right-radius: 22px;
+  border-top: 1px solid var(--line);
+  padding: 10px 14px calc(20px + env(safe-area-inset-bottom, 0px));
+  animation: despensa-pm-sheet-up 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
+}
+
+.despensa-clm-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--muted-line);
+  margin: 0 auto 12px;
+}
+
+.despensa-clm-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 0 2px;
+}
+
+.despensa-clm-sheet-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.despensa-clm-sheet-sub {
+  font-size: 12px;
+  color: var(--ink-soft);
+  margin-top: 2px;
+}
+
+.despensa-clm-sheet-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.despensa-clm-sheet-content {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .despensa-clm-ring-fill,
+  .despensa-clm-sheet {
+    transition: none;
+    animation: none;
+  }
+}
