@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu, MapPin } from "lucide-react";
+import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu, MapPin, UtensilsCrossed, Pill, Wrench, Truck, Coffee, ShoppingBag, X } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import {
   updateOrdenCompra,
@@ -504,10 +504,139 @@ export default function Compras({
   eventos = [],
   reportesSupermercado = [],
   diasCobro = [15, 30],
+  tiposEntidad = [],
 }) {
   const [vista, setVista] = useState("catalogo");
   const [historicasDesplegadas, setHistoricasDesplegadas] = useState(false);
   const [busyOrdenId, setBusyOrdenId] = useState(null);
+  const [tipoEntidadFiltro, setTipoEntidadFiltro] = useState(null);
+  const [entidadFiltroId, setEntidadFiltroId] = useState(null);
+
+  const TIPOS_NO_COMERCIALES = useMemo(
+    () => new Set(["banco", "aseguradora", "puesto de bolsa", "institución de gobierno", "institucion de gobierno"]),
+    []
+  );
+
+  const pluralizarTipoNegocio = (tipo) => {
+    const t = String(tipo || "").trim();
+    const low = t.toLowerCase();
+    if (low === "supermercado") return "Supermercados";
+    if (low === "restaurante") return "Restaurantes";
+    if (low === "farmacia") return "Farmacias";
+    if (low === "ferretería" || low === "ferreteria") return "Ferreterías";
+    if (low === "food truck") return "Food Trucks";
+    if (low === "tienda") return "Tiendas";
+    if (low === "cafetería" || low === "cafeteria") return "Cafeterías";
+    if (low === "panadería" || low === "panaderia") return "Panaderías";
+    return t;
+  };
+
+  const iconoPorTipoNegocio = (tipo) => {
+    const low = String(tipo || "").toLowerCase();
+    if (/restaurante|comida|comedor|pizz|hamburg|sushi|cocina/.test(low)) return UtensilsCrossed;
+    if (/food\s*truck|camion|street/.test(low)) return Truck;
+    if (/cafe|cafeter|panader|repost|helad|postre/.test(low)) return Coffee;
+    if (/farmacia|salud|medic|cl[ií]nica/.test(low)) return Pill;
+    if (/ferreter|construc|hogar|taller/.test(low)) return Wrench;
+    if (/tienda|ropa|boutique|comercio|mall|plaza/.test(low)) return ShoppingBag;
+    return Store;
+  };
+
+  const { tiposSugeridos, entidadesSugeridas } = useMemo(() => {
+    const listaEntidades = Array.isArray(entidades) ? entidades : [];
+    const listaProductos = Array.isArray(products) ? products : [];
+
+    // Contar productos por entidad y por tipo
+    const conteoPorEntidad = new Map();
+    const conteoPorTipo = new Map();
+    const imagenPorTipo = new Map();
+
+    listaProductos.forEach((p) => {
+      const ent = resolverEntidadProducto(p, listaEntidades);
+      if (!ent) return;
+      const entKey = ent.docId || ent.id || String(ent.name || "").toLowerCase();
+      conteoPorEntidad.set(entKey, (conteoPorEntidad.get(entKey) || 0) + 1);
+      const tipo = String(ent.type || "").trim();
+      if (tipo) {
+        const tipoLow = tipo.toLowerCase();
+        conteoPorTipo.set(tipoLow, (conteoPorTipo.get(tipoLow) || 0) + 1);
+        if (!imagenPorTipo.has(tipoLow) && (p.imageUrl || p.imagenUrl)) {
+          imagenPorTipo.set(tipoLow, p.imageUrl || p.imagenUrl);
+        }
+      }
+    });
+
+    // Agrupar tipos comerciales disponibles desde el maestro de Entidades
+    const mapaTipos = new Map();
+    listaEntidades.forEach((e) => {
+      const tipoRaw = String(e.type || "").trim();
+      if (!tipoRaw) return;
+      const tipoLow = tipoRaw.toLowerCase();
+      const tieneProductos = (conteoPorTipo.get(tipoLow) || 0) > 0;
+      if (TIPOS_NO_COMERCIALES.has(tipoLow) && !tieneProductos) return;
+      if (!mapaTipos.has(tipoLow)) {
+        mapaTipos.set(tipoLow, {
+          tipo: tipoRaw,
+          tipoLow,
+          label: pluralizarTipoNegocio(tipoRaw),
+          entidades: [],
+          productosCount: conteoPorTipo.get(tipoLow) || 0,
+          imagenMuestra: imagenPorTipo.get(tipoLow) || null,
+        });
+      }
+      mapaTipos.get(tipoLow).entidades.push(e);
+    });
+
+    // Incluir también tipos personalizados creados en Entidades si son comerciales
+    (tiposEntidad || []).forEach((tp) => {
+      const nombre = String(tp?.nombre || "").trim();
+      if (!nombre) return;
+      const low = nombre.toLowerCase();
+      if (TIPOS_NO_COMERCIALES.has(low) || mapaTipos.has(low)) return;
+      mapaTipos.set(low, {
+        tipo: nombre,
+        tipoLow: low,
+        label: pluralizarTipoNegocio(nombre),
+        entidades: [],
+        productosCount: conteoPorTipo.get(low) || 0,
+        imagenMuestra: imagenPorTipo.get(low) || null,
+      });
+    });
+
+    const tiposOrdenados = Array.from(mapaTipos.values()).sort((a, b) => {
+      if (b.productosCount !== a.productosCount) return b.productosCount - a.productosCount;
+      if (b.entidades.length !== a.entidades.length) return b.entidades.length - a.entidades.length;
+      return a.label.localeCompare(b.label, "es");
+    });
+
+    // Entidades recomendadas (filtradas por tipo activo si hay uno seleccionado)
+    const comerciales = listaEntidades.filter((e) => {
+      const tipoLow = String(e.type || "").trim().toLowerCase();
+      const entKey = e.docId || e.id || String(e.name || "").toLowerCase();
+      if (tipoEntidadFiltro) {
+        return tipoLow === tipoEntidadFiltro.toLowerCase();
+      }
+      if (TIPOS_NO_COMERCIALES.has(tipoLow) && !(conteoPorEntidad.get(entKey) > 0)) return false;
+      return true;
+    });
+
+    comerciales.sort((a, b) => {
+      const ka = a.docId || a.id || String(a.name || "").toLowerCase();
+      const kb = b.docId || b.id || String(b.name || "").toLowerCase();
+      const ca = conteoPorEntidad.get(ka) || 0;
+      const cb = conteoPorEntidad.get(kb) || 0;
+      if (cb !== ca) return cb - ca;
+      const la = a.logoUrl || /bravo/i.test(a.name || "") ? 1 : 0;
+      const lb = b.logoUrl || /bravo/i.test(b.name || "") ? 1 : 0;
+      if (lb !== la) return lb - la;
+      return String(a.name || "").localeCompare(String(b.name || ""), "es");
+    });
+
+    return {
+      tiposSugeridos: tiposOrdenados,
+      entidadesSugeridas: comerciales,
+    };
+  }, [entidades, products, tiposEntidad, tipoEntidadFiltro, TIPOS_NO_COMERCIALES]);
 
   const ordenesVigentes = useMemo(
     () => (ordenesCompra || []).filter((o) => o.estado !== "Completada" && o.estado !== "Cancelada"),
@@ -569,163 +698,178 @@ export default function Compras({
     }
   };
 
+  const limpiarFiltrosTienda = () => {
+    setTipoEntidadFiltro(null);
+    setEntidadFiltroId(null);
+  };
+
+  const seleccionarTipoFiltro = (tipo) => {
+    setVista("catalogo");
+    if (tipoEntidadFiltro && tipoEntidadFiltro.toLowerCase() === tipo.toLowerCase()) {
+      setTipoEntidadFiltro(null);
+      setEntidadFiltroId(null);
+    } else {
+      setTipoEntidadFiltro(tipo);
+      setEntidadFiltroId(null);
+    }
+  };
+
+  const seleccionarEntidadFiltro = (ent) => {
+    const id = ent.docId || ent.id;
+    setVista("catalogo");
+    if (entidadFiltroId === id) {
+      setEntidadFiltroId(null);
+    } else {
+      setEntidadFiltroId(id);
+      if (ent.type) setTipoEntidadFiltro(ent.type);
+    }
+  };
+
+  const hayFiltroActivo = Boolean(tipoEntidadFiltro || entidadFiltroId);
+
   return (
     <div>
-      {/* Selector compacto: Catálogo | Orden activa */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-          flexWrap: "wrap",
-          marginBottom: 12,
-        }}
-      >
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 4,
-            padding: 4,
-            background: "var(--card)",
-            border: "1px solid var(--line)",
-            borderRadius: 10,
-          }}
-        >
+      {vista !== "catalogo" && (
+        <div className="despensa-store-topbar">
           <button
             type="button"
             onClick={() => setVista("catalogo")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "6px 12px",
-              fontSize: 12.5,
-              fontWeight: vista === "catalogo" ? 600 : 500,
-              background: vista === "catalogo" ? "var(--sage)" : "transparent",
-              color: vista === "catalogo" ? "#fff" : "var(--ink)",
-              border: "none",
-              borderRadius: 7,
-              cursor: "pointer",
-            }}
-          >
-            <Package size={14} />
-            <span>Catálogo</span>
-            <span
-              className="despensa-mono"
-              style={{
-                fontSize: 10.5,
-                fontWeight: 600,
-                padding: "1px 6px",
-                borderRadius: 12,
-                background: vista === "catalogo" ? "rgba(255,255,255,0.22)" : "var(--line-soft)",
-                color: vista === "catalogo" ? "#fff" : "var(--ink-soft)",
-              }}
-            >
-              {(products || []).length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setVista("orden")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "6px 12px",
-              fontSize: 12.5,
-              fontWeight: vista === "orden" ? 600 : 500,
-              background: vista === "orden" ? "var(--sage)" : "transparent",
-              color: vista === "orden" ? "#fff" : "var(--ink)",
-              border: "none",
-              borderRadius: 7,
-              cursor: "pointer",
-            }}
-          >
-            <ShoppingCart size={14} />
-            <span>{ordenActiva ? `Orden activa` : "Órdenes"}</span>
-            <span
-              className="despensa-mono"
-              style={{
-                fontSize: 10.5,
-                fontWeight: 600,
-                padding: "1px 6px",
-                borderRadius: 12,
-                background: vista === "orden" ? "rgba(255,255,255,0.22)" : ordenesVigentes.length > 0 ? "var(--sage-bg)" : "var(--line-soft)",
-                color: vista === "orden" ? "#fff" : ordenesVigentes.length > 0 ? "var(--sage)" : "var(--ink-soft)",
-              }}
-            >
-              {totalItemsOrdenActiva}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setVista("agendar")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "6px 12px",
-              fontSize: 12.5,
-              fontWeight: vista === "agendar" ? 600 : 500,
-              background: vista === "agendar" ? "var(--sage)" : "transparent",
-              color: vista === "agendar" ? "#fff" : "var(--ink)",
-              border: "none",
-              borderRadius: 7,
-              cursor: "pointer",
-            }}
-          >
-            <CalendarDays size={14} />
-            <span>Agendar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate && onNavigate("agentes")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "6px 12px",
-              fontSize: 12.5,
-              fontWeight: 500,
-              background: "transparent",
-              color: "var(--sage)",
-              border: "none",
-              borderRadius: 7,
-              cursor: "pointer",
-            }}
-          >
-            <Cpu size={14} />
-            <span>Agente</span>
-          </button>
-        </div>
-
-        {vista === "orden" && (
-          <button
-            type="button"
-            onClick={() => setVista("catalogo")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "7px 12px",
-              fontSize: 12,
-              fontWeight: 600,
-              background: "var(--paper)",
-              color: "var(--ink)",
-              border: "1px solid var(--line)",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
+            className="despensa-store-back-btn"
           >
             <ArrowLeft size={13} /> Volver al catálogo
           </button>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Franja de sugerencias y filtros estilo Google Imágenes (dinámica según tus Entidades) */}
+      {(tiposSugeridos.length > 0 || entidadesSugeridas.length > 0) && (
+        <div className="despensa-store-suggest-wrap" aria-label="Filtros y sugerencias de negocios">
+          <div className="despensa-store-chips-scroll">
+            {/* Chip: Todos */}
+            <button
+              type="button"
+              onClick={() => {
+                setVista("catalogo");
+                limpiarFiltrosTienda();
+              }}
+              className={`despensa-store-chip${!hayFiltroActivo && vista === "catalogo" ? " is-active" : ""}`}
+            >
+              <span className="despensa-store-chip-thumb is-icon">
+                <Store size={14} />
+              </span>
+              <span className="despensa-store-chip-text">Todos</span>
+            </button>
+
+            {/* Chips de Tipos de Entidad (Supermercados, Restaurantes, Farmacias, Food Trucks...) */}
+            {tiposSugeridos.map((item) => {
+              const activo =
+                Boolean(tipoEntidadFiltro) &&
+                tipoEntidadFiltro.toLowerCase() === item.tipoLow &&
+                !entidadFiltroId;
+              const IconoTipo = iconoPorTipoNegocio(item.tipo);
+              const entidadRep = item.entidades.find((e) => e.logoUrl || /bravo/i.test(e.name || "")) || null;
+              return (
+                <button
+                  key={item.tipoLow}
+                  type="button"
+                  onClick={() => seleccionarTipoFiltro(item.tipo)}
+                  className={`despensa-store-chip${activo ? " is-active" : ""}`}
+                  title={`Filtrar por ${item.label}`}
+                >
+                  {entidadRep ? (
+                    <EntidadLogoBadge
+                      entidad={entidadRep}
+                      size={24}
+                      borderColor={activo ? "rgba(255,255,255,0.65)" : "var(--line)"}
+                    />
+                  ) : item.imagenMuestra ? (
+                    <img
+                      src={item.imagenMuestra}
+                      alt=""
+                      className="despensa-store-chip-img"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="despensa-store-chip-thumb is-icon">
+                      <IconoTipo size={14} />
+                    </span>
+                  )}
+                  <span className="despensa-store-chip-text">{item.label}</span>
+                  {item.productosCount > 0 && (
+                    <span className="despensa-mono despensa-store-chip-count">
+                      {item.productosCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {/* Separador visual entre categorías de negocio y negocios recomendados */}
+            {tiposSugeridos.length > 0 && entidadesSugeridas.length > 0 && (
+              <span className="despensa-store-chips-sep" aria-hidden="true" />
+            )}
+
+            {/* Chips visuales de negocios específicos (con logo/iniciales de Entidades) */}
+            {entidadesSugeridas.map((ent) => {
+              const id = ent.docId || ent.id;
+              const activo = entidadFiltroId === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => seleccionarEntidadFiltro(ent)}
+                  className={`despensa-store-chip is-entity${activo ? " is-active" : ""}`}
+                  title={`${ent.name}${ent.type ? ` · ${ent.type}` : ""}`}
+                >
+                  <EntidadLogoBadge
+                    entidad={ent}
+                    size={24}
+                    borderColor={activo ? "rgba(255,255,255,0.7)" : "var(--line)"}
+                  />
+                  <span className="despensa-store-chip-text">{ent.name}</span>
+                </button>
+              );
+            })}
+
+            {/* Acceso rápido para agregar más negocios en Entidades */}
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("entidades")}
+                className="despensa-store-chip is-add-more"
+                title="Administrar o agregar nuevos negocios en Entidades"
+              >
+                <span className="despensa-store-chip-thumb is-icon">
+                  <Plus size={14} />
+                </span>
+                <span className="despensa-store-chip-text">Negocios</span>
+              </button>
+            )}
+          </div>
+
+          {hayFiltroActivo && (
+            <div className="despensa-store-active-filter">
+              <span>
+                Mostrando:{" "}
+                <strong>
+                  {entidadFiltroId
+                    ? entidadesSugeridas.find((e) => (e.docId || e.id) === entidadFiltroId)?.name ||
+                      (entidades || []).find((e) => (e.docId || e.id) === entidadFiltroId)?.name ||
+                      "Negocio"
+                    : pluralizarTipoNegocio(tipoEntidadFiltro)}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={limpiarFiltrosTienda}
+                className="despensa-store-clear-btn"
+              >
+                <X size={12} /> Quitar filtro
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={{ display: vista === "catalogo" ? "block" : "none" }}>
         <Catalogo
@@ -739,6 +883,9 @@ export default function Compras({
           comprasProrateadas={comprasProrateadas}
           focusProductId={focusProductId}
           onClearFocus={onClearFocus}
+          tipoEntidadFiltro={tipoEntidadFiltro}
+          entidadFiltroId={entidadFiltroId}
+          onLimpiarFiltroEntidad={limpiarFiltrosTienda}
         />
       </div>
       {vista === "agendar" ? (

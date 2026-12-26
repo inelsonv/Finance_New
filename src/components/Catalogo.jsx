@@ -47,7 +47,7 @@ async function buscarProductoPorCodigo(codigo) {
   return null;
 }
 
-export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, onGoToOrdenActiva, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus }) {
+export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, onGoToOrdenActiva, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus, tipoEntidadFiltro = null, entidadFiltroId = null, onLimpiarFiltroEntidad = null }) {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "", entidadId: "" });
@@ -290,11 +290,41 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)
-    );
-  }, [products, search]);
+    const tipoLow = tipoEntidadFiltro ? String(tipoEntidadFiltro).trim().toLowerCase() : null;
+    const listaEnt = Array.isArray(entidades) ? entidades : [];
+    const entidadTarget = entidadFiltroId
+      ? listaEnt.find((e) => (e.docId || e.id) === entidadFiltroId) || null
+      : null;
+
+    return (products || []).filter((p) => {
+      if (q) {
+        const matchTexto =
+          (p.name || "").toLowerCase().includes(q) ||
+          (p.category || "").toLowerCase().includes(q) ||
+          (p.entidadName || "").toLowerCase().includes(q);
+        if (!matchTexto) return false;
+      }
+
+      if (entidadFiltroId || tipoLow) {
+        const ent = resolverEntidadProducto(p, listaEnt);
+        if (entidadFiltroId) {
+          const entId = ent?.docId || ent?.id || null;
+          const matchId = entId === entidadFiltroId;
+          const matchNombre =
+            !entId &&
+            entidadTarget?.name &&
+            ent?.name &&
+            ent.name.toLowerCase() === entidadTarget.name.toLowerCase();
+          if (!matchId && !matchNombre) return false;
+        } else if (tipoLow) {
+          const tEnt = String(ent?.type || "").trim().toLowerCase();
+          if (tEnt !== tipoLow) return false;
+        }
+      }
+
+      return true;
+    });
+  }, [products, search, entidades, tipoEntidadFiltro, entidadFiltroId]);
 
   const handleBarcodeDetected = async (codigo) => {
     setShowScanner(false);
@@ -1020,13 +1050,82 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
         </div>
       )}
 
-      {filtered.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
-          {products.length === 0
-            ? "Tu catálogo está vacío. Agrega tu primer producto."
-            : "No hay productos que coincidan con la búsqueda."}
-        </div>
-      ) : (
+      {filtered.length === 0 ? (() => {
+        const hayFiltroNegocio = Boolean(tipoEntidadFiltro || entidadFiltroId);
+        const negociosCoincidentes = hayFiltroNegocio
+          ? (entidades || []).filter((e) => {
+              if (entidadFiltroId) return (e.docId || e.id) === entidadFiltroId;
+              return String(e.type || "").trim().toLowerCase() === String(tipoEntidadFiltro || "").trim().toLowerCase();
+            })
+          : [];
+        const entidadParaNuevo = negociosCoincidentes[0] || null;
+
+        return (
+          <div className="despensa-store-empty-card">
+            <div className="despensa-store-empty-title">
+              {products.length === 0
+                ? "Tu catálogo está vacío."
+                : hayFiltroNegocio
+                  ? `Aún no tienes productos en ${entidadFiltroId && entidadParaNuevo ? entidadParaNuevo.name : tipoEntidadFiltro || "esta categoría"}`
+                  : "No hay productos que coincidan con la búsqueda."}
+            </div>
+
+            {negociosCoincidentes.length > 0 && (
+              <div className="despensa-store-empty-entities">
+                {negociosCoincidentes.slice(0, 6).map((ent) => (
+                  <div key={ent.docId || ent.id} className="despensa-store-empty-entity-row">
+                    <EntidadLogoBadge entidad={ent} size={30} borderColor="var(--line)" />
+                    <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {ent.name}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {[ent.type, ent.address].filter(Boolean).join(" · ")}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((f) => ({ ...f, entidadId: ent.docId || ent.id || "" }));
+                        setShowForm(true);
+                      }}
+                      className="despensa-store-empty-add-btn"
+                    >
+                      <Plus size={13} /> Producto
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="despensa-store-empty-actions">
+              {hayFiltroNegocio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (entidadParaNuevo) {
+                      setForm((f) => ({ ...f, entidadId: entidadParaNuevo.docId || entidadParaNuevo.id || "" }));
+                    }
+                    setShowForm(true);
+                  }}
+                  className="despensa-store-empty-primary"
+                >
+                  <Plus size={14} /> Agregar producto aquí
+                </button>
+              )}
+              {hayFiltroNegocio && onLimpiarFiltroEntidad && (
+                <button
+                  type="button"
+                  onClick={onLimpiarFiltroEntidad}
+                  className="despensa-store-empty-secondary"
+                >
+                  Ver todo el catálogo
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })() : (
         <div className="despensa-catalogo-grid">
           {filtered.map((p) => {
             const precioNum = Number(p.price) || 0;

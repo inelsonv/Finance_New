@@ -2066,6 +2066,7 @@ export default function App() {
             eventos={eventos}
             reportesSupermercado={reportesSupermercado}
             diasCobro={diasCobro}
+            tiposEntidad={tiposEntidad}
           />
         )}
         {tab === "dinero-cuentas" && (
