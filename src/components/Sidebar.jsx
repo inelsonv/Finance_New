@@ -27,7 +27,6 @@ import {
   IconoPatrimonio,
   IconoDirectorio,
   IconoAgentes,
-  IconoConsultor,
 } from "./NavFlatIcons.jsx";
 
 const PINNED_STORAGE_KEY = "smart-finance-sidebar-pinned-v1";
@@ -70,7 +69,9 @@ const ALL_NAV_ITEMS = [
   },
   {
     id: "deudas-pagos",
-    label: "Deudas y Pagos fijos",
+    defaultTab: "prestamos",
+    groupOnly: true,
+    label: "Deudas",
     icon: IconoDeudas,
     children: [
       { id: "prestamos", label: "Préstamos" },
@@ -138,7 +139,6 @@ const ALL_NAV_ITEMS = [
     ],
   },
   { id: "agentes", label: "Agentes", icon: IconoAgentes },
-  { id: "asistente", label: "Consultor Financiero", icon: IconoConsultor },
 ];
 
 const DEFAULT_PINNED_IDS = [

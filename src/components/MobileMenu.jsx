@@ -13,14 +13,12 @@ import {
   IconoChecklist,
   IconoBanco,
   IconoObjetivo,
-  IconoDeudas,
   IconoPatrimonio,
   IconoDirectorio,
   IconoWallet,
   IconoChequeos,
   IconoSalud,
   IconoAgentes,
-  IconoConsultor,
   IconoConfiguracion,
 } from "./NavFlatIcons.jsx";
 
@@ -35,7 +33,6 @@ const OPCIONES = [
   { id: "checklist-pagos", label: "Checklist de pagos", icon: IconoChecklist },
   { id: "prestamos", label: "Préstamos", icon: IconoBanco },
   { id: "estrategia-deudas", label: "Estrategia de pagos", icon: IconoObjetivo },
-  { id: "deudas-pagos", label: "Pagos fijos", icon: IconoDeudas },
   { id: "activos", label: "Activos", icon: IconoPatrimonio },
   { id: "entidades", label: "Entidades", icon: IconoBanco },
   { id: "contactos", label: "Contactos", icon: IconoDirectorio },
@@ -43,7 +40,6 @@ const OPCIONES = [
   { id: "salud", label: "Salud y Chequeos", icon: IconoChequeos },
   { id: "habitos", label: "Salud y Hábitos", icon: IconoSalud },
   { id: "agentes", label: "Agentes", icon: IconoAgentes },
-  { id: "asistente", label: "Consultor Financiero", icon: IconoConsultor },
   { id: "configuracion", label: "Configuración", icon: IconoConfiguracion },
 ];
 
@@ -51,7 +47,6 @@ function activoEnGrupo(tab, grupoId) {
   if (tab === grupoId) return true;
   const prefijosPorGrupo = {
     "dinero-cuentas": ["cuentas", "ahorro", "inversion", "ingresos"],
-    "deudas-pagos": ["tarjetas", "membresias", "contratos"],
     activos: ["activos", "seguros"],
     "presupuesto-mensual": ["presupuesto", "presupuesto-categoria-gasto", "presupuesto-metodologia", "vacaciones", "vuelos"],
   };

@@ -4717,18 +4717,18 @@ export default function Inicio({
             <div
               role={onNavigate ? "button" : undefined}
               tabIndex={onNavigate ? 0 : undefined}
-              onClick={onNavigate ? () => onNavigate("asistente-endeudamiento", { enfoque: "nivel" }) : undefined}
+              onClick={onNavigate ? () => onNavigate("prestamos", { soloCuotasEndeudamiento: true }) : undefined}
               onKeyDown={
                 onNavigate
                   ? (e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        onNavigate("asistente-endeudamiento", { enfoque: "nivel" });
+                        onNavigate("prestamos", { soloCuotasEndeudamiento: true });
                       }
                     }
                   : undefined
               }
-              title={onNavigate ? "Toca para abrir el asistente y ver el detalle de estas deudas" : undefined}
+              title={onNavigate ? "Ver el detalle de préstamos y deudas" : undefined}
               style={{ cursor: onNavigate ? "pointer" : "default", touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
             >
               <div style={{ marginTop: -18, marginBottom: 6 }}>
@@ -4765,18 +4765,7 @@ export default function Inicio({
                 value={formatMoney(cuotaPrestamos)}
                 color="var(--stamp)"
                 compact
-                onClick={
-                  onNavigate
-                    ? () => {
-                        const esMovil = typeof window !== "undefined" && window.innerWidth <= 640;
-                        if (esMovil) {
-                          onNavigate("asistente-endeudamiento", { enfoque: "cuotas" });
-                        } else {
-                          onNavigate("prestamos", { soloCuotasEndeudamiento: true });
-                        }
-                      }
-                    : undefined
-                }
+                onClick={onNavigate ? () => onNavigate("prestamos", { soloCuotasEndeudamiento: true }) : undefined}
                 tooltip="Ver el detalle de los préstamos que conforman este monto"
               />
               <MiniStat
@@ -4785,8 +4774,8 @@ export default function Inicio({
                 value={formatMoney(pagoTarjetas)}
                 color="var(--stamp)"
                 compact
-                onClick={onNavigate ? () => onNavigate("asistente-endeudamiento", { enfoque: "tarjetas" }) : undefined}
-                tooltip="Ver detalle de tarjetas y significado de estas deudas"
+                onClick={onNavigate ? () => onNavigate("tarjetas") : undefined}
+                tooltip="Ver detalle de tarjetas"
               />
               <MiniStat
                 icon={CreditCard}
@@ -4794,8 +4783,8 @@ export default function Inicio({
                 value={formatMoney(deudaTotalTarjetas)}
                 color="var(--stamp)"
                 compact
-                onClick={onNavigate ? () => onNavigate("asistente-endeudamiento", { enfoque: "tarjetas" }) : undefined}
-                tooltip="Ver detalle de deuda total en el asistente"
+                onClick={onNavigate ? () => onNavigate("tarjetas") : undefined}
+                tooltip="Ver detalle de tarjetas"
               />
             </div>
           </>

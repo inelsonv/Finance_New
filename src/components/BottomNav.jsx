@@ -117,7 +117,7 @@ export default function BottomNav({
 
   return (
     <>
-      <nav className={`despensa-bottomnav${tab === "asistente" ? " despensa-bottomnav--assistant" : ""}`} aria-label="Navegación principal">
+      <nav className="despensa-bottomnav" aria-label="Navegación principal">
         {(() => {
           const act = activoEnGrupo(tab, "calendario");
           return (

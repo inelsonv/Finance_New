@@ -338,28 +338,6 @@ export function IconoAgentes({ active = false, size = 22 }) {
   );
 }
 
-export function IconoConsultor({ active = false, size = 22 }) {
-  if (active) {
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-        <path d="M12 3.2v3.3" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
-        <circle cx="12" cy="3.2" r="1.4" fill="currentColor" />
-        <rect x="3.5" y="6.8" width="17" height="13.2" rx="4" fill="currentColor" />
-        <circle cx="9.1" cy="12.8" r="1.5" fill={CUTOUT} />
-        <circle cx="14.9" cy="12.8" r="1.5" fill={CUTOUT} />
-        <path d="M9.4 16.5h5.2" stroke={CUTOUT} strokeWidth="1.9" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <path d="M12 4v3" />
-      <rect x="4" y="7" width="16" height="12.5" rx="3.4" />
-      <path d="M9.3 12.6h.01M14.7 12.6h.01M9.5 16h5" />
-    </svg>
-  );
-}
-
 export function IconoCampana({ active = false, size = 22 }) {
   if (active) {
     return (

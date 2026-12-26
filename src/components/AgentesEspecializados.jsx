@@ -1074,9 +1074,8 @@ export default function AgentesEspecializados({
   const empleadosVisibles = useMemo(() => {
     const arr = [agenteSofia];
     if (isOwner) arr.push(agenteMateo);
-    arr.push(agenteLucas);
     return arr;
-  }, [isOwner, agenteSofia, agenteMateo, agenteLucas]);
+  }, [isOwner, agenteSofia, agenteMateo]);
 
   return (
     <div className="mx-auto flex w-full max-w-[1220px] flex-col gap-5 pb-6">
@@ -1084,17 +1083,12 @@ export default function AgentesEspecializados({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3.5">
         <div className="flex flex-wrap items-center gap-2">
           {empleadosVisibles.map((emp) => {
-            const seleccionado =
-              emp.id !== "financiero" && agenteActivo === emp.id;
+            const seleccionado = agenteActivo === emp.id;
             return (
               <button
                 key={emp.id}
                 type="button"
                 onClick={() => {
-                  if (emp.id === "financiero") {
-                    onNavigate && onNavigate("asistente");
-                    return;
-                  }
                   setAgenteActivo(emp.id);
                   setMostrarReglas(false);
                   setErrorMsg("");
@@ -1114,9 +1108,6 @@ export default function AgentesEspecializados({
                 <div className="min-w-0 pr-1">
                   <div className="flex items-center gap-1 text-[13px] font-semibold leading-tight text-[var(--ink)] whitespace-nowrap">
                     <span>{emp.nombreCorto}</span>
-                    {emp.id === "financiero" && (
-                      <ArrowUpRight size={12} className="text-[var(--ink-soft)]" />
-                    )}
                   </div>
                   <div className="mt-0.5 text-[11px] leading-tight text-[var(--ink-soft)] whitespace-nowrap">
                     {emp.cargo}

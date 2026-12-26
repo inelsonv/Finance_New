@@ -21,7 +21,6 @@ import { generarHtmlDashboardEmail } from "./lib/emailReporteQuincena";
 import { periodoKey } from "./lib/racha";
 import { calcularResumenQuincena, rangoFechasQuincena } from "./lib/quincenaResumen";
 import { esMicrocreditoPrestamo } from "./lib/endeudamiento";
-import { evaluarAlertasIndicadores } from "./lib/optimizacionIndicadores";
 import { LoginScreen, AccessDeniedScreen } from "./components/Login.jsx";
 import FirebaseErrorScreen from "./components/FirebaseErrorScreen.jsx";
 import AccountMenu from "./components/AccountMenu.jsx";
@@ -29,13 +28,12 @@ import ConfirmDialogHost from "./components/ConfirmDialogHost.jsx";
 import GlobalSearch from "./components/GlobalSearch.jsx";
 import MobileMenu from "./components/MobileMenu.jsx";
 import PullToRefresh from "./components/PullToRefresh.jsx";
-import { Menu, Home, Bot, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { SmartFinanceMark } from "./components/SmartFinanceLogo.jsx";
 import Catalogo from "./components/Catalogo.jsx";
 import Compras from "./components/Compras.jsx";
 import { precargarImagenesProductos } from "./components/ProductoImagen.jsx";
 import Finanzas from "./components/Finanzas.jsx";
-import PagosFijos from "./components/PagosFijos.jsx";
 import Vacaciones from "./components/Vacaciones.jsx";
 import Entidades from "./components/Entidades.jsx";
 import Contactos from "./components/Contactos.jsx";
@@ -69,9 +67,7 @@ import Puntos from "./components/Puntos.jsx";
 import HabitTracker from "./components/HabitTracker.jsx";
 import Salud from "./components/Salud.jsx";
 import Wallet from "./components/Wallet.jsx";
-import Asistente from "./components/Asistente.jsx";
 import AgentesEspecializados from "./components/AgentesEspecializados.jsx";
-import AgenteAvatar from "./components/AgenteAvatar.jsx";
 import FondosSostenibles from "./components/FondosSostenibles.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 import BottomNav from "./components/BottomNav.jsx";
@@ -84,9 +80,6 @@ const THEME_KEY = "smart-finance-theme";
 const getUserThemeKey = (uid) => (uid ? `smart-finance-theme_${uid}` : THEME_KEY);
 const SIDEBAR_KEY = "smart-finance-sidebar-collapsed";
 const SIDEBAR_VISIBLE_KEY = "smart-finance-sidebar-visible";
-const ASISTENTE_FLOTANTE_KEY = "smart-finance-asistente-flotante";
-const GUARDIAN_ACTIVO_KEY = "smart-finance-guardian-activo";
-const GUARDIAN_ULTIMA_HUELLA_KEY = "smart-finance-guardian-ultima-huella";
 
 const TITLES = {
   inicio: "Inicio",
@@ -95,7 +88,6 @@ const TITLES = {
   catalogo: "Catálogo",
   compras: "Compras",
   "dinero-cuentas": "Finanzas",
-  "deudas-pagos": "Pagos fijos",
   entidades: "Entidades",
   contactos: "Contactos",
   cuentas: "Cuentas",
@@ -121,7 +113,6 @@ const TITLES = {
   puntos: "Puntos",
   salud: "Salud y Chequeos",
   habitos: "Salud y Hábitos",
-  asistente: "Consultor Financiero",
   agentes: "Agentes Especializados",
   "ordenes-compra": "Órdenes de compra",
   "lista-deseos": "Lista de deseos",
@@ -162,22 +153,6 @@ function getInitialSidebarVisible() {
     return localStorage.getItem(SIDEBAR_VISIBLE_KEY) !== "0";
   } catch (e) {
     return true;
-  }
-}
-
-function getInitialAsistenteFlotante() {
-  try {
-    return localStorage.getItem(ASISTENTE_FLOTANTE_KEY) !== "0";
-  } catch (e) {
-    return true;
-  }
-}
-
-function getInitialGuardianActivo() {
-  try {
-    return localStorage.getItem(GUARDIAN_ACTIVO_KEY) === "1";
-  } catch (e) {
-    return false;
   }
 }
 
@@ -303,7 +278,6 @@ export default function App() {
   const [ordenParaFacturaId, setOrdenParaFacturaId] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
   const [prestamosFiltroEndeudamiento, setPrestamosFiltroEndeudamiento] = useState(false);
-  const [consultaEndeudamientoAsistente, setConsultaEndeudamientoAsistente] = useState(null);
   const [focusProductId, setFocusProductId] = useState(null);
   const [flujo, setFlujo] = useState(undefined);
   const [presupuestoYear, setPresupuestoYear] = useState(() => new Date().getFullYear());
@@ -314,12 +288,6 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(getInitialCollapsed);
   const [sidebarVisible, setSidebarVisible] = useState(getInitialSidebarVisible);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
-  const [showAsistenteFlotante, setShowAsistenteFlotante] = useState(false);
-  const [asistenteFlotanteActivo, setAsistenteFlotanteActivo] = useState(getInitialAsistenteFlotante);
-  const [guardianActivo, setGuardianActivo] = useState(getInitialGuardianActivo);
-  const [alertaGuardianPendiente, setAlertaGuardianPendiente] = useState(null);
-  const [alertaGuardianBanner, setAlertaGuardianBanner] = useState(null);
-  const [notificacionAgentePago, setNotificacionAgentePago] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [planActual, setPlanActual] = useState(null);
   const [duoSyncVersion, setDuoSyncVersion] = useState(0);
@@ -341,24 +309,6 @@ export default function App() {
     }
     window.scrollTo({ top: 0, behavior: "auto" });
   };
-
-  useEffect(() => {
-    let timer = null;
-    const handlePagoDeuda = (e) => {
-      const { puntos, mensaje } = e.detail || {};
-      setNotificacionAgentePago({ puntos, mensaje, timestamp: Date.now() });
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        setNotificacionAgentePago(null);
-      }, 9500);
-    };
-
-    window.addEventListener("agenteCelebrarPagoDeuda", handlePagoDeuda);
-    return () => {
-      window.removeEventListener("agenteCelebrarPagoDeuda", handlePagoDeuda);
-      if (timer) clearTimeout(timer);
-    };
-  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -390,119 +340,6 @@ export default function App() {
   }, [sidebarVisible]);
 
   const toggleTheme = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
-  const cambiarAsistenteFlotante = (activo) => {
-    setAsistenteFlotanteActivo(activo);
-    if (!activo) setShowAsistenteFlotante(false);
-    try {
-      localStorage.setItem(ASISTENTE_FLOTANTE_KEY, activo ? "1" : "0");
-    } catch (e) {
-      // El ajuste sigue aplicado durante esta sesión aunque no se pueda guardar.
-    }
-  };
-
-  const evaluacionGuardian = useMemo(() => {
-    if (!guardianActivo || !authUser || loading) {
-      return { alertas: [], tieneAlertas: false, tieneCritica: false, huella: "inactivo", contexto: null };
-    }
-    return evaluarAlertasIndicadores({
-      prestamos,
-      tarjetas,
-      fuentesIngreso,
-      movimientos,
-      cuentas,
-      presupuesto: presupuestoAnual,
-      tipoCambio,
-    });
-  }, [guardianActivo, authUser, loading, prestamos, tarjetas, fuentesIngreso, movimientos, cuentas, presupuestoAnual, tipoCambio]);
-
-  useEffect(() => {
-    if (!guardianActivo || !evaluacionGuardian?.tieneAlertas) {
-      setAlertaGuardianBanner(null);
-      return;
-    }
-    let ultimaHuella = "";
-    try {
-      ultimaHuella = localStorage.getItem(GUARDIAN_ULTIMA_HUELLA_KEY) || "";
-    } catch (_) {}
-
-    if (evaluacionGuardian.huella && evaluacionGuardian.huella !== ultimaHuella) {
-      setAlertaGuardianPendiente((prev) => {
-        if (prev?.huella === evaluacionGuardian.huella) return prev;
-        return {
-          id: Date.now(),
-          ...evaluacionGuardian,
-        };
-      });
-      if (!showAsistenteFlotante && tab !== "asistente") {
-        setAlertaGuardianBanner({
-          huella: evaluacionGuardian.huella,
-          alertas: evaluacionGuardian.alertas,
-          contexto: evaluacionGuardian.contexto,
-        });
-      }
-    }
-  }, [guardianActivo, evaluacionGuardian, showAsistenteFlotante, tab]);
-
-  const cambiarGuardianActivo = (nuevoEstado) => {
-    const activo = typeof nuevoEstado === "boolean" ? nuevoEstado : !guardianActivo;
-    setGuardianActivo(activo);
-    try {
-      localStorage.setItem(GUARDIAN_ACTIVO_KEY, activo ? "1" : "0");
-    } catch (_) {}
-
-    if (!activo) {
-      setAlertaGuardianPendiente(null);
-      setAlertaGuardianBanner(null);
-      return;
-    }
-
-    const evalInmediata = evaluarAlertasIndicadores({
-      prestamos,
-      tarjetas,
-      fuentesIngreso,
-      movimientos,
-      cuentas,
-      presupuesto: presupuestoAnual,
-      tipoCambio,
-    });
-
-    if (evalInmediata.tieneAlertas) {
-      try {
-        localStorage.removeItem(GUARDIAN_ULTIMA_HUELLA_KEY);
-      } catch (_) {}
-      setAlertaGuardianPendiente({
-        id: Date.now(),
-        forzado: true,
-        ...evalInmediata,
-      });
-      if (!showAsistenteFlotante && tab !== "asistente") {
-        setAlertaGuardianBanner({
-          huella: evalInmediata.huella,
-          alertas: evalInmediata.alertas,
-          contexto: evalInmediata.contexto,
-        });
-      }
-    }
-  };
-
-  const consumirAlertaGuardian = (huella) => {
-    if (huella) {
-      try {
-        localStorage.setItem(GUARDIAN_ULTIMA_HUELLA_KEY, huella);
-      } catch (_) {}
-    }
-    setAlertaGuardianPendiente(null);
-    setAlertaGuardianBanner(null);
-  };
-
-  useEffect(() => {
-    if (!showAsistenteFlotante) return undefined;
-    const cerrarConEscape = (event) => {
-      if (event.key === "Escape") setShowAsistenteFlotante(false);
-    };
-    window.addEventListener("keydown", cerrarConEscape);
-    return () => window.removeEventListener("keydown", cerrarConEscape);
-  }, [showAsistenteFlotante]);
 
   useEffect(() => {
     if (!highlightId) return;
@@ -1618,51 +1455,6 @@ export default function App() {
     );
   }
 
-  const asistenteProps = {
-    movimientos,
-    presupuesto: presupuestoAnual,
-    presupuestoYear,
-    prestamos,
-    tarjetas,
-    cuentas,
-    fuentesIngreso,
-    puntos,
-    puntosHistorial,
-    diasCobro,
-    categoriasGasto,
-    checklistTodos,
-    membresias,
-    contratos,
-    activos,
-    metasAhorro,
-    seguros,
-    ingresosPuntuales,
-    eventos,
-    onNavigate: (targetTab, opts) => {
-      if (targetTab === "prestamos" && opts?.soloCuotasEndeudamiento) {
-        setPrestamosFiltroEndeudamiento(true);
-        setHighlightId(null);
-        setTab("prestamos");
-        scrollToTop();
-        return;
-      }
-      setPrestamosFiltroEndeudamiento(false);
-      seleccionarTab(targetTab);
-    },
-    ultimoPagoDeuda: notificacionAgentePago,
-    products,
-    ordenesCompra,
-    entidades,
-    estrategiaDeudas,
-    tipoCambio,
-    consultaEndeudamientoPendiente: consultaEndeudamientoAsistente,
-    onConsumirConsultaEndeudamiento: () => setConsultaEndeudamientoAsistente(null),
-    guardianActivo,
-    onToggleGuardianActivo: cambiarGuardianActivo,
-    alertaGuardianPendiente,
-    onConsumirAlertaGuardian: consumirAlertaGuardian,
-  };
-
   return (
     <div className={`despensa-shell${sidebarVisible ? "" : " despensa-shell--sidebar-hidden"}`}>
       {sidebarVisible && <Sidebar
@@ -1707,8 +1499,8 @@ export default function App() {
         checklistTodos={checklistTodos}
         saludControles={saludControles}
       />
-      <PullToRefresh disabled={tab === "asistente"} />
-      <main ref={mainRef} className={`despensa-main${tab === "asistente" ? " despensa-main--assistant" : ""}`}>
+      <PullToRefresh />
+      <main ref={mainRef} className="despensa-main">
         <div className={`despensa-header${mobileHeaderScrolled ? " despensa-header--scrolled" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, flexWrap: "nowrap", gap: 8, minWidth: 0 }}>
           <div className={`despensa-header-left${searchOpen ? " despensa-header-left--search-open" : ""}`} style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, overflow: "hidden" }}>
             <button
@@ -1718,21 +1510,6 @@ export default function App() {
             >
               <Menu size={22} />
             </button>
-            {tab === "asistente" && (
-              <button
-                type="button"
-                onClick={() => {
-                  seleccionarTab("inicio");
-                  scrollToTop();
-                }}
-                className="despensa-hamburger"
-                title="Volver al inicio"
-                aria-label="Volver al inicio"
-                style={{ color: "var(--sage)" }}
-              >
-                <Home size={20} />
-              </button>
-            )}
             <h1 className="despensa-tab-font" style={{ fontSize: "clamp(15px, 4.2vw, 22px)", fontWeight: 700, margin: 0, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {TITLES[tab]}
             </h1>
@@ -1893,22 +1670,6 @@ export default function App() {
             saludIndicadores={saludIndicadores}
             saludMedicos={saludMedicos}
             onNavigate={(targetTab, opts) => {
-              if (targetTab === "asistente-endeudamiento") {
-                setConsultaEndeudamientoAsistente({
-                  id: Date.now(),
-                  enfoque: opts?.enfoque || "nivel",
-                  indicador: opts?.indicador || "endeudamiento",
-                  metaObjetivo: opts?.metaObjetivo || 30,
-                });
-                const esMovil = typeof window !== "undefined" && window.innerWidth <= 640;
-                if (esMovil || !asistenteFlotanteActivo) {
-                  setTab("asistente");
-                  scrollToTop();
-                } else {
-                  setShowAsistenteFlotante(true);
-                }
-                return;
-              }
               if (targetTab === "prestamos" && opts?.soloCuotasEndeudamiento) {
                 setPrestamosFiltroEndeudamiento(true);
                 setHighlightId(null);
@@ -1999,9 +1760,6 @@ export default function App() {
             recompensas={recompensas}
           />
         )}
-        {tab === "asistente" && (
-          <Asistente {...asistenteProps} />
-        )}
         {tab === "agentes" && (
           <AgentesEspecializados
             user={authUser}
@@ -2071,9 +1829,6 @@ export default function App() {
         )}
         {tab === "dinero-cuentas" && (
           <Finanzas cuentas={cuentas} metasAhorro={metasAhorro} fuentesIngreso={fuentesIngreso} movimientos={movimientos} prestamos={prestamos} onNavigate={setTab} />
-        )}
-        {tab === "deudas-pagos" && (
-          <PagosFijos prestamos={prestamos} tarjetas={tarjetas} membresias={membresias} contratos={contratos} movimientos={movimientos} onNavigate={setTab} />
         )}
         {esPropietario && tab === "catalogo" && (
           <Catalogo
@@ -2346,10 +2101,6 @@ export default function App() {
             user={authUser}
             onSignOut={() => signOut(auth)}
             categoriasGasto={categoriasGasto}
-            asistenteFlotanteActivo={asistenteFlotanteActivo}
-            onToggleAsistenteFlotante={cambiarAsistenteFlotante}
-            guardianActivo={guardianActivo}
-            onToggleGuardianActivo={cambiarGuardianActivo}
             planActual={planActual}
             isOwner={esPropietario}
             entidades={entidades}
@@ -2480,99 +2231,6 @@ export default function App() {
               </button>
             )}
           </div>
-        </div>
-      )}
-      {asistenteFlotanteActivo && tab !== "asistente" && (
-        <div className="despensa-asistente-flotante">
-          {showAsistenteFlotante && (
-            <section className="despensa-asistente-ventana" aria-label="Asistente financiero">
-              <Asistente {...asistenteProps} onClose={() => setShowAsistenteFlotante(false)} />
-            </section>
-          )}
-          {notificacionAgentePago && !showAsistenteFlotante && (
-            <div
-              style={{
-                background: "var(--card)",
-                border: "1.5px solid rgba(245, 158, 11, 0.4)",
-                borderRadius: 14,
-                padding: "10px 12px",
-                boxShadow: "0 10px 28px rgba(0,0,0,0.22)",
-                maxWidth: 270,
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                animation: "fadeUp 0.3s ease-out",
-                pointerEvents: "auto",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6 }}>
-                  <AgenteAvatar size={22} estado="celebrando" showBadge={false} />
-                  Asistente Financiero
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setNotificacionAgentePago(null)}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink-soft)", padding: 2 }}
-                  aria-label="Cerrar notificación"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-              <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.35 }}>
-                🚀 ¡Pago registrado con éxito! Ganaste <strong>+{notificacionAgentePago.puntos || 0} pts</strong>. ¿Quieres ver cómo acelerar tu siguiente deuda?
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAsistenteFlotante(true);
-                  setNotificacionAgentePago(null);
-                }}
-                style={{
-                  alignSelf: "flex-start",
-                  fontSize: 11,
-                  fontWeight: 600,
-                  padding: "4px 9px",
-                  borderRadius: 7,
-                  background: "var(--sage)",
-                  color: "#fff",
-                  border: "none",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  marginTop: 2,
-                }}
-              >
-                Consultar asistente 💬
-              </button>
-            </div>
-          )}
-          <button
-            type="button"
-            className="despensa-asistente-boton"
-            onClick={() => setShowAsistenteFlotante((abierto) => !abierto)}
-            aria-label={showAsistenteFlotante ? "Cerrar asistente" : "Abrir asistente financiero"}
-            aria-expanded={showAsistenteFlotante}
-            title="Asistente Financiero"
-            style={notificacionAgentePago && !showAsistenteFlotante ? {
-              boxShadow: "0 0 0 3px rgba(16, 185, 129, 0.4), 0 8px 24px rgba(16, 185, 129, 0.35)",
-            } : undefined}
-          >
-            {showAsistenteFlotante ? (
-              <X size={21} />
-            ) : (
-              <AgenteAvatar
-                tarjetas={tarjetas}
-                prestamos={prestamos}
-                movimientos={movimientos}
-                pagoDeudaDetectado={notificacionAgentePago}
-                guardianActivo={false}
-                size={46}
-                showBadge={true}
-              />
-            )}
-          </button>
         </div>
       )}
       <ConfirmDialogHost />
