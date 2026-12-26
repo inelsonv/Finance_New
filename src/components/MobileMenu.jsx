@@ -5,7 +5,6 @@ import SmartFinanceLogo from "./SmartFinanceLogo.jsx";
 import {
   IconoInicio,
   IconoMovimientos,
-  IconoFinanzas,
   IconoPresupuesto,
   IconoDeseos,
   IconoRegalos,
@@ -25,7 +24,6 @@ import {
 const OPCIONES = [
   { id: "inicio", label: "Inicio", icon: IconoInicio },
   { id: "movimientos", label: "Movimientos", icon: IconoMovimientos },
-  { id: "dinero-cuentas", label: "Finanzas", icon: IconoFinanzas },
   { id: "presupuesto-mensual", label: "Presupuesto", icon: IconoPresupuesto },
   { id: "lista-deseos", label: "Lista de deseos", icon: IconoDeseos },
   { id: "lista-regalos", label: "Lista de regalos", icon: IconoRegalos },
@@ -46,7 +44,6 @@ const OPCIONES = [
 function activoEnGrupo(tab, grupoId) {
   if (tab === grupoId) return true;
   const prefijosPorGrupo = {
-    "dinero-cuentas": ["cuentas", "ahorro", "inversion", "ingresos"],
     activos: ["activos", "seguros"],
     "presupuesto-mensual": ["presupuesto", "presupuesto-categoria-gasto", "presupuesto-metodologia", "vacaciones", "vuelos"],
   };

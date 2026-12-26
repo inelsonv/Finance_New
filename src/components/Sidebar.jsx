@@ -18,7 +18,6 @@ import {
   IconoCompras,
   IconoCalendario,
   IconoChecklist,
-  IconoFinanzas,
   IconoPresupuesto,
   IconoDeudas,
   IconoSalud,
@@ -45,17 +44,6 @@ const ALL_NAV_ITEMS = [
   },
   { id: "calendario", label: "Calendario", icon: IconoCalendario },
   { id: "checklist-pagos", label: "Checklist de pagos", icon: IconoChecklist },
-  {
-    id: "dinero-cuentas",
-    label: "Finanzas",
-    icon: IconoFinanzas,
-    children: [
-      { id: "cuentas", label: "Cuentas" },
-      { id: "ingresos", label: "Ingresos" },
-      { id: "ahorro", label: "Ahorro" },
-      { id: "inversion", label: "Inversión" },
-    ],
-  },
   {
     id: "presupuesto",
     defaultTab: "presupuesto-mensual",
@@ -148,7 +136,6 @@ const DEFAULT_PINNED_IDS = [
   "agentes",
   "calendario",
   "checklist-pagos",
-  "dinero-cuentas",
   "presupuesto",
   "deudas-pagos",
 ];
