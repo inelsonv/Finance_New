@@ -1511,85 +1511,77 @@ export default function Calendario({
 
   return (
     <div>
-      <div
-        onTouchStart={handleCalendarTouchStart}
-        onTouchMove={handleCalendarTouchMove}
-        onTouchEnd={handleCalendarTouchEnd}
-        onTouchCancel={handleCalendarTouchEnd}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 10,
-          marginBottom: 14,
-          touchAction: "pan-y",
-        }}
-      >
-        <button
-          onClick={irMesAnterior}
-          title="Mes anterior"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 32,
-            height: 32,
-            border: "none",
-            borderRadius: "50%",
-            background: "var(--sage)",
-            color: "var(--paper)",
-            cursor: "pointer",
-            transition: "opacity 0.14s ease",
-            boxShadow: "none",
-          }}
-        >
-          <ChevronLeft size={18} strokeWidth={2.75} />
-        </button>
-        <div className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 600, minWidth: 170, textAlign: "center" }}>
-          {MESES[viewDate.getMonth()]} {viewDate.getFullYear()}
-        </div>
-        <button
-          onClick={irMesSiguiente}
-          title="Mes siguiente"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 32,
-            height: 32,
-            border: "none",
-            borderRadius: "50%",
-            background: "var(--sage)",
-            color: "var(--paper)",
-            cursor: "pointer",
-            transition: "opacity 0.14s ease",
-            boxShadow: "none",
-          }}
-        >
-          <ChevronRight size={18} strokeWidth={2.75} />
-        </button>
-        <button
-          onClick={irHoy}
-          style={{
-            padding: "6px 12px",
-            fontSize: 11.5,
-            fontWeight: 600,
-            border: selectedDate === hoy && viewDate.getMonth() === new Date().getMonth() && viewDate.getFullYear() === new Date().getFullYear()
-              ? "1px solid var(--sage)"
-              : "1px solid var(--line)",
-            borderRadius: 8,
-            background: selectedDate === hoy && viewDate.getMonth() === new Date().getMonth() && viewDate.getFullYear() === new Date().getFullYear()
-              ? "var(--sage-bg)"
-              : "var(--card)",
-            color: selectedDate === hoy && viewDate.getMonth() === new Date().getMonth() && viewDate.getFullYear() === new Date().getFullYear()
-              ? "var(--sage)"
-              : "var(--ink-soft)",
-            cursor: "pointer",
-          }}
-        >
-          Hoy
-        </button>
-      </div>
+      {(() => {
+        const ahora = new Date();
+        const estaEnHoy =
+          selectedDate === hoy &&
+          viewDate.getMonth() === ahora.getMonth() &&
+          viewDate.getFullYear() === ahora.getFullYear();
+
+        return (
+          <div
+            className="despensa-pm-header"
+            onTouchStart={handleCalendarTouchStart}
+            onTouchMove={handleCalendarTouchMove}
+            onTouchEnd={handleCalendarTouchEnd}
+            onTouchCancel={handleCalendarTouchEnd}
+            style={{
+              marginBottom: 14,
+              touchAction: "pan-y",
+            }}
+          >
+            <button
+              type="button"
+              onClick={irMesAnterior}
+              title="Mes anterior"
+              aria-label="Mes anterior"
+              className="despensa-pm-arrow-btn"
+            >
+              <ChevronLeft size={17} strokeWidth={2.75} />
+            </button>
+
+            <div className="despensa-pm-month-center" style={{ flexDirection: "column", alignItems: "center" }}>
+              <div
+                className="despensa-tab-font despensa-pm-month-trigger"
+                style={{ cursor: estaEnHoy ? "default" : "pointer", minHeight: estaEnHoy ? 40 : 28, padding: "2px 8px" }}
+                onClick={!estaEnHoy ? irHoy : undefined}
+                title={!estaEnHoy ? "Volver a hoy" : undefined}
+              >
+                {MESES[viewDate.getMonth()]} {viewDate.getFullYear()}
+              </div>
+              {!estaEnHoy && (
+                <button
+                  type="button"
+                  onClick={irHoy}
+                  style={{
+                    marginTop: -2,
+                    padding: "1px 8px",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    border: "none",
+                    borderRadius: 999,
+                    background: "var(--sage-bg)",
+                    color: "var(--sage)",
+                    cursor: "pointer",
+                  }}
+                >
+                  Volver a hoy
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={irMesSiguiente}
+              title="Mes siguiente"
+              aria-label="Mes siguiente"
+              className="despensa-pm-arrow-btn"
+            >
+              <ChevronRight size={17} strokeWidth={2.75} />
+            </button>
+          </div>
+        );
+      })()}
 
       <div
         className="calendario-card"
