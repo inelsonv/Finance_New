@@ -160,12 +160,13 @@ export default function BottomNav({
             <button
               type="button"
               onClick={() => setTab("inicio")}
-              className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
+              className={`despensa-bottomnav-item despensa-bottomnav-item--home${act ? " is-active" : ""}`}
               title="Inicio"
               aria-current={act ? "page" : undefined}
             >
-              <span className="despensa-bottomnav-icon-wrap">
-                <IconoInicio active={act} size={21} />
+              <span className="despensa-bottomnav-home-bump" aria-hidden="true" />
+              <span className="despensa-bottomnav-home-circle">
+                <IconoInicio active={act} size={22} />
               </span>
               <span className="despensa-bottomnav-label">Inicio</span>
             </button>

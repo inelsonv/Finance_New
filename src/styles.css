@@ -1301,14 +1301,12 @@ button:active {
   justify-content: space-around;
   align-items: stretch;
   gap: 2px;
+  overflow: visible;
 }
 
 @media (max-width: 640px) {
   .despensa-bottomnav {
     display: flex;
-  }
-  .despensa-bottomnav--assistant {
-    display: none;
   }
 }
 
@@ -1316,7 +1314,7 @@ button:active {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 3px;
   min-height: 48px;
   min-width: 0;
@@ -1336,19 +1334,70 @@ button:active {
   transform: scale(0.94);
 }
 
+.despensa-bottomnav-item--home {
+  z-index: 2;
+  overflow: visible;
+}
+
+.despensa-bottomnav-home-bump {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 13px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.despensa-bottomnav-home-bump::before {
+  content: "";
+  display: block;
+  width: 54px;
+  height: 54px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-sizing: border-box;
+}
+
+.despensa-bottomnav-home-circle {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -16px;
+  border-radius: 50%;
+  background: var(--sage-bg);
+  color: var(--sage);
+  transition: background-color 0.16s ease, color 0.14s ease;
+}
+
+.despensa-bottomnav-item--home.is-active .despensa-bottomnav-home-circle {
+  background: var(--sage);
+  color: var(--paper);
+}
+
 .despensa-bottomnav-icon-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
+  width: 44px;
   height: 28px;
   border-radius: 999px;
   background: transparent;
-  transition: background-color 0.16s ease, color 0.14s ease;
+  transition: color 0.14s ease;
 }
 
 .despensa-bottomnav-label {
+  position: relative;
+  z-index: 1;
   font-size: 10.5px;
   line-height: 1.15;
   font-weight: 500;
@@ -1363,7 +1412,7 @@ button:active {
 .despensa-bottomnav-badge {
   position: absolute;
   top: 0;
-  right: 6px;
+  right: 4px;
   min-width: 15px;
   height: 15px;
   border-radius: 999px;
@@ -1396,23 +1445,15 @@ button:active {
   transform: none;
 }
 
-/* Activo: píldora suave plana + ícono relleno y etiqueta en negrita del color del tema */
+/* Activo: ícono relleno y etiqueta en negrita del color del tema (solo Inicio tiene fondo circular) */
 .despensa-bottomnav-item.is-active {
   background: transparent !important;
   color: var(--sage) !important;
-  --nav-icon-cutout: var(--sage-bg);
-}
-
-.despensa-bottomnav-item.is-active .despensa-bottomnav-icon-wrap {
-  background: var(--sage-bg);
+  --nav-icon-cutout: var(--card);
 }
 
 .despensa-bottomnav-item.is-active .despensa-bottomnav-label {
   font-weight: 700;
-}
-
-.despensa-bottomnav-item.is-active .despensa-bottomnav-badge {
-  border-color: var(--sage-bg);
 }
 
 .despensa-bottomnav-item.is-active svg {
