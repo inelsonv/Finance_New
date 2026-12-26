@@ -17,6 +17,7 @@ import { calcularSaldosCuentas, calcularDesgloseCuenta, calcularSaldoPendientePr
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
+import FeedAgentes from "./FeedAgentes.jsx";
 import {
   findMatchingTarjetaForBankItem,
   findMatchingPrestamoForBankItem,
@@ -48,45 +49,9 @@ function formatMoney(n) {
 
 const FRECUENCIA_FACTOR = { Semanal: 52 / 12, Quincenal: 2, Mensual: 1, Anual: 1 / 12, Único: 0 };
 
-const ZONES_FONDO = [
-  { from: 0, to: 3, color: "#8a2a1d" },
-  { from: 3, to: 6, color: "#c99a3f" },
-  { from: 6, to: 12, color: "var(--sage)" },
-];
-
-function clasificarFondoEmergencia(meses) {
-  if (meses < 3) return { label: "Bajo", color: "#8a2a1d", bg: "var(--stamp-bg)" };
-  if (meses < 6) return { label: "Moderado", color: "var(--amber)", bg: "var(--amber-bg)" };
-  return { label: "Saludable", color: "var(--sage)", bg: "var(--sage-bg)" };
-}
-
-const ZONES_AHORRO = [
-  { from: 0, to: 10, color: "#8a2a1d" },
-  { from: 10, to: 20, color: "#c99a3f" },
-  { from: 20, to: 35, color: "var(--sage)" },
-  { from: 35, to: 100, color: "#2e7d32" },
-];
-
-function clasificarCapacidadAhorro(pct) {
-  if (pct < 0) return { label: "Déficit", color: "#8a2a1d", bg: "var(--stamp-bg)" };
-  if (pct < 10) return { label: "Baja", color: "var(--stamp)", bg: "var(--stamp-bg)" };
-  if (pct < 20) return { label: "Moderada", color: "var(--amber)", bg: "var(--amber-bg)" };
-  if (pct < 35) return { label: "Saludable", color: "var(--sage)", bg: "var(--sage-bg)" };
-  return { label: "Excelente", color: "#2e7d32", bg: "var(--sage-bg)" };
-}
-
 function polarToCartesian(cx, cy, r, angleDeg) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
   return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-}
-
-function arcPath(cx, cy, r, pct1, pct2) {
-  const a1 = -90 + pct1 * 1.8;
-  const a2 = -90 + pct2 * 1.8;
-  const start = polarToCartesian(cx, cy, r, a1);
-  const end = polarToCartesian(cx, cy, r, a2);
-  const largeArc = a2 - a1 > 180 ? 1 : 0;
-  return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
 }
 
 function circularArcPath(cx, cy, r, startAngleDeg, endAngleDeg) {
@@ -100,88 +65,6 @@ function circularArcPath(cx, cy, r, startAngleDeg, endAngleDeg) {
   const end = polarToCartesian(cx, cy, r, endAngleDeg);
   const largeArc = diff > 180 ? 1 : 0;
   return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
-}
-
-function GaugeChart({ value, maxValue, zones, marks }) {
-  const cx = 110;
-  const cy = 108;
-  const r = 88;
-  const strokeWidth = 16;
-  const numValue = Number.isFinite(value) ? value : 0;
-  const toPct = (v) => Math.max(0, Math.min((v / maxValue) * 100, 100));
-  const needleAngle = -90 + toPct(numValue) * 1.8;
-  const needleTargetRotation = needleAngle - 90;
-  const firstZone = zones && zones.length > 0 ? zones[0] : null;
-  const lastZone = zones && zones.length > 0 ? zones[zones.length - 1] : null;
-
-  return (
-    <svg viewBox="0 0 220 128" style={{ width: "100%", maxWidth: 280, display: "block", margin: "0 auto" }}>
-      {/* Pista de fondo con esquinas exteriores redondeadas */}
-      <path
-        d={arcPath(cx, cy, r, 0, 100)}
-        fill="none"
-        stroke="var(--line-soft)"
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        opacity={0.55}
-      />
-      {/* Esquina redondeada del extremo izquierdo (solo en la esquina inicial) */}
-      {firstZone && (
-        <circle
-          cx={cx - r}
-          cy={cy}
-          r={strokeWidth / 2}
-          fill={firstZone.color}
-        />
-      )}
-      {/* Esquina redondeada del extremo derecho (solo en la esquina final) */}
-      {lastZone && (
-        <circle
-          cx={cx + r}
-          cy={cy}
-          r={strokeWidth / 2}
-          fill={lastZone.color}
-        />
-      )}
-      {/* Segmentos de zonas con corte recto (butt) en el cambio de cada color */}
-      {zones.map((z, idx) => {
-        const p1 = toPct(z.from);
-        const p2 = idx < zones.length - 1 ? toPct(z.to) + 0.1 : toPct(z.to);
-        return (
-          <path
-            key={z.from}
-            d={arcPath(cx, cy, r, p1, p2)}
-            fill="none"
-            stroke={z.color}
-            strokeWidth={strokeWidth}
-            strokeLinecap="butt"
-          />
-        );
-      })}
-      {marks.map((mark) => {
-        const p = polarToCartesian(cx, cy, r + 14, -90 + toPct(mark) * 1.8);
-        return (
-          <text key={mark} x={p.x} y={p.y} fontSize="8.5" textAnchor="middle" fill="var(--ink-soft)" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
-            {mark}
-          </text>
-        );
-      })}
-      <line
-        key={`needle-${Math.round(needleTargetRotation)}`}
-        className="despensa-gauge-needle"
-        x1={cx}
-        y1={cy}
-        x2={cx + r - 22}
-        y2={cy}
-        style={{ "--despensa-gauge-needle-target": `${needleTargetRotation}deg` }}
-        stroke="var(--ink)"
-        strokeWidth={3.5}
-        strokeLinecap="round"
-      />
-      <circle cx={cx} cy={cy} r={7} fill="var(--ink)" />
-      <circle cx={cx} cy={cy} r={3} fill="var(--card)" />
-    </svg>
-  );
 }
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -2675,8 +2558,6 @@ function StocksCard({ cuentas = [], onNavigate }) {
 
 export const SECTION_IDS_DEFAULT = [
   "balancesBancoPopular",
-  "fondoEmergencia",
-  "capacidadAhorro",
   "salud",
   "habitos",
   "estadoServicios",
@@ -2694,18 +2575,6 @@ export const MODULOS_INFO = {
     descripcion: "Saldos capturados de cuentas, tarjeta y préstamo, con fecha de corte.",
     icon: Landmark,
     categoria: "Cuentas",
-  },
-  fondoEmergencia: {
-    nombre: "Fondo de emergencia",
-    descripcion: "Meses de cobertura de gastos cubiertos por ahorro.",
-    icon: Shield,
-    categoria: "KPIs",
-  },
-  capacidadAhorro: {
-    nombre: "Capacidad de ahorro",
-    descripcion: "Porcentaje y remanente mensual disponible para ahorrar.",
-    icon: PiggyBank,
-    categoria: "KPIs",
   },
   metas: {
     nombre: "Metas activas",
@@ -2771,8 +2640,7 @@ function normalizarOrden(savedOrder) {
     const result = [];
     for (const id of savedOrder) {
       if (id === "kpis") {
-        if (!result.includes("fondoEmergencia")) result.push("fondoEmergencia");
-        if (!result.includes("capacidadAhorro")) result.push("capacidadAhorro");
+        // Los KPIs ahora viven en Mi Perfil -> Indicadores
       } else if (id === "gastos") {
         if (!result.includes("gastoMes")) result.push("gastoMes");
         if (!result.includes("gastoCategoria")) result.push("gastoCategoria");
@@ -3741,8 +3609,10 @@ export default function Inicio({
   saludIndicadores = [],
   saludMedicos = [],
   onNavigate,
+  onOpenAgentProfile,
   isOwner = false,
 }) {
+  const [inicioVista, setInicioVista] = useState("feed");
   const modulosDisponibles = SECTION_IDS_DEFAULT;
   const ordenCacheKey = useMemo(() => {
     const uid = auth.currentUser?.uid || "default";
@@ -4578,136 +4448,6 @@ export default function Inicio({
     setOrden(modulosDisponibles);
     persistirOrdenInicio(modulosDisponibles);
   };
-
-  const ingresoMensual = useMemo(() => ingresoMensualNeto(fuentesIngreso), [fuentesIngreso]);
-
-  const ahorroTotal = useMemo(() => {
-    if (!cuentas) return 0;
-    const cuentasAhorro = cuentas.filter((c) => c.tipo === "Ahorro");
-    let total = 0;
-    for (const c of cuentasAhorro) {
-      total += calcularDesgloseCuenta(c, movimientos, prestamos).saldoDisponible;
-    }
-    return total;
-  }, [cuentas, movimientos, prestamos]);
-
-  const gastoMensualPromedio = useMemo(() => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const currentMonth = now.getMonth() + 1;
-    let total = 0;
-    for (const m of movimientos || []) {
-      if (!esMovimientoGastoInicio(m)) continue;
-      const [y] = String(m.date).slice(0, 10).split("-").map(Number);
-      if (y !== year) continue;
-      total += Number(m.amount) || 0;
-    }
-    return total / Math.max(currentMonth, 1);
-  }, [movimientos]);
-
-  const mesesCobertura = gastoMensualPromedio > 0 ? ahorroTotal / gastoMensualPromedio : null;
-  const clasificacionFondo = mesesCobertura != null ? clasificarFondoEmergencia(mesesCobertura) : null;
-
-  const gastoPresupuestadoMesActual = useMemo(() => {
-    if (!presupuesto) return 0;
-    const now = new Date();
-    const currentMonth = String(now.getMonth() + 1);
-    let total = 0;
-    for (const catData of Object.values(presupuesto)) {
-      if (!catData || typeof catData !== "object") continue;
-      const mData = catData[currentMonth];
-      if (mData) {
-        total += (Number(mData.Q1) || 0) + (Number(mData.Q2) || 0);
-      }
-    }
-    return total;
-  }, [presupuesto]);
-
-  const gastoMensualReferencia = gastoMensualPromedio > 0 ? gastoMensualPromedio : gastoPresupuestadoMesActual;
-  const ahorroPotencialMensual = ingresoMensual > 0 ? ingresoMensual - gastoMensualReferencia : 0;
-  const pctCapacidadAhorro = ingresoMensual > 0 ? (ahorroPotencialMensual / ingresoMensual) * 100 : 0;
-  const clasificacionAhorro = clasificarCapacidadAhorro(pctCapacidadAhorro);
-
-  const fondoEmergenciaContent = (
-    <div className="despensa-dashboard-card" style={{ padding: "1.35rem", textAlign: "center", position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-      <div>
-        <InfoTooltip>
-          Saldo en cuentas de Ahorro ÷ gasto mensual promedio de este año. Los expertos recomiendan tener
-          entre 3 y 6 meses de gastos cubiertos.
-        </InfoTooltip>
-        <div className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Fondo de emergencia</div>
-
-        {mesesCobertura == null ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 13, color: "var(--ink-soft)", padding: "24px 0", textAlign: "left" }}>
-            <AlertTriangle size={15} />
-            Registra gastos en Movimientos para calcular tu gasto mensual promedio y activar este KPI.
-          </div>
-        ) : (
-          <>
-            <GaugeChart value={mesesCobertura} maxValue={12} zones={ZONES_FONDO} marks={[0, 3, 6, 9, 12]} />
-            <div style={{ marginTop: -18, marginBottom: 6 }}>
-              <span className="despensa-mono" style={{ fontSize: 32, fontWeight: 700, color: clasificacionFondo.color }}>
-                {mesesCobertura.toFixed(1)}
-              </span>
-              <span style={{ fontSize: 13, color: "var(--ink-soft)" }}> meses</span>
-            </div>
-            <span
-              className="despensa-tab-font"
-              style={{ fontSize: 12, fontWeight: 600, padding: "3px 10px", borderRadius: 20, background: clasificacionFondo.bg, color: clasificacionFondo.color }}
-            >
-              {clasificacionFondo.label}
-            </span>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 14, paddingTop: 14, textAlign: "left" }}>
-              <MiniStat icon={PiggyBank} label="En ahorro" value={formatMoney(ahorroTotal)} color="var(--sage)" compact />
-              <MiniStat icon={Banknote} label="Gasto mensual" value={formatMoney(gastoMensualPromedio)} color="var(--stamp)" compact />
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-
-  const capacidadAhorroContent = (
-    <div className="despensa-dashboard-card" style={{ padding: "1.35rem", textAlign: "center", position: "relative", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-      <div>
-        <InfoTooltip>
-          (Ingreso mensual estimado - Gasto mensual promedio) ÷ ingreso mensual estimado. Representa el
-          porcentaje de tus ingresos disponible para ahorrar o invertir después de cubrir tus gastos reales. Los expertos
-          recomiendan ahorrar al menos un 20%.
-        </InfoTooltip>
-        <div className="despensa-tab-font" style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Capacidad de ahorro</div>
-
-        {ingresoMensual === 0 ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 13, color: "var(--ink-soft)", padding: "24px 0" }}>
-            <AlertTriangle size={15} />
-            Configura al menos una fuente de ingreso activa (sección Ingresos) para calcular este KPI.
-          </div>
-        ) : (
-          <>
-            <GaugeChart value={Math.max(0, Math.min(pctCapacidadAhorro, 100))} maxValue={100} zones={ZONES_AHORRO} marks={[0, 10, 20, 35, 50, 100]} />
-            <div style={{ marginTop: -18, marginBottom: 6 }}>
-              <span className="despensa-mono" style={{ fontSize: 32, fontWeight: 700, color: clasificacionAhorro.color }}>
-                {pctCapacidadAhorro.toFixed(1)}%
-              </span>
-            </div>
-            <span
-              className="despensa-tab-font"
-              style={{ fontSize: 12, fontWeight: 600, padding: "3px 10px", borderRadius: 20, background: clasificacionAhorro.bg, color: clasificacionAhorro.color }}
-            >
-              {clasificacionAhorro.label}
-            </span>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, borderTop: "1px solid var(--line-soft)", marginTop: 14, paddingTop: 14, textAlign: "left" }}>
-              <MiniStat icon={PiggyBank} label="Remanente" value={formatMoney(ahorroPotencialMensual)} color={ahorroPotencialMensual >= 0 ? "var(--sage)" : "var(--stamp)"} compact />
-              <MiniStat icon={Briefcase} label="Ingreso" value={formatMoney(ingresoMensual)} color="var(--sage)" compact />
-              <MiniStat icon={TrendingUp} label="Meta (20%)" value={formatMoney(ingresoMensual * 0.2)} color="var(--ink-soft)" compact />
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
 
   const metasContent = (
     <MetasSlideCard
@@ -5586,8 +5326,6 @@ export default function Inicio({
 
   const SECTION_CONTENT = {
     balancesBancoPopular: balancesBancoPopularContent,
-    fondoEmergencia: fondoEmergenciaContent,
-    capacidadAhorro: capacidadAhorroContent,
     salud: saludContent,
     habitos: habitosContent,
     estadoServicios: estadoServiciosContent,
@@ -5609,7 +5347,65 @@ export default function Inicio({
         }
       `}</style>
 
-      {!ordenCargado ? (
+      {/* Selector segmentado Feed / Panel */}
+      <div className="despensa-inicio-switcher-wrap">
+        <div
+          className="despensa-perfil-segmented despensa-inicio-switcher"
+          role="tablist"
+          aria-label="Vista de Inicio"
+        >
+          <span
+            className={`despensa-perfil-seg-thumb${inicioVista === "panel" ? " is-second" : ""}`}
+            aria-hidden="true"
+          />
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inicioVista === "feed"}
+            className={`despensa-tab-font despensa-perfil-seg-btn${
+              inicioVista === "feed" ? " is-active" : ""
+            }`}
+            onClick={() => setInicioVista("feed")}
+          >
+            Feed
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inicioVista === "panel"}
+            className={`despensa-tab-font despensa-perfil-seg-btn${
+              inicioVista === "panel" ? " is-active" : ""
+            }`}
+            onClick={() => setInicioVista("panel")}
+          >
+            Panel
+          </button>
+        </div>
+      </div>
+
+      {inicioVista === "feed" ? (
+        <FeedAgentes
+          prestamos={prestamos}
+          tarjetas={tarjetas}
+          fuentesIngreso={fuentesIngreso}
+          movimientos={movimientos}
+          cuentas={cuentas}
+          presupuesto={presupuesto}
+          contratos={contratos}
+          eventos={eventos}
+          checklistTodos={checklistTodos}
+          diasCobro={diasCobro}
+          products={products}
+          metasAhorro={metasAhorro}
+          habitos={habitos}
+          habitosRegistro={habitosRegistro}
+          saludControles={saludControles}
+          tipoCambio={tipoCambio}
+          isOwner={isOwner}
+          onNavigate={onNavigate}
+          onOpenAgentProfile={onOpenAgentProfile}
+        />
+      ) : !ordenCargado ? (
         <div
           style={{
             minHeight: 160,

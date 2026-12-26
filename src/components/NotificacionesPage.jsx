@@ -19,7 +19,7 @@ import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
 
-function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPresupuestar, onAprobarPedido }) {
+function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPresupuestar, onAprobarPedido, onOpenAgentProfile }) {
   const agente = obtenerAgenteDeNotificacion(n);
   const badge = obtenerBadgeDeNotificacion(n);
   const rowBg = yaAbierta ? "transparent" : "var(--notif-unread-bg)";
@@ -105,7 +105,30 @@ function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPres
             {tiempoRelativoNotificacion(n.timestampMs, nowMs)}
           </span>
           <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-            · <span style={{ color: agente.colorAcento, fontWeight: 500 }}>{agente.nombreCorto}</span>
+            ·{" "}
+            {onOpenAgentProfile ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenAgentProfile(agente.id);
+                }}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  padding: 0,
+                  color: agente.colorAcento,
+                  fontWeight: 600,
+                  fontSize: "inherit",
+                  cursor: "pointer",
+                }}
+                title={`Ver perfil de ${agente.nombreCorto}`}
+              >
+                {agente.nombreCorto}
+              </button>
+            ) : (
+              <span style={{ color: agente.colorAcento, fontWeight: 500 }}>{agente.nombreCorto}</span>
+            )}
           </span>
           {n.noPresupuestado && n.contrato && (
             <button
@@ -235,6 +258,7 @@ export default function NotificacionesPage({
   checklistTodos,
   saludControles = [],
   comprasProrateadas = [],
+  onOpenAgentProfile,
 }) {
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
@@ -403,6 +427,7 @@ export default function NotificacionesPage({
                 setAbiertas(marcarNotifComoAbierta(n));
                 setPedidoAprobar(pedido);
               }}
+              onOpenAgentProfile={onOpenAgentProfile}
             />
           ))}
         </div>

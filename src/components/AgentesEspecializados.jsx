@@ -294,6 +294,8 @@ export default function AgentesEspecializados({
   saludControles = [],
   onNavigate,
   onOpenOrdenChecklist,
+  initialAgentId = null,
+  onOpenAgentProfile,
 }) {
   const uid = user?.uid || "";
   const agenteSofia = EMPLEADOS_AGENTES["asistente-personal"];
@@ -327,6 +329,14 @@ export default function AgentesEspecializados({
   const [agregandoReabId, setAgregandoReabId] = useState(null);
 
   const chatEndRef = useRef(null);
+
+  useEffect(() => {
+    if (initialAgentId === "compras" && isOwner) {
+      setAgenteActivo("compras");
+    } else if (initialAgentId === "asistente-personal") {
+      setAgenteActivo("asistente-personal");
+    }
+  }, [initialAgentId, isOwner]);
 
   useEffect(() => {
     if (!isOwner && agenteActivo === "compras") {
@@ -1119,6 +1129,16 @@ export default function AgentesEspecializados({
         </div>
 
         <div className="flex items-center gap-2">
+          {onOpenAgentProfile && (
+            <button
+              type="button"
+              onClick={() => onOpenAgentProfile(empleadoActual.id)}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--sage)] hover:text-[var(--sage)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Ver perfil</span>
+              <ArrowUpRight size={13} />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

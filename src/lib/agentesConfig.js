@@ -38,11 +38,22 @@ export const EMPLEADOS_AGENTES = {
   "asistente-personal": {
     id: "asistente-personal",
     nombreCorto: "Sofía",
+    handle: "@sofia",
     nombre: "Sofía · Asistente Personal",
     cargo: "Asistente Personal",
     rol: "Agenda, días de cobro, vencimientos y recordatorios",
     descripcion:
       "Lleva tu calendario al día, te avisa tus días de cobro, coordina citas médicas y vencimientos próximos, y agenda recordatorios en un clic.",
+    frecuenciaPublicacion:
+      "Publica al acercarse tu día de cobro, cuando tienes eventos esta semana, controles médicos pendientes o seguimiento de tus hábitos diarios.",
+    tieneChat: true,
+    modulosAcceso: [
+      { label: "Calendario", detalle: "Eventos y recordatorios", tab: "calendario" },
+      { label: "Checklist de pagos", detalle: "Compromisos por quincena", tab: "checklist-pagos" },
+      { label: "Salud y hábitos", detalle: "Seguimiento diario y rachas", tab: "habitos" },
+      { label: "Salud y chequeos", detalle: "Citas y controles médicos", tab: "salud" },
+      { label: "Contratos y servicios", detalle: "Fechas de corte activas", tab: "contratos" },
+    ],
     avatar: avatarSofia,
     avatarGesto: avatarSofiaGesto,
     gestoPosition: "center 48%",
@@ -92,11 +103,21 @@ export const EMPLEADOS_AGENTES = {
   compras: {
     id: "compras",
     nombreCorto: "Mateo",
+    handle: "@mateo",
     nombre: "Mateo · Agente de Compras",
     cargo: "Agente de Compras",
     rol: "Supermercado, reposición y comparación de precios",
     descripcion:
       "Analiza tu catálogo, historial de reabastecimiento, presupuesto mensual y precios de Supermercados Bravo para armar u optimizar tus órdenes y agendar tus compras.",
+    frecuenciaPublicacion:
+      "Publica cuando detecta productos con inventario bajo, oportunidades de reposición o actualizaciones relevantes en tu despensa.",
+    tieneChat: true,
+    modulosAcceso: [
+      { label: "Tienda y despensa", detalle: "Reposición y stock actual", tab: "compras" },
+      { label: "Catálogo de productos", detalle: "Precios y existencias", tab: "catalogo" },
+      { label: "Órdenes de compra", detalle: "Pedidos activos e historial", tab: "ordenes-compra" },
+      { label: "Lista de deseos", detalle: "Artículos priorizados", tab: "lista-deseos" },
+    ],
     avatar: avatarMateo,
     avatarGesto: avatarMateoGesto,
     gestoPosition: "center 48%",
@@ -146,11 +167,22 @@ export const EMPLEADOS_AGENTES = {
   financiero: {
     id: "financiero",
     nombreCorto: "Lucas",
+    handle: "@lucas",
     nombre: "Lucas · Consultor Financiero",
     cargo: "Consultor Financiero",
     rol: "Deudas, presupuesto, flujo de caja e inversiones",
     descripcion:
       "Evalúa tu nivel de endeudamiento, flujo de caja, presupuesto mensual, pagos a capital y oportunidades de ahorro o inversión.",
+    frecuenciaPublicacion:
+      "Publica resúmenes de ejecución de tu presupuesto mensual, variaciones en tu nivel de endeudamiento y el avance de tus metas de ahorro.",
+    tieneChat: false,
+    modulosAcceso: [
+      { label: "Indicadores en Mi perfil", detalle: "Endeudamiento, emergencia y ahorro", tab: "perfil" },
+      { label: "Presupuesto mensual", detalle: "Ejecución y disponible del mes", tab: "presupuesto-mensual" },
+      { label: "Movimientos", detalle: "Ingresos y gastos registrados", tab: "movimientos" },
+      { label: "Préstamos y tarjetas", detalle: "Cuotas fijas y saldos activos", tab: "prestamos" },
+      { label: "Ahorro y metas", detalle: "Avance hacia tus objetivos", tab: "ahorro" },
+    ],
     avatar: avatarLucas,
     avatarGesto: avatarLucasGesto,
     gestoPosition: "center 52%",
@@ -159,7 +191,32 @@ export const EMPLEADOS_AGENTES = {
     colorFondo: "var(--amber-bg)",
     colorAvatarBg: "#F59E0B",
     soloPropietario: false,
-    misiones: [],
+    misiones: [
+      {
+        id: "pulso-presupuesto",
+        titulo: "Control del presupuesto mensual",
+        subtitulo: "Vigila el porcentaje ejecutado y el rubro con mayor peso",
+        tab: "presupuesto-mensual",
+      },
+      {
+        id: "salud-endeudamiento",
+        titulo: "Salud de endeudamiento",
+        subtitulo: "Compara tus cuotas mensuales frente a tu ingreso neto",
+        tab: "perfil",
+      },
+      {
+        id: "estrategia-deudas",
+        titulo: "Estrategia para salir de deudas",
+        subtitulo: "Prioriza abonos a capital y optimiza tus pagos",
+        tab: "estrategia-deudas",
+      },
+      {
+        id: "avance-metas",
+        titulo: "Seguimiento de metas de ahorro",
+        subtitulo: "Mide cuánto te falta para alcanzar tus objetivos activos",
+        tab: "ahorro",
+      },
+    ],
   },
 };
 

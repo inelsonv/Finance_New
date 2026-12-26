@@ -30,7 +30,7 @@ import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
 import { forzarActualizacionApp } from "../lib/actualizarApp";
-import PerfilIndicadorEndeudamiento from "./PerfilIndicadorEndeudamiento.jsx";
+import PerfilIndicadoresFinancieros from "./PerfilIndicadoresFinancieros.jsx";
 import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
 
 const APP_URL =
@@ -65,6 +65,8 @@ export default function MiPerfil({
   tarjetas = [],
   fuentesIngreso = [],
   movimientos = [],
+  cuentas = [],
+  presupuesto = null,
   tipoCambio = null,
 }) {
   const [perfilPersonal, setPerfilPersonal] = useState(null);
@@ -295,11 +297,13 @@ export default function MiPerfil({
           role="tabpanel"
           aria-label="Indicadores financieros"
         >
-          <PerfilIndicadorEndeudamiento
+          <PerfilIndicadoresFinancieros
             prestamos={prestamos}
             tarjetas={tarjetas}
             fuentesIngreso={fuentesIngreso}
             movimientos={movimientos}
+            cuentas={cuentas}
+            presupuesto={presupuesto}
             tipoCambio={tipoCambio}
             onNavigate={onNavigate}
           />

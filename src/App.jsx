@@ -73,6 +73,8 @@ import Sidebar from "./components/Sidebar.jsx";
 import BottomNav from "./components/BottomNav.jsx";
 import NotificacionesPage from "./components/NotificacionesPage.jsx";
 import MiPerfil from "./components/MiPerfil.jsx";
+import PerfilAgente from "./components/PerfilAgente.jsx";
+import { EMPLEADOS_AGENTES } from "./lib/agentesConfig";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 
 
@@ -119,6 +121,7 @@ const TITLES = {
   "lista-regalos": "Lista de regalos",
   configuracion: "Configuración",
   perfil: "Mi perfil",
+  "perfil-agente": "Perfil del agente",
   "escanear-factura": "Registrar compra (factura)",
 };
 
@@ -278,6 +281,9 @@ export default function App() {
   const [ordenParaFacturaId, setOrdenParaFacturaId] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
   const [prestamosFiltroEndeudamiento, setPrestamosFiltroEndeudamiento] = useState(false);
+  const [perfilAgenteId, setPerfilAgenteId] = useState("asistente-personal");
+  const [perfilAgenteReturnTab, setPerfilAgenteReturnTab] = useState("inicio");
+  const [agenteChatInicial, setAgenteChatInicial] = useState(null);
   const [focusProductId, setFocusProductId] = useState(null);
   const [flujo, setFlujo] = useState(undefined);
   const [presupuestoYear, setPresupuestoYear] = useState(() => new Date().getFullYear());
@@ -376,6 +382,21 @@ export default function App() {
       return;
     }
     setTab(tabId);
+  };
+
+  const abrirPerfilAgente = (agenteId) => {
+    const safeId =
+      agenteId === "compras" && !esPropietario
+        ? "asistente-personal"
+        : EMPLEADOS_AGENTES[agenteId]
+          ? agenteId
+          : "asistente-personal";
+    if (tab !== "perfil-agente") {
+      setPerfilAgenteReturnTab(tab || "inicio");
+    }
+    setPerfilAgenteId(safeId);
+    setTab("perfil-agente");
+    scrollToTop();
   };
 
   useEffect(() => {
@@ -1511,7 +1532,9 @@ export default function App() {
               <Menu size={22} />
             </button>
             <h1 className="despensa-tab-font" style={{ fontSize: "clamp(15px, 4.2vw, 22px)", fontWeight: 700, margin: 0, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {TITLES[tab]}
+              {tab === "perfil-agente"
+                ? EMPLEADOS_AGENTES[perfilAgenteId]?.nombreCorto || TITLES[tab]
+                : TITLES[tab]}
             </h1>
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
@@ -1681,7 +1704,53 @@ export default function App() {
               setTab(targetTab);
               scrollToTop();
             }}
+            onOpenAgentProfile={abrirPerfilAgente}
             isOwner={esPropietario}
+          />
+        )}
+        {tab === "perfil-agente" && (
+          <PerfilAgente
+            agenteId={perfilAgenteId}
+            prestamos={prestamos}
+            tarjetas={tarjetas}
+            fuentesIngreso={fuentesIngreso}
+            movimientos={movimientos}
+            cuentas={cuentas}
+            presupuesto={presupuestoAnual}
+            contratos={contratos}
+            eventos={eventos}
+            checklistTodos={checklistTodos}
+            diasCobro={diasCobro}
+            products={products}
+            metasAhorro={metasAhorro}
+            habitos={habitos}
+            habitosRegistro={habitosRegistro}
+            saludControles={saludControles}
+            tipoCambio={tipoCambio}
+            isOwner={esPropietario}
+            onBack={() => {
+              seleccionarTab(perfilAgenteReturnTab || "inicio");
+            }}
+            onSelectAgent={(nextAgentId) => {
+              setPerfilAgenteId(nextAgentId);
+              scrollToTop();
+            }}
+            onNavigate={(targetTab, opts) => {
+              if (targetTab === "agentes" && opts?.agenteId) {
+                setAgenteChatInicial(opts.agenteId);
+                setTab("agentes");
+                scrollToTop();
+                return;
+              }
+              if (targetTab === "prestamos" && opts?.soloCuotasEndeudamiento) {
+                setPrestamosFiltroEndeudamiento(true);
+                setHighlightId(null);
+                setTab("prestamos");
+                scrollToTop();
+                return;
+              }
+              seleccionarTab(targetTab);
+            }}
           />
         )}
         {tab === "notificaciones" && (
@@ -1714,6 +1783,7 @@ export default function App() {
             checklistTodos={checklistTodos}
             saludControles={saludControles}
             comprasProrateadas={comprasProrateadas}
+            onOpenAgentProfile={abrirPerfilAgente}
           />
         )}
         {tab === "lista-deseos" && (
@@ -1786,6 +1856,8 @@ export default function App() {
               setAutoOpenOrdenId(ordenId);
               seleccionarTab("ordenes-compra");
             }}
+            initialAgentId={agenteChatInicial}
+            onOpenAgentProfile={abrirPerfilAgente}
           />
         )}
         {tab === "fondos-sostenibles" && <FondosSostenibles categoriasGasto={categoriasGasto} presupuesto={presupuestoAnual} />}
@@ -2144,6 +2216,8 @@ export default function App() {
             tarjetas={tarjetas}
             fuentesIngreso={fuentesIngreso}
             movimientos={movimientos}
+            cuentas={cuentas}
+            presupuesto={presupuestoAnual}
             tipoCambio={tipoCambio}
           />
         )}
