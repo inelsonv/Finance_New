@@ -29,6 +29,7 @@ import { getThemeById } from "../lib/themes";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
+import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
 
 const APP_URL =
   typeof window !== "undefined"
@@ -191,16 +192,11 @@ export default function MiPerfil({
       {/* Cabecera centrada estilo perfil limpio */}
       <section className="despensa-perfil-hero" aria-label="Información del perfil">
         <div className="despensa-perfil-avatar-wrap">
-          {user.photoURL ? (
-            <img
-              src={user.photoURL}
-              alt={nombreMostrar}
-              referrerPolicy="no-referrer"
-              className="despensa-perfil-avatar-img"
-            />
-          ) : (
-            <div className="despensa-perfil-avatar-fallback">{inicial}</div>
-          )}
+          <img
+            src={avatarUsuario}
+            alt={nombreMostrar}
+            className="despensa-perfil-avatar-img"
+          />
           <span
             className={`despensa-perfil-sync-dot${
               synced === null ? " is-syncing" : synced ? " is-ok" : " is-off"

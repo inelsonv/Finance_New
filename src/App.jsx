@@ -29,7 +29,7 @@ import ConfirmDialogHost from "./components/ConfirmDialogHost.jsx";
 import GlobalSearch from "./components/GlobalSearch.jsx";
 import MobileMenu from "./components/MobileMenu.jsx";
 import PullToRefresh from "./components/PullToRefresh.jsx";
-import { Menu, Home, Trophy, Bot, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Menu, Home, Bot, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { SmartFinanceMark } from "./components/SmartFinanceLogo.jsx";
 import Catalogo from "./components/Catalogo.jsx";
 import Compras from "./components/Compras.jsx";
@@ -1786,29 +1786,6 @@ export default function App() {
                 onOpenChange={setSearchOpen}
                 isOwner={esPropietario}
               />
-              <button
-                id="despensa-trofeo-header"
-                onClick={() => setTab("puntos")}
-                title="Ver tus puntos"
-                className={`despensa-puntos-btn${searchOpen ? " despensa-header-left--search-open" : ""}`}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "6px 10px",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  background: "var(--amber-bg)",
-                  color: "var(--amber)",
-                  border: "1px solid var(--amber)",
-                  borderRadius: 20,
-                  cursor: "pointer",
-                  flexShrink: 0,
-                }}
-              >
-                <Trophy size={14} />
-                <span className="despensa-mono despensa-puntos-monto">${puntos}</span>
-              </button>
               <div className="despensa-desktop-only">
                 <NotificationBell
                   prestamos={prestamos}

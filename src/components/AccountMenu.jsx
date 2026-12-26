@@ -6,6 +6,7 @@ import { getThemeById } from "../lib/themes";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
+import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
 
 const APP_URL =
   typeof window !== "undefined"
@@ -47,6 +48,7 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
+        id="despensa-perfil-header"
         type="button"
         onClick={() => {
           if (onOpenProfile) {
@@ -60,40 +62,18 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
         aria-label="Ir a mi perfil"
         style={{ padding: 0, border: "none", background: "transparent", cursor: "pointer", display: "flex", position: "relative" }}
       >
-        {user.photoURL ? (
-          <img
-            src={user.photoURL}
-            alt={user.displayName || user.email}
-            referrerPolicy="no-referrer"
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: "50%",
-              border: open || isProfileActive ? "2px solid var(--sage)" : "1px solid var(--line)",
-              objectFit: "cover",
-              flexShrink: 0,
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: "50%",
-              background: "var(--sage-bg)",
-              color: "var(--sage)",
-              border: open || isProfileActive ? "2px solid var(--sage)" : "1px solid var(--line)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 12,
-              fontWeight: 700,
-              flexShrink: 0,
-            }}
-          >
-            {inicial}
-          </div>
-        )}
+        <img
+          src={avatarUsuario}
+          alt={user.displayName || user.email || "Mi avatar"}
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: "50%",
+            border: open || isProfileActive ? "2px solid var(--sage)" : "1.5px solid var(--line)",
+            objectFit: "cover",
+            flexShrink: 0,
+          }}
+        />
         {modosActivos.map(({ id, label, Icon, color }, index) => (
           <span
             key={id}
@@ -101,10 +81,10 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
             aria-label={label}
             style={{
               position: "absolute",
-              top: index === 0 ? -5 : 12,
-              left: -7,
-              width: 16,
-              height: 16,
+              top: index === 0 ? -3 : 18,
+              left: -6,
+              width: 17,
+              height: 17,
               borderRadius: "50%",
               display: "flex",
               alignItems: "center",
@@ -112,7 +92,7 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
               color,
               background: "var(--card)",
               border: "1px solid var(--line)",
-              boxShadow: "0 1px 3px rgba(0,0,0,0.18)",
+              boxShadow: "none",
             }}
           >
             <Icon size={10} strokeWidth={2.5} />
@@ -122,10 +102,10 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
           title={synced === null ? "Conectando…" : synced ? "Sincronizado" : "Sin conexión"}
           style={{
             position: "absolute",
-            bottom: -1,
-            right: -1,
-            width: 9,
-            height: 9,
+            bottom: 0,
+            right: 0,
+            width: 10,
+            height: 10,
             borderRadius: "50%",
             background: synced === null ? "var(--amber)" : synced ? "var(--sage)" : "var(--stamp)",
             border: "2px solid var(--paper)",

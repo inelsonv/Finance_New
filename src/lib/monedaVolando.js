@@ -21,7 +21,9 @@ export function lanzarMonedasHaciaTrofeo(origenX, origenY, puntosGanados = 5) {
 }
 
 export function lanzarMonedaHaciaTrofeo(origenX, origenY, indice = 0, puntosFinales = 0) {
-  const trofeo = document.getElementById("despensa-trofeo-header");
+  const trofeo =
+    document.getElementById("despensa-trofeo-header") ||
+    document.getElementById("despensa-perfil-header");
   if (!trofeo) return;
 
   // Sonido clásico y nítido de moneda generada al salir

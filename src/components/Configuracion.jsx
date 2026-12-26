@@ -15,6 +15,7 @@ import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { MODULOS_INFO, SECTION_IDS_DEFAULT } from "./Inicio.jsx";
+import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
 
 export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, asistenteFlotanteActivo = true, onToggleAsistenteFlotante, guardianActivo = false, onToggleGuardianActivo, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
@@ -1017,14 +1018,11 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 520 }}>
       <Section icon={UserIcon} title="Cuenta">
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          {user?.photoURL && (
-            <img
-              src={user.photoURL}
-              alt={user.displayName || user.email}
-              referrerPolicy="no-referrer"
-              style={{ width: 44, height: 44, borderRadius: "50%", border: "1px solid var(--line)", objectFit: "cover" }}
-            />
-          )}
+          <img
+            src={avatarUsuario}
+            alt={user?.displayName || user?.email || "Mi avatar"}
+            style={{ width: 48, height: 48, borderRadius: "50%", border: "1.5px solid var(--line)", objectFit: "cover" }}
+          />
           <div style={{ minWidth: 0 }}>
             {user?.displayName && <div style={{ fontSize: 13.5, fontWeight: 600 }}>{user.displayName}</div>}
             <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>{user?.email}</div>

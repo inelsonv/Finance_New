@@ -3822,15 +3822,15 @@ th.presupuesto-col-sticky {
 
 .despensa-perfil-avatar-wrap {
   position: relative;
-  width: 96px;
-  height: 96px;
+  width: 112px;
+  height: 112px;
   margin-bottom: 14px;
 }
 
 .despensa-perfil-avatar-img,
 .despensa-perfil-avatar-fallback {
-  width: 96px;
-  height: 96px;
+  width: 112px;
+  height: 112px;
   border-radius: 50%;
   border: 2px solid var(--line);
   object-fit: cover;

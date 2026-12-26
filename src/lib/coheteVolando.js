@@ -22,7 +22,9 @@ export function lanzarCoheteHaciaPuntos(origenX, origenY, opciones = {}) {
   ultimoLanzamientoTimestamp = ahora;
 
   const puntos = Number(opciones.puntos) || 0;
-  const trofeo = document.getElementById("despensa-trofeo-header");
+  const trofeo =
+    document.getElementById("despensa-trofeo-header") ||
+    document.getElementById("despensa-perfil-header");
 
   // Notifica al agente de la aplicación para que celebre el hito y esté listo para asesorar
   if (typeof window !== "undefined") {
