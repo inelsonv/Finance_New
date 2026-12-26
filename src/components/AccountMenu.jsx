@@ -74,30 +74,6 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
             flexShrink: 0,
           }}
         />
-        {modosActivos.map(({ id, label, Icon, color }, index) => (
-          <span
-            key={id}
-            title={label}
-            aria-label={label}
-            style={{
-              position: "absolute",
-              top: index === 0 ? -3 : 18,
-              left: -6,
-              width: 17,
-              height: 17,
-              borderRadius: "50%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color,
-              background: "var(--card)",
-              border: "1px solid var(--line)",
-              boxShadow: "none",
-            }}
-          >
-            <Icon size={10} strokeWidth={2.5} />
-          </span>
-        ))}
         <span
           title={synced === null ? "Conectando…" : synced ? "Sincronizado" : "Sin conexión"}
           style={{

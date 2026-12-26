@@ -117,18 +117,21 @@ export default function BottomNav({
 
   return (
     <>
-      <nav className={`despensa-bottomnav${tab === "asistente" ? " despensa-bottomnav--assistant" : ""}`}>
+      <nav className={`despensa-bottomnav${tab === "asistente" ? " despensa-bottomnav--assistant" : ""}`} aria-label="Navegación principal">
         {(() => {
           const act = activoEnGrupo(tab, "calendario");
           return (
             <button
+              type="button"
               onClick={() => setTab("calendario")}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Calendario"
-              style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
+              aria-current={act ? "page" : undefined}
             >
-              <IconoCalendario active={act} />
-              {act && <span className="despensa-bottomnav-dot" />}
+              <span className="despensa-bottomnav-icon-wrap">
+                <IconoCalendario active={act} size={21} />
+              </span>
+              <span className="despensa-bottomnav-label">Calendario</span>
             </button>
           );
         })()}
@@ -137,13 +140,16 @@ export default function BottomNav({
           const act = tab === "checklist-pagos";
           return (
             <button
+              type="button"
               onClick={() => setShowOpciones(true)}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Registrar gasto o Checklist de pagos"
-              style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
+              aria-current={act ? "page" : undefined}
             >
-              <IconoGastos active={act} />
-              {act && <span className="despensa-bottomnav-dot" />}
+              <span className="despensa-bottomnav-icon-wrap">
+                <IconoGastos active={act} size={21} />
+              </span>
+              <span className="despensa-bottomnav-label">Gastos</span>
             </button>
           );
         })()}
@@ -152,13 +158,16 @@ export default function BottomNav({
           const act = tab === "inicio";
           return (
             <button
+              type="button"
               onClick={() => setTab("inicio")}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Inicio"
-              style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
+              aria-current={act ? "page" : undefined}
             >
-              <IconoInicio active={act} />
-              {act && <span className="despensa-bottomnav-dot" />}
+              <span className="despensa-bottomnav-icon-wrap">
+                <IconoInicio active={act} size={21} />
+              </span>
+              <span className="despensa-bottomnav-label">Inicio</span>
             </button>
           );
         })()}
@@ -168,13 +177,16 @@ export default function BottomNav({
             const act = activoEnGrupo(tab, "compras");
             return (
               <button
+                type="button"
                 onClick={() => setTab("compras")}
                 className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
-                title="Compras"
-                style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
+                title="Tienda"
+                aria-current={act ? "page" : undefined}
               >
-                <IconoCompras active={act} />
-                {act && <span className="despensa-bottomnav-dot" />}
+                <span className="despensa-bottomnav-icon-wrap">
+                  <IconoCompras active={act} size={21} />
+                </span>
+                <span className="despensa-bottomnav-label">Tienda</span>
               </button>
             );
           })()
@@ -183,13 +195,16 @@ export default function BottomNav({
             const act = tab === "movimientos";
             return (
               <button
+                type="button"
                 onClick={() => setTab("movimientos")}
                 className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
                 title="Movimientos"
-                style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
+                aria-current={act ? "page" : undefined}
               >
-                <IconoMovimientos active={act} />
-                {act && <span className="despensa-bottomnav-dot" />}
+                <span className="despensa-bottomnav-icon-wrap">
+                  <IconoMovimientos active={act} size={21} />
+                </span>
+                <span className="despensa-bottomnav-label">Movimientos</span>
               </button>
             );
           })()
@@ -199,6 +214,7 @@ export default function BottomNav({
           const act = tab === "notificaciones";
           return (
             <button
+              type="button"
               onClick={() => {
                 if (notificaciones.length > 0) {
                   const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
@@ -208,39 +224,19 @@ export default function BottomNav({
               }}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Notificaciones"
-              style={{ color: act ? "var(--sage)" : "var(--ink-soft)" }}
+              aria-current={act ? "page" : undefined}
             >
-              <div style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-                <IconoCampana active={act} />
+              <span className="despensa-bottomnav-icon-wrap">
+                <IconoCampana active={act} size={21} />
                 {noLeidas > 0 && (
                   <span
-                    className="despensa-mono"
-                    style={{
-                      position: "absolute",
-                      top: -4,
-                      right: -7,
-                      minWidth: 16,
-                      height: 16,
-                      borderRadius: 10,
-                      background: "var(--stamp)",
-                      color: "#fff",
-                      fontSize: 9.5,
-                      fontWeight: 700,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      padding: "0 3.5px",
-                      border: "1.5px solid var(--card)",
-                      lineHeight: 1,
-                      pointerEvents: "none",
-                      zIndex: 2,
-                    }}
+                    className="despensa-mono despensa-bottomnav-badge"
                   >
                     {noLeidas > 99 ? "99+" : noLeidas}
                   </span>
                 )}
-              </div>
-              {act && <span className="despensa-bottomnav-dot" />}
+              </span>
+              <span className="despensa-bottomnav-label">Alertas</span>
             </button>
           );
         })()}

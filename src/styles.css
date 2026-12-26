@@ -1297,9 +1297,10 @@ button:active {
   z-index: 100;
   background: var(--card);
   border-top: 1px solid var(--line);
-  padding: 8px 4px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
   justify-content: space-around;
-  align-items: center;
+  align-items: stretch;
+  gap: 2px;
 }
 
 @media (max-width: 640px) {
@@ -1316,12 +1317,14 @@ button:active {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
+  min-height: 48px;
+  min-width: 0;
   background: transparent !important;
   border: none;
   cursor: pointer;
-  padding: 6px 10px;
-  font-size: 10px;
+  padding: 2px 2px;
+  color: var(--ink-soft);
   font-family: Inter, sans-serif;
   position: relative;
   flex: 1;
@@ -1330,7 +1333,52 @@ button:active {
 }
 
 .despensa-bottomnav-item:active {
-  transform: scale(0.92);
+  transform: scale(0.94);
+}
+
+.despensa-bottomnav-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 0.16s ease, color 0.14s ease;
+}
+
+.despensa-bottomnav-label {
+  font-size: 10.5px;
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.despensa-bottomnav-badge {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  min-width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--stamp);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3.5px;
+  border: 1.5px solid var(--card);
+  line-height: 1;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .despensa-bottomnav-item svg {
@@ -1348,23 +1396,27 @@ button:active {
   transform: none;
 }
 
-/* Activo: ícono plano en el color del tema, sin brillo ni efecto neón */
+/* Activo: píldora suave plana + ícono relleno y etiqueta en negrita del color del tema */
 .despensa-bottomnav-item.is-active {
   background: transparent !important;
   color: var(--sage) !important;
+  --nav-icon-cutout: var(--sage-bg);
+}
+
+.despensa-bottomnav-item.is-active .despensa-bottomnav-icon-wrap {
+  background: var(--sage-bg);
+}
+
+.despensa-bottomnav-item.is-active .despensa-bottomnav-label {
+  font-weight: 700;
+}
+
+.despensa-bottomnav-item.is-active .despensa-bottomnav-badge {
+  border-color: var(--sage-bg);
 }
 
 .despensa-bottomnav-item.is-active svg {
   filter: none !important;
-}
-
-.despensa-bottomnav-dot {
-  position: absolute;
-  top: 0;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--sage);
 }
 
 .despensa-hamburger {
@@ -4464,7 +4516,7 @@ th.presupuesto-col-sticky {
 @media (max-width: 768px) {
   .despensa-store-cart-fab {
     right: 16px;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
     width: 54px;
     height: 54px;
   }
