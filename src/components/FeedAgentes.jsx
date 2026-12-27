@@ -484,7 +484,6 @@ export default function FeedAgentes({
   onNavigate,
   onOpenAgentProfile,
 }) {
-  const [filtroAgente, setFiltroAgente] = useState("todos");
   const [dismissed, setDismissed] = useState(() => leerSetLocal(FEED_DISMISSED_KEY));
   const [saved, setSaved] = useState(() => leerSetLocal(FEED_SAVED_KEY));
   const [liked, setLiked] = useState(() => leerSetLocal(FEED_LIKED_KEY));
@@ -552,15 +551,10 @@ export default function FeedAgentes({
     return map;
   }, [activas]);
 
-  const visibles = useMemo(() => {
-    if (filtroAgente === "guardados") {
-      return publicaciones.filter((p) => saved.has(p.id));
-    }
-    if (filtroAgente === "todos") {
-      return activas.filter((p) => !mutedAgents.has(p.agenteId));
-    }
-    return activas.filter((p) => p.agenteId === filtroAgente);
-  }, [activas, publicaciones, filtroAgente, saved, mutedAgents]);
+  const visibles = useMemo(
+    () => activas.filter((p) => !mutedAgents.has(p.agenteId)),
+    [activas, mutedAgents]
+  );
 
   const cantidadOcultas = publicaciones.length - activas.length;
 
@@ -574,60 +568,16 @@ export default function FeedAgentes({
     <div className="despensa-feed-layout">
       {/* Columna principal: Feed editorial de extremo a extremo */}
       <div className="despensa-feed-main">
-        {/* Filtros interactivos por agente */}
-        <div className="despensa-feed-filters" role="tablist" aria-label="Filtrar publicaciones por agente">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filtroAgente === "todos"}
-            className={`despensa-feed-filter-btn${filtroAgente === "todos" ? " is-active" : ""}`}
-            onClick={() => setFiltroAgente("todos")}
-          >
-            Todos
-          </button>
-
-          {agentesDisponibles.map((ag) => (
-            <button
-              key={ag.id}
-              type="button"
-              role="tab"
-              aria-selected={filtroAgente === ag.id}
-              className={`despensa-feed-filter-btn${filtroAgente === ag.id ? " is-active" : ""}`}
-              onClick={() => setFiltroAgente(ag.id)}
-            >
-              <AgentAvatar agente={ag} size={20} />
-              <span>{ag.nombreCorto}</span>
-            </button>
-          ))}
-
-          {saved.size > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filtroAgente === "guardados"}
-              className={`despensa-feed-filter-btn${filtroAgente === "guardados" ? " is-active" : ""}`}
-              onClick={() => setFiltroAgente("guardados")}
-            >
-              <Bookmark size={14} />
-              <span>Guardados</span>
-            </button>
-          )}
-        </div>
-
         {/* Lista de publicaciones */}
         {visibles.length === 0 ? (
           <div className="despensa-feed-empty">
             <div className="despensa-tab-font despensa-feed-empty-title">
-              {filtroAgente === "guardados"
-                ? "Aún no tienes publicaciones guardadas"
-                : "Estás al día con tus agentes"}
+              Estás al día con tus agentes
             </div>
             <p className="despensa-feed-empty-sub">
-              {filtroAgente === "guardados"
-                ? "Usa el ícono de marcador en cualquier publicación para consultarla después."
-                : "Ya revisaste todas las publicaciones de este filtro. Puedes volver a mostrarlas cuando quieras."}
+              Ya revisaste todas las publicaciones recientes. Puedes volver a mostrarlas cuando quieras.
             </p>
-            {cantidadOcultas > 0 && filtroAgente !== "guardados" && (
+            {cantidadOcultas > 0 && (
               <button
                 type="button"
                 className="despensa-feed-restore-btn"
@@ -650,7 +600,7 @@ export default function FeedAgentes({
                   agente={agente}
                   isLiked={liked.has(post.id)}
                   isSaved={saved.has(post.id)}
-                  canDismiss={filtroAgente !== "guardados"}
+                  canDismiss
                   onToggleLike={() => toggleLiked(post.id)}
                   onToggleSave={() => toggleSaved(post.id)}
                   onDismiss={() => dismissPost(post.id)}
@@ -660,7 +610,7 @@ export default function FeedAgentes({
               );
             })}
 
-            {cantidadOcultas > 0 && filtroAgente !== "guardados" && (
+            {cantidadOcultas > 0 && (
               <div className="despensa-feed-restored-bar">
                 <span>
                   {cantidadOcultas}{" "}
