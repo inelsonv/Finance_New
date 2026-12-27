@@ -5,7 +5,6 @@ import SmartFinanceLogo from "./SmartFinanceLogo.jsx";
 import {
   IconoInicio,
   IconoMovimientos,
-  IconoPresupuesto,
   IconoDeseos,
   IconoRegalos,
   IconoRuta,
@@ -14,7 +13,6 @@ import {
   IconoObjetivo,
   IconoPatrimonio,
   IconoDirectorio,
-  IconoWallet,
   IconoChequeos,
   IconoSalud,
   IconoAgentes,
@@ -24,17 +22,14 @@ import {
 const OPCIONES = [
   { id: "inicio", label: "Inicio", icon: IconoInicio },
   { id: "movimientos", label: "Movimientos", icon: IconoMovimientos },
-  { id: "presupuesto-mensual", label: "Presupuesto", icon: IconoPresupuesto },
   { id: "lista-deseos", label: "Lista de deseos", icon: IconoDeseos },
   { id: "lista-regalos", label: "Lista de regalos", icon: IconoRegalos },
   { id: "presupuesto-flujo", label: "Ruta de flujo", icon: IconoRuta },
   { id: "checklist-pagos", label: "Checklist de pagos", icon: IconoChecklist },
-  { id: "prestamos", label: "Préstamos", icon: IconoBanco },
   { id: "estrategia-deudas", label: "Estrategia de pagos", icon: IconoObjetivo },
   { id: "activos", label: "Activos", icon: IconoPatrimonio },
   { id: "entidades", label: "Entidades", icon: IconoBanco },
   { id: "contactos", label: "Contactos", icon: IconoDirectorio },
-  { id: "wallet", label: "Wallet", icon: IconoWallet },
   { id: "salud", label: "Salud y Chequeos", icon: IconoChequeos },
   { id: "habitos", label: "Salud y Hábitos", icon: IconoSalud },
   { id: "agentes", label: "Agentes", icon: IconoAgentes },
@@ -45,7 +40,6 @@ function activoEnGrupo(tab, grupoId) {
   if (tab === grupoId) return true;
   const prefijosPorGrupo = {
     activos: ["activos", "seguros"],
-    "presupuesto-mensual": ["presupuesto", "presupuesto-categoria-gasto", "presupuesto-metodologia", "vacaciones", "vuelos"],
   };
   return (prefijosPorGrupo[grupoId] || []).includes(tab);
 }
@@ -56,10 +50,16 @@ export default function MobileMenu({ tab, setTab, onClose, onSignOut, isOwner = 
     onClose();
   };
 
+  // Ocultar las opciones que ya están disponibles en el menú abanico del botón Inicio
+  const idsEnAbanico = new Set(
+    isOwner
+      ? ["movimientos", "wallet", "presupuesto-mensual", "prestamos", "ahorro"]
+      : ["activos", "wallet", "presupuesto-mensual", "prestamos", "ahorro"]
+  );
+
   const opciones = OPCIONES.filter((item) => {
-    if (!isOwner) {
-      if (item.id === "catalogo" || item.id === "compras") return false;
-    }
+    if (idsEnAbanico.has(item.id)) return false;
+    if (!isOwner && (item.id === "catalogo" || item.id === "compras")) return false;
     return true;
   });
 
