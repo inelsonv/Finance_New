@@ -14,7 +14,6 @@ import {
   ChevronDown,
   ChevronUp,
   ShieldCheck,
-  Box,
   Tag,
   CarFront,
   ClipboardCheck,
@@ -37,7 +36,6 @@ import {
   updateRenovacion,
 } from "../lib/db";
 import { confirm } from "../lib/confirm";
-import Vehiculo3DViewer from "./Vehiculo3DViewer.jsx";
 
 const TIPOS = ["Vehículo", "Propiedad", "Electrodoméstico", "Equipo electrónico", "Otro"];
 const ESTADOS = ["Activo", "Vendido", "Dado de baja"];
@@ -172,7 +170,6 @@ export default function Activos({ activos, mantenimientos, seguros = [], renovac
   const [editError, setEditError] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
   const [expandidoId, setExpandidoId] = useState(null);
-  const [vehiculo3DOpenId, setVehiculo3DOpenId] = useState(undefined);
   const [mantForm, setMantForm] = useState(emptyMantForm);
   const [mantSaving, setMantSaving] = useState(false);
   const [mantError, setMantError] = useState(null);
@@ -184,12 +181,6 @@ export default function Activos({ activos, mantenimientos, seguros = [], renovac
     () => (activos || []).filter((a) => esActivoVehiculo(a)).length,
     [activos]
   );
-
-  const primerVehiculo = useMemo(
-    () => (activos || []).find((a) => esActivoVehiculo(a)) || null,
-    [activos]
-  );
-  const activo3DActualId = vehiculo3DOpenId === undefined ? primerVehiculo?.id || null : vehiculo3DOpenId;
 
   const mantenimientosPorActivo = useMemo(() => {
     const map = {};
@@ -213,18 +204,6 @@ export default function Activos({ activos, mantenimientos, seguros = [], renovac
     }
     return map;
   }, [seguros]);
-
-  const abrirFormularioCRV = () => {
-    setForm({
-      ...emptyForm(),
-      nombre: "Honda CR-V 2014 Blanca",
-      tipo: "Vehículo",
-      marca: "Honda",
-      modelo: "CR-V",
-      anio: "2014",
-    });
-    setShowForm(true);
-  };
 
   const startEdit = (a) => {
     setEditingId(a.id);
@@ -456,43 +435,6 @@ export default function Activos({ activos, mantenimientos, seguros = [], renovac
         </div>
       )}
 
-      {!primerVehiculo && (
-        <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, padding: 14, marginBottom: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--sage-bg)", color: "var(--sage)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                <Car size={16} />
-              </div>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>Honda CR-V 2014 Blanca</div>
-                <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>Modelo 3D interactivo del vehículo</div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={abrirFormularioCRV}
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer" }}
-            >
-              <Plus size={13} /> Registrar en Activos
-            </button>
-          </div>
-          <EtiquetasDocumentosVehiculo
-            activo={null}
-            nombreVehiculo="Honda CR-V 2014 Blanca"
-            seguros={seguros}
-            renovaciones={renovaciones}
-            vehiculosCount={vehiculosCount}
-            onNavigate={onNavigate}
-            onRequireRegistroVehiculo={abrirFormularioCRV}
-          />
-          <Vehiculo3DViewer
-            nombre="Honda CR-V 2014"
-            placa="CR-V 2014"
-            subtitulo="White Diamond Pearl · 4ta Generación"
-          />
-        </div>
-      )}
-
       {activos.length === 0 ? (
         <div style={{ textAlign: "center", padding: "1.25rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
           Todavía no registraste ningún activo. Agrega tu vehículo, propiedad, o cualquier pertenencia que
@@ -715,37 +657,7 @@ export default function Activos({ activos, mantenimientos, seguros = [], renovac
                     Mantenimiento ({historial.length})
                     {expandido ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                   </button>
-                  {esActivoVehiculo(a) && (
-                    <button
-                      type="button"
-                      onClick={() => setVehiculo3DOpenId(activo3DActualId === a.id ? null : a.id)}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        fontSize: 12,
-                        fontWeight: 500,
-                        color: activo3DActualId === a.id ? "var(--ink)" : "var(--sage)",
-                        background: "var(--paper)",
-                        border: "1px solid var(--line)",
-                        borderRadius: 7,
-                        cursor: "pointer",
-                        padding: "4px 9px",
-                      }}
-                    >
-                      <Box size={12} />
-                      {activo3DActualId === a.id ? "Ocultar modelo 3D" : "Ver modelo 3D"}
-                    </button>
-                  )}
                 </div>
-
-                {esActivoVehiculo(a) && activo3DActualId === a.id && (
-                  <Vehiculo3DViewer
-                    nombre={a.nombre || "Honda CR-V 2014"}
-                    placa={a.identificador || "CR-V 2014"}
-                    subtitulo={[a.marca || "Honda", a.modelo || "CR-V", a.anio || "2014", "Blanco Perla"].filter(Boolean).join(" · ")}
-                  />
-                )}
 
                 {expandido && (
                   <div style={{ marginTop: 12, borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
@@ -1499,7 +1411,7 @@ function EtiquetasDocumentosVehiculo({
                     cursor: "pointer",
                   }}
                 >
-                  Registrar Honda CR-V 2014
+                  Registrar vehículo
                 </button>
               )}
             </div>
