@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
+import { NEGOCIOS_LISTA, NEGOCIOS_PERFILES } from "../lib/negociosConfig";
 import {
   FEED_DISMISSED_KEY,
   FEED_LIKED_KEY,
@@ -21,19 +22,20 @@ import {
   leerSetLocal,
 } from "../lib/feedAgentesData";
 
-function AgentAvatar({ agente, size = 40 }) {
+function AuthorAvatar({ autor, esNegocio = false, size = 40 }) {
   const [imgError, setImgError] = useState(false);
+  const src = esNegocio ? autor.fotoPerfil : autor.avatar;
 
-  if (agente.avatar && !imgError) {
+  if (src && !imgError) {
     return (
       <img
-        src={agente.avatar}
-        alt={agente.nombreCorto}
+        src={src}
+        alt={autor.nombreCorto || autor.nombre}
         width={size}
         height={size}
         referrerPolicy="no-referrer"
         onError={() => setImgError(true)}
-        className="despensa-feed-avatar"
+        className={`despensa-feed-avatar${esNegocio ? " is-business" : ""}`}
         style={{ width: size, height: size }}
       />
     );
@@ -45,12 +47,12 @@ function AgentAvatar({ agente, size = 40 }) {
       style={{
         width: size,
         height: size,
-        background: agente.colorFondo,
-        color: agente.colorAcento,
+        background: autor.colorFondo,
+        color: autor.colorAcento,
       }}
       aria-hidden="true"
     >
-      {agente.iniciales}
+      {autor.iniciales}
     </span>
   );
 }
@@ -105,13 +107,15 @@ export function FeedPostMedia({ src, alt, tema, agente, onOpen, fullAspect = fal
 
 function FeedPostLightbox({
   post,
-  agente,
+  autor,
+  esNegocio = false,
   isLiked,
   isSaved,
   onToggleLike,
   onToggleSave,
-  onOpenProfile,
-  onNavigate,
+  onOpenAuthor,
+  onRunCta,
+  ctaLabel,
   onClose,
 }) {
   useEffect(() => {
@@ -123,6 +127,8 @@ function FeedPostLightbox({
   }, [onClose]);
 
   if (typeof document === "undefined") return null;
+
+  const nombreAutor = autor.nombreCorto || autor.nombre;
 
   return createPortal(
     <div
@@ -143,11 +149,11 @@ function FeedPostLightbox({
               className="despensa-feed-avatar-btn"
               onClick={() => {
                 onClose();
-                onOpenProfile?.(agente.id);
+                onOpenAuthor?.();
               }}
-              aria-label={`Ver perfil de ${agente.nombreCorto}`}
+              aria-label={`Ver perfil de ${nombreAutor}`}
             >
-              <AgentAvatar agente={agente} size={36} />
+              <AuthorAvatar autor={autor} esNegocio={esNegocio} size={36} />
             </button>
             <div className="despensa-feed-author">
               <div className="despensa-feed-author-line">
@@ -156,10 +162,10 @@ function FeedPostLightbox({
                   className="despensa-feed-author-name-btn"
                   onClick={() => {
                     onClose();
-                    onOpenProfile?.(agente.id);
+                    onOpenAuthor?.();
                   }}
                 >
-                  {agente.nombreCorto}
+                  {nombreAutor}
                 </button>
                 <BadgeCheck size={15} className="despensa-feed-verified-icon" aria-hidden="true" />
               </div>
@@ -188,7 +194,7 @@ function FeedPostLightbox({
               src={post.imagen}
               alt={post.imagenAlt}
               tema={post.tema}
-              agente={agente}
+              agente={autor}
               fullAspect
             />
           )}
@@ -234,16 +240,16 @@ function FeedPostLightbox({
             </button>
           </div>
 
-          {post.accion && onNavigate && (
+          {ctaLabel && onRunCta && (
             <button
               type="button"
               className="despensa-feed-cta"
               onClick={() => {
                 onClose();
-                onNavigate(post.accion.tab, post.accion.opts);
+                onRunCta();
               }}
             >
-              <span>{post.accion.label}</span>
+              <span>{ctaLabel}</span>
               <ArrowRight size={14} />
             </button>
           )}
@@ -257,6 +263,7 @@ function FeedPostLightbox({
 export function FeedPostCard({
   post,
   agente,
+  negocio,
   isLiked,
   isSaved,
   fueVista = false,
@@ -265,6 +272,7 @@ export function FeedPostCard({
   onToggleSave,
   onDismiss,
   onOpenProfile,
+  onOpenBusinessProfile,
   onNavigate,
   showAuthorLinks = true,
 }) {
@@ -272,8 +280,34 @@ export function FeedPostCard({
   const [copied, setCopied] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
+  const esNegocio = Boolean(negocio || post.autorTipo === "negocio");
+  const autor = negocio || agente || EMPLEADOS_AGENTES["asistente-personal"];
+  const nombreAutor = autor.nombreCorto || autor.nombre;
+  const subtituloAutor = esNegocio ? autor.categoria : autor.cargo;
+
+  const abrirPerfilAutor = () => {
+    if (esNegocio) {
+      onOpenBusinessProfile?.(autor.id);
+    } else {
+      onOpenProfile?.(autor.id);
+    }
+  };
+
+  const puedeAbrirAutor = showAuthorLinks && (esNegocio ? Boolean(onOpenBusinessProfile) : Boolean(onOpenProfile));
+
+  const ctaLabel = post.accionNegocio?.label || post.accion?.label || null;
+  const ejecutarCta = post.accionNegocio && onOpenBusinessProfile
+    ? () =>
+        onOpenBusinessProfile(post.accionNegocio.negocioId || autor.id, {
+          tabInicial: post.accionNegocio.tabInicial,
+          abrirReserva: post.accionNegocio.abrirReserva,
+        })
+    : post.accion && onNavigate
+      ? () => onNavigate(post.accion.tab, post.accion.opts)
+      : null;
+
   const handleShare = async () => {
-    const shareText = `${post.titulo}\n\n${post.cuerpo} — ${agente.nombreCorto} (${agente.cargo})`;
+    const shareText = `${post.titulo}\n\n${post.cuerpo} — ${nombreAutor} (${subtituloAutor})`;
     try {
       if (navigator.share) {
         await navigator.share({ title: post.titulo, text: shareText });
@@ -292,35 +326,35 @@ export function FeedPostCard({
   return (
     <>
       <article className="despensa-feed-card">
-        {/* Cabecera estilo social: avatar + nombre verificado + metadatos + cerrar */}
+        {/* Cabecera estilo social: foto/avatar + nombre verificado + metadatos + cerrar */}
         <header className="despensa-feed-card-head">
-          {showAuthorLinks && onOpenProfile ? (
+          {puedeAbrirAutor ? (
             <button
               type="button"
               className="despensa-feed-avatar-btn"
-              onClick={() => onOpenProfile(agente.id)}
-              aria-label={`Ver perfil de ${agente.nombreCorto}`}
-              title={`Ver perfil de ${agente.nombreCorto}`}
+              onClick={abrirPerfilAutor}
+              aria-label={`Ver perfil de ${nombreAutor}`}
+              title={`Ver perfil de ${nombreAutor}`}
             >
-              <AgentAvatar agente={agente} size={42} />
+              <AuthorAvatar autor={autor} esNegocio={esNegocio} size={42} />
             </button>
           ) : (
-            <AgentAvatar agente={agente} size={42} />
+            <AuthorAvatar autor={autor} esNegocio={esNegocio} size={42} />
           )}
 
           <div className="despensa-feed-author">
             <div className="despensa-feed-author-line">
-              {showAuthorLinks && onOpenProfile ? (
+              {puedeAbrirAutor ? (
                 <button
                   type="button"
                   className="despensa-feed-author-name-btn"
-                  onClick={() => onOpenProfile(agente.id)}
-                  title={`Ver perfil de ${agente.nombreCorto}`}
+                  onClick={abrirPerfilAutor}
+                  title={`Ver perfil de ${nombreAutor}`}
                 >
-                  {agente.nombreCorto}
+                  {nombreAutor}
                 </button>
               ) : (
-                <span className="despensa-feed-author-name">{agente.nombreCorto}</span>
+                <span className="despensa-feed-author-name">{nombreAutor}</span>
               )}
               <BadgeCheck size={15} className="despensa-feed-verified-icon" aria-hidden="true" />
             </div>
@@ -344,7 +378,7 @@ export function FeedPostCard({
               className="despensa-feed-dismiss-btn"
               onClick={onDismiss}
               title="Ocultar publicación"
-              aria-label={`Ocultar publicación de ${agente.nombreCorto}`}
+              aria-label={`Ocultar publicación de ${nombreAutor}`}
             >
               <X size={18} />
             </button>
@@ -408,7 +442,7 @@ export function FeedPostCard({
             src={post.imagen}
             alt={post.imagenAlt}
             tema={post.tema}
-            agente={agente}
+            agente={autor}
             onOpen={() => setLightboxOpen(true)}
           />
         )}
@@ -442,20 +476,20 @@ export function FeedPostCard({
               type="button"
               className={`despensa-feed-icon-action${copied ? " is-active" : ""}`}
               onClick={handleShare}
-              title="Compartir o copiar consejo"
+              title="Compartir o copiar publicación"
             >
               {copied ? <Check size={16} /> : <Share2 size={16} />}
               <span>{copied ? "Copiado" : "Compartir"}</span>
             </button>
           </div>
 
-          {post.accion && onNavigate && (
+          {ctaLabel && ejecutarCta && (
             <button
               type="button"
               className="despensa-feed-cta"
-              onClick={() => onNavigate(post.accion.tab, post.accion.opts)}
+              onClick={ejecutarCta}
             >
-              <span>{post.accion.label}</span>
+              <span>{ctaLabel}</span>
               <ArrowRight size={14} />
             </button>
           )}
@@ -465,13 +499,15 @@ export function FeedPostCard({
       {lightboxOpen && (
         <FeedPostLightbox
           post={post}
-          agente={agente}
+          autor={autor}
+          esNegocio={esNegocio}
           isLiked={isLiked}
           isSaved={isSaved}
           onToggleLike={onToggleLike}
           onToggleSave={onToggleSave}
-          onOpenProfile={onOpenProfile}
-          onNavigate={onNavigate}
+          onOpenAuthor={puedeAbrirAutor ? abrirPerfilAutor : undefined}
+          onRunCta={ejecutarCta}
+          ctaLabel={ctaLabel}
           onClose={() => setLightboxOpen(false)}
         />
       )}
@@ -483,6 +519,7 @@ export default function FeedAgentes({
   isOwner = false,
   onNavigate,
   onOpenAgentProfile,
+  onOpenBusinessProfile,
 }) {
   const [dismissed, setDismissed] = useState(() => leerSetLocal(FEED_DISMISSED_KEY));
   const [saved, setSaved] = useState(() => leerSetLocal(FEED_SAVED_KEY));
@@ -546,13 +583,19 @@ export default function FeedAgentes({
   const conteoPorAgente = useMemo(() => {
     const map = {};
     for (const p of activas) {
+      if (p.autorTipo === "negocio") continue;
       map[p.agenteId] = (map[p.agenteId] || 0) + 1;
     }
     return map;
   }, [activas]);
 
   const visibles = useMemo(
-    () => activas.filter((p) => !mutedAgents.has(p.agenteId)),
+    () =>
+      activas.filter((p) => {
+        const key =
+          p.autorTipo === "negocio" ? `negocio:${p.negocioId}` : p.agenteId;
+        return !mutedAgents.has(key);
+      }),
     [activas, mutedAgents]
   );
 
@@ -564,6 +607,12 @@ export default function FeedAgentes({
     }
   };
 
+  const abrirNegocio = (negocioId, opts) => {
+    if (onOpenBusinessProfile) {
+      onOpenBusinessProfile(negocioId, opts);
+    }
+  };
+
   return (
     <div className="despensa-feed-layout">
       {/* Columna principal: Feed editorial de extremo a extremo */}
@@ -572,7 +621,7 @@ export default function FeedAgentes({
         {visibles.length === 0 ? (
           <div className="despensa-feed-empty">
             <div className="despensa-tab-font despensa-feed-empty-title">
-              Estás al día con tus agentes
+              Estás al día con tu feed
             </div>
             <p className="despensa-feed-empty-sub">
               Ya revisaste todas las publicaciones recientes. Puedes volver a mostrarlas cuando quieras.
@@ -591,13 +640,19 @@ export default function FeedAgentes({
         ) : (
           <div className="despensa-feed-stream">
             {visibles.map((post) => {
-              const agente =
-                EMPLEADOS_AGENTES[post.agenteId] || EMPLEADOS_AGENTES["asistente-personal"];
+              const esNegocio = post.autorTipo === "negocio";
+              const negocio = esNegocio
+                ? NEGOCIOS_PERFILES[post.negocioId] || NEGOCIOS_PERFILES["el-nido"]
+                : null;
+              const agente = !esNegocio
+                ? EMPLEADOS_AGENTES[post.agenteId] || EMPLEADOS_AGENTES["asistente-personal"]
+                : null;
               return (
                 <FeedPostCard
                   key={post.id}
                   post={post}
                   agente={agente}
+                  negocio={negocio}
                   isLiked={liked.has(post.id)}
                   isSaved={saved.has(post.id)}
                   canDismiss
@@ -605,6 +660,7 @@ export default function FeedAgentes({
                   onToggleSave={() => toggleSaved(post.id)}
                   onDismiss={() => dismissPost(post.id)}
                   onOpenProfile={abrirPerfil}
+                  onOpenBusinessProfile={abrirNegocio}
                   onNavigate={onNavigate}
                 />
               );
@@ -631,8 +687,32 @@ export default function FeedAgentes({
         )}
       </div>
 
-      {/* Rail lateral en escritorio: Equipo de agentes y accesos */}
-      <aside className="despensa-feed-rail" aria-label="Equipo de agentes">
+      {/* Rail lateral en escritorio: Negocios, Equipo de agentes y accesos */}
+      <aside className="despensa-feed-rail" aria-label="Negocios y agentes">
+        <div className="despensa-feed-rail-card">
+          <div className="despensa-tab-font despensa-feed-rail-title">Negocios</div>
+          <div className="despensa-feed-rail-list">
+            {NEGOCIOS_LISTA.map((neg) => (
+              <button
+                key={neg.id}
+                type="button"
+                className="despensa-feed-rail-agent"
+                onClick={() => abrirNegocio(neg.id)}
+                title={`Ver perfil de ${neg.nombre}`}
+              >
+                <AuthorAvatar autor={neg} esNegocio size={36} />
+                <div className="despensa-feed-rail-agent-info">
+                  <span className="despensa-feed-rail-agent-name">{neg.nombre}</span>
+                  <span className="despensa-feed-rail-agent-role">
+                    {neg.categoria} · Reservas
+                  </span>
+                </div>
+                <ArrowRight size={14} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="despensa-feed-rail-card">
           <div className="despensa-tab-font despensa-feed-rail-title">Tus agentes</div>
           <div className="despensa-feed-rail-list">
@@ -646,7 +726,7 @@ export default function FeedAgentes({
                   onClick={() => abrirPerfil(ag.id)}
                   title={`Ver perfil de ${ag.nombreCorto}`}
                 >
-                  <AgentAvatar agente={ag} size={36} />
+                  <AuthorAvatar autor={ag} size={36} />
                   <div className="despensa-feed-rail-agent-info">
                     <span className="despensa-feed-rail-agent-name">{ag.nombreCorto}</span>
                     <span className="despensa-feed-rail-agent-role">{ag.cargo}</span>

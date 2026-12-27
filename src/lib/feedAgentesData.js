@@ -4,6 +4,7 @@ import imgLucasCredito from "../assets/images/feed_lucas_credito_editorial_17982
 import imgSofiaAgenda from "../assets/images/feed_sofia_agenda_editorial_1798290071119.jpg";
 import imgSofiaHabitos from "../assets/images/feed_sofia_habitos_editorial_1798290071327.jpg";
 import imgMateoCompras from "../assets/images/feed_mateo_compras_editorial_1798290071078.jpg";
+import { NEGOCIOS_LISTA } from "./negociosConfig";
 
 export const FEED_DISMISSED_KEY = "smart-finance-feed-dismissed-v2";
 export const FEED_SAVED_KEY = "smart-finance-feed-saved-v2";
@@ -144,11 +145,24 @@ const PUBLICACIONES_GENERALES = [
 ];
 
 /**
- * Devuelve las publicaciones editoriales generales de los agentes
+ * Devuelve las publicaciones editoriales generales de los agentes y negocios
  * (contenido práctico y atemporal con imágenes generadas por IA, sin datos privados del usuario).
  */
 export function generarPublicacionesAgentes({ isOwner = false } = {}) {
-  return PUBLICACIONES_GENERALES.filter((post) => !post.soloPropietario || isOwner).sort(
-    (a, b) => b.prioridad - a.prioridad
+  const postsAgentes = PUBLICACIONES_GENERALES.filter(
+    (post) => !post.soloPropietario || isOwner
+  ).map((post) => ({
+    ...post,
+    autorTipo: "agente",
+  }));
+
+  const postsNegocios = NEGOCIOS_LISTA.flatMap((negocio) =>
+    (negocio.publicaciones || []).map((post) => ({
+      ...post,
+      autorTipo: "negocio",
+      negocioId: negocio.id,
+    }))
   );
+
+  return [...postsAgentes, ...postsNegocios].sort((a, b) => b.prioridad - a.prioridad);
 }

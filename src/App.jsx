@@ -74,7 +74,9 @@ import BottomNav from "./components/BottomNav.jsx";
 import NotificacionesPage from "./components/NotificacionesPage.jsx";
 import MiPerfil from "./components/MiPerfil.jsx";
 import PerfilAgente from "./components/PerfilAgente.jsx";
+import PerfilNegocio from "./components/PerfilNegocio.jsx";
 import { EMPLEADOS_AGENTES } from "./lib/agentesConfig";
+import { NEGOCIOS_PERFILES } from "./lib/negociosConfig";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 
 
@@ -122,6 +124,7 @@ const TITLES = {
   configuracion: "Configuración",
   perfil: "Mi perfil",
   "perfil-agente": "Perfil del agente",
+  "perfil-negocio": "Perfil de negocio",
   "escanear-factura": "Registrar compra (factura)",
 };
 
@@ -283,6 +286,9 @@ export default function App() {
   const [prestamosFiltroEndeudamiento, setPrestamosFiltroEndeudamiento] = useState(false);
   const [perfilAgenteId, setPerfilAgenteId] = useState("asistente-personal");
   const [perfilAgenteReturnTab, setPerfilAgenteReturnTab] = useState("inicio");
+  const [perfilNegocioId, setPerfilNegocioId] = useState("el-nido");
+  const [perfilNegocioReturnTab, setPerfilNegocioReturnTab] = useState("inicio");
+  const [perfilNegocioOpts, setPerfilNegocioOpts] = useState({ tabInicial: "menu", abrirReserva: false, nonce: 0 });
   const [agenteChatInicial, setAgenteChatInicial] = useState(null);
   const [focusProductId, setFocusProductId] = useState(null);
   const [flujo, setFlujo] = useState(undefined);
@@ -396,6 +402,21 @@ export default function App() {
     }
     setPerfilAgenteId(safeId);
     setTab("perfil-agente");
+    scrollToTop();
+  };
+
+  const abrirPerfilNegocio = (negocioId = "el-nido", opts = {}) => {
+    const safeId = NEGOCIOS_PERFILES[negocioId] ? negocioId : "el-nido";
+    if (tab !== "perfil-negocio") {
+      setPerfilNegocioReturnTab(tab || "inicio");
+    }
+    setPerfilNegocioId(safeId);
+    setPerfilNegocioOpts({
+      tabInicial: opts?.tabInicial || "menu",
+      abrirReserva: Boolean(opts?.abrirReserva),
+      nonce: Date.now(),
+    });
+    setTab("perfil-negocio");
     scrollToTop();
   };
 
@@ -1534,7 +1555,9 @@ export default function App() {
             <h1 className="despensa-tab-font" style={{ fontSize: "clamp(15px, 4.2vw, 22px)", fontWeight: 700, margin: 0, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {tab === "perfil-agente"
                 ? EMPLEADOS_AGENTES[perfilAgenteId]?.nombreCorto || TITLES[tab]
-                : TITLES[tab]}
+                : tab === "perfil-negocio"
+                  ? NEGOCIOS_PERFILES[perfilNegocioId]?.nombre || TITLES[tab]
+                  : TITLES[tab]}
             </h1>
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
@@ -1705,7 +1728,26 @@ export default function App() {
               scrollToTop();
             }}
             onOpenAgentProfile={abrirPerfilAgente}
+            onOpenBusinessProfile={abrirPerfilNegocio}
             isOwner={esPropietario}
+          />
+        )}
+        {tab === "perfil-negocio" && (
+          <PerfilNegocio
+            key={`${perfilNegocioId}-${perfilNegocioOpts.nonce}`}
+            negocioId={perfilNegocioId}
+            tabInicial={perfilNegocioOpts.tabInicial}
+            abrirReservaInicial={perfilNegocioOpts.abrirReserva}
+            presupuestoAnual={presupuestoAnual}
+            presupuestoYear={presupuestoYear}
+            categoriasGasto={categoriasGasto}
+            diasCobro={diasCobro}
+            onBack={() => {
+              seleccionarTab(perfilNegocioReturnTab || "inicio");
+            }}
+            onNavigate={(targetTab) => {
+              seleccionarTab(targetTab);
+            }}
           />
         )}
         {tab === "perfil-agente" && (

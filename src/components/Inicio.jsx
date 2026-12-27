@@ -3610,6 +3610,7 @@ export default function Inicio({
   saludMedicos = [],
   onNavigate,
   onOpenAgentProfile,
+  onOpenBusinessProfile,
   isOwner = false,
 }) {
   const [inicioVista, setInicioVista] = useState("feed");
@@ -5342,6 +5343,7 @@ export default function Inicio({
       isOwner={isOwner}
       onNavigate={onNavigate}
       onOpenAgentProfile={onOpenAgentProfile}
+      onOpenBusinessProfile={onOpenBusinessProfile}
     />
   );
 }
