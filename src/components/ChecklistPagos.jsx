@@ -248,37 +248,6 @@ export default function ChecklistPagos({
     });
   }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, diezmoConfig, ahorroConfig, cuentas, checklist, overridesLocales]);
 
-  // Ítems presupuestados en la otra quincena del mismo mes (para aviso rápido y navegación)
-  const otraQuincena = periodo.quincena === "Q1" ? "Q2" : "Q1";
-  const itemsOtraQuincena = useMemo(() => {
-    return generarItemsPeriodo({
-      periodo: { ...periodo, quincena: otraQuincena },
-      categoriasGasto,
-      presupuesto: presupuestoEfectivo,
-      prestamos,
-      tarjetas,
-      contratos,
-      eventos,
-      presupuestoYear: periodo.year,
-      movimientos,
-      estrategiaDeudas,
-      tipoCambio,
-      pagoRapido,
-      fuentesIngreso,
-      ingresosPuntuales,
-      vacaciones,
-      asignacionesExtraordinarias,
-      metasAhorro,
-      renovaciones,
-      diezmoConfig,
-      ahorroConfig,
-      cuentas,
-      checklist: {},
-      overridesLocales,
-      diasCobro,
-    }).filter((it) => !it.bloqueadoPagado && !it.pagadoPorMovimiento);
-  }, [periodo, otraQuincena, categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, diezmoConfig, ahorroConfig, cuentas, overridesLocales]);
-
   const esItemPagado = (it) => {
     if (it.bloqueadoPagado || it.pagadoPorMovimiento) return true;
     const saved = checklist?.items?.[it.key]?.pagado;
@@ -310,7 +279,6 @@ export default function ChecklistPagos({
   );
 
   const deudasPendientes = useMemo(() => itemsPendientes.filter(esItemDeuda), [itemsPendientes]);
-  const otrosPendientes = useMemo(() => itemsPendientes.filter((it) => !esItemDeuda(it)), [itemsPendientes]);
   const ahorrosPendientes = useMemo(() => itemsPendientes.filter(esItemAhorro), [itemsPendientes]);
   const noAhorrosPendientes = useMemo(() => itemsPendientes.filter((it) => !esItemAhorro(it)), [itemsPendientes]);
   const totalDeudasPendientes = useMemo(
@@ -1471,52 +1439,6 @@ export default function ChecklistPagos({
         </button>
       </div>
 
-      {itemsOtraQuincena.length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            background: "var(--paper)",
-            border: "1px solid var(--line)",
-            borderRadius: 10,
-            padding: "8px 14px",
-            marginBottom: 14,
-            fontSize: 12,
-            color: "var(--ink)",
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 7, flex: 1, minWidth: 200 }}>
-            <span style={{ fontSize: 14 }}>💡</span>
-            <span>
-              En la <strong>{otraQuincena === "Q1" ? "1ra quincena (Q1)" : "2da quincena (Q2)"}</strong> de {MESES[periodo.month - 1]} tienes <strong>{itemsOtraQuincena.length} pago(s)</strong> presupuestado(s): {itemsOtraQuincena.map((it) => it.nombre).slice(0, 3).join(", ")}{itemsOtraQuincena.length > 3 ? "…" : ""}.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setChecklist({});
-              setPeriodo((p) => ({ ...p, quincena: otraQuincena }));
-            }}
-            style={{
-              background: "var(--card)",
-              border: "1px solid var(--sage)",
-              borderRadius: 7,
-              padding: "4px 10px",
-              fontSize: 11.5,
-              fontWeight: 700,
-              color: "var(--sage)",
-              cursor: "pointer",
-              boxShadow: "none",
-            }}
-          >
-            Ver {otraQuincena === "Q1" ? "1ra" : "2da"} quincena →
-          </button>
-        </div>
-      )}
-
       <div key={`${periodo.year}-${periodo.month}-${periodo.quincena}`} className="fade-in-quick">
       {whatsappToast && (
         <div
@@ -1827,37 +1749,6 @@ export default function ChecklistPagos({
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {/* Banner de Ahorro Obligatorio / Prioridad de Deudas (>30%) */}
-      {reglaAhorro.priorizarDeudas && (
-        <div
-          style={{
-            marginBottom: 14,
-            padding: "12px 14px",
-            borderRadius: 11,
-            background: "var(--stamp-bg, rgba(239,68,68,0.1))",
-            border: "1.5px solid var(--stamp)",
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 10,
-            flexWrap: "wrap",
-          }}
-        >
-          <AlertTriangle size={18} style={{ color: "var(--stamp)", flexShrink: 0, marginTop: 2 }} />
-          <div style={{ flex: 1, minWidth: 200 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--stamp)" }}>
-              Prioridad #1: Reducir deudas (Endeudamiento {reglaAhorro.nivelEndeudamiento.toFixed(1)}% &gt; {reglaAhorro.umbralMax}%)
-            </div>
-            <div style={{ fontSize: 12, color: "var(--ink)", marginTop: 2, lineHeight: 1.45 }}>
-              {reglaAhorro.obligatorio
-                ? "El ahorro obligatorio está en pausa porque tu nivel de endeudamiento supera el límite recomendado. "
-                : ""}
-              Prioriza el pago de tus préstamos y tarjetas pendientes
-              {deudasPendientes.length > 0 ? ` (${formatMoney(totalDeudasPendientes)})` : ""} antes que otros gastos.
-            </div>
-          </div>
         </div>
       )}
 
@@ -2285,25 +2176,6 @@ export default function ChecklistPagos({
                         {it.esAbonadoPrestamo ? "Abonado" : "Saldado"}
                       </span>
                     )}
-                    {it.prioridadOrden != null && !estado.pagado && (
-                      <span
-                        className="despensa-mono"
-                        style={{
-                          fontSize: 9.5,
-                          fontWeight: 700,
-                          padding: "1px 6px",
-                          borderRadius: 10,
-                          background: it.prioridadOrden === 1 ? "var(--stamp-bg)" : "rgba(245, 158, 11, 0.16)",
-                          color: it.prioridadOrden === 1 ? "var(--stamp)" : "var(--amber)",
-                          border: `1px solid ${it.prioridadOrden === 1 ? "rgba(239, 68, 68, 0.35)" : "rgba(245, 158, 11, 0.35)"}`,
-                          textDecoration: "none",
-                          display: "inline-block",
-                          verticalAlign: "middle",
-                        }}
-                      >
-                        #{it.prioridadOrden} {it.prioridadOrden === 1 ? "Prioridad" : "Orden"}
-                      </span>
-                    )}
                     {it.rolEstrategia === "liquidar" && !estado.pagado && (
                       <span className="despensa-mono" style={{ fontSize: 9.5, fontWeight: 700, padding: "1px 6px", borderRadius: 10, background: "var(--sage-bg)", color: "var(--sage)", border: "1px solid rgba(16, 185, 129, 0.4)", textDecoration: "none", display: "inline-block", verticalAlign: "middle" }}>
                         Liquidar 100%
@@ -2646,34 +2518,6 @@ export default function ChecklistPagos({
                     {it.esPagoRapido && (
                       <div style={{ fontSize: 11, color: "var(--amber)", display: "flex", alignItems: "center", gap: 3, fontWeight: 600 }}>
                         🚀 Monto aumentado por Pago rápido
-                      </div>
-                    )}
-
-                    {it.prioridadOrden != null && !estado.pagado && (
-                      <div style={{ fontSize: 11, color: it.rolEstrategia === "sin_recursos" || it.rolEstrategia === "parcial" ? "var(--stamp)" : it.quedaSaldadaEstrategia ? "var(--sage)" : "var(--ink-soft)", display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", fontWeight: 500 }}>
-                        {it.rolEstrategia === "sin_recursos" ? (
-                          <>
-                            <AlertTriangle size={11} />
-                            <span>Recursos de la quincena agotados en prioridades anteriores · Saldo deuda: {formatMoney(it.saldoDeudaRD)}</span>
-                          </>
-                        ) : it.rolEstrategia === "parcial" ? (
-                          <>
-                            <AlertTriangle size={11} />
-                            <span>Disponible cubre {formatMoney(it.montoCubiertoEstrategia)} (faltan {formatMoney(it.deficitRecursosEstrategia)}) · Saldo: {formatMoney(it.saldoDeudaRD)}</span>
-                          </>
-                        ) : it.montoExtraEstrategia > 0.009 ? (
-                          <span>
-                            {it.estrategiaMetodo === "bola" ? "❄️ Bola de nieve" : "🔥 Avalancha"}:{" "}
-                            {it.montoBaseEstrategia > 0
-                              ? `Base ${formatMoney(it.montoBaseEstrategia)} + Extra ${formatMoney(it.montoExtraEstrategia)}`
-                              : `Asignado completo (${formatMoney(it.montoExtraEstrategia)})`}{" "}
-                            {it.quedaSaldadaEstrategia
-                              ? "→ ¡Queda saldada al 100%!"
-                              : `(${it.porcentajeSaldoEstrategia}% del saldo ${formatMoney(it.saldoDeudaRD)})`}
-                          </span>
-                        ) : it.saldoDeudaRD > 0 ? (
-                          <span>Saldo total de deuda: <strong className="despensa-mono">{formatMoney(it.saldoDeudaRD)}</strong></span>
-                        ) : null}
                       </div>
                     )}
 
@@ -3122,12 +2966,7 @@ export default function ChecklistPagos({
 
           const bloquesMovil = [];
           if (itemsPendientes.length > 0) {
-            if (reglaAhorro.priorizarDeudas && deudasPendientes.length > 0) {
-              bloquesMovil.push({ key: "deudas", label: `Prioridad #1 · Deudas (${deudasPendientes.length})`, tone: "stamp", list: deudasPendientes });
-              if (otrosPendientes.length > 0) {
-                bloquesMovil.push({ key: "otros", label: `Otros pagos (${otrosPendientes.length})`, tone: "muted", list: otrosPendientes });
-              }
-            } else if (reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
+            if (reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
               bloquesMovil.push({ key: "ahorros", label: `Primero · Ahorro (${ahorrosPendientes.length})`, tone: "sage", list: ahorrosPendientes });
               if (noAhorrosPendientes.length > 0) {
                 bloquesMovil.push({ key: "bloqueados", label: `Bloqueados hasta ahorrar (${noAhorrosPendientes.length})`, tone: "amber", list: noAhorrosPendientes });
@@ -3294,49 +3133,7 @@ export default function ChecklistPagos({
               </div>
 
               {itemsPendientes.length > 0 ? (
-                reglaAhorro.priorizarDeudas && deudasPendientes.length > 0 ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    <div>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          color: "var(--stamp)",
-                          textTransform: "uppercase",
-                          letterSpacing: "0.04em",
-                          marginBottom: 8,
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <AlertTriangle size={13} /> Prioridad #1 · Pago de deudas ({deudasPendientes.length})
-                      </div>
-                      <div className="checklist-items-grid">
-                        {deudasPendientes.map(renderChecklistItem)}
-                      </div>
-                    </div>
-                    {otrosPendientes.length > 0 && (
-                      <div>
-                        <div
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            color: "var(--ink-soft)",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.04em",
-                            marginBottom: 8,
-                          }}
-                        >
-                          Otros gastos de la quincena ({otrosPendientes.length})
-                        </div>
-                        <div className="checklist-items-grid">
-                          {otrosPendientes.map(renderChecklistItem)}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0 ? (
+                reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                     <div>
                       <div
