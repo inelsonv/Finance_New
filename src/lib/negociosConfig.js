@@ -176,3 +176,28 @@ export function guardarReservasNegocios(lista) {
     localStorage.setItem(RESERVAS_NEGOCIOS_KEY, JSON.stringify((lista || []).slice(0, 80)));
   } catch {}
 }
+
+export function aplicarMenuOverrides(menuBase = [], menuOverrides = null) {
+  const availability = menuOverrides?.availability || {};
+  const priceOverrides = menuOverrides?.priceOverrides || {};
+  const customDishes = Array.isArray(menuOverrides?.customDishes) ? menuOverrides.customDishes : [];
+
+  const baseMapped = (menuBase || []).map((item) => ({
+    ...item,
+    precio:
+      typeof priceOverrides[item.id] === "number" && Number.isFinite(priceOverrides[item.id])
+        ? priceOverrides[item.id]
+        : item.precio,
+    disponible: availability[item.id] === undefined ? true : Boolean(availability[item.id]),
+    esPersonalizado: false,
+  }));
+
+  const customMapped = customDishes.map((item) => ({
+    ...item,
+    disponible: item.disponible === undefined ? true : Boolean(item.disponible),
+    esPersonalizado: true,
+  }));
+
+  return [...customMapped, ...baseMapped];
+}
+

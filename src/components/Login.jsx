@@ -23,8 +23,11 @@ import {
   Sun,
   UserPlus,
   KeyRound,
+  Store,
+  ShieldCheck,
 } from "lucide-react";
 import { auth, googleProvider, setCachedAccessToken } from "../firebase";
+import { NEGOCIOS_PERFILES } from "../lib/negociosConfig";
 import { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
 import welcomeHeroImg from "../assets/images/welcome_personal_finance_1798378615939.jpg";
 
@@ -66,12 +69,12 @@ const BENEFICIOS_USUARIO = [
   },
 ];
 
-export function LoginScreen({ theme = "dark", onSelectTheme }) {
+export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) {
   const [error, setError] = useState(null);
   const [errorCode, setErrorCode] = useState(null);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [vista, setVista] = useState("welcome"); // "welcome" | "auth"
+  const [vista, setVista] = useState("welcome"); // "welcome" | "auth" | "business"
   const [isRegisterMode, setIsRegisterMode] = useState(true);
   const [nombreInput, setNombreInput] = useState("");
   const [emailInput, setEmailInput] = useState("");
@@ -79,6 +82,15 @@ export function LoginScreen({ theme = "dark", onSelectTheme }) {
   const [mostrarClave, setMostrarClave] = useState(false);
   const [heroError, setHeroError] = useState(false);
 
+  // Estado para acceso de negocio (Restaurante El Nido)
+  const [businessStatus, setBusinessStatus] = useState(null);
+  const [businessStatusLoading, setBusinessStatusLoading] = useState(false);
+  const [businessUserInput, setBusinessUserInput] = useState("elnido");
+  const [businessPassInput, setBusinessPassInput] = useState("");
+  const [businessPassConfirm, setBusinessPassConfirm] = useState("");
+  const [mostrarClaveNegocio, setMostrarClaveNegocio] = useState(false);
+
+  const elNidoPerfil = NEGOCIOS_PERFILES["el-nido"];
   const currentHost = typeof window !== "undefined" ? window.location.hostname : "";
   const esOscuro = theme !== "light";
 
@@ -99,6 +111,77 @@ export function LoginScreen({ theme = "dark", onSelectTheme }) {
     setErrorCode(null);
     setIsRegisterMode(modoRegistro);
     setVista("auth");
+  };
+
+  const abrirAccesoNegocio = async () => {
+    setError(null);
+    setErrorCode(null);
+    setBusinessPassInput("");
+    setBusinessPassConfirm("");
+    setVista("business");
+    setBusinessStatusLoading(true);
+    try {
+      const resp = await fetch("/api/negocio-auth/status");
+      const data = await resp.json();
+      if (resp.ok && data?.ok) {
+        setBusinessStatus(data);
+        if (data.usuario) setBusinessUserInput(data.usuario);
+      } else {
+        setError(data?.error || "No se pudo consultar el acceso de negocio.");
+      }
+    } catch {
+      setError("No se pudo conectar con el servidor para el acceso de negocio.");
+    } finally {
+      setBusinessStatusLoading(false);
+    }
+  };
+
+  const handleBusinessSubmit = async (e) => {
+    e.preventDefault();
+    const usuario = businessUserInput.trim();
+    if (!usuario || !businessPassInput) return;
+
+    const esConfigInicial = businessStatus && !businessStatus.configured;
+    if (esConfigInicial) {
+      if (businessPassInput.length < 6) {
+        setError("La contraseña debe tener al menos 6 caracteres.");
+        return;
+      }
+      if (businessPassInput !== businessPassConfirm) {
+        setError("Las contraseñas no coinciden. Verifica e intenta de nuevo.");
+        return;
+      }
+    }
+
+    setLoading(true);
+    setError(null);
+    setErrorCode(null);
+    try {
+      const endpoint = esConfigInicial ? "/api/negocio-auth/setup" : "/api/negocio-auth/login";
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          usuario,
+          password: businessPassInput,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok || !data?.token) {
+        if (data?.needsSetup) {
+          setBusinessStatus((prev) => (prev ? { ...prev, configured: false } : prev));
+        }
+        setError(data?.error || "No se pudo iniciar sesión en la cuenta de negocio.");
+        return;
+      }
+      if (typeof onBusinessLogin === "function") {
+        onBusinessLogin({ token: data.token, session: data.session });
+      }
+    } catch {
+      setError("Error de conexión al iniciar sesión como negocio.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleCopyHost = () => {
@@ -333,10 +416,160 @@ export function LoginScreen({ theme = "dark", onSelectTheme }) {
                 </button>
               </div>
 
+              {typeof onBusinessLogin === "function" && (
+                <div className="despensa-welcome-business-box">
+                  <button
+                    type="button"
+                    onClick={abrirAccesoNegocio}
+                    disabled={loading}
+                    className="despensa-welcome-business-btn"
+                  >
+                    <Store size={17} />
+                    <span>Acceso para negocios · El Nido</span>
+                    <ArrowRight size={15} className="despensa-welcome-btn-arrow" />
+                  </button>
+                </div>
+              )}
+
               <p className="despensa-welcome-footnote">
                 Cuenta personal · Privada · Gratis para empezar
               </p>
             </>
+          ) : vista === "business" ? (
+            <form onSubmit={handleBusinessSubmit} className="despensa-welcome-form">
+              <div className="despensa-welcome-form-top">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVista("welcome");
+                    setError(null);
+                    setErrorCode(null);
+                  }}
+                  className="despensa-welcome-back-btn"
+                >
+                  <ArrowLeft size={16} />
+                  <span>Volver</span>
+                </button>
+              </div>
+
+              <div className="despensa-welcome-biz-banner">
+                {elNidoPerfil?.fotoPerfil && (
+                  <img
+                    src={elNidoPerfil.fotoPerfil}
+                    alt={elNidoPerfil.nombre}
+                    className="despensa-welcome-biz-avatar"
+                  />
+                )}
+                <div className="despensa-welcome-biz-info">
+                  <strong>{businessStatus?.negocioNombre || elNidoPerfil?.nombre || "El Nido"}</strong>
+                  <span>
+                    {businessStatus?.handle || elNidoPerfil?.handle || "@elnido.bistro"} ·{" "}
+                    {businessStatus?.categoria || "Restaurante"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="despensa-welcome-form-header">
+                <h2 className="despensa-welcome-title despensa-tab-font">
+                  {businessStatus && !businessStatus.configured
+                    ? "Activa el acceso de El Nido"
+                    : "Acceso de negocio"}
+                </h2>
+                <p className="despensa-welcome-lead">
+                  {businessStatusLoading
+                    ? "Verificando configuración de la cuenta del restaurante…"
+                    : businessStatus && !businessStatus.configured
+                      ? `Define la contraseña inicial para el usuario "${businessStatus.usuario || "elnido"}" y comienza a gestionar reservas y menú de El Nido.`
+                      : `Ingresa con el usuario "${businessStatus?.usuario || "elnido"}" y tu contraseña para abrir el panel del restaurante.`}
+                </p>
+              </div>
+
+              <div className="despensa-welcome-field">
+                <label htmlFor="sf-biz-user">Usuario del negocio</label>
+                <input
+                  id="sf-biz-user"
+                  type="text"
+                  value={businessUserInput}
+                  onChange={(e) => setBusinessUserInput(e.target.value)}
+                  required
+                  placeholder="elnido"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  className="despensa-welcome-input"
+                />
+              </div>
+
+              <div className="despensa-welcome-field">
+                <label htmlFor="sf-biz-password">
+                  {businessStatus && !businessStatus.configured ? "Crear contraseña" : "Contraseña"}
+                </label>
+                <div className="despensa-welcome-password-wrap">
+                  <input
+                    id="sf-biz-password"
+                    type={mostrarClaveNegocio ? "text" : "password"}
+                    value={businessPassInput}
+                    onChange={(e) => setBusinessPassInput(e.target.value)}
+                    required
+                    minLength={businessStatus && !businessStatus.configured ? 6 : undefined}
+                    placeholder={
+                      businessStatus && !businessStatus.configured
+                        ? "Mínimo 6 caracteres"
+                        : "Contraseña del negocio"
+                    }
+                    autoComplete={
+                      businessStatus && !businessStatus.configured
+                        ? "new-password"
+                        : "current-password"
+                    }
+                    className="despensa-welcome-input despensa-welcome-input--password"
+                  />
+                  <button
+                    type="button"
+                    className="despensa-welcome-eye-btn"
+                    onClick={() => setMostrarClaveNegocio((v) => !v)}
+                    aria-label={mostrarClaveNegocio ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  >
+                    {mostrarClaveNegocio ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              {businessStatus && !businessStatus.configured && (
+                <div className="despensa-welcome-field">
+                  <label htmlFor="sf-biz-password-confirm">Confirmar contraseña</label>
+                  <input
+                    id="sf-biz-password-confirm"
+                    type={mostrarClaveNegocio ? "text" : "password"}
+                    value={businessPassConfirm}
+                    onChange={(e) => setBusinessPassConfirm(e.target.value)}
+                    required
+                    minLength={6}
+                    placeholder="Repite la contraseña"
+                    autoComplete="new-password"
+                    className="despensa-welcome-input"
+                  />
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || businessStatusLoading}
+                className="despensa-welcome-btn-primary"
+              >
+                {businessStatus && !businessStatus.configured ? (
+                  <ShieldCheck size={17} />
+                ) : (
+                  <Store size={17} />
+                )}
+                <span>
+                  {loading
+                    ? "Verificando…"
+                    : businessStatus && !businessStatus.configured
+                      ? "Guardar contraseña y entrar"
+                      : "Entrar al panel de El Nido"}
+                </span>
+              </button>
+            </form>
           ) : (
             <form onSubmit={handleEmailPasswordSubmit} className="despensa-welcome-form">
               <div className="despensa-welcome-form-top">

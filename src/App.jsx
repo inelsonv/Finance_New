@@ -74,6 +74,7 @@ import NotificacionesPage from "./components/NotificacionesPage.jsx";
 import MiPerfil from "./components/MiPerfil.jsx";
 import PerfilAgente from "./components/PerfilAgente.jsx";
 import PerfilNegocio from "./components/PerfilNegocio.jsx";
+import PanelNegocio from "./components/PanelNegocio.jsx";
 import { EMPLEADOS_AGENTES } from "./lib/agentesConfig";
 import { INFLUENCERS_PERFILES } from "./lib/influencersConfig";
 import { NEGOCIOS_PERFILES } from "./lib/negociosConfig";
@@ -204,6 +205,7 @@ function leerParamsURL() {
 
 export default function App() {
   const [authUser, setAuthUser] = useState(undefined); // undefined = cargando, null = sin sesión
+  const [businessAuth, setBusinessAuth] = useState(null); // sesión de negocio en memoria (token + session)
   const esPropietario = isOwnerUser(authUser);
   const [tab, setTab] = useState(() => {
     const initialTab = leerParamsURL()?.tab || "inicio";
@@ -1470,12 +1472,30 @@ export default function App() {
     return () => unsub();
   }, [authorized, presupuestoYear, duoSyncVersion, authUser?.uid]);
 
+  if (businessAuth?.token && businessAuth?.session) {
+    return (
+      <PanelNegocio
+        token={businessAuth.token}
+        session={businessAuth.session}
+        theme={theme}
+        onSelectTheme={seleccionarModo}
+        onLogout={() => setBusinessAuth(null)}
+      />
+    );
+  }
+
   if (authUser === undefined) {
     return <SplashScreen caption="Iniciando Smart Finance…" />;
   }
 
   if (authUser === null) {
-    return <LoginScreen theme={theme} onSelectTheme={seleccionarModo} />;
+    return (
+      <LoginScreen
+        theme={theme}
+        onSelectTheme={seleccionarModo}
+        onBusinessLogin={(payload) => setBusinessAuth(payload)}
+      />
+    );
   }
 
   if (!authorized) {

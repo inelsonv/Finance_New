@@ -22,7 +22,12 @@ const port = Number.isFinite(argPort) ? argPort : (process.env.PORT ? parseInt(p
 
 // Habilitar CORS para permitir llamadas tanto locales como desde GitHub Pages
 app.use((req, res, next) => {
-  if (req.path.startsWith('/api/push') || req.path.startsWith('/api/agentes')) {
+  if (
+    req.path.startsWith('/api/push') ||
+    req.path.startsWith('/api/agentes') ||
+    req.path.startsWith('/api/negocio-auth') ||
+    req.path.startsWith('/api/negocios')
+  ) {
     return next();
   }
   res.header('Access-Control-Allow-Origin', '*');
@@ -2484,7 +2489,7 @@ const ALLOWED_PUSH_ORIGINS = new Set(['https://inelsonv.github.io']);
 function restrictPushCors(req: express.Request, res: express.Response, next: express.NextFunction) {
   const origin = req.headers.origin;
   res.removeHeader('Access-Control-Allow-Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
   if (typeof origin === 'string' && origin) {
     try {
@@ -3526,6 +3531,646 @@ ${mensaje}`;
       error: err?.message || 'Error inesperado al consultar tu Asistente Personal.',
     });
   }
+});
+
+// ============================================================================
+// PORTAL DE NEGOCIO (RESTAURANTE EL NIDO) — AUTENTICACIÓN Y SINCRONIZACIÓN
+// ============================================================================
+const BUSINESS_ACCOUNTS: Record<string, { negocioId: string; negocioNombre: string; handle: string; categoria: string }> = {
+  'el-nido': {
+    negocioId: 'el-nido',
+    negocioNombre: 'El Nido',
+    handle: '@elnido.bistro',
+    categoria: 'Restaurante',
+  },
+};
+
+function getElNidoUsername(): string {
+  const raw = typeof process.env.BUSINESS_ELNIDO_USER === 'string' ? process.env.BUSINESS_ELNIDO_USER.trim() : '';
+  return (raw || 'elnido').toLowerCase();
+}
+
+function hasEnvElNidoPassword(): boolean {
+  return typeof process.env.BUSINESS_ELNIDO_PASSWORD === 'string' && process.env.BUSINESS_ELNIDO_PASSWORD.trim().length > 0;
+}
+
+let claimedElNidoPassword: { salt: string; hashHex: string } | null = null;
+const businessSessionSecret =
+  (typeof process.env.BUSINESS_SESSION_SECRET === 'string' && process.env.BUSINESS_SESSION_SECRET.trim()) ||
+  crypto.randomBytes(32).toString('hex');
+const revokedBusinessSessionIds = new Set<string>();
+const businessLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function isElNidoPasswordConfigured(): boolean {
+  return hasEnvElNidoPassword() || claimedElNidoPassword !== null;
+}
+
+function hashPasswordScrypt(password: string): { salt: string; hashHex: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hashHex = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hashHex };
+}
+
+function verifyElNidoPassword(candidate: string): boolean {
+  if (typeof candidate !== 'string' || !candidate) return false;
+  if (hasEnvElNidoPassword()) {
+    const expected = process.env.BUSINESS_ELNIDO_PASSWORD!.trim();
+    const expectedDigest = crypto.createHash('sha256').update(expected).digest();
+    const candidateDigest = crypto.createHash('sha256').update(candidate).digest();
+    return crypto.timingSafeEqual(expectedDigest, candidateDigest);
+  }
+  if (claimedElNidoPassword) {
+    const derived = crypto.scryptSync(candidate, claimedElNidoPassword.salt, 64);
+    const stored = Buffer.from(claimedElNidoPassword.hashHex, 'hex');
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  }
+  return false;
+}
+
+function toBase64Url(input: Buffer | string): string {
+  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromBase64Url(b64u: string): Buffer {
+  const padded = b64u + '='.repeat((4 - (b64u.length % 4)) % 4);
+  return Buffer.from(padded.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
+
+interface BusinessSessionPayload {
+  sid: string;
+  role: 'negocio';
+  negocioId: string;
+  negocioNombre: string;
+  handle: string;
+  usuario: string;
+  iat: number;
+  exp: number;
+}
+
+function signBusinessSessionToken(negocioId: string, usuario: string): { token: string; session: BusinessSessionPayload } {
+  const info = BUSINESS_ACCOUNTS[negocioId] || BUSINESS_ACCOUNTS['el-nido'];
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload: BusinessSessionPayload = {
+    sid: crypto.randomBytes(16).toString('hex'),
+    role: 'negocio',
+    negocioId: info.negocioId,
+    negocioNombre: info.negocioNombre,
+    handle: info.handle,
+    usuario,
+    iat: nowSec,
+    exp: nowSec + 12 * 60 * 60,
+  };
+  const payloadB64 = toBase64Url(JSON.stringify(payload));
+  const sig = crypto.createHmac('sha256', businessSessionSecret).update(payloadB64).digest();
+  const token = `${payloadB64}.${toBase64Url(sig)}`;
+  return { token, session: payload };
+}
+
+function verifyBusinessSessionToken(authHeader: unknown): BusinessSessionPayload | null {
+  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token || token.length > 2048) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  try {
+    const expectedSig = crypto.createHmac('sha256', businessSessionSecret).update(payloadB64).digest();
+    const actualSig = fromBase64Url(sigB64);
+    if (expectedSig.length !== actualSig.length || !crypto.timingSafeEqual(expectedSig, actualSig)) {
+      return null;
+    }
+    const payload = JSON.parse(fromBase64Url(payloadB64).toString('utf8')) as BusinessSessionPayload;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !payload ||
+      payload.role !== 'negocio' ||
+      !payload.sid ||
+      revokedBusinessSessionIds.has(payload.sid) ||
+      typeof payload.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      !BUSINESS_ACCOUNTS[payload.negocioId]
+    ) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function requireBusinessAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const session = verifyBusinessSessionToken(req.headers.authorization);
+  if (!session) {
+    return res.status(401).json({ ok: false, error: 'Sesión de negocio inválida o expirada. Inicia sesión nuevamente.' });
+  }
+  (req as any).businessUser = session;
+  next();
+}
+
+function getClientRateLimitKey(req: express.Request): string {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || req.ip || 'unknown';
+}
+
+function checkBusinessRateLimit(key: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const rec = businessLoginAttempts.get(key);
+  if (!rec || rec.resetAt <= now) {
+    return { allowed: true };
+  }
+  if (rec.count >= 10) {
+    return { allowed: false, retryAfterSec: Math.ceil((rec.resetAt - now) / 1000) };
+  }
+  return { allowed: true };
+}
+
+function recordFailedBusinessLogin(key: string) {
+  const now = Date.now();
+  const rec = businessLoginAttempts.get(key);
+  if (!rec || rec.resetAt <= now) {
+    businessLoginAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 });
+  } else {
+    rec.count += 1;
+  }
+}
+
+interface ReservaNegocioRecord {
+  id: string;
+  negocioId: string;
+  negocioNombre: string;
+  clienteUid: string;
+  clienteNombre: string;
+  clienteEmail: string;
+  fecha: string;
+  hora: string;
+  personas: number;
+  zona: string;
+  montoEstimado: number;
+  platos: Array<{ id: string; nombre: string; precio: number; cantidad: number; subtotal: number }>;
+  notas: string;
+  asignadoPresupuesto: boolean;
+  presupuestoInfo: {
+    categoria: string;
+    monto: number;
+    year: number;
+    month: number;
+    quincena: string;
+    etiquetaPeriodo: string;
+  } | null;
+  agregadoCalendario: boolean;
+  estado: 'Pendiente' | 'Confirmada' | 'En mesa' | 'Completada' | 'Cancelada';
+  respuestaNegocio: string;
+  creadaEn: string;
+  actualizadaEn: string;
+}
+
+interface CustomDishRecord {
+  id: string;
+  categoria: string;
+  nombre: string;
+  descripcion: string;
+  precio: number;
+  destacado: boolean;
+  disponible: boolean;
+}
+
+interface CustomPublicacionRecord {
+  id: string;
+  autorTipo: 'negocio';
+  negocioId: string;
+  tema: string;
+  cadencia: string;
+  prioridad: number;
+  titulo: string;
+  cuerpo: string;
+  lista: Array<{ texto: string; detalle: string }>;
+  accionNegocio: { label: string; negocioId: string; abrirReserva?: boolean; tabInicial?: string };
+  creadaEn: string;
+}
+
+interface NegocioLiveStore {
+  reservas: ReservaNegocioRecord[];
+  menuOverrides: {
+    availability: Record<string, boolean>;
+    priceOverrides: Record<string, number>;
+    customDishes: CustomDishRecord[];
+  };
+  customPublicaciones: CustomPublicacionRecord[];
+}
+
+const negociosLiveStore = new Map<string, NegocioLiveStore>();
+
+function getNegocioStore(negocioId: string): NegocioLiveStore {
+  let store = negociosLiveStore.get(negocioId);
+  if (!store) {
+    store = {
+      reservas: [],
+      menuOverrides: {
+        availability: {},
+        priceOverrides: {},
+        customDishes: [],
+      },
+      customPublicaciones: [],
+    };
+    negociosLiveStore.set(negocioId, store);
+  }
+  return store;
+}
+
+const VALID_RESERVA_STATES = new Set(['Pendiente', 'Confirmada', 'En mesa', 'Completada', 'Cancelada']);
+
+app.use('/api/negocio-auth', restrictPushCors);
+app.use('/api/negocios', restrictPushCors);
+
+app.get('/api/negocio-auth/status', (_req, res) => {
+  const info = BUSINESS_ACCOUNTS['el-nido'];
+  res.json({
+    ok: true,
+    negocioId: info.negocioId,
+    negocioNombre: info.negocioNombre,
+    handle: info.handle,
+    categoria: info.categoria,
+    usuario: getElNidoUsername(),
+    configured: isElNidoPasswordConfigured(),
+    source: hasEnvElNidoPassword() ? 'env' : claimedElNidoPassword ? 'claimed' : 'unconfigured',
+  });
+});
+
+app.post('/api/negocio-auth/setup', (req, res) => {
+  if (isElNidoPasswordConfigured()) {
+    return res.status(409).json({
+      ok: false,
+      error: 'La contraseña de acceso para El Nido ya está configurada. Inicia sesión con tu usuario y contraseña.',
+    });
+  }
+  const rawUsuario = typeof req.body?.usuario === 'string' ? req.body.usuario.trim().toLowerCase() : '';
+  const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+  const expectedUser = getElNidoUsername();
+  if (rawUsuario !== expectedUser) {
+    return res.status(400).json({
+      ok: false,
+      error: `El usuario asociado a El Nido es "${expectedUser}".`,
+    });
+  }
+  if (rawPassword.length < 6 || rawPassword.length > 128) {
+    return res.status(400).json({
+      ok: false,
+      error: 'La contraseña debe tener entre 6 y 128 caracteres.',
+    });
+  }
+  claimedElNidoPassword = hashPasswordScrypt(rawPassword);
+  const { token, session } = signBusinessSessionToken('el-nido', expectedUser);
+  return res.status(201).json({ ok: true, token, session });
+});
+
+app.post('/api/negocio-auth/login', (req, res) => {
+  if (!isElNidoPasswordConfigured()) {
+    return res.status(409).json({
+      ok: false,
+      needsSetup: true,
+      error: 'Primero configura la contraseña inicial para la cuenta de negocio El Nido.',
+    });
+  }
+  const ipKey = getClientRateLimitKey(req);
+  const limit = checkBusinessRateLimit(ipKey);
+  if (!limit.allowed) {
+    return res.status(429).json({
+      ok: false,
+      error: `Demasiados intentos fallidos. Espera ${Math.max(1, Math.ceil((limit.retryAfterSec || 60) / 60))} minuto(s) e intenta de nuevo.`,
+    });
+  }
+  const rawUsuario = typeof req.body?.usuario === 'string' ? req.body.usuario.trim().toLowerCase() : '';
+  const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+  const expectedUser = getElNidoUsername();
+
+  const userBuf = crypto.createHash('sha256').update(rawUsuario).digest();
+  const expectedUserBuf = crypto.createHash('sha256').update(expectedUser).digest();
+  const userOk = crypto.timingSafeEqual(userBuf, expectedUserBuf);
+  const passOk = verifyElNidoPassword(rawPassword);
+
+  if (!userOk || !passOk) {
+    recordFailedBusinessLogin(ipKey);
+    return res.status(401).json({
+      ok: false,
+      error: 'Usuario o contraseña incorrectos para el negocio El Nido.',
+    });
+  }
+
+  businessLoginAttempts.delete(ipKey);
+  const { token, session } = signBusinessSessionToken('el-nido', expectedUser);
+  return res.json({ ok: true, token, session });
+});
+
+app.get('/api/negocio-auth/me', requireBusinessAuth, (req, res) => {
+  return res.json({ ok: true, session: (req as any).businessUser });
+});
+
+app.post('/api/negocio-auth/logout', requireBusinessAuth, (req, res) => {
+  const session = (req as any).businessUser as BusinessSessionPayload;
+  if (session?.sid) {
+    revokedBusinessSessionIds.add(session.sid);
+  }
+  return res.json({ ok: true });
+});
+
+// Datos públicos del negocio (menú actualizado + publicaciones personalizadas) — sin PII de clientes
+app.get('/api/negocios/:negocioId/public', (req, res) => {
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (!BUSINESS_ACCOUNTS[negocioId]) {
+    return res.status(404).json({ ok: false, error: 'Negocio no encontrado.' });
+  }
+  const store = getNegocioStore(negocioId);
+  return res.json({
+    ok: true,
+    negocioId,
+    menuOverrides: store.menuOverrides,
+    customPublicaciones: store.customPublicaciones,
+  });
+});
+
+// Reservas del cliente autenticado con Firebase Auth (solo sus propias reservas)
+app.get('/api/negocios/:negocioId/mis-reservas', requirePushAuth, (req, res) => {
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (!BUSINESS_ACCOUNTS[negocioId]) {
+    return res.status(404).json({ ok: false, error: 'Negocio no encontrado.' });
+  }
+  const cliente = (req as any).pushUser as { uid: string; email: string | null };
+  const store = getNegocioStore(negocioId);
+  const propias = store.reservas.filter((r) => r.clienteUid === cliente.uid);
+  return res.json({ ok: true, reservas: propias });
+});
+
+app.post('/api/negocios/:negocioId/reservas', requirePushAuth, (req, res) => {
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  const info = BUSINESS_ACCOUNTS[negocioId];
+  if (!info) {
+    return res.status(404).json({ ok: false, error: 'Negocio no encontrado.' });
+  }
+  const cliente = (req as any).pushUser as { uid: string; email: string | null };
+  const body = req.body || {};
+
+  const fecha = typeof body.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.fecha.trim()) ? body.fecha.trim() : '';
+  const hora = typeof body.hora === 'string' && /^\d{2}:\d{2}$/.test(body.hora.trim()) ? body.hora.trim() : '19:30';
+  if (!fecha) {
+    return res.status(400).json({ ok: false, error: 'Fecha de reserva inválida.' });
+  }
+  const personasRaw = Number(body.personas);
+  const personas = Number.isInteger(personasRaw) && personasRaw >= 1 && personasRaw <= 20 ? personasRaw : 2;
+  const zona = typeof body.zona === 'string' && body.zona.trim() ? body.zona.trim().slice(0, 60) : 'Salón principal';
+  const montoRaw = Number(body.montoEstimado);
+  const montoEstimado = Number.isFinite(montoRaw) && montoRaw >= 0 && montoRaw <= 1000000 ? Math.round(montoRaw) : 0;
+  const notas = typeof body.notas === 'string' ? body.notas.trim().slice(0, 240) : '';
+  const clienteNombre =
+    typeof body.clienteNombre === 'string' && body.clienteNombre.trim()
+      ? body.clienteNombre.trim().slice(0, 80)
+      : (cliente.email ? cliente.email.split('@')[0] : 'Cliente Smart Finance');
+
+  const platos = Array.isArray(body.platos)
+    ? body.platos
+        .slice(0, 30)
+        .filter((p: any) => p && typeof p.nombre === 'string' && p.nombre.trim())
+        .map((p: any, idx: number) => {
+          const precio = Number.isFinite(Number(p.precio)) && Number(p.precio) >= 0 ? Math.round(Number(p.precio)) : 0;
+          const cantidad = Number.isInteger(Number(p.cantidad)) && Number(p.cantidad) > 0 ? Math.min(20, Number(p.cantidad)) : 1;
+          return {
+            id: typeof p.id === 'string' ? p.id.slice(0, 60) : `plato-${idx}`,
+            nombre: p.nombre.trim().slice(0, 100),
+            precio,
+            cantidad,
+            subtotal: precio * cantidad,
+          };
+        })
+    : [];
+
+  const presupuestoInfo =
+    body.presupuestoInfo && typeof body.presupuestoInfo === 'object'
+      ? {
+          categoria: typeof body.presupuestoInfo.categoria === 'string' ? body.presupuestoInfo.categoria.slice(0, 80) : '',
+          monto: Number.isFinite(Number(body.presupuestoInfo.monto)) ? Math.round(Number(body.presupuestoInfo.monto)) : 0,
+          year: Number.isInteger(Number(body.presupuestoInfo.year)) ? Number(body.presupuestoInfo.year) : new Date().getFullYear(),
+          month: Number.isInteger(Number(body.presupuestoInfo.month)) ? Number(body.presupuestoInfo.month) : 1,
+          quincena: body.presupuestoInfo.quincena === 'Q2' ? 'Q2' : 'Q1',
+          etiquetaPeriodo: typeof body.presupuestoInfo.etiquetaPeriodo === 'string' ? body.presupuestoInfo.etiquetaPeriodo.slice(0, 60) : '',
+        }
+      : null;
+
+  const nowIso = new Date().toISOString();
+  const id =
+    typeof body.id === 'string' && /^res-[a-zA-Z0-9_-]{4,40}$/.test(body.id)
+      ? body.id
+      : `res-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+
+  const nuevaReserva: ReservaNegocioRecord = {
+    id,
+    negocioId,
+    negocioNombre: info.negocioNombre,
+    clienteUid: cliente.uid,
+    clienteNombre,
+    clienteEmail: cliente.email || '',
+    fecha,
+    hora,
+    personas,
+    zona,
+    montoEstimado,
+    platos,
+    notas,
+    asignadoPresupuesto: Boolean(body.asignadoPresupuesto && presupuestoInfo),
+    presupuestoInfo,
+    agregadoCalendario: Boolean(body.agregadoCalendario),
+    estado: 'Pendiente',
+    respuestaNegocio: '',
+    creadaEn: nowIso,
+    actualizadaEn: nowIso,
+  };
+
+  const store = getNegocioStore(negocioId);
+  store.reservas = [nuevaReserva, ...store.reservas.filter((r) => r.id !== id)].slice(0, 200);
+  return res.status(201).json({ ok: true, reserva: nuevaReserva });
+});
+
+app.delete('/api/negocios/:negocioId/mis-reservas/:reservaId', requirePushAuth, (req, res) => {
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (!BUSINESS_ACCOUNTS[negocioId]) {
+    return res.status(404).json({ ok: false, error: 'Negocio no encontrado.' });
+  }
+  const cliente = (req as any).pushUser as { uid: string };
+  const reservaId = String(req.params.reservaId || '').trim();
+  const store = getNegocioStore(negocioId);
+  const idx = store.reservas.findIndex((r) => r.id === reservaId && r.clienteUid === cliente.uid);
+  if (idx === -1) {
+    return res.status(404).json({ ok: false, error: 'Reserva no encontrada.' });
+  }
+  store.reservas.splice(idx, 1);
+  return res.json({ ok: true });
+});
+
+// Panel autenticado del negocio (El Nido)
+app.get('/api/negocios/:negocioId/panel', requireBusinessAuth, (req, res) => {
+  const session = (req as any).businessUser as BusinessSessionPayload;
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (session.negocioId !== negocioId) {
+    return res.status(403).json({ ok: false, error: 'No tienes permiso para acceder a este negocio.' });
+  }
+  const store = getNegocioStore(negocioId);
+  const activas = store.reservas.filter((r) => r.estado !== 'Cancelada');
+  const stats = {
+    totalReservas: store.reservas.length,
+    pendientes: store.reservas.filter((r) => r.estado === 'Pendiente').length,
+    confirmadas: store.reservas.filter((r) => r.estado === 'Confirmada' || r.estado === 'En mesa').length,
+    comensalesActivos: activas.reduce((acc, r) => acc + r.personas, 0),
+    consumoEstimadoActivo: activas.reduce((acc, r) => acc + r.montoEstimado, 0),
+  };
+  return res.json({
+    ok: true,
+    negocio: BUSINESS_ACCOUNTS[negocioId],
+    reservas: store.reservas,
+    menuOverrides: store.menuOverrides,
+    customPublicaciones: store.customPublicaciones,
+    stats,
+  });
+});
+
+app.patch('/api/negocios/:negocioId/reservas/:reservaId', requireBusinessAuth, (req, res) => {
+  const session = (req as any).businessUser as BusinessSessionPayload;
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (session.negocioId !== negocioId) {
+    return res.status(403).json({ ok: false, error: 'No tienes permiso para gestionar este negocio.' });
+  }
+  const reservaId = String(req.params.reservaId || '').trim();
+  const store = getNegocioStore(negocioId);
+  const reserva = store.reservas.find((r) => r.id === reservaId);
+  if (!reserva) {
+    return res.status(404).json({ ok: false, error: 'Reserva no encontrada.' });
+  }
+  if (typeof req.body?.estado === 'string') {
+    if (!VALID_RESERVA_STATES.has(req.body.estado)) {
+      return res.status(400).json({ ok: false, error: 'Estado de reserva inválido.' });
+    }
+    reserva.estado = req.body.estado as ReservaNegocioRecord['estado'];
+  }
+  if (typeof req.body?.respuestaNegocio === 'string') {
+    reserva.respuestaNegocio = req.body.respuestaNegocio.trim().slice(0, 240);
+  }
+  reserva.actualizadaEn = new Date().toISOString();
+  return res.json({ ok: true, reserva });
+});
+
+app.put('/api/negocios/:negocioId/menu', requireBusinessAuth, (req, res) => {
+  const session = (req as any).businessUser as BusinessSessionPayload;
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (session.negocioId !== negocioId) {
+    return res.status(403).json({ ok: false, error: 'No tienes permiso para editar este menú.' });
+  }
+  const store = getNegocioStore(negocioId);
+  const body = req.body || {};
+
+  if (body.action === 'toggle-availability' && typeof body.dishId === 'string' && body.dishId.trim()) {
+    const id = body.dishId.trim().slice(0, 80);
+    const disponible = Boolean(body.disponible);
+    const customDish = store.menuOverrides.customDishes.find((d) => d.id === id);
+    if (customDish) {
+      customDish.disponible = disponible;
+    } else {
+      store.menuOverrides.availability[id] = disponible;
+    }
+    return res.json({ ok: true, menuOverrides: store.menuOverrides });
+  }
+
+  if (body.action === 'update-price' && typeof body.dishId === 'string' && body.dishId.trim()) {
+    const id = body.dishId.trim().slice(0, 80);
+    const precio = Number(body.precio);
+    if (!Number.isFinite(precio) || precio < 1 || precio > 250000) {
+      return res.status(400).json({ ok: false, error: 'Precio inválido.' });
+    }
+    const cleanPrecio = Math.round(precio);
+    const customDish = store.menuOverrides.customDishes.find((d) => d.id === id);
+    if (customDish) {
+      customDish.precio = cleanPrecio;
+    } else {
+      store.menuOverrides.priceOverrides[id] = cleanPrecio;
+    }
+    return res.json({ ok: true, menuOverrides: store.menuOverrides });
+  }
+
+  if (body.action === 'add-dish') {
+    const nombre = typeof body.nombre === 'string' ? body.nombre.trim().slice(0, 90) : '';
+    const categoria = typeof body.categoria === 'string' ? body.categoria.trim().slice(0, 40) : 'Platos fuertes';
+    const descripcion = typeof body.descripcion === 'string' ? body.descripcion.trim().slice(0, 220) : '';
+    const precio = Number(body.precio);
+    if (!nombre || !Number.isFinite(precio) || precio < 1 || precio > 250000) {
+      return res.status(400).json({ ok: false, error: 'Ingresa un nombre y precio válido para el plato.' });
+    }
+    if (store.menuOverrides.customDishes.length >= 40) {
+      return res.status(400).json({ ok: false, error: 'Alcanzaste el límite de platos personalizados.' });
+    }
+    const nuevo: CustomDishRecord = {
+      id: `en-custom-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      categoria: categoria || 'Platos fuertes',
+      nombre,
+      descripcion: descripcion || 'Especialidad del día en El Nido.',
+      precio: Math.round(precio),
+      destacado: Boolean(body.destacado),
+      disponible: true,
+    };
+    store.menuOverrides.customDishes = [nuevo, ...store.menuOverrides.customDishes];
+    return res.status(201).json({ ok: true, dish: nuevo, menuOverrides: store.menuOverrides });
+  }
+
+  if (body.action === 'delete-dish' && typeof body.dishId === 'string') {
+    const id = body.dishId.trim();
+    store.menuOverrides.customDishes = store.menuOverrides.customDishes.filter((d) => d.id !== id);
+    return res.json({ ok: true, menuOverrides: store.menuOverrides });
+  }
+
+  return res.status(400).json({ ok: false, error: 'Acción de menú no soportada.' });
+});
+
+app.post('/api/negocios/:negocioId/publicaciones', requireBusinessAuth, (req, res) => {
+  const session = (req as any).businessUser as BusinessSessionPayload;
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (session.negocioId !== negocioId) {
+    return res.status(403).json({ ok: false, error: 'No tienes permiso para publicar en este negocio.' });
+  }
+  const titulo = typeof req.body?.titulo === 'string' ? req.body.titulo.trim().slice(0, 120) : '';
+  const cuerpo = typeof req.body?.cuerpo === 'string' ? req.body.cuerpo.trim().slice(0, 500) : '';
+  const tema = typeof req.body?.tema === 'string' && req.body.tema.trim() ? req.body.tema.trim().slice(0, 60) : 'Restaurante · Novedad';
+  const destacadoTexto = typeof req.body?.destacadoTexto === 'string' ? req.body.destacadoTexto.trim().slice(0, 60) : '';
+  const destacadoDetalle = typeof req.body?.destacadoDetalle === 'string' ? req.body.destacadoDetalle.trim().slice(0, 60) : '';
+
+  if (!titulo || !cuerpo) {
+    return res.status(400).json({ ok: false, error: 'Escribe un título y un mensaje para la publicación.' });
+  }
+
+  const store = getNegocioStore(negocioId);
+  const nueva: CustomPublicacionRecord = {
+    id: `negocio-${negocioId}-pub-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    autorTipo: 'negocio',
+    negocioId,
+    tema,
+    cadencia: 'Nuevo',
+    prioridad: 99,
+    titulo,
+    cuerpo,
+    lista: destacadoTexto && destacadoDetalle ? [{ texto: destacadoTexto, detalle: destacadoDetalle }] : [],
+    accionNegocio: { label: 'Reservar mesa', negocioId, abrirReserva: true },
+    creadaEn: new Date().toISOString(),
+  };
+  store.customPublicaciones = [nueva, ...store.customPublicaciones].slice(0, 20);
+  return res.status(201).json({ ok: true, publicacion: nueva, customPublicaciones: store.customPublicaciones });
+});
+
+app.delete('/api/negocios/:negocioId/publicaciones/:pubId', requireBusinessAuth, (req, res) => {
+  const session = (req as any).businessUser as BusinessSessionPayload;
+  const negocioId = String(req.params.negocioId || '').trim().toLowerCase();
+  if (session.negocioId !== negocioId) {
+    return res.status(403).json({ ok: false, error: 'No tienes permiso para editar este negocio.' });
+  }
+  const pubId = String(req.params.pubId || '').trim();
+  const store = getNegocioStore(negocioId);
+  store.customPublicaciones = store.customPublicaciones.filter((p) => p.id !== pubId);
+  return res.json({ ok: true, customPublicaciones: store.customPublicaciones });
 });
 
 async function startServer() {

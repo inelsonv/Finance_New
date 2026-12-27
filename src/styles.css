@@ -8641,8 +8641,705 @@ th.presupuesto-col-sticky {
   color: var(--stamp);
 }
 
+/* ============================================================================
+   ACCESO PARA NEGOCIOS (LOGIN) Y PORTAL DE NEGOCIO (EL NIDO)
+   ============================================================================ */
+.despensa-welcome-business-box {
+  margin-top: 12px;
+}
 
+.despensa-welcome-business-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
 
+.despensa-welcome-business-btn:hover {
+  border-color: var(--amber);
+  background: var(--amber-bg);
+}
 
+.despensa-welcome-biz-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  margin-bottom: 14px;
+}
 
+.despensa-welcome-biz-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+}
 
+.despensa-welcome-biz-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.despensa-welcome-biz-info strong {
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.despensa-welcome-biz-info span {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-portal-shell {
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+}
+
+.despensa-biz-portal-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.despensa-biz-portal-header-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-portal-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.despensa-biz-portal-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.despensa-biz-portal-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-portal-title-row h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.despensa-biz-portal-role {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.despensa-biz-portal-sub {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  margin-top: 2px;
+}
+
+.despensa-biz-portal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.despensa-biz-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.despensa-biz-logout-btn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--stamp);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.despensa-biz-portal-main {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 18px 16px 40px;
+  flex: 1;
+}
+
+.despensa-biz-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 760px) {
+  .despensa-biz-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.despensa-biz-kpi-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.despensa-biz-kpi-label {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-kpi-val {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.despensa-biz-kpi-note {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--sage-bg);
+  border: 1px solid var(--sage);
+  color: var(--sage);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.despensa-biz-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+
+.despensa-biz-tab-btn {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.despensa-biz-tab-btn.is-active {
+  background: var(--sage);
+  color: #ffffff;
+}
+
+.despensa-biz-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.despensa-biz-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.despensa-biz-filter-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.despensa-biz-filter-btn.is-active {
+  border-color: var(--sage);
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-biz-empty {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 36px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-empty strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.despensa-biz-empty p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.despensa-biz-reservas-list,
+.despensa-biz-menu-list,
+.despensa-biz-pubs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.despensa-biz-reserva-card,
+.despensa-biz-form-card,
+.despensa-biz-pub-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.despensa-biz-reserva-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-reserva-client {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-reserva-client strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.despensa-biz-reserva-client span {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-reserva-when {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-reserva-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.despensa-biz-status {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.despensa-biz-status.is-pending {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.despensa-biz-status.is-ok {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-biz-status.is-active {
+  background: rgba(59, 130, 246, 0.14);
+  color: #3b82f6;
+}
+
+.despensa-biz-status.is-cancelled {
+  background: var(--stamp-bg);
+  color: var(--stamp);
+}
+
+.despensa-biz-reserva-amount {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.despensa-biz-reserva-dishes {
+  font-size: 13px;
+  color: var(--ink-soft);
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.despensa-biz-reserva-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-reserva-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-biz-state-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-state-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.despensa-biz-state-btn.is-current {
+  border-color: var(--sage);
+  background: var(--sage-bg);
+  color: var(--sage);
+  cursor: default;
+}
+
+.despensa-biz-reply-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.despensa-biz-reply-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px !important;
+}
+
+.despensa-biz-save-btn {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--sage);
+  background: var(--sage-bg);
+  color: var(--sage);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.despensa-biz-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-section-bar h2 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.despensa-biz-section-bar p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-primary-btn {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: none;
+  background: var(--sage);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.despensa-biz-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.despensa-biz-form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.despensa-biz-menu-row {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-menu-row.is-unavailable {
+  opacity: 0.72;
+}
+
+.despensa-biz-menu-info {
+  flex: 1;
+  min-width: 220px;
+}
+
+.despensa-biz-menu-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-menu-top strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.despensa-biz-menu-cat {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-menu-soldout {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--stamp-bg);
+  color: var(--stamp);
+}
+
+.despensa-biz-menu-info p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-menu-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-price-btn {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.despensa-biz-price-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.despensa-biz-avail-btn {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.despensa-biz-avail-btn.is-on {
+  border-color: var(--sage);
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-biz-pub-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.despensa-biz-pub-head h3 {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.despensa-biz-pub-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.despensa-biz-pub-card.is-base {
+  opacity: 0.85;
+}
+
+.despensa-biz-client-reply {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--sage-bg);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.despensa-biz-portal-footer {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.despensa-biz-footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.despensa-biz-footer-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.despensa-biz-footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}

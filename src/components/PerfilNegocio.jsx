@@ -22,9 +22,11 @@ import {
 } from "lucide-react";
 import {
   NEGOCIOS_PERFILES,
+  aplicarMenuOverrides,
   guardarReservasNegocios,
   leerReservasNegocios,
 } from "../lib/negociosConfig";
+import { auth } from "../firebase";
 import {
   FEED_DISMISSED_KEY,
   FEED_LIKED_KEY,
@@ -288,7 +290,7 @@ function ModalReservaNegocio({
         });
       }
 
-      const nuevaReserva = {
+      let nuevaReserva = {
         id: `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         negocioId: negocio.id,
         negocioNombre: negocio.nombre,
@@ -302,9 +304,35 @@ function ModalReservaNegocio({
         asignadoPresupuesto: Boolean(presupuestoInfo),
         presupuestoInfo,
         agregadoCalendario: Boolean(agregarCalendario),
-        estado: "Confirmada",
+        estado: "Pendiente",
+        respuestaNegocio: "",
         creadaEn: new Date().toISOString(),
       };
+
+      // Sincronizar con el portal del restaurante si el cliente tiene sesión activa
+      try {
+        const currentUser = auth.currentUser;
+        if (currentUser) {
+          const idToken = await currentUser.getIdToken();
+          const resp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/reservas`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              ...nuevaReserva,
+              clienteNombre: currentUser.displayName || currentUser.email || "",
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data?.ok && data?.reserva) {
+            nuevaReserva = { ...nuevaReserva, ...data.reserva };
+          }
+        }
+      } catch {
+        // continuar con guardado local si el servidor no respondió
+      }
 
       onConfirm(nuevaReserva);
     } catch (err) {
@@ -643,6 +671,8 @@ export default function PerfilNegocio({
   const [modalAbierto, setModalAbierto] = useState(Boolean(abrirReservaInicial));
   const [reservas, setReservas] = useState(() => leerReservasNegocios());
   const [reservaReciente, setReservaReciente] = useState(null);
+  const [menuOverrides, setMenuOverrides] = useState(null);
+  const [customPublicaciones, setCustomPublicaciones] = useState([]);
 
   const [dismissed] = useState(() => leerSetLocal(FEED_DISMISSED_KEY));
   const [saved, setSaved] = useState(() => leerSetLocal(FEED_SAVED_KEY));
@@ -650,6 +680,48 @@ export default function PerfilNegocio({
   const [mutedAgents, setMutedAgents] = useState(() =>
     leerSetLocal(FEED_MUTED_AGENTS_KEY)
   );
+
+  // Cargar menú en vivo, publicaciones personalizadas y estado actualizado de reservas del cliente
+  useEffect(() => {
+    let active = true;
+    async function cargarDatosEnVivo() {
+      try {
+        const pubResp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/public`);
+        const pubData = await pubResp.json().catch(() => ({}));
+        if (active && pubResp.ok && pubData?.ok) {
+          setMenuOverrides(pubData.menuOverrides || null);
+          setCustomPublicaciones(Array.isArray(pubData.customPublicaciones) ? pubData.customPublicaciones : []);
+        }
+      } catch {}
+
+      try {
+        const currentUser = auth.currentUser;
+        if (!currentUser) return;
+        const idToken = await currentUser.getIdToken();
+        const resResp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/mis-reservas`, {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const resData = await resResp.json().catch(() => ({}));
+        if (active && resResp.ok && resData?.ok && Array.isArray(resData.reservas)) {
+          setReservas((prev) => {
+            const remotasPorId = new Map(resData.reservas.map((r) => [r.id, r]));
+            const localesActualizadas = prev.map((r) =>
+              remotasPorId.has(r.id) ? { ...r, ...remotasPorId.get(r.id) } : r
+            );
+            const idsExistentes = new Set(localesActualizadas.map((r) => r.id));
+            const nuevasRemotas = resData.reservas.filter((r) => !idsExistentes.has(r.id));
+            const merged = [...nuevasRemotas, ...localesActualizadas];
+            guardarReservasNegocios(merged);
+            return merged;
+          });
+        }
+      } catch {}
+    }
+    cargarDatosEnVivo();
+    return () => {
+      active = false;
+    };
+  }, [negocio.id]);
 
   useEffect(() => {
     setSubTab(
@@ -697,10 +769,15 @@ export default function PerfilNegocio({
     });
   };
 
+  const menuVivo = useMemo(
+    () => aplicarMenuOverrides(negocio.menu || [], menuOverrides),
+    [negocio.menu, menuOverrides]
+  );
+
   const categoriasMenu = useMemo(() => {
     const orden = ["Entradas", "Platos fuertes", "Brunch", "Postres", "Bebidas"];
     const presentes = Array.from(
-      new Set((negocio.menu || []).map((item) => item.categoria))
+      new Set(menuVivo.map((item) => item.categoria))
     );
     presentes.sort((a, b) => {
       const ia = orden.indexOf(a);
@@ -711,20 +788,20 @@ export default function PerfilNegocio({
       return ia - ib;
     });
     return ["Todos", ...presentes];
-  }, [negocio.menu]);
+  }, [menuVivo]);
 
   const menuPorId = useMemo(() => {
     const map = {};
-    for (const item of negocio.menu || []) {
+    for (const item of menuVivo) {
       map[item.id] = item;
     }
     return map;
-  }, [negocio.menu]);
+  }, [menuVivo]);
 
   const platosFiltrados = useMemo(() => {
-    if (categoriaMenu === "Todos") return negocio.menu || [];
-    return (negocio.menu || []).filter((p) => p.categoria === categoriaMenu);
-  }, [negocio.menu, categoriaMenu]);
+    if (categoriaMenu === "Todos") return menuVivo;
+    return menuVivo.filter((p) => p.categoria === categoriaMenu);
+  }, [menuVivo, categoriaMenu]);
 
   const platosDestacados = useMemo(
     () => platosFiltrados.filter((p) => p.imagen),
@@ -785,16 +862,31 @@ export default function PerfilNegocio({
     if (reservaReciente?.id === reservaId) {
       setReservaReciente(null);
     }
+    const currentUser = auth.currentUser;
+    if (currentUser) {
+      currentUser
+        .getIdToken()
+        .then((idToken) =>
+          fetch(
+            `/api/negocios/${encodeURIComponent(negocio.id)}/mis-reservas/${encodeURIComponent(reservaId)}`,
+            {
+              method: "DELETE",
+              headers: { Authorization: `Bearer ${idToken}` },
+            }
+          )
+        )
+        .catch(() => {});
+    }
   };
 
   const publicacionesNegocio = useMemo(
     () =>
-      (negocio.publicaciones || []).map((post) => ({
+      [...customPublicaciones, ...(negocio.publicaciones || [])].map((post) => ({
         ...post,
         autorTipo: "negocio",
         negocioId: negocio.id,
       })),
-    [negocio]
+    [negocio, customPublicaciones]
   );
 
   const activeTabIndex = subTab === "menu" ? 0 : subTab === "publicaciones" ? 1 : 2;
@@ -1124,7 +1216,9 @@ export default function PerfilNegocio({
                           <span className="despensa-mono despensa-negocio-dish-price">
                             {formatMoney(plato.precio)}
                           </span>
-                          {qty === 0 ? (
+                          {plato.disponible === false ? (
+                            <span className="despensa-biz-menu-soldout">Agotado</span>
+                          ) : qty === 0 ? (
                             <button
                               type="button"
                               className="despensa-negocio-add-btn"
@@ -1189,7 +1283,9 @@ export default function PerfilNegocio({
                           </p>
                         </div>
 
-                        {qty === 0 ? (
+                        {plato.disponible === false ? (
+                          <span className="despensa-biz-menu-soldout">Agotado</span>
+                        ) : qty === 0 ? (
                           <button
                             type="button"
                             className="despensa-negocio-add-icon-btn"
@@ -1315,6 +1411,19 @@ export default function PerfilNegocio({
                       )}
 
                       <div className="despensa-negocio-booking-meta">
+                        <span
+                          className={`despensa-biz-status ${
+                            res.estado === "Confirmada" || res.estado === "Completada"
+                              ? "is-ok"
+                              : res.estado === "En mesa"
+                                ? "is-active"
+                                : res.estado === "Cancelada"
+                                  ? "is-cancelled"
+                                  : "is-pending"
+                          }`}
+                        >
+                          {res.estado || "Pendiente"}
+                        </span>
                         {res.montoEstimado > 0 && (
                           <span className="despensa-mono despensa-negocio-booking-amount">
                             Estimado: {formatMoney(res.montoEstimado)}
@@ -1330,6 +1439,12 @@ export default function PerfilNegocio({
                           </span>
                         )}
                       </div>
+
+                      {res.respuestaNegocio && (
+                        <div className="despensa-biz-client-reply">
+                          <strong>{negocio.nombre}:</strong> {res.respuestaNegocio}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
