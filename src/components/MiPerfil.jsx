@@ -4,7 +4,8 @@ import {
   Pencil,
   ChevronRight,
   Heart,
-  Palette,
+  Moon,
+  Sun,
   Bell,
   Settings,
   Users,
@@ -25,8 +26,7 @@ import {
   watchUsuariosRegistrados,
   watchPushNotifConfig,
 } from "../lib/db";
-import { getThemeById } from "../lib/themes";
-import ThemeSelector from "./ThemeSelector.jsx";
+import { normalizarTema } from "../lib/themes";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
 import { forzarActualizacionApp } from "../lib/actualizarApp";
@@ -79,7 +79,6 @@ export default function MiPerfil({
   const [feedbackPerfil, setFeedbackPerfil] = useState(null);
 
   const [showPlanesModal, setShowPlanesModal] = useState(false);
-  const [showThemeModal, setShowThemeModal] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [showUsuarios, setShowUsuarios] = useState(false);
   const [usuariosLista, setUsuariosLista] = useState([]);
@@ -118,7 +117,7 @@ export default function MiPerfil({
     "Usuario";
   const inicial = nombreMostrar.charAt(0).toUpperCase();
   const edad = calcularEdad(perfilPersonal?.fechaNacimiento);
-  const temaActualNombre = getThemeById(theme)?.nombre || "Tema";
+  const esModoOscuro = normalizarTema(theme) === "dark";
   const planNombre =
     planActual?.planId === "duo"
       ? "Plan Dúo"
@@ -330,15 +329,25 @@ export default function MiPerfil({
 
         <button
           type="button"
+          role="switch"
+          aria-checked={esModoOscuro}
           className="despensa-perfil-row has-divider"
-          onClick={() => setShowThemeModal(true)}
+          onClick={() => onSelectTheme?.(esModoOscuro ? "light" : "dark")}
         >
-          <span className="despensa-perfil-row-icon is-sage">
-            <Palette size={16} />
+          <span className="despensa-perfil-row-icon is-neutral">
+            {esModoOscuro ? <Moon size={16} /> : <Sun size={16} />}
           </span>
-          <span className="despensa-perfil-row-label">Temas y apariencia</span>
-          <span className="despensa-perfil-row-value">{temaActualNombre}</span>
-          <ChevronRight size={16} className="despensa-perfil-row-chev" />
+          <span className="despensa-perfil-row-label">Modo oscuro</span>
+          <span className="despensa-perfil-row-value">
+            {esModoOscuro ? "Activado" : "Normal"}
+          </span>
+          <span
+            className={`despensa-negocio-toggle${esModoOscuro ? " is-on" : ""}`}
+            aria-hidden="true"
+            style={{ pointerEvents: "none" }}
+          >
+            <span className="despensa-negocio-toggle-knob" />
+          </span>
         </button>
 
         <button
@@ -766,100 +775,6 @@ export default function MiPerfil({
                     );
                   })
                 )}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Modal Temas */}
-      {showThemeModal &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            onClick={() => setShowThemeModal(false)}
-            style={{
-              position: "fixed",
-              inset: 0,
-              background: "rgba(0,0,0,0.62)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 1200,
-              padding: 16,
-            }}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                background: "var(--card)",
-                border: "1px solid var(--line)",
-                borderRadius: 16,
-                padding: "18px 20px",
-                maxWidth: 820,
-                width: "100%",
-                maxHeight: "88vh",
-                display: "flex",
-                flexDirection: "column",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: 14,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Palette size={19} style={{ color: "var(--sage)" }} />
-                  <span style={{ fontSize: 15.5, fontWeight: 700, color: "var(--ink)" }}>
-                    Temas y Apariencia
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowThemeModal(false)}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "var(--ink-soft)",
-                    display: "flex",
-                    alignItems: "center",
-                    padding: 4,
-                  }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <div style={{ overflowY: "auto", flex: 1 }}>
-                <ThemeSelector currentTheme={theme} onSelectTheme={onSelectTheme} />
-              </div>
-              <div
-                style={{
-                  marginTop: 14,
-                  paddingTop: 10,
-                  borderTop: "1px solid var(--line-soft)",
-                  textAlign: "right",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setShowThemeModal(false)}
-                  style={{
-                    padding: "8px 18px",
-                    borderRadius: 9,
-                    background: "var(--sage)",
-                    color: "var(--paper)",
-                    border: "none",
-                    fontSize: 13,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  Listo
-                </button>
               </div>
             </div>
           </div>,

@@ -77,6 +77,7 @@ import PerfilAgente from "./components/PerfilAgente.jsx";
 import PerfilNegocio from "./components/PerfilNegocio.jsx";
 import { EMPLEADOS_AGENTES } from "./lib/agentesConfig";
 import { NEGOCIOS_PERFILES } from "./lib/negociosConfig";
+import { normalizarTema } from "./lib/themes";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 
 
@@ -138,12 +139,11 @@ const ADMIN_ONLY_TABS = new Set([
 function getInitialTheme() {
   try {
     const saved = localStorage.getItem(THEME_KEY);
-    const validThemes = ["navy", "light", "dark", "emerald", "slate", "amethyst", "latte", "oled"];
-    if (saved && validThemes.includes(saved)) return saved;
+    if (saved) return normalizarTema(saved);
   } catch (e) {
     // localStorage no disponible, seguimos con el valor por defecto
   }
-  return "navy";
+  return "dark";
 }
 
 function getInitialCollapsed() {
@@ -322,16 +322,26 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "auto" });
   };
 
+  const seleccionarModo = (nuevoModo) => {
+    setTheme(normalizarTema(nuevoModo));
+  };
+
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
+    const modo = normalizarTema(theme);
+    document.documentElement.setAttribute("data-theme", modo);
+    document.documentElement.classList.toggle("dark", modo === "dark");
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", modo === "dark" ? "#18191a" : "#f0f2f5");
+    }
     try {
-      localStorage.setItem(THEME_KEY, theme);
+      localStorage.setItem(THEME_KEY, modo);
       if (authUser?.uid) {
-        localStorage.setItem(getUserThemeKey(authUser.uid), theme);
-        saveUserThemePreference(authUser.uid, theme);
+        localStorage.setItem(getUserThemeKey(authUser.uid), modo);
+        saveUserThemePreference(authUser.uid, modo);
       }
     } catch (e) {
-      // si falla el guardado, el tema sigue funcionando solo en esta sesión
+      // si falla el guardado, el modo sigue funcionando solo en esta sesión
     }
   }, [theme, authUser]);
 
@@ -351,7 +361,7 @@ export default function App() {
     }
   }, [sidebarVisible]);
 
-  const toggleTheme = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
+  const toggleTheme = () => setTheme((t) => (normalizarTema(t) === "dark" ? "light" : "dark"));
 
   useEffect(() => {
     if (!highlightId) return;
@@ -616,25 +626,24 @@ export default function App() {
       setAuthUser(user);
       setDuoSyncVersion((v) => v + 1);
 
-      // Cargar y aplicar la preferencia de tema exclusiva de este usuario (sin bloquear el inicio)
+      // Cargar y aplicar el modo oscuro/normal exclusivo de este usuario (sin bloquear el inicio)
       try {
         const userKey = getUserThemeKey(user.uid);
         let userSaved = localStorage.getItem(userKey);
-        const validThemes = ["light", "dark", "navy", "emerald", "slate", "amethyst", "latte", "oled"];
-        if (!userSaved || !validThemes.includes(userSaved)) {
+        if (!userSaved) {
           const remoteTheme = await conLimiteTiempo(getUserThemePreference(user.uid), 4000, null);
-          if (remoteTheme && validThemes.includes(remoteTheme)) {
-            userSaved = remoteTheme;
+          if (remoteTheme) {
+            userSaved = normalizarTema(remoteTheme);
             try {
-              localStorage.setItem(userKey, remoteTheme);
+              localStorage.setItem(userKey, userSaved);
             } catch (e) {}
           }
         }
-        if (!cancelled && userSaved && validThemes.includes(userSaved)) {
-          setTheme(userSaved);
+        if (!cancelled && userSaved) {
+          setTheme(normalizarTema(userSaved));
         }
       } catch (err) {
-        console.warn("Error cargando preferencia de tema del usuario:", err);
+        console.warn("Error cargando preferencia de modo del usuario:", err);
       }
     });
     return () => {
@@ -1652,7 +1661,7 @@ export default function App() {
                 ahorroActivo={!!ahorroAutoConfig?.activo}
                 estrategiaDeudas={estrategiaDeudas}
                 theme={theme}
-                onSelectTheme={setTheme}
+                onSelectTheme={seleccionarModo}
                 planActual={planActual}
               />
             </div>
@@ -2211,7 +2220,7 @@ export default function App() {
           <Configuracion
             theme={theme}
             onToggleTheme={toggleTheme}
-            onSelectTheme={setTheme}
+            onSelectTheme={seleccionarModo}
             user={authUser}
             onSignOut={() => signOut(auth)}
             categoriasGasto={categoriasGasto}
@@ -2251,7 +2260,7 @@ export default function App() {
             ahorroActivo={!!ahorroAutoConfig?.activo}
             estrategiaDeudas={estrategiaDeudas}
             theme={theme}
-            onSelectTheme={setTheme}
+            onSelectTheme={seleccionarModo}
             planActual={planActual}
             puntos={puntos}
             prestamos={prestamos}

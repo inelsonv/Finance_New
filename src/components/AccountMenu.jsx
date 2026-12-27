@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { LogOut, Settings, Smartphone, X, PiggyBank, TrendingDown, User as UserIcon, Users, ShieldCheck, Clock, RotateCw, Palette, Heart, Sparkles } from "lucide-react";
+import { LogOut, Settings, Smartphone, X, PiggyBank, TrendingDown, User as UserIcon, Users, ShieldCheck, Clock, RotateCw, Moon, Sun, Heart, Sparkles } from "lucide-react";
 import { confirm } from "../lib/confirm";
 import { watchUsuariosRegistrados } from "../lib/db";
-import { getThemeById } from "../lib/themes";
-import ThemeSelector from "./ThemeSelector.jsx";
+import { normalizarTema } from "../lib/themes";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
 import { forzarActualizacionApp } from "../lib/actualizarApp";
@@ -19,7 +18,6 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
   const [showQr, setShowQr] = useState(false);
   const [showUsuarios, setShowUsuarios] = useState(false);
   const [showPlanesModal, setShowPlanesModal] = useState(false);
-  const [showThemeModal, setShowThemeModal] = useState(false);
   const [usuariosLista, setUsuariosLista] = useState([]);
   const ref = useRef(null);
 
@@ -225,9 +223,11 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
             <Settings size={14} /> Configuración
           </button>
           <button
+            type="button"
+            role="switch"
+            aria-checked={normalizarTema(theme) === "dark"}
             onClick={() => {
-              setOpen(false);
-              setShowThemeModal(true);
+              onSelectTheme?.(normalizarTema(theme) === "dark" ? "light" : "dark");
             }}
             style={{
               display: "flex",
@@ -245,10 +245,11 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Palette size={14} /> Temas y Apariencia
+              {normalizarTema(theme) === "dark" ? <Moon size={14} /> : <Sun size={14} />}
+              <span>Modo oscuro</span>
             </div>
             <span style={{ fontSize: 11, color: "var(--sage)", fontWeight: 600 }}>
-              {getThemeById(theme)?.nombre || "Tema"}
+              {normalizarTema(theme) === "dark" ? "Activado" : "Normal"}
             </span>
           </button>
           <button
@@ -495,83 +496,6 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
                 }}
               >
                 Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showThemeModal && (
-        <div
-          onClick={() => setShowThemeModal(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.65)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 250,
-            padding: 16,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "var(--card)",
-              border: "1px solid var(--line)",
-              borderRadius: 16,
-              padding: "20px 22px",
-              maxWidth: 820,
-              width: "100%",
-              maxHeight: "88vh",
-              display: "flex",
-              flexDirection: "column",
-              boxShadow: "0 16px 40px rgba(0,0,0,0.35)",
-              position: "relative",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Palette size={20} style={{ color: "var(--sage)" }} />
-                <span style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)" }}>
-                  Personalizar Apariencia y Temas
-                </span>
-              </div>
-              <button
-                onClick={() => setShowThemeModal(false)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  cursor: "pointer",
-                  color: "var(--ink-soft)",
-                  display: "flex",
-                  alignItems: "center",
-                  padding: 4,
-                  borderRadius: 6,
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div style={{ overflowY: "auto", flex: 1, paddingRight: 4 }}>
-              <ThemeSelector currentTheme={theme} onSelectTheme={onSelectTheme} />
-            </div>
-            <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--line-soft)", textAlign: "right" }}>
-              <button
-                onClick={() => setShowThemeModal(false)}
-                style={{
-                  padding: "8px 18px",
-                  borderRadius: 8,
-                  background: "var(--sage)",
-                  color: "#ffffff",
-                  border: "none",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Listo
               </button>
             </div>
           </div>
