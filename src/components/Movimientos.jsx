@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Trash2, X, TrendingUp, TrendingDown, Landmark, PiggyBank, CreditCard, Ticket, Briefcase, Zap, Fuel, SquareParking, UtensilsCrossed, Coffee, ShoppingBag, Check, AlertTriangle, Pencil, History, Download, Calendar, Lock } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Plus, Trash2, X, TrendingUp, TrendingDown, Landmark, PiggyBank, CreditCard, Ticket, Briefcase, Zap, Fuel, SquareParking, UtensilsCrossed, Coffee, ShoppingBag, Check, AlertTriangle, Pencil, History, Download, Calendar, Lock, ChevronRight } from "lucide-react";
 import { addMovimiento, deleteMovimiento, updateMovimientoFecha, updateMovimientoMonto, marcarConsumosComoPagados } from "../lib/db";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 import SwipeableRow from "./SwipeableRow.jsx";
@@ -39,10 +40,21 @@ function todayStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
 function formatDateDisplay(dateStr) {
   if (!dateStr) return "";
   const [y, m, d] = dateStr.split("-");
   return `${d}/${m}/${y}`;
+}
+
+function formatDateShort(dateStr) {
+  if (!dateStr) return "";
+  const [y, m, d] = dateStr.split("-").map(Number);
+  if (!y || !m || !d) return dateStr;
+  const mes = MESES_CORTOS[m - 1] || "";
+  const currentYear = new Date().getFullYear();
+  return y === currentYear ? `${d} ${mes}` : `${d} ${mes} ${String(y).slice(-2)}`;
 }
 
 const emptyForm = () => ({
@@ -103,6 +115,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
   const [editMontoMotivo, setEditMontoMotivo] = useState("");
   const [editMontoSaving, setEditMontoSaving] = useState(false);
   const [editMontoError, setEditMontoError] = useState(null);
+  const [detalleMovilId, setDetalleMovilId] = useState(null);
 
   const cancelEditFecha = () => {
     setEditandoFechaId(null);
@@ -906,17 +919,19 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
           }}
         >
           {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? "Cancelar" : "Agregar movimiento"}
+          {showForm ? "Cancelar" : isMobile ? "Agregar" : "Agregar movimiento"}
         </button>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {movimientos.length > 0 && (
             <button
               onClick={handleDescargarCSV}
+              title="Descargar CSV"
+              aria-label="Descargar CSV"
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                padding: "7px 14px",
+                padding: isMobile ? "8px 10px" : "7px 14px",
                 fontSize: 12,
                 fontWeight: 500,
                 background: "var(--card)",
@@ -926,7 +941,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                 cursor: "pointer",
               }}
             >
-              <Download size={13} /> Descargar CSV
+              <Download size={14} /> {!isMobile && "Descargar CSV"}
             </button>
           )}
           <CrudViewToggle mode={vistaModo} onChange={cambiarVistaModo} />
@@ -1820,6 +1835,293 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
               isRowExpanded={(m) => editandoMontoId === m.id || editandoFechaId === m.id}
               renderExpandedRow={(m) => (editandoMontoId === m.id ? renderEditMontoForm(m) : renderEditFechaForm(m))}
             />
+          );
+        }
+
+        if (isMobile) {
+          const detalleMovil = detalleMovilId
+            ? movimientos.find((x) => x.id === detalleMovilId) || null
+            : null;
+          const detalleCuota =
+            detalleMovil && detalleMovil.category === "Pago de préstamo"
+              ? cuotaNumeroPorMovimientoId.get(detalleMovil.id)
+              : null;
+
+          const getTituloMovil = (m) => {
+            if (m.category === "Pago de préstamo" && m.prestamoNumero) {
+              return `Préstamo ${m.prestamoNumero}`;
+            }
+            if (m.category === "Pago de tarjeta" && m.tarjetaNombre) {
+              return `Tarjeta ${m.tarjetaNombre}`;
+            }
+            if (m.category === "Pago de membresía" && m.membresiaNombre) {
+              return m.membresiaNombre;
+            }
+            if (m.category === "Pago de servicio" && m.contratoNombre) {
+              return m.contratoNombre;
+            }
+            if (m.type === "Ingreso" && m.fuenteIngresoNombre) {
+              return m.fuenteIngresoNombre;
+            }
+            return m.category || m.type;
+          };
+
+          const getSubtituloMovil = (m) => {
+            const partes = [formatDateShort(m.date)];
+            const infoCuota =
+              m.category === "Pago de préstamo"
+                ? cuotaNumeroPorMovimientoId.get(m.id)
+                : null;
+            if (infoCuota) {
+              partes.push(
+                `Cuota ${infoCuota.numero}${infoCuota.total ? `/${infoCuota.total}` : ""}`
+              );
+            } else {
+              const contexto =
+                m.description ||
+                m.cuentaOrigenNombre ||
+                m.cuentaNombre ||
+                m.entidadName ||
+                m.metodoPago ||
+                "";
+              if (contexto) partes.push(contexto);
+            }
+            return partes.filter(Boolean).join(" · ");
+          };
+
+          return (
+            <>
+              <div className="despensa-movm-card">
+                {paginated.map((m, i) => {
+                  const esEntrada = m.type === "Ingreso" || m.type === "Desembolso";
+                  return (
+                    <SwipeableRow
+                      key={m.id}
+                      onDelete={async () => {
+                        const motivo = await confirm(
+                          "¿Eliminar este movimiento? Escribe brevemente por qué.",
+                          {
+                            requireReason: true,
+                            reasonPlaceholder: "Ej. Lo registré por error",
+                          }
+                        );
+                        if (motivo) {
+                          if (detalleMovilId === m.id) setDetalleMovilId(null);
+                          deleteMovimiento(m.id, motivo);
+                        }
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={`despensa-movm-row${i > 0 ? " has-divider" : ""}`}
+                        onClick={() => {
+                          cancelEditFecha();
+                          cancelEditMonto();
+                          setDetalleMovilId(m.id);
+                        }}
+                      >
+                        <span
+                          className={`despensa-movm-icon${esEntrada ? " is-in" : " is-out"}`}
+                          aria-hidden="true"
+                        >
+                          {m.category === "Desembolso de préstamo" || m.type === "Desembolso" || m.category === "Pago de préstamo" ? (
+                            <Landmark size={16} />
+                          ) : m.category === "Pago de tarjeta" || m.metodoPago === "Tarjeta de crédito" ? (
+                            <CreditCard size={16} />
+                          ) : m.category === "Pago de membresía" ? (
+                            <Ticket size={16} />
+                          ) : m.category === "Pago de servicio" ? (
+                            <Zap size={16} />
+                          ) : m.fuenteIngresoNombre ? (
+                            <Briefcase size={16} />
+                          ) : CUENTA_MOVIMIENTO_TIPOS.includes(m.category) ? (
+                            <PiggyBank size={16} />
+                          ) : m.type === "Ingreso" ? (
+                            <TrendingUp size={16} />
+                          ) : (
+                            <TrendingDown size={16} />
+                          )}
+                        </span>
+
+                        <span className="despensa-movm-copy">
+                          <span className="despensa-movm-title">{getTituloMovil(m)}</span>
+                          <span className="despensa-movm-sub">{getSubtituloMovil(m)}</span>
+                        </span>
+
+                        <span className="despensa-movm-right">
+                          <span
+                            className={`despensa-mono despensa-movm-amount${esEntrada ? " is-in" : " is-out"}`}
+                          >
+                            {esEntrada ? "+" : "−"}
+                            {formatMoney(m.amount)}
+                          </span>
+                          <ChevronRight size={15} className="despensa-movm-chev" aria-hidden="true" />
+                        </span>
+                      </button>
+                    </SwipeableRow>
+                  );
+                })}
+              </div>
+
+              {detalleMovil &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div
+                    className="despensa-clm-sheet-backdrop"
+                    onClick={() => {
+                      cancelEditFecha();
+                      cancelEditMonto();
+                      setDetalleMovilId(null);
+                    }}
+                  >
+                    <div
+                      className="despensa-clm-sheet"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Detalle del movimiento"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="despensa-clm-sheet-handle" />
+                      <div className="despensa-clm-sheet-head">
+                        <div>
+                          <div className="despensa-clm-sheet-title">
+                            {getTituloMovil(detalleMovil)}
+                          </div>
+                          <div className="despensa-clm-sheet-sub">
+                            {formatDateDisplay(detalleMovil.date)} · {detalleMovil.category}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="despensa-clm-sheet-close"
+                          onClick={() => {
+                            cancelEditFecha();
+                            cancelEditMonto();
+                            setDetalleMovilId(null);
+                          }}
+                          aria-label="Cerrar detalle"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+
+                      <div className="despensa-movm-detail-body">
+                        <div
+                          className={`despensa-mono despensa-movm-detail-amount${
+                            detalleMovil.type === "Ingreso" || detalleMovil.type === "Desembolso"
+                              ? " is-in"
+                              : " is-out"
+                          }`}
+                        >
+                          {detalleMovil.type === "Ingreso" || detalleMovil.type === "Desembolso"
+                            ? "+"
+                            : "−"}
+                          {formatMoney(detalleMovil.amount)}
+                        </div>
+
+                        <div className="despensa-movm-detail-list">
+                          {detalleMovil.description && (
+                            <div className="despensa-movm-detail-row">
+                              <span>Descripción</span>
+                              <strong>{detalleMovil.description}</strong>
+                            </div>
+                          )}
+                          {detalleCuota && (
+                            <div className="despensa-movm-detail-row">
+                              <span>Cuota</span>
+                              <strong className="despensa-mono">
+                                #{detalleCuota.numero}
+                                {detalleCuota.total ? ` de ${detalleCuota.total}` : ""}
+                              </strong>
+                            </div>
+                          )}
+                          {detalleMovil.entidadName && (
+                            <div className="despensa-movm-detail-row">
+                              <span>Entidad</span>
+                              <strong>{detalleMovil.entidadName}</strong>
+                            </div>
+                          )}
+                          {detalleMovil.cuentaOrigenNombre && (
+                            <div className="despensa-movm-detail-row">
+                              <span>Cuenta origen</span>
+                              <strong>{detalleMovil.cuentaOrigenNombre}</strong>
+                            </div>
+                          )}
+                          {detalleMovil.cuentaNombre && (
+                            <div className="despensa-movm-detail-row">
+                              <span>Cuenta</span>
+                              <strong>{detalleMovil.cuentaNombre}</strong>
+                            </div>
+                          )}
+                          {detalleMovil.metodoPago && (
+                            <div className="despensa-movm-detail-row">
+                              <span>Método</span>
+                              <strong>{detalleMovil.metodoPago}</strong>
+                            </div>
+                          )}
+                          {detalleMovil.clasificacion && (
+                            <div className="despensa-movm-detail-row">
+                              <span>Tipo</span>
+                              <strong>{detalleMovil.clasificacion}</strong>
+                            </div>
+                          )}
+                        </div>
+
+                        {editandoMontoId === detalleMovil.id && renderEditMontoForm(detalleMovil)}
+                        {editandoFechaId === detalleMovil.id && renderEditFechaForm(detalleMovil)}
+
+                        <div className="despensa-movm-detail-actions">
+                          <button
+                            type="button"
+                            className="despensa-movm-detail-btn"
+                            onClick={() =>
+                              editandoMontoId === detalleMovil.id
+                                ? cancelEditMonto()
+                                : startEditMonto(detalleMovil)
+                            }
+                          >
+                            <Pencil size={15} />
+                            <span>Monto</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="despensa-movm-detail-btn"
+                            onClick={() =>
+                              editandoFechaId === detalleMovil.id
+                                ? cancelEditFecha()
+                                : startEditFecha(detalleMovil)
+                            }
+                          >
+                            <Calendar size={15} />
+                            <span>Fecha</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="despensa-movm-detail-btn is-danger"
+                            onClick={async () => {
+                              const motivo = await confirm(
+                                "¿Eliminar este movimiento? Escribe brevemente por qué.",
+                                {
+                                  requireReason: true,
+                                  reasonPlaceholder: "Ej. Lo registré por error",
+                                }
+                              );
+                              if (motivo) {
+                                setDetalleMovilId(null);
+                                deleteMovimiento(detalleMovil.id, motivo);
+                              }
+                            }}
+                          >
+                            <Trash2 size={15} />
+                            <span>Eliminar</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>,
+                  document.body
+                )}
+            </>
           );
         }
 

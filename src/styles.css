@@ -8358,6 +8358,194 @@ th.presupuesto-col-sticky {
   }
 }
 
+/* ── Movimientos vista móvil compacta (2 líneas limpias + detalle al tocar) ── */
+.despensa-movm-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--card);
+}
+
+.despensa-movm-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 11px 12px 11px 14px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease;
+}
+
+.despensa-movm-row.has-divider {
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-movm-row:active {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+:root[data-theme="light"] .despensa-movm-row:active {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.despensa-movm-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.despensa-movm-icon.is-in {
+  background: var(--sage-bg);
+  color: var(--sage);
+}
+
+.despensa-movm-icon.is-out {
+  background: var(--stamp-bg);
+  color: var(--stamp);
+}
+
+.despensa-movm-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.despensa-movm-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.despensa-movm-sub {
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.despensa-movm-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.despensa-movm-amount {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.despensa-movm-amount.is-in {
+  color: var(--sage);
+}
+
+.despensa-movm-amount.is-out {
+  color: var(--stamp);
+}
+
+.despensa-movm-chev {
+  color: var(--ink-soft);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.despensa-movm-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+.despensa-movm-detail-amount {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.despensa-movm-detail-amount.is-in {
+  color: var(--sage);
+}
+
+.despensa-movm-detail-amount.is-out {
+  color: var(--stamp);
+}
+
+.despensa-movm-detail-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-movm-detail-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.despensa-movm-detail-row > span {
+  color: var(--ink-soft);
+  flex-shrink: 0;
+}
+
+.despensa-movm-detail-row > strong {
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.despensa-movm-detail-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.despensa-movm-detail-btn {
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.despensa-movm-detail-btn.is-danger {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: var(--stamp-bg);
+  color: var(--stamp);
+}
+
+
 
 
 
