@@ -31,7 +31,8 @@ import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
 import { forzarActualizacionApp } from "../lib/actualizarApp";
 import PerfilIndicadoresFinancieros from "./PerfilIndicadoresFinancieros.jsx";
-import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
+import UserAvatar, { useUserAvatar } from "./UserAvatar.jsx";
+import AvatarEditorModal from "./AvatarEditorModal.jsx";
 
 const APP_URL =
   typeof window !== "undefined"
@@ -83,6 +84,8 @@ export default function MiPerfil({
   const [showUsuarios, setShowUsuarios] = useState(false);
   const [usuariosLista, setUsuariosLista] = useState([]);
   const [perfilTab, setPerfilTab] = useState("indicadores");
+  const [showAvatarEditor, setShowAvatarEditor] = useState(false);
+  const liveAvatarConfig = useUserAvatar();
 
   useEffect(() => {
     const unsub1 = watchPerfilPersonal(
@@ -189,23 +192,23 @@ export default function MiPerfil({
       {/* Cabecera centrada estilo perfil limpio */}
       <section className="despensa-perfil-hero" aria-label="Información del perfil">
         <div className="despensa-perfil-avatar-wrap">
-          <img
-            src={avatarUsuario}
-            alt={nombreMostrar}
-            className="despensa-perfil-avatar-img"
-          />
-          <span
-            className={`despensa-perfil-sync-dot${
-              synced === null ? " is-syncing" : synced ? " is-ok" : " is-off"
-            }`}
-            title={
-              synced === null
-                ? "Conectando…"
-                : synced
-                  ? "Sincronizado en la nube"
-                  : "Sin conexión"
-            }
-          />
+          <button
+            type="button"
+            className="despensa-perfil-avatar-trigger"
+            onClick={() => setShowAvatarEditor(true)}
+            aria-label="Editar mi avatar"
+            title="Personalizar avatar"
+          >
+            <UserAvatar
+              config={perfilPersonal?.avatarConfig || liveAvatarConfig}
+              size={112}
+              alt={nombreMostrar}
+              className="despensa-perfil-avatar-img"
+            />
+            <span className="despensa-perfil-avatar-edit-badge" aria-hidden="true">
+              <Pencil size={13} strokeWidth={2.4} />
+            </span>
+          </button>
         </div>
 
         <h2 className="despensa-tab-font despensa-perfil-name">{nombreMostrar}</h2>
@@ -238,14 +241,23 @@ export default function MiPerfil({
           </div>
         )}
 
-        <button
-          type="button"
-          className="despensa-perfil-edit-btn"
-          onClick={abrirEditar}
-        >
-          <Pencil size={15} />
-          <span>Editar perfil</span>
-        </button>
+        <div className="despensa-perfil-hero-actions">
+          <button
+            type="button"
+            className="despensa-perfil-edit-btn"
+            onClick={() => setShowAvatarEditor(true)}
+          >
+            <Pencil size={15} />
+            <span>Editar avatar</span>
+          </button>
+          <button
+            type="button"
+            className="despensa-perfil-edit-btn is-secondary"
+            onClick={abrirEditar}
+          >
+            <span>Editar perfil</span>
+          </button>
+        </div>
 
         {feedbackPerfil && (
           <div className="despensa-perfil-toast" role="status">
@@ -788,6 +800,17 @@ export default function MiPerfil({
         isOwner={isOwner}
         planActual={planActual}
         usuariosRegistrados={usuariosLista}
+      />
+
+      <AvatarEditorModal
+        isOpen={showAvatarEditor}
+        initialConfig={perfilPersonal?.avatarConfig || liveAvatarConfig}
+        onClose={() => setShowAvatarEditor(false)}
+        onSaved={(nextCfg) => {
+          setPerfilPersonal((prev) => ({ ...(prev || {}), avatarConfig: nextCfg }));
+          setFeedbackPerfil("Avatar actualizado");
+          setTimeout(() => setFeedbackPerfil(null), 2600);
+        }}
       />
     </div>
   );

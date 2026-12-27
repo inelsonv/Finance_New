@@ -1297,6 +1297,7 @@ export async function savePerfilPersonal(payload = {}) {
   if ("fechaNacimiento" in payload) data.fechaNacimiento = payload.fechaNacimiento || null;
   if ("nombre" in payload) data.nombre = (payload.nombre || "").trim() || null;
   if ("telefono" in payload) data.telefono = (payload.telefono || "").trim() || null;
+  if ("avatarConfig" in payload) data.avatarConfig = payload.avatarConfig || null;
   await setDoc(doc(db, "config", "perfilPersonal"), data, { merge: true });
 }
 

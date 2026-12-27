@@ -30,6 +30,7 @@ import { esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { NEGOCIOS_LISTA } from "../lib/negociosConfig";
 import { INFLUENCERS_LISTA } from "../lib/influencersConfig";
 import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
+import UserAvatar from "./UserAvatar.jsx";
 
 const RECENT_SEARCHES_KEY = "smart-finance-recent-searches-v1";
 
@@ -100,6 +101,14 @@ const GRUPO_ORDEN = {
 
 function FbResultAvatar({ item }) {
   const [imgErr, setImgErr] = useState(false);
+
+  if (item.isCurrentUser) {
+    return (
+      <span className="despensa-fbsearch-avatar-wrap">
+        <UserAvatar size={44} alt={item.nombre} />
+      </span>
+    );
+  }
 
   if (item.avatar && !imgErr) {
     return (
@@ -251,8 +260,9 @@ export default function GlobalSearch({
         tab: "perfil",
         nombre: nombreUsuario,
         subtitulo: "Tu perfil · Indicadores",
-        keywords: `usuario perfil cuenta ${userProfile.email || ""}`,
+        keywords: `usuario perfil cuenta avatar ${userProfile.email || ""}`,
         avatar: userProfile.photoURL || null,
+        isCurrentUser: true,
         icon: User,
       });
     }

@@ -15,10 +15,13 @@ import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { MODULOS_INFO, SECTION_IDS_DEFAULT } from "./Inicio.jsx";
-import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
+import UserAvatar, { useUserAvatar } from "./UserAvatar.jsx";
+import AvatarEditorModal from "./AvatarEditorModal.jsx";
 
 export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
+  const [showAvatarEditor, setShowAvatarEditor] = useState(false);
+  const liveAvatarConfig = useUserAvatar();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -1017,17 +1020,42 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 520 }}>
       <Section icon={UserIcon} title="Cuenta">
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <img
-            src={avatarUsuario}
-            alt={user?.displayName || user?.email || "Mi avatar"}
-            style={{ width: 48, height: 48, borderRadius: "50%", border: "1.5px solid var(--line)", objectFit: "cover" }}
-          />
-          <div style={{ minWidth: 0 }}>
-            {user?.displayName && <div style={{ fontSize: 13.5, fontWeight: 600 }}>{user.displayName}</div>}
-            <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>{user?.email}</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+            <UserAvatar
+              config={perfilPersonal?.avatarConfig || liveAvatarConfig}
+              size={48}
+              alt={user?.displayName || user?.email || "Mi avatar"}
+              style={{ border: "1.5px solid var(--line)" }}
+            />
+            <div style={{ minWidth: 0 }}>
+              {user?.displayName && <div style={{ fontSize: 13.5, fontWeight: 600 }}>{user.displayName}</div>}
+              <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>{user?.email}</div>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowAvatarEditor(true)}
+            style={{
+              padding: "7px 12px",
+              fontSize: 12,
+              fontWeight: 600,
+              background: "var(--paper)",
+              color: "var(--ink)",
+              border: "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            Editar avatar
+          </button>
         </div>
+        <AvatarEditorModal
+          isOpen={showAvatarEditor}
+          initialConfig={perfilPersonal?.avatarConfig || liveAvatarConfig}
+          onClose={() => setShowAvatarEditor(false)}
+          onSaved={(nextCfg) => setPerfilPersonal((prev) => ({ ...(prev || {}), avatarConfig: nextCfg }))}
+        />
         <button
           onClick={async () => {
             if (await confirm("¿Cerrar sesión?", { confirmLabel: "Cerrar sesión", danger: false })) onSignOut();

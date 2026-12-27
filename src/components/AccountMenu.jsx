@@ -6,7 +6,7 @@ import { normalizarTema } from "../lib/themes";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
 import { SkeletonList } from "./Skeleton.jsx";
 import { forzarActualizacionApp } from "../lib/actualizarApp";
-import avatarUsuario from "../assets/images/avatar_usuario_1798276901798.jpg";
+import UserAvatar from "./UserAvatar.jsx";
 
 const APP_URL =
   typeof window !== "undefined"
@@ -61,16 +61,11 @@ export default function AccountMenu({ user, isOwner, onSignOut, onOpenSettings, 
         aria-label="Ir a mi perfil"
         style={{ padding: 0, border: "none", background: "transparent", cursor: "pointer", display: "flex", position: "relative" }}
       >
-        <img
-          src={avatarUsuario}
+        <UserAvatar
+          size={42}
           alt={user.displayName || user.email || "Mi avatar"}
           style={{
-            width: 42,
-            height: 42,
-            borderRadius: "50%",
             border: open || isProfileActive ? "2px solid var(--sage)" : "1.5px solid var(--line)",
-            objectFit: "cover",
-            flexShrink: 0,
           }}
         />
         <span
