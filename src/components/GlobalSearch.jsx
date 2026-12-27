@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Search,
   X,
+  ChevronLeft,
   Package,
   Landmark,
   Banknote,
@@ -22,17 +24,38 @@ import {
   UtensilsCrossed,
   User,
   Sparkles,
+  Clock,
 } from "lucide-react";
 import { esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { NEGOCIOS_LISTA } from "../lib/negociosConfig";
 import { INFLUENCERS_LISTA } from "../lib/influencersConfig";
 import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
 
+const RECENT_SEARCHES_KEY = "smart-finance-recent-searches-v1";
+
 function normalizar(texto) {
   return String(texto || "")
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
+}
+
+function leerRecientes() {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
+function guardarRecientes(lista) {
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(lista.slice(0, 8)));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 const MODULOS = [
@@ -75,58 +98,30 @@ const GRUPO_ORDEN = {
   registro: 4,
 };
 
-const GRUPO_TITULO = {
-  negocio: "Restaurantes y negocios",
-  creador: "Creadores y perfiles",
-  asistente: "Asistentes privados",
-  modulo: "Opciones y módulos",
-  registro: "Tus registros",
-};
-
-function ResultAvatar({ item }) {
+function FbResultAvatar({ item }) {
   const [imgErr, setImgErr] = useState(false);
 
   if (item.avatar && !imgErr) {
     return (
-      <img
-        src={item.avatar}
-        alt={item.nombre}
-        width={34}
-        height={34}
-        referrerPolicy="no-referrer"
-        onError={() => setImgErr(true)}
-        style={{
-          width: 34,
-          height: 34,
-          borderRadius: item.grupo === "negocio" ? 10 : "50%",
-          objectFit: "cover",
-          objectPosition: item.grupo === "negocio" ? "center center" : "center 20%",
-          border: "1px solid var(--line)",
-          flexShrink: 0,
-          display: "block",
-          background: "var(--paper)",
-        }}
-      />
+      <span className={`despensa-fbsearch-avatar-wrap${item.hasRing ? " has-ring" : ""}`}>
+        <img
+          src={item.avatar}
+          alt={item.nombre}
+          width={44}
+          height={44}
+          referrerPolicy="no-referrer"
+          onError={() => setImgErr(true)}
+          className={`despensa-fbsearch-avatar${item.grupo === "negocio" ? " is-business" : ""}`}
+        />
+      </span>
     );
   }
 
   const Icon = item.icon || Compass;
   return (
-    <div
-      style={{
-        width: 34,
-        height: 34,
-        borderRadius: item.grupo === "negocio" ? 10 : "50%",
-        background: "var(--sage-bg)",
-        color: "var(--sage)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}
-    >
-      <Icon size={15} />
-    </div>
+    <span className="despensa-fbsearch-icon-circle" aria-hidden="true">
+      <Icon size={19} />
+    </span>
   );
 }
 
@@ -157,7 +152,7 @@ export default function GlobalSearch({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const ref = useRef(null);
+  const [recientesKeys, setRecientesKeys] = useState(() => leerRecientes());
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -165,51 +160,23 @@ export default function GlobalSearch({
   }, [open, onOpenChange]);
 
   useEffect(() => {
-    const onClickOutside = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    if (!open) {
+      setQuery("");
+      return undefined;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const t = setTimeout(() => inputRef.current?.focus(), 20);
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
-  }, []);
-
-  useEffect(() => {
-    if (open && inputRef.current) inputRef.current.focus();
-    if (!open) setQuery("");
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clearTimeout(t);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
-
-  // Sugerencias rápidas de perfiles y negocios al abrir el buscador vacío
-  const perfilesDestacados = useMemo(() => {
-    const lista = [];
-    for (const neg of NEGOCIOS_LISTA) {
-      lista.push({
-        key: `negocio-${neg.id}`,
-        grupo: "negocio",
-        accionTipo: "negocio",
-        negocioId: neg.id,
-        nombre: neg.nombre,
-        tipo: neg.categoria,
-        subtitulo: [neg.subcategoria, neg.ubicacion].filter(Boolean).join(" · "),
-        avatar: neg.fotoPerfil,
-        verificado: true,
-        icon: UtensilsCrossed,
-      });
-    }
-    for (const cr of INFLUENCERS_LISTA) {
-      lista.push({
-        key: `creador-${cr.id}`,
-        grupo: "creador",
-        accionTipo: "creador",
-        creadorId: cr.id,
-        nombre: cr.nombre,
-        tipo: cr.cargo,
-        subtitulo: cr.handle,
-        avatar: cr.avatar,
-        verificado: Boolean(cr.verificado),
-        icon: Sparkles,
-      });
-    }
-    return lista;
-  }, []);
 
   const indice = useMemo(() => {
     const items = [];
@@ -225,11 +192,12 @@ export default function GlobalSearch({
         accionTipo: "negocio",
         negocioId: neg.id,
         nombre: neg.nombre,
-        tipo: neg.categoria || "Negocio",
-        subtitulo: [neg.subcategoria, neg.ubicacion].filter(Boolean).join(" · "),
+        subtitulo: [neg.categoria, neg.ubicacion].filter(Boolean).join(" · "),
         keywords: `${neg.handle || ""} ${neg.categoria || ""} ${neg.subcategoria || ""} ${neg.ubicacion || ""} ${neg.descripcion || ""} restaurante comida cena brunch reservar menu ${platosTexto}`,
         avatar: neg.fotoPerfil,
         verificado: true,
+        hasRing: true,
+        sugerido: true,
         icon: UtensilsCrossed,
       });
 
@@ -241,11 +209,11 @@ export default function GlobalSearch({
           negocioId: neg.id,
           negocioOpts: { tabInicial: "menu" },
           nombre: plato.nombre,
-          tipo: `Menú de ${neg.nombre}`,
-          subtitulo: `${plato.categoria} · RD$${Number(plato.precio || 0).toLocaleString("es")}`,
+          subtitulo: `Menú de ${neg.nombre} · RD$${Number(plato.precio || 0).toLocaleString("es")}`,
           keywords: `${neg.nombre} ${plato.categoria} ${plato.descripcion || ""} restaurante menu`,
           avatar: plato.imagen || neg.fotoPerfil,
           verificado: false,
+          hasRing: false,
           icon: UtensilsCrossed,
         });
       }
@@ -260,11 +228,14 @@ export default function GlobalSearch({
         accionTipo: "creador",
         creadorId: cr.id,
         nombre: cr.nombre,
-        tipo: "Creador",
-        subtitulo: `${cr.cargo} · ${cr.handle}`,
+        subtitulo: [cr.cargo, cr.seguidores ? `${cr.seguidores} seguidores` : cr.handle]
+          .filter(Boolean)
+          .join(" · "),
         keywords: `${cr.handle || ""} ${cr.cargo || ""} ${cr.especialidad || ""} ${cr.descripcion || ""} influencer creador perfil usuario ${temasTexto}`,
         avatar: cr.avatar,
         verificado: Boolean(cr.verificado),
+        hasRing: true,
+        sugerido: true,
         icon: Sparkles,
       });
     }
@@ -279,8 +250,7 @@ export default function GlobalSearch({
         accionTipo: "tab",
         tab: "perfil",
         nombre: nombreUsuario,
-        tipo: "Tu perfil",
-        subtitulo: userProfile.email || "Indicadores y cuenta",
+        subtitulo: "Tu perfil · Indicadores",
         keywords: `usuario perfil cuenta ${userProfile.email || ""}`,
         avatar: userProfile.photoURL || null,
         icon: User,
@@ -301,8 +271,7 @@ export default function GlobalSearch({
         agenteId: ag.id,
         tab: "agentes",
         nombre: ag.nombreCorto,
-        tipo: "Asistente privado",
-        subtitulo: ag.cargo,
+        subtitulo: `Asistente privado · ${ag.cargo}`,
         keywords: `${ag.handle || ""} ${ag.nombre || ""} ${ag.rol || ""} agente asistente privado`,
         avatar: ag.avatar,
         icon: User,
@@ -324,10 +293,9 @@ export default function GlobalSearch({
         grupo: "modulo",
         accionTipo: "tab",
         id: null,
-        tipo: "Opción",
         icon: Compass,
         nombre: m.nombre,
-        subtitulo: null,
+        subtitulo: "Sección de la app",
         keywords: m.keywords || "",
         tab: m.tab,
       });
@@ -338,10 +306,9 @@ export default function GlobalSearch({
         grupo: "modulo",
         accionTipo: "tab",
         id: null,
-        tipo: "Opción",
         icon: Compass,
         nombre: "Compras y Despensa",
-        subtitulo: null,
+        subtitulo: "Sección de la app",
         keywords: "tienda supermercado despensa",
         tab: "compras",
       });
@@ -351,10 +318,9 @@ export default function GlobalSearch({
           grupo: "registro",
           accionTipo: "tab",
           id: p.id,
-          tipo: "Catálogo",
           icon: Package,
           nombre: p.name,
-          subtitulo: p.category,
+          subtitulo: ["Catálogo", p.category].filter(Boolean).join(" · "),
           tab: "catalogo",
         });
       }
@@ -364,10 +330,9 @@ export default function GlobalSearch({
           grupo: "registro",
           accionTipo: "tab",
           id: o.id,
-          tipo: "Orden de compra",
           icon: ClipboardList,
           nombre: o.folio,
-          subtitulo: o.estado,
+          subtitulo: ["Orden de compra", o.estado].filter(Boolean).join(" · "),
           tab: "ordenes-compra",
         });
       }
@@ -380,10 +345,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: e.docId,
-        tipo: "Entidad",
         icon: Landmark,
         nombre: e.name,
-        subtitulo: e.type,
+        subtitulo: ["Entidad", e.type].filter(Boolean).join(" · "),
         tab: "entidades",
       });
     }
@@ -393,10 +357,11 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: c.id,
-        tipo: "Contacto",
         icon: BookUser,
         nombre: c.nombre,
-        subtitulo: [c.especialidad, c.organizacion, c.telefono].filter(Boolean).join(" · "),
+        subtitulo: [c.especialidad || "Contacto", c.organizacion, c.telefono]
+          .filter(Boolean)
+          .join(" · "),
         tab: "contactos",
       });
     }
@@ -407,14 +372,13 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: p.id,
-        tipo: esMicro ? "Microcrédito" : "Préstamo",
         icon: Banknote,
         nombre: tituloPrestamo(p, { incluirPrefijo: false }),
         subtitulo: esMicro
           ? p.montoAprobado
-            ? `Pago único · RD$${Number(p.montoAprobado).toLocaleString("es")}`
-            : "Pago único"
-          : p.tipo,
+            ? `Microcrédito · RD$${Number(p.montoAprobado).toLocaleString("es")}`
+            : "Microcrédito"
+          : ["Préstamo", p.tipo].filter(Boolean).join(" · "),
         tab: "prestamos",
       });
     }
@@ -424,10 +388,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: t.id,
-        tipo: "Tarjeta",
         icon: CreditCard,
         nombre: t.nombre,
-        subtitulo: t.entidadName,
+        subtitulo: ["Tarjeta", t.entidadName].filter(Boolean).join(" · "),
         tab: "tarjetas",
       });
     }
@@ -437,10 +400,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: m.id,
-        tipo: "Membresía",
         icon: Ticket,
         nombre: m.nombre,
-        subtitulo: m.entidadName,
+        subtitulo: ["Membresía", m.entidadName].filter(Boolean).join(" · "),
         tab: "membresias",
       });
     }
@@ -450,10 +412,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: c.id,
-        tipo: "Contrato",
         icon: Zap,
         nombre: c.nombre,
-        subtitulo: c.tipo,
+        subtitulo: ["Contrato", c.tipo].filter(Boolean).join(" · "),
         tab: "contratos",
       });
     }
@@ -463,10 +424,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: c.id,
-        tipo: "Cuenta",
         icon: Vault,
         nombre: c.nombre,
-        subtitulo: [c.tipo, c.entidadName].filter(Boolean).join(" · "),
+        subtitulo: [c.tipo || "Cuenta", c.entidadName].filter(Boolean).join(" · "),
         tab: "cuentas",
       });
     }
@@ -476,10 +436,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: a.id,
-        tipo: "Activo",
         icon: Car,
         nombre: a.nombre,
-        subtitulo: a.tipo,
+        subtitulo: ["Activo", a.tipo].filter(Boolean).join(" · "),
         tab: "activos",
       });
     }
@@ -489,10 +448,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: s.id,
-        tipo: "Seguro",
         icon: Shield,
         nombre: s.nombre,
-        subtitulo: s.tipo,
+        subtitulo: ["Seguro", s.tipo].filter(Boolean).join(" · "),
         tab: "seguros",
       });
     }
@@ -502,10 +460,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: e.id,
-        tipo: "Evento",
         icon: Calendar,
         nombre: e.titulo,
-        subtitulo: e.tipo,
+        subtitulo: ["Evento", e.tipo].filter(Boolean).join(" · "),
         tab: "calendario",
       });
     }
@@ -515,10 +472,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: m.id,
-        tipo: "Meta de ahorro",
         icon: PiggyBank,
         nombre: m.nombre,
-        subtitulo: m.tipoMeta,
+        subtitulo: ["Meta de ahorro", m.tipoMeta].filter(Boolean).join(" · "),
         tab: "ahorro",
       });
     }
@@ -528,10 +484,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: f.id,
-        tipo: "Ingreso",
         icon: Briefcase,
         nombre: f.nombre,
-        subtitulo: f.frecuencia,
+        subtitulo: ["Ingreso", f.frecuencia].filter(Boolean).join(" · "),
         tab: "ingresos",
       });
     }
@@ -541,10 +496,9 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: med.id,
-        tipo: "Médico",
         icon: Stethoscope,
         nombre: med.nombre,
-        subtitulo: [med.especialidad, med.centro].filter(Boolean).join(" · "),
+        subtitulo: [med.especialidad || "Médico", med.centro].filter(Boolean).join(" · "),
         tab: "salud",
       });
     }
@@ -554,7 +508,6 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: c.id,
-        tipo: "Control de salud",
         icon: Stethoscope,
         nombre: c.titulo,
         subtitulo: [c.area, c.especialidad, c.medicoNombre].filter(Boolean).join(" · "),
@@ -567,13 +520,13 @@ export default function GlobalSearch({
         grupo: "registro",
         accionTipo: "tab",
         id: ind.id,
-        tipo: "Indicador de salud",
         icon: Stethoscope,
         nombre: ind.nombre,
         subtitulo: `${ind.valorSecundario != null ? `${ind.valor}/${ind.valorSecundario}` : ind.valor} ${ind.unidad || ""}`.trim(),
         tab: "salud",
       });
     }
+
     return items;
   }, [
     products,
@@ -597,17 +550,32 @@ export default function GlobalSearch({
     isOwner,
   ]);
 
-  const resultadosAgrupados = useMemo(() => {
+  const indicePorKey = useMemo(() => {
+    const map = new Map();
+    for (const it of indice) map.set(it.key, it);
+    return map;
+  }, [indice]);
+
+  const recientesItems = useMemo(
+    () => recientesKeys.map((k) => indicePorKey.get(k)).filter(Boolean),
+    [recientesKeys, indicePorKey]
+  );
+
+  const sugeridosItems = useMemo(() => {
+    const recSet = new Set(recientesItems.map((i) => i.key));
+    return indice.filter((it) => it.sugerido && !recSet.has(it.key));
+  }, [indice, recientesItems]);
+
+  const resultados = useMemo(() => {
     const q = normalizar(query.trim());
     if (q.length < 1) return [];
 
-    const coincidencias = indice
+    return indice
       .filter((it) => {
         const enNombre = normalizar(it.nombre).includes(q);
         const enSub = normalizar(it.subtitulo).includes(q);
-        const enTipo = normalizar(it.tipo).includes(q);
         const enKw = normalizar(it.keywords).includes(q);
-        return enNombre || enSub || enTipo || enKw;
+        return enNombre || enSub || enKw;
       })
       .sort((a, b) => {
         const aStarts = normalizar(a.nombre).startsWith(q) ? 0 : 1;
@@ -616,23 +584,33 @@ export default function GlobalSearch({
         return (GRUPO_ORDEN[a.grupo] ?? 9) - (GRUPO_ORDEN[b.grupo] ?? 9);
       })
       .slice(0, 24);
-
-    const mapa = new Map();
-    for (const item of coincidencias) {
-      if (!mapa.has(item.grupo)) mapa.set(item.grupo, []);
-      mapa.get(item.grupo).push(item);
-    }
-
-    return Array.from(mapa.entries())
-      .sort(([gA], [gB]) => (GRUPO_ORDEN[gA] ?? 9) - (GRUPO_ORDEN[gB] ?? 9))
-      .map(([grupo, items]) => ({
-        grupo,
-        titulo: GRUPO_TITULO[grupo] || "Resultados",
-        items,
-      }));
   }, [query, indice]);
 
+  const registrarReciente = (key) => {
+    if (!key) return;
+    setRecientesKeys((prev) => {
+      const next = [key, ...prev.filter((k) => k !== key)].slice(0, 8);
+      guardarRecientes(next);
+      return next;
+    });
+  };
+
+  const quitarReciente = (e, key) => {
+    e.stopPropagation();
+    setRecientesKeys((prev) => {
+      const next = prev.filter((k) => k !== key);
+      guardarRecientes(next);
+      return next;
+    });
+  };
+
+  const limpiarRecientes = () => {
+    setRecientesKeys([]);
+    guardarRecientes([]);
+  };
+
   const seleccionarResultado = (item) => {
+    registrarReciente(item.key);
     setOpen(false);
     if (item.accionTipo === "negocio" && onOpenBusinessProfile) {
       onOpenBusinessProfile(item.negocioId, item.negocioOpts || {});
@@ -649,225 +627,175 @@ export default function GlobalSearch({
     onNavigate?.(item.tab, item.id);
   };
 
-  const renderFila = (item, idx) => (
-    <button
-      key={item.key || idx}
-      type="button"
-      onClick={() => seleccionarResultado(item)}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        width: "100%",
-        minHeight: 48,
-        padding: "8px 12px",
-        background: "transparent",
-        border: "none",
-        borderTop: idx === 0 ? "none" : "1px solid var(--line-soft)",
-        cursor: "pointer",
-        textAlign: "left",
-      }}
-    >
-      <ResultAvatar item={item} />
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            fontSize: 13,
-            fontWeight: 600,
-            color: "var(--ink)",
-          }}
-        >
-          <span
-            style={{
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {item.nombre}
-          </span>
-          {item.verificado && (
-            <BadgeCheck
-              size={14}
-              className="despensa-feed-verified-icon"
-              style={{ flexShrink: 0 }}
-              aria-hidden="true"
-            />
-          )}
-        </div>
-        <div
-          style={{
-            fontSize: 11,
-            color: "var(--ink-soft)",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
-          {item.tipo}
-          {item.subtitulo && <> · {item.subtitulo}</>}
-        </div>
-      </div>
-    </button>
-  );
-
   const hayQuery = query.trim().length >= 1;
 
-  return (
-    <div ref={ref} style={{ position: "relative" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          height: 32,
-          width: open ? "min(340px, 85vw)" : 32,
-          borderRadius: 20,
-          border: "1px solid var(--line)",
-          background: "var(--card)",
-          overflow: "hidden",
-          transition: "width 0.22s ease",
-          boxShadow: open ? "0 4px 14px rgba(0,0,0,0.18)" : "none",
-        }}
+  const renderRow = (item, { removable = false } = {}) => (
+    <div key={item.key} className="despensa-fbsearch-row-wrap">
+      <button
+        type="button"
+        className="despensa-fbsearch-row"
+        onClick={() => seleccionarResultado(item)}
       >
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          title="Buscar restaurantes, creadores u opciones"
-          aria-label="Abrir buscador"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 32,
-            height: 32,
-            flexShrink: 0,
-            border: "none",
-            background: "transparent",
-            color: open ? "var(--sage)" : "var(--ink-soft)",
-            cursor: "pointer",
-          }}
-        >
-          <Search size={15} />
-        </button>
-        {open && (
-          <>
-            <input
-              ref={inputRef}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setOpen(false);
-              }}
-              placeholder="Restaurantes, creadores, opciones…"
-              style={{
-                flex: 1,
-                minWidth: 0,
-                border: "none",
-                background: "transparent",
-                color: "var(--ink)",
-                fontSize: 13,
-                padding: "0 6px 0 0",
-                outline: "none",
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => (query ? setQuery("") : setOpen(false))}
-              aria-label={query ? "Limpiar búsqueda" : "Cerrar buscador"}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 26,
-                height: 26,
-                marginRight: 3,
-                background: "transparent",
-                border: "none",
-                color: "var(--ink-soft)",
-                cursor: "pointer",
-                flexShrink: 0,
-              }}
-            >
-              <X size={13} />
-            </button>
-          </>
-        )}
-      </div>
-
-      {open && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 8px)",
-            right: 0,
-            width: "min(350px, calc(100vw - 24px))",
-            maxHeight: 440,
-            background: "var(--card)",
-            border: "1px solid var(--line)",
-            borderRadius: 14,
-            boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
-            zIndex: 60,
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-          }}
-        >
-          <div style={{ overflowY: "auto" }}>
-            {!hayQuery ? (
-              <div>
-                <div
-                  style={{
-                    padding: "10px 12px 6px",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: "var(--ink-soft)",
-                    letterSpacing: "0.02em",
-                  }}
-                >
-                  Explorar restaurantes y creadores
-                </div>
-                {perfilesDestacados.map((item, idx) => renderFila(item, idx))}
-              </div>
-            ) : resultadosAgrupados.length === 0 ? (
-              <div
-                style={{
-                  padding: "18px 14px",
-                  fontSize: 12.5,
-                  color: "var(--ink-soft)",
-                  textAlign: "center",
-                }}
-              >
-                Sin resultados para &ldquo;{query}&rdquo;.
-              </div>
-            ) : (
-              resultadosAgrupados.map((seccion, sIdx) => (
-                <div
-                  key={seccion.grupo}
-                  style={{
-                    borderTop: sIdx === 0 ? "none" : "1px solid var(--line)",
-                  }}
-                >
-                  <div
-                    style={{
-                      padding: "9px 12px 5px",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: "var(--ink-soft)",
-                      background: "var(--paper)",
-                    }}
-                  >
-                    {seccion.titulo}
-                  </div>
-                  {seccion.items.map((item, idx) => renderFila(item, idx))}
-                </div>
-              ))
+        <FbResultAvatar item={item} />
+        <div className="despensa-fbsearch-row-copy">
+          <div className="despensa-fbsearch-row-name">
+            <span>{item.nombre}</span>
+            {item.verificado && (
+              <BadgeCheck
+                size={15}
+                className="despensa-feed-verified-icon"
+                aria-hidden="true"
+              />
             )}
           </div>
+          {item.subtitulo && (
+            <div className="despensa-fbsearch-row-sub">{item.subtitulo}</div>
+          )}
         </div>
+      </button>
+      {removable && (
+        <button
+          type="button"
+          className="despensa-fbsearch-row-remove"
+          onClick={(e) => quitarReciente(e, item.key)}
+          aria-label={`Quitar ${item.nombre} de recientes`}
+          title="Quitar"
+        >
+          <X size={16} />
+        </button>
       )}
     </div>
+  );
+
+  const overlay =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            className="despensa-fbsearch-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Buscador"
+            onClick={() => setOpen(false)}
+          >
+            <div
+              className="despensa-fbsearch-sheet"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Barra superior estilo Facebook */}
+              <header className="despensa-fbsearch-header">
+                <button
+                  type="button"
+                  className="despensa-fbsearch-back"
+                  onClick={() => setOpen(false)}
+                  aria-label="Cerrar buscador"
+                >
+                  <ChevronLeft size={24} strokeWidth={2.2} />
+                </button>
+
+                <div className="despensa-fbsearch-input-wrap">
+                  <input
+                    ref={inputRef}
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && resultados.length > 0) {
+                        e.preventDefault();
+                        seleccionarResultado(resultados[0]);
+                      }
+                    }}
+                    placeholder="Buscar en Smart Finance"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck="false"
+                    className="despensa-fbsearch-input"
+                  />
+                  {query.length > 0 && (
+                    <button
+                      type="button"
+                      className="despensa-fbsearch-clear"
+                      onClick={() => {
+                        setQuery("");
+                        inputRef.current?.focus();
+                      }}
+                      aria-label="Limpiar búsqueda"
+                    >
+                      <X size={13} strokeWidth={2.8} />
+                    </button>
+                  )}
+                </div>
+              </header>
+
+              {/* Lista de resultados */}
+              <div className="despensa-fbsearch-body">
+                {hayQuery ? (
+                  resultados.length === 0 ? (
+                    <div className="despensa-fbsearch-empty">
+                      Sin resultados para &ldquo;{query.trim()}&rdquo;
+                    </div>
+                  ) : (
+                    <div className="despensa-fbsearch-list">
+                      {resultados.map((item) => renderRow(item))}
+                    </div>
+                  )
+                ) : (
+                  <>
+                    {recientesItems.length > 0 && (
+                      <section className="despensa-fbsearch-section">
+                        <div className="despensa-fbsearch-section-head">
+                          <span className="despensa-fbsearch-section-title">
+                            <Clock size={14} aria-hidden="true" />
+                            <span>Recientes</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="despensa-fbsearch-section-action"
+                            onClick={limpiarRecientes}
+                          >
+                            Borrar todo
+                          </button>
+                        </div>
+                        <div className="despensa-fbsearch-list">
+                          {recientesItems.map((item) =>
+                            renderRow(item, { removable: true })
+                          )}
+                        </div>
+                      </section>
+                    )}
+
+                    {sugeridosItems.length > 0 && (
+                      <section className="despensa-fbsearch-section">
+                        <div className="despensa-fbsearch-section-head">
+                          <span className="despensa-fbsearch-section-title">
+                            <span>Sugeridos</span>
+                          </span>
+                        </div>
+                        <div className="despensa-fbsearch-list">
+                          {sugeridosItems.map((item) => renderRow(item))}
+                        </div>
+                      </section>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="Buscar restaurantes, creadores u opciones"
+        aria-label="Abrir buscador"
+        className="despensa-fbsearch-trigger"
+      >
+        <Search size={16} />
+      </button>
+      {overlay}
+    </>
   );
 }
