@@ -8,7 +8,6 @@ import {
   IconoDeseos,
   IconoRegalos,
   IconoRuta,
-  IconoChecklist,
   IconoBanco,
   IconoObjetivo,
   IconoPatrimonio,
@@ -25,7 +24,6 @@ const OPCIONES = [
   { id: "lista-deseos", label: "Lista de deseos", icon: IconoDeseos },
   { id: "lista-regalos", label: "Lista de regalos", icon: IconoRegalos },
   { id: "presupuesto-flujo", label: "Ruta de flujo", icon: IconoRuta },
-  { id: "checklist-pagos", label: "Checklist de pagos", icon: IconoChecklist },
   { id: "estrategia-deudas", label: "Estrategia de pagos", icon: IconoObjetivo },
   { id: "activos", label: "Activos", icon: IconoPatrimonio },
   { id: "entidades", label: "Entidades", icon: IconoBanco },
@@ -53,8 +51,8 @@ export default function MobileMenu({ tab, setTab, onClose, onSignOut, isOwner = 
   // Ocultar las opciones que ya están disponibles en el menú abanico del botón Inicio
   const idsEnAbanico = new Set(
     isOwner
-      ? ["movimientos", "wallet", "presupuesto-mensual", "prestamos", "ahorro"]
-      : ["activos", "wallet", "presupuesto-mensual", "prestamos", "ahorro"]
+      ? ["movimientos", "wallet", "presupuesto-mensual", "checklist-pagos", "prestamos"]
+      : ["activos", "wallet", "presupuesto-mensual", "checklist-pagos", "prestamos"]
   );
 
   const opciones = OPCIONES.filter((item) => {

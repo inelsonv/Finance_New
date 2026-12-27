@@ -1371,7 +1371,7 @@ button:active {
 }
 
 .despensa-abanico-stage {
-  --fan-r: clamp(114px, 33vw, 134px);
+  --fan-r: clamp(118px, 34vw, 138px);
   position: fixed;
   left: 50%;
   bottom: calc(48px + env(safe-area-inset-bottom, 0px));

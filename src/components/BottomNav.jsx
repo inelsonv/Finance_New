@@ -23,9 +23,9 @@ import {
   IconoMovimientos,
   IconoCampana,
   IconoPresupuesto,
+  IconoChecklist,
   IconoWallet,
   IconoBanco,
-  IconoObjetivo,
   IconoPatrimonio,
 } from "./NavFlatIcons.jsx";
 
@@ -102,8 +102,14 @@ export default function BottomNav({
         order: 0,
         featured: true,
       },
-      { id: "prestamos", label: "Préstamos", icon: IconoBanco, angle: 33, order: 1 },
-      { id: "ahorro", label: "Ahorro", icon: IconoObjetivo, angle: 66, order: 2 },
+      {
+        id: "checklist-pagos",
+        label: "Checklist",
+        icon: IconoChecklist,
+        angle: 33,
+        order: 1,
+      },
+      { id: "prestamos", label: "Préstamos", icon: IconoBanco, angle: 66, order: 2 },
     ];
   }, [isOwner]);
 
