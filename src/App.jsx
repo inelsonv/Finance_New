@@ -76,6 +76,7 @@ import MiPerfil from "./components/MiPerfil.jsx";
 import PerfilAgente from "./components/PerfilAgente.jsx";
 import PerfilNegocio from "./components/PerfilNegocio.jsx";
 import { EMPLEADOS_AGENTES } from "./lib/agentesConfig";
+import { INFLUENCERS_PERFILES } from "./lib/influencersConfig";
 import { NEGOCIOS_PERFILES } from "./lib/negociosConfig";
 import { normalizarTema } from "./lib/themes";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -401,12 +402,13 @@ export default function App() {
   };
 
   const abrirPerfilAgente = (agenteId) => {
-    const safeId =
-      agenteId === "compras" && !esPropietario
-        ? "asistente-personal"
+    const safeId = INFLUENCERS_PERFILES[agenteId]
+      ? agenteId
+      : agenteId === "compras" && !esPropietario
+        ? "valeria-cruz"
         : EMPLEADOS_AGENTES[agenteId]
           ? agenteId
-          : "asistente-personal";
+          : "valeria-cruz";
     if (tab !== "perfil-agente") {
       setPerfilAgenteReturnTab(tab || "inicio");
     }
@@ -1563,7 +1565,9 @@ export default function App() {
             </button>
             <h1 className="despensa-tab-font" style={{ fontSize: "clamp(15px, 4.2vw, 22px)", fontWeight: 700, margin: 0, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {tab === "perfil-agente"
-                ? EMPLEADOS_AGENTES[perfilAgenteId]?.nombreCorto || TITLES[tab]
+                ? INFLUENCERS_PERFILES[perfilAgenteId]?.nombre ||
+                  EMPLEADOS_AGENTES[perfilAgenteId]?.nombreCorto ||
+                  TITLES[tab]
                 : tab === "perfil-negocio"
                   ? NEGOCIOS_PERFILES[perfilNegocioId]?.nombre || TITLES[tab]
                   : TITLES[tab]}

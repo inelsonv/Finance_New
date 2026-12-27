@@ -2,12 +2,14 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  BadgeCheck,
   MessageCircle,
   RotateCcw,
   UserCheck,
   UserPlus,
 } from "lucide-react";
 import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
+import { INFLUENCERS_LISTA, INFLUENCERS_PERFILES } from "../lib/influencersConfig";
 import {
   FEED_DISMISSED_KEY,
   FEED_LIKED_KEY,
@@ -20,24 +22,51 @@ import {
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import { FeedPostCard } from "./FeedAgentes.jsx";
 
+function CreadorPortrait({ creador, size = 84 }) {
+  const [imgError, setImgError] = useState(false);
+
+  if (creador.avatar && !imgError) {
+    return (
+      <img
+        src={creador.avatar}
+        alt={creador.nombre}
+        width={size}
+        height={size}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          objectFit: "cover",
+          objectPosition: "center 20%",
+          display: "block",
+          border: "3px solid var(--card)",
+          background: "var(--paper)",
+        }}
+      />
+    );
+  }
+
+  return (
+    <span
+      className="despensa-feed-avatar-fallback"
+      style={{
+        width: size,
+        height: size,
+        background: creador.colorFondo,
+        color: creador.colorAcento,
+        fontSize: Math.round(size * 0.34),
+      }}
+      aria-hidden="true"
+    >
+      {creador.iniciales}
+    </span>
+  );
+}
+
 export default function PerfilAgente({
-  agenteId = "asistente-personal",
-  prestamos = [],
-  tarjetas = [],
-  fuentesIngreso = [],
-  movimientos = [],
-  cuentas = [],
-  presupuesto = null,
-  contratos = [],
-  eventos = [],
-  checklistTodos = {},
-  diasCobro,
-  products = [],
-  metasAhorro = [],
-  habitos = [],
-  habitosRegistro = [],
-  saludControles = [],
-  tipoCambio = null,
+  agenteId = "valeria-cruz",
   isOwner = false,
   onBack,
   onSelectAgent,
@@ -49,43 +78,49 @@ export default function PerfilAgente({
   const [liked, setLiked] = useState(() => leerSetLocal(FEED_LIKED_KEY));
   const [mutedAgents, setMutedAgents] = useState(() => leerSetLocal(FEED_MUTED_AGENTS_KEY));
 
-  // Resuelve el agente actual con resguardo si un no-propietario intenta abrir Mateo
-  const resolvedId =
-    agenteId === "compras" && !isOwner
-      ? "asistente-personal"
-      : EMPLEADOS_AGENTES[agenteId]
-        ? agenteId
-        : "asistente-personal";
+  // Resuelve primero en los creadores/influencers públicos y solo como respaldo en asistentes internos
+  const esInfluencer = Boolean(INFLUENCERS_PERFILES[agenteId]);
+  const agente = esInfluencer
+    ? INFLUENCERS_PERFILES[agenteId]
+    : agenteId === "compras" && !isOwner
+      ? INFLUENCERS_PERFILES["valeria-cruz"]
+      : EMPLEADOS_AGENTES[agenteId] || INFLUENCERS_PERFILES["valeria-cruz"];
 
-  const agente = EMPLEADOS_AGENTES[resolvedId];
+  const esCreadorPublico = agente.tipo === "influencer";
 
-  const otrosAgentes = useMemo(() => {
+  const otrosPerfiles = useMemo(() => {
+    if (esCreadorPublico) {
+      return INFLUENCERS_LISTA.filter((c) => c.id !== agente.id);
+    }
     const lista = [
       EMPLEADOS_AGENTES["asistente-personal"],
       EMPLEADOS_AGENTES.financiero,
     ];
     if (isOwner) lista.push(EMPLEADOS_AGENTES.compras);
     return lista.filter((a) => a.id !== agente.id);
-  }, [isOwner, agente.id]);
+  }, [esCreadorPublico, isOwner, agente.id]);
 
   const todasPublicaciones = useMemo(
     () => generarPublicacionesAgentes({ isOwner }),
     [isOwner]
   );
 
-  const publicacionesAgente = useMemo(
-    () => todasPublicaciones.filter((p) => p.agenteId === agente.id),
+  const publicacionesPerfil = useMemo(
+    () =>
+      todasPublicaciones.filter(
+        (p) => (p.influencerId || p.agenteId) === agente.id
+      ),
     [todasPublicaciones, agente.id]
   );
 
-  const guardadasAgente = useMemo(
-    () => publicacionesAgente.filter((p) => saved.has(p.id)).length,
-    [publicacionesAgente, saved]
+  const guardadasPerfil = useMemo(
+    () => publicacionesPerfil.filter((p) => saved.has(p.id)).length,
+    [publicacionesPerfil, saved]
   );
 
-  const ocultasAgente = useMemo(
-    () => publicacionesAgente.filter((p) => dismissed.has(p.id)).length,
-    [publicacionesAgente, dismissed]
+  const ocultasPerfil = useMemo(
+    () => publicacionesPerfil.filter((p) => dismissed.has(p.id)).length,
+    [publicacionesPerfil, dismissed]
   );
 
   const siguiendo = !mutedAgents.has(agente.id);
@@ -120,10 +155,10 @@ export default function PerfilAgente({
     });
   };
 
-  const restaurarDeEsteAgente = () => {
+  const restaurarDeEstePerfil = () => {
     setDismissed((prev) => {
       const next = new Set(prev);
-      for (const p of publicacionesAgente) {
+      for (const p of publicacionesPerfil) {
         next.delete(p.id);
       }
       guardarSetLocal(FEED_DISMISSED_KEY, next);
@@ -142,6 +177,7 @@ export default function PerfilAgente({
 
   const misiones = Array.isArray(agente.misiones) ? agente.misiones : [];
   const modulos = Array.isArray(agente.modulosAcceso) ? agente.modulosAcceso : [];
+  const temas = Array.isArray(agente.temas) ? agente.temas : [];
 
   return (
     <div className="despensa-agente-perfil-layout">
@@ -160,13 +196,13 @@ export default function PerfilAgente({
             <span>{agente.handle || `@${agente.nombreCorto.toLowerCase()}`}</span>
             <span aria-hidden="true">·</span>
             <span>
-              {publicacionesAgente.length}{" "}
-              {publicacionesAgente.length === 1 ? "publicación" : "publicaciones"}
+              {publicacionesPerfil.length}{" "}
+              {publicacionesPerfil.length === 1 ? "publicación" : "publicaciones"}
             </span>
           </span>
         </div>
 
-        {/* Tarjeta principal de perfil del agente */}
+        {/* Tarjeta principal de perfil */}
         <section className="despensa-agente-perfil-hero" aria-label={`Perfil de ${agente.nombreCorto}`}>
           <div
             className="despensa-agente-perfil-cover"
@@ -177,12 +213,16 @@ export default function PerfilAgente({
           <div className="despensa-agente-perfil-hero-body">
             <div className="despensa-agente-perfil-avatar-row">
               <div className="despensa-agente-perfil-avatar-frame">
-                <EmpleadoAvatar
-                  agente={agente}
-                  size={84}
-                  interactive
-                  ringColor={agente.colorAcento}
-                />
+                {esCreadorPublico ? (
+                  <CreadorPortrait creador={agente} size={84} />
+                ) : (
+                  <EmpleadoAvatar
+                    agente={agente}
+                    size={84}
+                    interactive
+                    ringColor={agente.colorAcento}
+                  />
+                )}
               </div>
 
               <div className="despensa-agente-perfil-actions">
@@ -196,7 +236,7 @@ export default function PerfilAgente({
                   <span>{siguiendo ? "Siguiendo" : "Seguir"}</span>
                 </button>
 
-                {onNavigate && (
+                {!esCreadorPublico && onNavigate && (
                   <button
                     type="button"
                     className="despensa-agente-perfil-primary-btn"
@@ -219,8 +259,18 @@ export default function PerfilAgente({
             </div>
 
             <div className="despensa-agente-perfil-identity">
-              <h2 className="despensa-tab-font despensa-agente-perfil-name">
-                {agente.nombreCorto}
+              <h2
+                className="despensa-tab-font despensa-agente-perfil-name"
+                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+              >
+                <span>{agente.nombreCorto}</span>
+                {esCreadorPublico && (
+                  <BadgeCheck
+                    size={18}
+                    className="despensa-feed-verified-icon"
+                    aria-label="Creador verificado"
+                  />
+                )}
               </h2>
               <div className="despensa-agente-perfil-sub">
                 <span>{agente.cargo}</span>
@@ -232,21 +282,33 @@ export default function PerfilAgente({
             <p className="despensa-agente-perfil-bio">{agente.descripcion}</p>
 
             <div className="despensa-agente-perfil-stats">
+              {esCreadorPublico && agente.seguidores && (
+                <>
+                  <span className="despensa-agente-perfil-stat">
+                    <strong className="despensa-mono">{agente.seguidores}</strong> seguidores
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
               <span className="despensa-agente-perfil-stat">
-                <strong className="despensa-mono">{publicacionesAgente.length}</strong>{" "}
-                {publicacionesAgente.length === 1 ? "publicación activa" : "publicaciones activas"}
+                <strong className="despensa-mono">{publicacionesPerfil.length}</strong>{" "}
+                {publicacionesPerfil.length === 1 ? "publicación" : "publicaciones"}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="despensa-agente-perfil-stat">
-                <strong className="despensa-mono">{modulos.length}</strong>{" "}
-                {modulos.length === 1 ? "módulo" : "módulos"}
-              </span>
-              {guardadasAgente > 0 && (
+              {!esCreadorPublico && modulos.length > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="despensa-agente-perfil-stat">
-                    <strong className="despensa-mono">{guardadasAgente}</strong>{" "}
-                    {guardadasAgente === 1 ? "guardada" : "guardadas"}
+                    <strong className="despensa-mono">{modulos.length}</strong>{" "}
+                    {modulos.length === 1 ? "módulo" : "módulos"}
+                  </span>
+                </>
+              )}
+              {guardadasPerfil > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="despensa-agente-perfil-stat">
+                    <strong className="despensa-mono">{guardadasPerfil}</strong>{" "}
+                    {guardadasPerfil === 1 ? "guardada" : "guardadas"}
                   </span>
                 </>
               )}
@@ -254,7 +316,7 @@ export default function PerfilAgente({
 
             {!siguiendo && (
               <div className="despensa-agente-perfil-muted-note">
-                Dejaste de seguir a {agente.nombreCorto}. Sus publicaciones están silenciadas en el filtro general del Inicio, pero siempre puedes consultarlas aquí.
+                Dejaste de seguir a {agente.nombreCorto}. Sus publicaciones están silenciadas en el Inicio, pero siempre puedes consultarlas aquí.
               </div>
             )}
           </div>
@@ -286,25 +348,25 @@ export default function PerfilAgente({
             }`}
             onClick={() => setSubTab("sobre")}
           >
-            Sobre {agente.nombreCorto}
+            Sobre {agente.nombreCorto.split(" ")[0]}
           </button>
         </div>
 
-        {/* Pestaña: Publicaciones de este agente */}
+        {/* Pestaña: Publicaciones */}
         {subTab === "publicaciones" ? (
           <div className="despensa-feed-stream">
-            {ocultasAgente > 0 && (
+            {ocultasPerfil > 0 && (
               <div className="despensa-feed-restored-bar">
                 <span>
-                  {ocultasAgente}{" "}
-                  {ocultasAgente === 1
-                    ? "publicación marcada como vista en Inicio"
-                    : "publicaciones marcadas como vistas en Inicio"}
+                  {ocultasPerfil}{" "}
+                  {ocultasPerfil === 1
+                    ? "publicación oculta en Inicio"
+                    : "publicaciones ocultas en Inicio"}
                 </span>
                 <button
                   type="button"
                   className="despensa-feed-restore-link"
-                  onClick={restaurarDeEsteAgente}
+                  onClick={restaurarDeEstePerfil}
                 >
                   <RotateCcw size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 4 }} />
                   Restaurar en Inicio
@@ -312,7 +374,7 @@ export default function PerfilAgente({
               </div>
             )}
 
-            {publicacionesAgente.length === 0 ? (
+            {publicacionesPerfil.length === 0 ? (
               <div className="despensa-feed-empty">
                 <div className="despensa-tab-font despensa-feed-empty-title">
                   {agente.nombreCorto} aún no tiene publicaciones activas
@@ -322,7 +384,7 @@ export default function PerfilAgente({
                 </p>
               </div>
             ) : (
-              publicacionesAgente.map((post) => (
+              publicacionesPerfil.map((post) => (
                 <FeedPostCard
                   key={post.id}
                   post={post}
@@ -339,8 +401,46 @@ export default function PerfilAgente({
               ))
             )}
           </div>
+        ) : esCreadorPublico ? (
+          /* Pestaña: Sobre el creador/influencer público */
+          <div className="despensa-agente-perfil-about-stack">
+            {temas.length > 0 && (
+              <section className="despensa-agente-perfil-card">
+                <h3 className="despensa-tab-font despensa-agente-perfil-section-title">
+                  Temas que comparte
+                </h3>
+                <div className="despensa-agente-perfil-list">
+                  {temas.map((t) => (
+                    <div key={t.titulo} className="despensa-agente-perfil-list-row" style={{ cursor: "default" }}>
+                      <div className="despensa-agente-perfil-list-copy">
+                        <span className="despensa-agente-perfil-list-title">{t.titulo}</span>
+                        <span className="despensa-agente-perfil-list-sub">{t.detalle}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {agente.frecuenciaPublicacion && (
+              <section className="despensa-agente-perfil-card">
+                <h3 className="despensa-tab-font despensa-agente-perfil-section-title">
+                  Contenido público y privacidad
+                </h3>
+                <p className="despensa-agente-perfil-cadence-copy">
+                  {agente.frecuenciaPublicacion}
+                </p>
+                <p
+                  className="despensa-agente-perfil-cadence-copy"
+                  style={{ marginTop: 10, fontSize: 12.5 }}
+                >
+                  Perfil público de contenido general. No accede a tus saldos, movimientos ni envía alertas privadas; tus recordatorios personales los gestionan tus asistentes privados.
+                </p>
+              </section>
+            )}
+          </div>
         ) : (
-          /* Pestaña: Sobre el agente */
+          /* Pestaña: Sobre el asistente privado */
           <div className="despensa-agente-perfil-about-stack">
             {misiones.length > 0 && (
               <section className="despensa-agente-perfil-card">
@@ -400,27 +500,21 @@ export default function PerfilAgente({
                 </div>
               </section>
             )}
-
-            {agente.frecuenciaPublicacion && (
-              <section className="despensa-agente-perfil-card">
-                <h3 className="despensa-tab-font despensa-agente-perfil-section-title">
-                  Cuándo publica en tu Inicio
-                </h3>
-                <p className="despensa-agente-perfil-cadence-copy">
-                  {agente.frecuenciaPublicacion}
-                </p>
-              </section>
-            )}
           </div>
         )}
       </div>
 
-      {/* Rail derecho en escritorio: Otros agentes y accesos */}
-      <aside className="despensa-feed-rail" aria-label="Otros agentes">
+      {/* Rail derecho en escritorio */}
+      <aside
+        className="despensa-feed-rail"
+        aria-label={esCreadorPublico ? "Otros creadores" : "Otros asistentes"}
+      >
         <div className="despensa-feed-rail-card">
-          <div className="despensa-tab-font despensa-feed-rail-title">Otros agentes</div>
+          <div className="despensa-tab-font despensa-feed-rail-title">
+            {esCreadorPublico ? "Otros creadores" : "Otros asistentes"}
+          </div>
           <div className="despensa-feed-rail-list">
-            {otrosAgentes.map((otro) => (
+            {otrosPerfiles.map((otro) => (
               <button
                 key={otro.id}
                 type="button"
@@ -430,7 +524,11 @@ export default function PerfilAgente({
                   onSelectAgent?.(otro.id);
                 }}
               >
-                <EmpleadoAvatar agente={otro} size={36} />
+                {esCreadorPublico ? (
+                  <CreadorPortrait creador={otro} size={36} />
+                ) : (
+                  <EmpleadoAvatar agente={otro} size={36} />
+                )}
                 <div className="despensa-feed-rail-agent-info">
                   <span className="despensa-feed-rail-agent-name">{otro.nombreCorto}</span>
                   <span className="despensa-feed-rail-agent-role">{otro.cargo}</span>
@@ -454,9 +552,9 @@ export default function PerfilAgente({
             <button
               type="button"
               className="despensa-feed-rail-link"
-              onClick={() => onNavigate("agentes", agente.tieneChat ? { agenteId: agente.id } : undefined)}
+              onClick={() => onNavigate("agentes")}
             >
-              <span>Abrir centro de agentes</span>
+              <span>Mis asistentes privados</span>
               <ArrowRight size={14} />
             </button>
           </div>

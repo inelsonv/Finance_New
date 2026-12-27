@@ -1,9 +1,9 @@
-import imgLucasAhorro from "../assets/images/feed_lucas_ahorro_editorial_1798290068581.jpg";
-import imgLucasEmergencia from "../assets/images/feed_lucas_emergencia_editorial_1798290068579.jpg";
-import imgLucasCredito from "../assets/images/feed_lucas_credito_editorial_1798290070419.jpg";
-import imgSofiaAgenda from "../assets/images/feed_sofia_agenda_editorial_1798290071119.jpg";
-import imgSofiaHabitos from "../assets/images/feed_sofia_habitos_editorial_1798290071327.jpg";
-import imgMateoCompras from "../assets/images/feed_mateo_compras_editorial_1798290071078.jpg";
+import imgAhorro from "../assets/images/feed_lucas_ahorro_editorial_1798290068581.jpg";
+import imgEmergencia from "../assets/images/feed_lucas_emergencia_editorial_1798290068579.jpg";
+import imgCredito from "../assets/images/feed_lucas_credito_editorial_1798290070419.jpg";
+import imgAgenda from "../assets/images/feed_sofia_agenda_editorial_1798290071119.jpg";
+import imgHabitos from "../assets/images/feed_sofia_habitos_editorial_1798290071327.jpg";
+import imgCompras from "../assets/images/feed_mateo_compras_editorial_1798290071078.jpg";
 import { NEGOCIOS_LISTA } from "./negociosConfig";
 
 export const FEED_DISMISSED_KEY = "smart-finance-feed-dismissed-v2";
@@ -29,13 +29,12 @@ export function guardarSetLocal(key, setObj) {
 
 const PUBLICACIONES_GENERALES = [
   {
-    id: "editorial-lucas-pagate-primero",
-    agenteId: "financiero",
+    id: "editorial-valeria-pagate-primero",
+    influencerId: "valeria-cruz",
     tema: "Consejo financiero",
     cadencia: "Lectura de 2 min",
     prioridad: 100,
-    soloPropietario: false,
-    imagen: imgLucasAhorro,
+    imagen: imgAhorro,
     imagenAlt: "Cuaderno de finanzas, bolígrafo y monedas sobre escritorio iluminado",
     titulo: "Págate a ti primero: el hábito que transforma cualquier ingreso",
     cuerpo:
@@ -45,16 +44,15 @@ const PUBLICACIONES_GENERALES = [
       { texto: "Porcentaje inicial sugerido", detalle: "5% a 10%" },
       { texto: "Regla clave", detalle: "Cuenta aparte" },
     ],
-    accion: { label: "Explorar Ahorro", tab: "ahorro" },
+    accion: { label: "Ver Presupuesto", tab: "presupuesto-mensual" },
   },
   {
-    id: "editorial-sofia-ritual-semanal",
-    agenteId: "asistente-personal",
+    id: "editorial-andres-ritual-semanal",
+    influencerId: "andres-morales",
     tema: "Organización personal",
     cadencia: "Lectura de 2 min",
     prioridad: 94,
-    soloPropietario: false,
-    imagen: imgSofiaAgenda,
+    imagen: imgAgenda,
     imagenAlt: "Planificador semanal abierto con bolígrafo y taza de té junto a una ventana",
     titulo: "El ritual de 10 minutos cada domingo para empezar la semana en calma",
     cuerpo:
@@ -67,13 +65,12 @@ const PUBLICACIONES_GENERALES = [
     accion: { label: "Abrir Calendario", tab: "calendario" },
   },
   {
-    id: "editorial-lucas-fondo-emergencia",
-    agenteId: "financiero",
+    id: "editorial-valeria-fondo-emergencia",
+    influencerId: "valeria-cruz",
     tema: "Educación financiera",
     cadencia: "Lectura de 3 min",
     prioridad: 88,
-    soloPropietario: false,
-    imagen: imgLucasEmergencia,
+    imagen: imgEmergencia,
     imagenAlt: "Recipiente de vidrio con agua clara y piedras naturales bajo luz cálida",
     titulo: "Tu fondo de emergencia no busca alto rendimiento, sino tranquilidad",
     cuerpo:
@@ -86,13 +83,12 @@ const PUBLICACIONES_GENERALES = [
     accion: { label: "Ver indicadores", tab: "perfil" },
   },
   {
-    id: "editorial-mateo-compras-inteligentes",
-    agenteId: "compras",
-    tema: "Compras inteligentes",
+    id: "editorial-camila-compras-inteligentes",
+    influencerId: "camila-reyes",
+    tema: "Consumo inteligente",
     cadencia: "Lectura de 2 min",
     prioridad: 84,
-    soloPropietario: true,
-    imagen: imgMateoCompras,
+    imagen: imgCompras,
     imagenAlt: "Frascos de despensa organizados con granos, vegetales frescos y bolsa de mercado",
     titulo: "Cómo reducir hasta 20% tu compra mensual sin sacrificar calidad",
     cuerpo:
@@ -102,16 +98,15 @@ const PUBLICACIONES_GENERALES = [
       { texto: "En el pasillo", detalle: "Precio por unidad" },
       { texto: "Regla anti-impulso", detalle: "Lista cerrada" },
     ],
-    accion: { label: "Abrir Tienda", tab: "compras" },
+    accion: { label: "Ir a Presupuesto", tab: "presupuesto-mensual" },
   },
   {
-    id: "editorial-lucas-credito-a-favor",
-    agenteId: "financiero",
+    id: "editorial-valeria-credito-a-favor",
+    influencerId: "valeria-cruz",
     tema: "Crédito inteligente",
     cadencia: "Lectura de 2 min",
     prioridad: 78,
-    soloPropietario: false,
-    imagen: imgLucasCredito,
+    imagen: imgCredito,
     imagenAlt: "Tarjeta minimalista oscura junto a taza de café y calendario de mesa",
     titulo: "Tres reglas simples para que tu tarjeta de crédito trabaje a tu favor",
     cuerpo:
@@ -121,16 +116,15 @@ const PUBLICACIONES_GENERALES = [
       { texto: "Uso saludable del límite", detalle: "Debajo del 30%" },
       { texto: "Mejor día para comprar", detalle: "Justo tras el corte" },
     ],
-    accion: { label: "Ir a Tarjetas", tab: "tarjetas" },
+    accion: { label: "Abrir Wallet", tab: "wallet" },
   },
   {
-    id: "editorial-sofia-micro-habitos",
-    agenteId: "asistente-personal",
+    id: "editorial-andres-micro-habitos",
+    influencerId: "andres-morales",
     tema: "Bienestar y hábitos",
     cadencia: "Lectura de 2 min",
     prioridad: 72,
-    soloPropietario: false,
-    imagen: imgSofiaHabitos,
+    imagen: imgHabitos,
     imagenAlt: "Mesa de madera con vaso de agua, rama de olivo y cuaderno bajo luz de mañana",
     titulo: "Por qué los micro-hábitos de 2 minutos superan la fuerza de voluntad",
     cuerpo:
@@ -145,15 +139,18 @@ const PUBLICACIONES_GENERALES = [
 ];
 
 /**
- * Devuelve las publicaciones editoriales generales de los agentes y negocios
- * (contenido práctico y atemporal con imágenes generadas por IA, sin datos privados del usuario).
+ * Devuelve las publicaciones editoriales generales de los creadores/influencers
+ * públicos y de los negocios verificados (sin datos privados del usuario).
  */
 export function generarPublicacionesAgentes({ isOwner = false } = {}) {
-  const postsAgentes = PUBLICACIONES_GENERALES.filter(
-    (post) => !post.soloPropietario || isOwner
-  ).map((post) => ({
+  const postsInfluencers = PUBLICACIONES_GENERALES.map((post) => ({
     ...post,
-    autorTipo: "agente",
+    autorTipo: "influencer",
+    agenteId: post.influencerId,
+    accion:
+      post.id === "editorial-camila-compras-inteligentes" && isOwner
+        ? { label: "Abrir Tienda", tab: "compras" }
+        : post.accion,
   }));
 
   const postsNegocios = NEGOCIOS_LISTA.flatMap((negocio) =>
@@ -164,5 +161,5 @@ export function generarPublicacionesAgentes({ isOwner = false } = {}) {
     }))
   );
 
-  return [...postsAgentes, ...postsNegocios].sort((a, b) => b.prioridad - a.prioridad);
+  return [...postsInfluencers, ...postsNegocios].sort((a, b) => b.prioridad - a.prioridad);
 }

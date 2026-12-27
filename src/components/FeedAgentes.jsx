@@ -10,7 +10,7 @@ import {
   ThumbsUp,
   X,
 } from "lucide-react";
-import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
+import { INFLUENCERS_LISTA, INFLUENCERS_PERFILES } from "../lib/influencersConfig";
 import { NEGOCIOS_LISTA, NEGOCIOS_PERFILES } from "../lib/negociosConfig";
 import {
   FEED_DISMISSED_KEY,
@@ -281,7 +281,7 @@ export function FeedPostCard({
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const esNegocio = Boolean(negocio || post.autorTipo === "negocio");
-  const autor = negocio || agente || EMPLEADOS_AGENTES["asistente-personal"];
+  const autor = negocio || agente || INFLUENCERS_PERFILES["valeria-cruz"];
   const nombreAutor = autor.nombreCorto || autor.nombre;
   const subtituloAutor = esNegocio ? autor.categoria : autor.cargo;
 
@@ -526,14 +526,7 @@ export default function FeedAgentes({
   const [liked, setLiked] = useState(() => leerSetLocal(FEED_LIKED_KEY));
   const [mutedAgents] = useState(() => leerSetLocal(FEED_MUTED_AGENTS_KEY));
 
-  const agentesDisponibles = useMemo(() => {
-    const lista = [
-      EMPLEADOS_AGENTES.financiero,
-      EMPLEADOS_AGENTES["asistente-personal"],
-    ];
-    if (isOwner) lista.push(EMPLEADOS_AGENTES.compras);
-    return lista;
-  }, [isOwner]);
+  const creadoresDisponibles = INFLUENCERS_LISTA;
 
   const publicaciones = useMemo(
     () => generarPublicacionesAgentes({ isOwner }),
@@ -645,7 +638,8 @@ export default function FeedAgentes({
                 ? NEGOCIOS_PERFILES[post.negocioId] || NEGOCIOS_PERFILES["el-nido"]
                 : null;
               const agente = !esNegocio
-                ? EMPLEADOS_AGENTES[post.agenteId] || EMPLEADOS_AGENTES["asistente-personal"]
+                ? INFLUENCERS_PERFILES[post.influencerId || post.agenteId] ||
+                  INFLUENCERS_PERFILES["valeria-cruz"]
                 : null;
               return (
                 <FeedPostCard
@@ -714,22 +708,22 @@ export default function FeedAgentes({
         </div>
 
         <div className="despensa-feed-rail-card">
-          <div className="despensa-tab-font despensa-feed-rail-title">Tus agentes</div>
+          <div className="despensa-tab-font despensa-feed-rail-title">Creadores</div>
           <div className="despensa-feed-rail-list">
-            {agentesDisponibles.map((ag) => {
-              const count = conteoPorAgente[ag.id] || 0;
+            {creadoresDisponibles.map((creador) => {
+              const count = conteoPorAgente[creador.id] || 0;
               return (
                 <button
-                  key={ag.id}
+                  key={creador.id}
                   type="button"
                   className="despensa-feed-rail-agent"
-                  onClick={() => abrirPerfil(ag.id)}
-                  title={`Ver perfil de ${ag.nombreCorto}`}
+                  onClick={() => abrirPerfil(creador.id)}
+                  title={`Ver perfil de ${creador.nombre}`}
                 >
-                  <AuthorAvatar autor={ag} size={36} />
+                  <AuthorAvatar autor={creador} size={36} />
                   <div className="despensa-feed-rail-agent-info">
-                    <span className="despensa-feed-rail-agent-name">{ag.nombreCorto}</span>
-                    <span className="despensa-feed-rail-agent-role">{ag.cargo}</span>
+                    <span className="despensa-feed-rail-agent-name">{creador.nombre}</span>
+                    <span className="despensa-feed-rail-agent-role">{creador.cargo}</span>
                   </div>
                   <span className="despensa-mono despensa-feed-rail-count">{count}</span>
                 </button>
@@ -753,7 +747,7 @@ export default function FeedAgentes({
               className="despensa-feed-rail-link"
               onClick={() => onNavigate("agentes")}
             >
-              <span>Gestionar agentes</span>
+              <span>Mis asistentes privados</span>
               <ArrowRight size={14} />
             </button>
           </div>
