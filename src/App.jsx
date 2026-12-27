@@ -1477,7 +1477,7 @@ export default function App() {
   }
 
   if (authUser === null) {
-    return <LoginScreen />;
+    return <LoginScreen theme={theme} onSelectTheme={seleccionarModo} />;
   }
 
   if (!authorized) {

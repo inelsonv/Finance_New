@@ -6969,6 +6969,702 @@ th.presupuesto-col-sticky {
   }
 }
 
+/* ── Pantalla inicial de bienvenida y registro (usuario nuevo) ── */
+.despensa-welcome-shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.despensa-welcome-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 100dvh;
+  padding: 36px 48px 48px;
+  overflow: hidden;
+  background: #141516;
+  color: #f3f4f6;
+}
+
+.despensa-welcome-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.despensa-welcome-hero-fallback {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 25% 20%, #26352b 0%, #141516 70%);
+}
+
+.despensa-welcome-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 17, 18, 0.54) 0%,
+    rgba(16, 17, 18, 0.28) 38%,
+    rgba(16, 17, 18, 0.9) 100%
+  );
+  pointer-events: none;
+}
+
+.despensa-welcome-hero-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.despensa-welcome-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.despensa-welcome-wordmark {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.despensa-welcome-wordmark span {
+  color: #22c55e;
+}
+
+.despensa-welcome-hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 500px;
+}
+
+.despensa-welcome-hero-title {
+  margin: 0 0 12px;
+  font-size: clamp(1.9rem, 3.1vw, 2.75rem);
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  text-wrap: balance;
+}
+
+.despensa-welcome-hero-sub {
+  margin: 0 0 28px;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: rgba(243, 244, 246, 0.84);
+}
+
+.despensa-welcome-desktop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.despensa-welcome-desktop-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.despensa-welcome-desktop-item strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.despensa-welcome-desktop-item span {
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(228, 230, 235, 0.78);
+}
+
+.despensa-welcome-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 28px;
+  background: var(--paper);
+}
+
+.despensa-welcome-main-topbar {
+  position: absolute;
+  top: 24px;
+  right: 28px;
+}
+
+.despensa-welcome-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.despensa-welcome-theme-btn:active {
+  transform: scale(0.97);
+}
+
+.despensa-welcome-theme-btn--mobile {
+  display: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(24, 25, 26, 0.65);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.despensa-welcome-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 32px 28px;
+}
+
+.despensa-welcome-heading {
+  margin-bottom: 24px;
+}
+
+.despensa-welcome-title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.despensa-welcome-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.despensa-welcome-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.despensa-welcome-btn-primary {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: none;
+  background: var(--sage);
+  color: #0b140e;
+  font-size: 14.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 140ms ease, transform 120ms ease;
+}
+
+:root[data-theme="light"] .despensa-welcome-btn-primary {
+  color: #ffffff;
+}
+
+.despensa-welcome-btn-primary:hover:not(:disabled) {
+  opacity: 0.93;
+}
+
+.despensa-welcome-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.despensa-welcome-btn-primary:disabled,
+.despensa-welcome-btn-google:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.despensa-welcome-btn-arrow {
+  margin-left: auto;
+}
+
+.despensa-welcome-btn-google {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.despensa-welcome-btn-google:hover:not(:disabled) {
+  border-color: var(--ink-soft);
+}
+
+.despensa-welcome-btn-google:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.despensa-welcome-mobile-list {
+  display: none;
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-welcome-mobile-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.despensa-welcome-mobile-item strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.despensa-welcome-mobile-item span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.despensa-welcome-footer-switch {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.despensa-welcome-link-btn {
+  background: transparent;
+  border: none;
+  padding: 6px 4px;
+  min-height: 36px;
+  color: var(--sage);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.despensa-welcome-link-btn:hover {
+  text-decoration: underline;
+}
+
+.despensa-welcome-footnote {
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.despensa-welcome-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.despensa-welcome-form-top {
+  margin-bottom: 14px;
+}
+
+.despensa-welcome-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 2px;
+  background: transparent;
+  border: none;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.despensa-welcome-back-btn:hover {
+  color: var(--ink);
+}
+
+.despensa-welcome-segmented {
+  margin-bottom: 20px;
+}
+
+.despensa-welcome-form-header {
+  margin-bottom: 20px;
+}
+
+.despensa-welcome-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.despensa-welcome-field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.despensa-welcome-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14.5px;
+  box-sizing: border-box;
+  transition: border-color 140ms ease;
+}
+
+.despensa-welcome-input:focus {
+  outline: none;
+  border-color: var(--sage);
+}
+
+.despensa-welcome-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.despensa-welcome-input--password {
+  padding-right: 46px;
+}
+
+.despensa-welcome-eye-btn {
+  position: absolute;
+  right: 4px;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+  border-radius: 10px;
+}
+
+.despensa-welcome-eye-btn:hover {
+  color: var(--ink);
+}
+
+.despensa-welcome-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.despensa-welcome-divider::before,
+.despensa-welcome-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line-soft);
+}
+
+.despensa-welcome-error {
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--stamp);
+  background: var(--stamp-bg);
+  color: var(--stamp);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.despensa-welcome-alert {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--amber);
+  background: var(--amber-bg);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.despensa-welcome-alert-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+
+.despensa-welcome-alert p {
+  margin: 0 0 10px;
+  color: var(--ink-soft);
+}
+
+.despensa-welcome-host-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  margin-bottom: 10px;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.despensa-welcome-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.despensa-welcome-alert-steps {
+  margin: 0 0 10px 18px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.despensa-welcome-alert-steps li {
+  margin-bottom: 4px;
+}
+
+.despensa-welcome-ext-link {
+  color: var(--sage);
+  font-weight: 600;
+  text-decoration: underline;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.despensa-welcome-alert-dismiss {
+  margin-top: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.despensa-access-denied-shell {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  padding: 24px;
+}
+
+.despensa-access-denied-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.despensa-access-denied-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--stamp-bg);
+  color: var(--stamp);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.despensa-access-denied-title {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.despensa-access-denied-copy {
+  margin: 0 0 22px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.despensa-access-denied-copy strong {
+  color: var(--ink);
+}
+
+@media (max-width: 900px) {
+  .despensa-welcome-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .despensa-welcome-hero {
+    min-height: 248px;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 20px;
+  }
+
+  .despensa-welcome-hero-scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(16, 17, 18, 0.58) 0%,
+      rgba(16, 17, 18, 0.36) 44%,
+      var(--paper) 96%
+    );
+  }
+
+  :root[data-theme="light"] .despensa-welcome-hero-scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(16, 17, 18, 0.56) 0%,
+      rgba(240, 242, 245, 0.72) 54%,
+      var(--paper) 94%
+    );
+  }
+
+  .despensa-welcome-hero-title {
+    font-size: 26px;
+    margin-bottom: 6px;
+    color: var(--ink);
+  }
+
+  :root[data-theme="dark"] .despensa-welcome-hero-title {
+    color: #ffffff;
+  }
+
+  .despensa-welcome-hero-sub {
+    margin-bottom: 0;
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+
+  :root[data-theme="dark"] .despensa-welcome-hero-sub {
+    color: rgba(228, 230, 235, 0.86);
+  }
+
+  .despensa-welcome-desktop-list {
+    display: none;
+  }
+
+  .despensa-welcome-main-topbar {
+    display: none;
+  }
+
+  .despensa-welcome-theme-btn--mobile {
+    display: inline-flex;
+  }
+
+  .despensa-welcome-main {
+    justify-content: flex-start;
+    padding: 8px 20px calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .despensa-welcome-card {
+    max-width: 100%;
+    padding: 18px 0 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+  }
+
+  .despensa-welcome-heading {
+    margin-bottom: 18px;
+  }
+
+  .despensa-welcome-title {
+    font-size: 21px;
+  }
+
+  .despensa-welcome-mobile-list {
+    display: block;
+  }
+
+  .despensa-welcome-btn-google {
+    background: var(--card);
+  }
+
+  .despensa-welcome-input {
+    background: var(--card);
+  }
+}
+
 
 
 

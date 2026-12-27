@@ -1,19 +1,86 @@
 import React, { useEffect, useState } from "react";
-import { signInWithPopup, signInWithRedirect, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider } from "firebase/auth";
-import { LogIn, LogOut, ShieldAlert, Wallet, Copy, Check, ExternalLink, AlertTriangle, KeyRound, UserPlus } from "lucide-react";
-import { auth, googleProvider, OWNER_EMAIL, setCachedAccessToken } from "../firebase";
+import {
+  signInWithPopup,
+  signInWithRedirect,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut,
+  GoogleAuthProvider,
+} from "firebase/auth";
+import {
+  ArrowLeft,
+  ArrowRight,
+  LogOut,
+  ShieldAlert,
+  Copy,
+  Check,
+  ExternalLink,
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  Moon,
+  Sun,
+  UserPlus,
+  KeyRound,
+} from "lucide-react";
+import { auth, googleProvider, setCachedAccessToken } from "../firebase";
 import { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
+import welcomeHeroImg from "../assets/images/welcome_personal_finance_1798378615939.jpg";
 
-export function LoginScreen() {
+function GoogleGlyph({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.38l4.01-3.11Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.62l4.01 3.11c.95-2.84 3.6-4.95 6.72-4.95Z"
+      />
+    </svg>
+  );
+}
+
+const BENEFICIOS_USUARIO = [
+  {
+    titulo: "Presupuesto sin enredos",
+    detalle: "Organiza cada quincena y sabe cuánto puedes gastar con claridad.",
+  },
+  {
+    titulo: "Consejos financieros diarios",
+    detalle: "Un feed con guías prácticas para mejorar tus hábitos y ahorros.",
+  },
+  {
+    titulo: "Salidas y reservas en tu plan",
+    detalle: "Explora restaurantes y asigna cada reserva directo a tu presupuesto.",
+  },
+];
+
+export function LoginScreen({ theme = "dark", onSelectTheme }) {
   const [error, setError] = useState(null);
   const [errorCode, setErrorCode] = useState(null);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [showEmailLogin, setShowEmailLogin] = useState(false);
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [vista, setVista] = useState("welcome"); // "welcome" | "auth"
+  const [isRegisterMode, setIsRegisterMode] = useState(true);
+  const [nombreInput, setNombreInput] = useState("");
   const [emailInput, setEmailInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
+  const [mostrarClave, setMostrarClave] = useState(false);
+  const [heroError, setHeroError] = useState(false);
+
   const currentHost = typeof window !== "undefined" ? window.location.hostname : "";
+  const esOscuro = theme !== "light";
 
   useEffect(() => {
     try {
@@ -22,10 +89,17 @@ export function LoginScreen() {
         setError(savedError);
         sessionStorage.removeItem("smart-finance-auth-error");
       }
-    } catch (e) {
-      // sessionStorage no disponible, seguimos sin mostrar error previo
+    } catch {
+      // sessionStorage no disponible
     }
   }, []);
+
+  const abrirFormulario = (modoRegistro) => {
+    setError(null);
+    setErrorCode(null);
+    setIsRegisterMode(modoRegistro);
+    setVista("auth");
+  };
 
   const handleCopyHost = () => {
     if (navigator.clipboard && currentHost) {
@@ -36,7 +110,7 @@ export function LoginScreen() {
     }
   };
 
-  const handleLogin = async () => {
+  const handleGoogleLogin = async () => {
     setLoading(true);
     setError(null);
     setErrorCode(null);
@@ -48,7 +122,10 @@ export function LoginScreen() {
       }
     } catch (err) {
       setErrorCode(err.code);
-      const fallbackCodes = ["auth/popup-blocked", "auth/operation-not-supported-in-this-environment"];
+      const fallbackCodes = [
+        "auth/popup-blocked",
+        "auth/operation-not-supported-in-this-environment",
+      ];
       if (fallbackCodes.includes(err.code)) {
         try {
           await signInWithRedirect(auth, googleProvider);
@@ -57,7 +134,10 @@ export function LoginScreen() {
           setError(err2.message || String(err2));
           setErrorCode(err2.code);
         }
-      } else if (err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
+      } else if (
+        err.code !== "auth/popup-closed-by-user" &&
+        err.code !== "auth/cancelled-popup-request"
+      ) {
         setError(err.message || String(err));
       }
     } finally {
@@ -67,26 +147,48 @@ export function LoginScreen() {
 
   const handleEmailPasswordSubmit = async (e) => {
     e.preventDefault();
-    if (!emailInput || !passwordInput) return;
+    if (!emailInput.trim() || !passwordInput) return;
     setLoading(true);
     setError(null);
     setErrorCode(null);
     try {
       if (isRegisterMode) {
-        await createUserWithEmailAndPassword(auth, emailInput.trim(), passwordInput);
+        const cred = await createUserWithEmailAndPassword(
+          auth,
+          emailInput.trim(),
+          passwordInput
+        );
+        const nombreLimpio = nombreInput.trim();
+        if (nombreLimpio && cred?.user) {
+          try {
+            await updateProfile(cred.user, { displayName: nombreLimpio });
+          } catch {
+            // continuar aunque falle la actualización de displayName
+          }
+        }
       } else {
         await signInWithEmailAndPassword(auth, emailInput.trim(), passwordInput);
       }
     } catch (err) {
       setErrorCode(err.code);
       if (err.code === "auth/email-already-in-use") {
-        setError("Este correo ya está registrado. Intenta iniciar sesión.");
+        setError("Este correo ya tiene una cuenta. Cambia a Iniciar sesión para entrar.");
       } else if (err.code === "auth/weak-password") {
         setError("La contraseña debe tener al menos 6 caracteres.");
-      } else if (err.code === "auth/invalid-credential" || err.code === "auth/wrong-password" || err.code === "auth/user-not-found") {
-        setError("Credenciales incorrectas. Verifica tu correo y contraseña.");
+      } else if (err.code === "auth/invalid-email") {
+        setError("Ingresa un correo electrónico válido.");
+      } else if (
+        err.code === "auth/invalid-credential" ||
+        err.code === "auth/wrong-password" ||
+        err.code === "auth/user-not-found"
+      ) {
+        setError("Correo o contraseña incorrectos. Verifica tus datos e intenta de nuevo.");
+      } else if (err.code === "auth/too-many-requests") {
+        setError("Demasiados intentos seguidos. Espera un momento antes de intentar de nuevo.");
       } else if (err.code === "auth/operation-not-allowed") {
-        setError("El método de registro con correo y contraseña no está habilitado en Firebase. Actívalo en la consola de Firebase.");
+        setError(
+          "El acceso con correo y contraseña aún no está habilitado en Firebase."
+        );
       } else {
         setError(err.message || String(err));
       }
@@ -104,442 +206,391 @@ export function LoginScreen() {
     (error && error.includes("auth/operation-not-allowed"));
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "var(--paper)",
-        padding: "1.5rem",
-      }}
-    >
-      <div
-        style={{
-          background: "var(--card)",
-          border: "1px solid var(--line)",
-          borderRadius: 14,
-          padding: "2.5rem 2rem",
-          maxWidth: isUnauthorizedDomain || isOperationNotAllowed ? 440 : 360,
-          width: "100%",
-          textAlign: "center",
-          transition: "max-width 0.2s ease",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
-          <SmartFinanceMark size={48} />
-        </div>
-        <div className="despensa-tab-font" style={{ fontSize: 20, fontWeight: 700, marginBottom: 4, letterSpacing: "-0.02em" }}>
-          Smart<span style={{ color: "var(--sage)" }}>Finance</span>
-        </div>
-        <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--ink-soft)", marginBottom: 12 }}>
-          Pequeños hábitos, grandes resultados
-        </div>
-        <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 22, lineHeight: 1.5 }}>
-          Gestiona tus cuentas, deudas, ahorros y presupuesto bajo un entorno privado e independiente.
-        </div>
-
-        {!showEmailLogin ? (
-          <>
-            <button
-              onClick={handleLogin}
-              disabled={loading}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                width: "100%",
-                padding: "10px 16px",
-                fontSize: 13.5,
-                fontWeight: 500,
-                background: "var(--ink)",
-                color: "var(--paper)",
-                border: "none",
-                borderRadius: 8,
-                cursor: loading ? "not-allowed" : "pointer",
-                opacity: loading ? 0.7 : 1,
-              }}
-            >
-              <LogIn size={15} />
-              {loading ? "Conectando…" : "Continuar con Google"}
-            </button>
-
-            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRegisterMode(false);
-                  setShowEmailLogin(true);
-                }}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  fontSize: 12,
-                  color: "var(--ink-soft)",
-                  textDecoration: "underline",
-                  cursor: "pointer",
-                }}
-              >
-                O ingresar con correo y contraseña
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRegisterMode(true);
-                  setShowEmailLogin(true);
-                }}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  fontSize: 12,
-                  color: "var(--sage)",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                ¿Eres nuevo? Crea tu cuenta individual gratis
-              </button>
-            </div>
-          </>
+    <div className="despensa-welcome-shell">
+      {/* Panel visual / Hero editorial (izquierda en escritorio, arriba en móvil) */}
+      <section className="despensa-welcome-hero" aria-label="Bienvenida a Smart Finance">
+        {!heroError ? (
+          <img
+            src={welcomeHeroImg}
+            alt="Mesa tranquila con café, cartera de piel y hoja verde natural"
+            className="despensa-welcome-hero-img"
+            referrerPolicy="no-referrer"
+            onError={() => setHeroError(true)}
+          />
         ) : (
-          <form onSubmit={handleEmailPasswordSubmit} style={{ textAlign: "left" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
-                {isRegisterMode ? "Crear cuenta nueva" : "Iniciar sesión"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsRegisterMode((m) => !m)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  fontSize: 11.5,
-                  color: "var(--blue)",
-                  cursor: "pointer",
-                  textDecoration: "underline",
-                }}
-              >
-                {isRegisterMode ? "¿Ya tienes cuenta? Ingresar" : "¿Nuevo? Crear cuenta"}
-              </button>
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 4 }}>
-                Correo electrónico
-              </label>
-              <input
-                type="email"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                required
-                placeholder="ejemplo@correo.com"
-                style={{
-                  width: "100%",
-                  padding: "8px 10px",
-                  borderRadius: 6,
-                  border: "1px solid var(--line)",
-                  background: "var(--paper)",
-                  color: "var(--ink)",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
-              />
-            </div>
-            <div style={{ marginBottom: 16 }}>
-              <label style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 4 }}>
-                Contraseña
-              </label>
-              <input
-                type="password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                required
-                placeholder="Mínimo 6 caracteres"
-                style={{
-                  width: "100%",
-                  padding: "8px 10px",
-                  borderRadius: 6,
-                  border: "1px solid var(--line)",
-                  background: "var(--paper)",
-                  color: "var(--ink)",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
-              />
-            </div>
+          <div className="despensa-welcome-hero-fallback" aria-hidden="true" />
+        )}
+        <div className="despensa-welcome-hero-scrim" aria-hidden="true" />
+
+        <div className="despensa-welcome-hero-top">
+          <div className="despensa-welcome-brand">
+            <SmartFinanceMark size={30} />
+            <span className="despensa-welcome-wordmark despensa-tab-font">
+              Smart<span>Finance</span>
+            </span>
+          </div>
+
+          {typeof onSelectTheme === "function" && (
             <button
-              type="submit"
-              disabled={loading}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                width: "100%",
-                padding: "10px 16px",
-                fontSize: 13.5,
-                fontWeight: 500,
-                background: isRegisterMode ? "var(--sage)" : "var(--ink)",
-                color: "#fff",
-                border: "none",
-                borderRadius: 8,
-                cursor: loading ? "not-allowed" : "pointer",
-                opacity: loading ? 0.7 : 1,
-                marginBottom: 10,
-              }}
+              type="button"
+              className="despensa-welcome-theme-btn despensa-welcome-theme-btn--mobile"
+              onClick={() => onSelectTheme(esOscuro ? "light" : "dark")}
+              aria-label={esOscuro ? "Cambiar a modo normal" : "Cambiar a modo oscuro"}
+              title={esOscuro ? "Cambiar a modo normal" : "Cambiar a modo oscuro"}
             >
-              {isRegisterMode ? <UserPlus size={15} /> : <KeyRound size={15} />}
-              {loading ? "Procesando…" : isRegisterMode ? "Crear mi cuenta" : "Iniciar sesión"}
+              {esOscuro ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <div style={{ textAlign: "center" }}>
-              <button
-                type="button"
-                onClick={() => setShowEmailLogin(false)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  fontSize: 12,
-                  color: "var(--ink-soft)",
-                  textDecoration: "underline",
-                  cursor: "pointer",
-                }}
-              >
-                Volver a acceso con Google
-              </button>
-            </div>
-          </form>
+          )}
+        </div>
+
+        <div className="despensa-welcome-hero-copy">
+          <h1 className="despensa-welcome-hero-title despensa-tab-font">
+            Tu dinero en orden, sin complicaciones.
+          </h1>
+          <p className="despensa-welcome-hero-sub">
+            Lleva tus gastos del día a día, organiza tu presupuesto y descubre consejos pensados para tu vida real.
+          </p>
+
+          <ul className="despensa-welcome-desktop-list">
+            {BENEFICIOS_USUARIO.map((item) => (
+              <li key={item.titulo} className="despensa-welcome-desktop-item">
+                <strong>{item.titulo}</strong>
+                <span>{item.detalle}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* Panel de acceso / registro (derecha en escritorio, cuerpo principal en móvil) */}
+      <main className="despensa-welcome-main">
+        {typeof onSelectTheme === "function" && (
+          <div className="despensa-welcome-main-topbar">
+            <button
+              type="button"
+              className="despensa-welcome-theme-btn"
+              onClick={() => onSelectTheme(esOscuro ? "light" : "dark")}
+              aria-label={esOscuro ? "Cambiar a modo normal" : "Cambiar a modo oscuro"}
+            >
+              {esOscuro ? <Sun size={16} /> : <Moon size={16} />}
+              <span>{esOscuro ? "Modo normal" : "Modo oscuro"}</span>
+            </button>
+          </div>
         )}
 
-        {isUnauthorizedDomain ? (
-          <div
-            style={{
-              marginTop: 18,
-              textAlign: "left",
-              background: "var(--amber-bg)",
-              border: "1px solid var(--amber)",
-              borderRadius: 10,
-              padding: "14px 16px",
-              fontSize: 12,
-              lineHeight: 1.5,
-              color: "var(--ink)",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, marginBottom: 6, color: "#8a5800" }}>
-              <AlertTriangle size={16} />
-              ¿Por qué ocurre auth/unauthorized-domain?
-            </div>
-            <p style={{ margin: "0 0 10px", color: "var(--ink-soft)" }}>
-              Tu dominio de GitHub Pages (<code>inelsonv.github.io</code>) ya está autorizado en Firebase. Pero este entorno en vivo se ejecuta en:
-            </p>
+        <div className="despensa-welcome-card">
+          {vista === "welcome" ? (
+            <>
+              <div className="despensa-welcome-heading">
+                <h2 className="despensa-welcome-title despensa-tab-font">
+                  Empieza gratis hoy
+                </h2>
+                <p className="despensa-welcome-lead">
+                  Crea tu cuenta personal en menos de un minuto y comienza con tu propio espacio privado.
+                </p>
+              </div>
 
-            <div style={{ fontWeight: 600, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 4, color: "var(--ink-soft)" }}>
-              Dominio de este entorno a autorizar:
-            </div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                background: "var(--card)",
-                border: "1px solid var(--line)",
-                borderRadius: 6,
-                padding: "6px 10px",
-                marginBottom: 12,
-                fontFamily: "var(--font-mono, monospace)",
-                fontSize: 11.5,
-                wordBreak: "break-all",
-              }}
-            >
-              <span>{currentHost}</span>
+              <div className="despensa-welcome-actions">
+                <button
+                  type="button"
+                  onClick={() => abrirFormulario(true)}
+                  disabled={loading}
+                  className="despensa-welcome-btn-primary"
+                >
+                  <UserPlus size={18} />
+                  <span>Crear cuenta gratis</span>
+                  <ArrowRight size={16} className="despensa-welcome-btn-arrow" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={loading}
+                  className="despensa-welcome-btn-google"
+                >
+                  <GoogleGlyph size={18} />
+                  <span>{loading ? "Conectando…" : "Continuar con Google"}</span>
+                </button>
+              </div>
+
+              <ul className="despensa-welcome-mobile-list" aria-label="Qué puedes hacer en Smart Finance">
+                {BENEFICIOS_USUARIO.map((item) => (
+                  <li key={item.titulo} className="despensa-welcome-mobile-item">
+                    <strong>{item.titulo}</strong>
+                    <span>{item.detalle}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="despensa-welcome-footer-switch">
+                <span>¿Ya tienes cuenta?</span>
+                <button
+                  type="button"
+                  onClick={() => abrirFormulario(false)}
+                  className="despensa-welcome-link-btn"
+                >
+                  Iniciar sesión
+                </button>
+              </div>
+
+              <p className="despensa-welcome-footnote">
+                Cuenta personal · Privada · Gratis para empezar
+              </p>
+            </>
+          ) : (
+            <form onSubmit={handleEmailPasswordSubmit} className="despensa-welcome-form">
+              <div className="despensa-welcome-form-top">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVista("welcome");
+                    setError(null);
+                    setErrorCode(null);
+                  }}
+                  className="despensa-welcome-back-btn"
+                >
+                  <ArrowLeft size={16} />
+                  <span>Volver</span>
+                </button>
+              </div>
+
+              <div
+                className="despensa-perfil-segmented despensa-welcome-segmented"
+                role="tablist"
+                aria-label="Tipo de acceso"
+                data-active={isRegisterMode ? "0" : "1"}
+              >
+                <span className="despensa-perfil-segmented-thumb" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isRegisterMode}
+                  className={`despensa-perfil-segmented-btn${isRegisterMode ? " is-active" : ""}`}
+                  onClick={() => {
+                    setIsRegisterMode(true);
+                    setError(null);
+                    setErrorCode(null);
+                  }}
+                >
+                  Crear cuenta
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!isRegisterMode}
+                  className={`despensa-perfil-segmented-btn${!isRegisterMode ? " is-active" : ""}`}
+                  onClick={() => {
+                    setIsRegisterMode(false);
+                    setError(null);
+                    setErrorCode(null);
+                  }}
+                >
+                  Iniciar sesión
+                </button>
+              </div>
+
+              <div className="despensa-welcome-form-header">
+                <h2 className="despensa-welcome-title despensa-tab-font">
+                  {isRegisterMode ? "Crea tu cuenta personal" : "Bienvenido de vuelta"}
+                </h2>
+                <p className="despensa-welcome-lead">
+                  {isRegisterMode
+                    ? "Solo necesitas tu correo para organizar tus finanzas personales."
+                    : "Ingresa con tu correo y contraseña para ver tu espacio."}
+                </p>
+              </div>
+
+              {isRegisterMode && (
+                <div className="despensa-welcome-field">
+                  <label htmlFor="sf-nombre">Tu nombre</label>
+                  <input
+                    id="sf-nombre"
+                    type="text"
+                    value={nombreInput}
+                    onChange={(e) => setNombreInput(e.target.value)}
+                    placeholder="Ej. María Gómez"
+                    autoComplete="name"
+                    className="despensa-welcome-input"
+                  />
+                </div>
+              )}
+
+              <div className="despensa-welcome-field">
+                <label htmlFor="sf-email">Correo electrónico</label>
+                <input
+                  id="sf-email"
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  required
+                  placeholder="tucorreo@ejemplo.com"
+                  autoComplete="email"
+                  inputMode="email"
+                  className="despensa-welcome-input"
+                />
+              </div>
+
+              <div className="despensa-welcome-field">
+                <label htmlFor="sf-password">Contraseña</label>
+                <div className="despensa-welcome-password-wrap">
+                  <input
+                    id="sf-password"
+                    type={mostrarClave ? "text" : "password"}
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    required
+                    minLength={isRegisterMode ? 6 : undefined}
+                    placeholder={isRegisterMode ? "Mínimo 6 caracteres" : "Tu contraseña"}
+                    autoComplete={isRegisterMode ? "new-password" : "current-password"}
+                    className="despensa-welcome-input despensa-welcome-input--password"
+                  />
+                  <button
+                    type="button"
+                    className="despensa-welcome-eye-btn"
+                    onClick={() => setMostrarClave((v) => !v)}
+                    aria-label={mostrarClave ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  >
+                    {mostrarClave ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="despensa-welcome-btn-primary"
+              >
+                {isRegisterMode ? <UserPlus size={17} /> : <KeyRound size={17} />}
+                <span>
+                  {loading
+                    ? "Procesando…"
+                    : isRegisterMode
+                      ? "Crear mi cuenta"
+                      : "Entrar a mi cuenta"}
+                </span>
+              </button>
+
+              <div className="despensa-welcome-divider" aria-hidden="true">
+                <span>o</span>
+              </div>
+
               <button
                 type="button"
-                onClick={handleCopyHost}
-                title="Copiar dominio"
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  cursor: "pointer",
-                  color: copied ? "var(--sage)" : "var(--ink-soft)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  fontSize: 11,
-                  padding: "2px 6px",
-                  borderRadius: 4,
-                  marginLeft: 8,
-                  flexShrink: 0,
-                }}
+                onClick={handleGoogleLogin}
+                disabled={loading}
+                className="despensa-welcome-btn-google"
               >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? "¡Copiado!" : "Copiar"}
+                <GoogleGlyph size={18} />
+                <span>{loading ? "Conectando…" : "Continuar con Google"}</span>
               </button>
-            </div>
+            </form>
+          )}
 
-            <div style={{ fontWeight: 600, fontSize: 11.5, marginBottom: 6 }}>Para solucionarlo en Firebase Console (igual que hiciste con github.io):</div>
-            <ol style={{ margin: "0 0 12px 18px", padding: 0, fontSize: 11.5, color: "var(--ink)" }}>
-              <li style={{ marginBottom: 4 }}>
-                Abre la{" "}
-                <a
-                  href="https://console.firebase.google.com/project/finance-6e127/authentication/settings"
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: "var(--blue)", fontWeight: 600, textDecoration: "underline", display: "inline-flex", alignItems: "center", gap: 3 }}
+          {isUnauthorizedDomain ? (
+            <div className="despensa-welcome-alert">
+              <div className="despensa-welcome-alert-head">
+                <AlertTriangle size={16} />
+                <span>Dominio pendiente de autorizar en Firebase</span>
+              </div>
+              <p>
+                Agrega este dominio en la configuración de Firebase Authentication para habilitar el acceso desde esta vista previa:
+              </p>
+
+              <div className="despensa-welcome-host-box">
+                <code>{currentHost}</code>
+                <button
+                  type="button"
+                  onClick={handleCopyHost}
+                  className="despensa-welcome-copy-btn"
                 >
-                  Configuración de Firebase Auth
-                  <ExternalLink size={11} />
-                </a>
-              </li>
-              <li style={{ marginBottom: 4 }}>
-                En <strong>Authorized domains</strong> (junto a <code>inelsonv.github.io</code> y <code>localhost</code>), haz clic en <strong>Add domain</strong>.
-              </li>
-              <li style={{ marginBottom: 4 }}>
-                Pega el dominio copiado arriba (o <code>run.app</code>).
-              </li>
-              <li>Vuelve a pulsar <strong>Continuar con Google</strong>.</li>
-            </ol>
-          </div>
-        ) : isOperationNotAllowed ? (
-          <div
-            style={{
-              marginTop: 18,
-              textAlign: "left",
-              background: "var(--amber-bg)",
-              border: "1px solid var(--amber)",
-              borderRadius: 10,
-              padding: "14px 16px",
-              fontSize: 12,
-              lineHeight: 1.5,
-              color: "var(--ink)",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, marginBottom: 6, color: "#8a5800" }}>
-              <AlertTriangle size={16} />
-              ¿Por qué ocurre auth/operation-not-allowed?
-            </div>
-            <p style={{ margin: "0 0 10px", color: "var(--ink-soft)" }}>
-              Este error significa que el método de acceso para registrar cuentas con <strong>correo y contraseña</strong> (o cuentas de correo corporativas como <code>inelsonv@bellon.com.do</code>) aún no está habilitado en tu consola de Firebase (<code>finance-6e127</code>).
-            </p>
+                  {copied ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copied ? "Copiado" : "Copiar"}</span>
+                </button>
+              </div>
 
-            <div style={{ fontWeight: 600, fontSize: 11.5, marginBottom: 6 }}>
-              Cómo habilitarlo en 2 clics (solo toma 30 segundos):
+              <ol className="despensa-welcome-alert-steps">
+                <li>
+                  Abre{" "}
+                  <a
+                    href="https://console.firebase.google.com/project/finance-6e127/authentication/settings"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="despensa-welcome-ext-link"
+                  >
+                    Firebase Auth Settings <ExternalLink size={11} />
+                  </a>
+                </li>
+                <li>
+                  En <strong>Authorized domains</strong>, pulsa <strong>Add domain</strong> y pega el dominio copiado.
+                </li>
+                <li>Vuelve a intentar con Google.</li>
+              </ol>
             </div>
-            <ol style={{ margin: "0 0 12px 18px", padding: 0, fontSize: 11.5, color: "var(--ink)" }}>
-              <li style={{ marginBottom: 4 }}>
-                Abre{" "}
-                <a
-                  href="https://console.firebase.google.com/project/finance-6e127/authentication/providers"
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: "var(--blue)", fontWeight: 600, textDecoration: "underline", display: "inline-flex", alignItems: "center", gap: 3 }}
-                >
-                  Métodos de acceso en Firebase Console
-                  <ExternalLink size={11} />
-                </a>
-              </li>
-              <li style={{ marginBottom: 4 }}>
-                En la lista de proveedores, haz clic en <strong>Correo electrónico/contraseña</strong> (Email/Password).
-              </li>
-              <li style={{ marginBottom: 4 }}>
-                Activa el interruptor <strong>Habilitar</strong> (primer switch) y pulsa <strong>Guardar</strong>.
-              </li>
-              <li>
-                (Opcional): Si deseas permitir acceso con Google para cuentas corporativas de Google Workspace, asegúrate de que el proveedor <strong>Google</strong> también esté habilitado en esa misma pantalla.
-              </li>
-            </ol>
-
-            <div style={{ textAlign: "center", marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
+          ) : isOperationNotAllowed ? (
+            <div className="despensa-welcome-alert">
+              <div className="despensa-welcome-alert-head">
+                <AlertTriangle size={16} />
+                <span>Proveedor de correo no habilitado</span>
+              </div>
+              <p>
+                Activa el método de acceso <strong>Correo electrónico/contraseña</strong> en tu proyecto de Firebase para registrar cuentas nuevas con correo.
+              </p>
+              <ol className="despensa-welcome-alert-steps">
+                <li>
+                  Abre{" "}
+                  <a
+                    href="https://console.firebase.google.com/project/finance-6e127/authentication/providers"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="despensa-welcome-ext-link"
+                  >
+                    Proveedores en Firebase Console <ExternalLink size={11} />
+                  </a>
+                </li>
+                <li>Habilita <strong>Correo electrónico/contraseña</strong> y guarda los cambios.</li>
+              </ol>
               <button
                 type="button"
                 onClick={() => {
                   setError(null);
                   setErrorCode(null);
                 }}
-                style={{
-                  background: "var(--card)",
-                  border: "1px solid var(--line)",
-                  borderRadius: 6,
-                  padding: "4px 12px",
-                  fontSize: 11.5,
-                  cursor: "pointer",
-                  color: "var(--ink)",
-                }}
+                className="despensa-welcome-alert-dismiss"
               >
-                Entendido, reintentar
+                Entendido
               </button>
             </div>
-          </div>
-        ) : error ? (
-          <div style={{ marginTop: 14, fontSize: 11.5, color: "var(--stamp)" }}>{error}</div>
-        ) : null}
-      </div>
+          ) : error ? (
+            <div className="despensa-welcome-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+        </div>
+      </main>
     </div>
   );
 }
 
 export function AccessDeniedScreen({ user }) {
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "var(--paper)",
-        padding: "1.5rem",
-      }}
-    >
-      <div
-        style={{
-          background: "var(--card)",
-          border: "1px solid var(--line)",
-          borderRadius: 14,
-          padding: "2.5rem 2rem",
-          maxWidth: 340,
-          width: "100%",
-          textAlign: "center",
-        }}
-      >
-        <div
-          style={{
-            width: 52,
-            height: 52,
-            borderRadius: 14,
-            background: "var(--stamp-bg)",
-            color: "var(--stamp)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            margin: "0 auto 16px",
-          }}
-        >
+    <div className="despensa-access-denied-shell">
+      <div className="despensa-access-denied-card">
+        <div className="despensa-access-denied-icon">
           <ShieldAlert size={24} />
         </div>
-        <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>
+        <h1 className="despensa-tab-font despensa-access-denied-title">
           Sin acceso
-        </div>
-        <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 20, lineHeight: 1.5 }}>
-          La cuenta <strong style={{ color: "var(--ink)" }}>{user?.email}</strong> no tiene permiso para
-          acceder en este momento.
-        </div>
+        </h1>
+        <p className="despensa-access-denied-copy">
+          La cuenta <strong>{user?.email}</strong> no tiene permiso para acceder en este momento.
+        </p>
         <button
+          type="button"
           onClick={() => signOut(auth)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            width: "100%",
-            padding: "10px 16px",
-            fontSize: 13.5,
-            fontWeight: 500,
-            background: "var(--card)",
-            color: "var(--ink-soft)",
-            border: "1px solid var(--line)",
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
+          className="despensa-welcome-btn-google"
         >
-          <LogOut size={15} /> Cerrar sesión e intentar con otra cuenta
+          <LogOut size={16} />
+          <span>Cerrar sesión e intentar con otra cuenta</span>
         </button>
       </div>
     </div>
