@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
 import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
-import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchFlujo, watchTiposEntidad, watchCalendario, watchReportesSupermercado, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
+import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchTiposEntidad, watchCalendario, watchReportesSupermercado, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { cargarConfigSheetDeseos, guardarConfigSheetDeseos, fetchDeseosFromGoogleSheet, fetchDeseosPublicoCSV, sincronizarItemsListaDeseos } from "./lib/googleSheetsDeseos";
 import { DESEOS_INICIALES, STORAGE_KEY_DESEOS_SYNC_V2 } from "./lib/listaDeseos";
 import { fechaHoyStr, obtenerVersiculoDelDia } from "./lib/versiculos";
@@ -47,7 +47,6 @@ import CategoriaGasto from "./components/CategoriaGasto.jsx";
 import Inicio from "./components/Inicio.jsx";
 import PresupuestoAnual from "./components/PresupuestoAnual.jsx";
 import Contratos from "./components/Contratos.jsx";
-import FlujoEditor from "./components/FlujoEditor.jsx";
 import Inversion from "./components/Inversion.jsx";
 import EstrategiaDeudas from "./components/EstrategiaDeudas.jsx";
 import Calendario from "./components/Calendario.jsx";
@@ -105,7 +104,6 @@ const TITLES = {
   "presupuesto-categoria-gasto": "Categoría de gasto",
   "presupuesto-metodologia": "Tipos y Metodología de Presupuesto",
   "presupuesto-mensual": "Presupuesto",
-  "presupuesto-flujo": "Ruta de Flujo Financiero",
   inversion: "Inversión",
   "estrategia-deudas": "Estrategia de deudas",
   "checklist-pagos": "Checklist de pagos",
@@ -209,7 +207,9 @@ export default function App() {
   const esPropietario = isOwnerUser(authUser);
   const [tab, setTab] = useState(() => {
     const initialTab = leerParamsURL()?.tab || "inicio";
-    return initialTab === "presupuesto" ? "presupuesto-mensual" : initialTab;
+    if (initialTab === "presupuesto") return "presupuesto-mensual";
+    if (initialTab === "presupuesto-flujo") return "inicio";
+    return initialTab;
   });
   const [products, setProducts] = useState([]);
   const [list, setList] = useState([]);
@@ -292,7 +292,6 @@ export default function App() {
   const [perfilNegocioOpts, setPerfilNegocioOpts] = useState({ tabInicial: "menu", abrirReserva: false, nonce: 0 });
   const [agenteChatInicial, setAgenteChatInicial] = useState(null);
   const [focusProductId, setFocusProductId] = useState(null);
-  const [flujo, setFlujo] = useState(undefined);
   const [presupuestoYear, setPresupuestoYear] = useState(() => new Date().getFullYear());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -488,7 +487,6 @@ export default function App() {
     setCategoriasGasto([]);
     setContratos([]);
     setTiposEntidad([]);
-    setFlujo([]);
     setEventos([]);
     setReportesSupermercado([]);
     setActivos([]);
@@ -723,7 +721,6 @@ export default function App() {
     const unsubCategoriasGasto = watchCategoriasGasto(setCategoriasGasto, handleError);
     const unsubContratos = watchContratos(setContratos, handleError);
     const unsubTiposEntidad = watchTiposEntidad(setTiposEntidad, handleError);
-    const unsubFlujo = watchFlujo(setFlujo, handleError);
     const unsubCalendario = watchCalendario(setEventos, handleError);
     const unsubReportesSuper = watchReportesSupermercado(setReportesSupermercado, handleError);
     const unsubActivos = watchActivos(setActivos, handleError);
@@ -832,7 +829,6 @@ export default function App() {
       unsubCategoriasGasto();
       unsubContratos();
       unsubTiposEntidad();
-      unsubFlujo();
       unsubCalendario();
       unsubReportesSuper();
       unsubActivos();
@@ -2044,7 +2040,6 @@ export default function App() {
             year={presupuestoYear}
             onChangeYear={setPresupuestoYear}
             renovaciones={renovaciones}
-            flujo={flujo}
             prestamos={prestamos}
             metasAhorro={metasAhorro}
             fuentesIngreso={fuentesIngreso}
@@ -2072,33 +2067,6 @@ export default function App() {
               if (tab === "presupuesto-metodologia") setTab("presupuesto-mensual");
             }}
             onOpenChecklist={(periodoObjetivo) => handleNavigate("checklist-pagos", periodoObjetivo)}
-          />
-        )}
-        {tab === "presupuesto-flujo" && (
-          <FlujoEditor
-            flujo={flujo}
-            fuentesIngreso={fuentesIngreso}
-            ingresosPuntuales={ingresosPuntuales}
-            categoriasGasto={categoriasGasto}
-            movimientos={movimientos}
-            presupuesto={presupuestoAnual}
-            checklistTodos={checklistTodos}
-            prestamos={prestamos}
-            tarjetas={tarjetas}
-            estrategiaDeudas={estrategiaDeudas}
-            metasAhorro={metasAhorro}
-            cuentas={cuentas}
-            activos={activos}
-            seguros={seguros}
-            diezmoConfig={diezmoConfig}
-            ahorroAutoConfig={ahorroAutoConfig}
-            puntos={puntos}
-            recompensas={recompensas}
-            habitos={habitos}
-            habitosRegistro={habitosRegistro}
-            diasCobro={diasCobro}
-            tipoCambio={tipoCambio}
-            onNavigate={setTab}
           />
         )}
         {tab === "inversion" && <Inversion cuentas={cuentas} movimientos={movimientos} />}

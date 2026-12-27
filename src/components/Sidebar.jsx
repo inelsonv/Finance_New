@@ -52,7 +52,6 @@ const ALL_NAV_ITEMS = [
     children: [
       { id: "presupuesto-metodologia", label: "Tipos de Presupuesto" },
       { id: "presupuesto-categoria-gasto", label: "Categoría de gasto" },
-      { id: "presupuesto-flujo", label: "Ruta de flujo" },
     ],
   },
   {

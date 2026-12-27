@@ -376,30 +376,6 @@ export function IconoDeseos({ active = false, size = 22 }) {
   );
 }
 
-export function IconoRuta({ active = false, size = 22 }) {
-  if (active) {
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-        <circle cx="6.2" cy="18" r="2.8" fill="currentColor" />
-        <circle cx="17.8" cy="6" r="2.8" fill="currentColor" />
-        <path
-          d="M9 18h5.5a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7H15"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <circle cx="6.2" cy="18" r="2.4" />
-      <circle cx="17.8" cy="6" r="2.4" />
-      <path d="M8.8 18h5.7a3.3 3.3 0 0 0 0-6.6h-5a3.3 3.3 0 0 1 0-6.6H15" />
-    </svg>
-  );
-}
-
 export function IconoBanco({ active = false, size = 22 }) {
   if (active) {
     return (

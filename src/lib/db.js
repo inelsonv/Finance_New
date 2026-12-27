@@ -85,7 +85,6 @@ export function getCurrentDbUser() {
 const COLECCIONES_COMPARTIDAS_DUO = new Set([
   "presupuestos",
   "categoriasGasto",
-  "flujo",
   "config",
 ]);
 
@@ -5167,18 +5166,6 @@ export async function quitarContratoPresupuestoCelda(id, year, month, quincena) 
   await updateDoc(doc(db, "contratos", id), {
     [`presupuestoOverrides.${year}-${month}-${quincena}`]: deleteField(),
   });
-}
-
-export function watchFlujo(onChange, onError) {
-  return onSnapshot(
-    doc(db, "flujo", "diagrama"),
-    (snap) => onChange(snap.exists() ? snap.data() : null),
-    (err) => onError && onError(err)
-  );
-}
-
-export async function saveFlujo(nodes, edges, viewport) {
-  await setDoc(doc(db, "flujo", "diagrama"), { nodes, edges, viewport: viewport || null, updatedAt: serverTimestamp() });
 }
 
 export function watchAcciones(onChange, onError) {

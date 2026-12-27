@@ -64,7 +64,6 @@ const MODULOS = [
   { nombre: "Mi perfil e indicadores", tab: "perfil", keywords: "kpi indicadores usuario" },
   { nombre: "Categoría de gasto", tab: "presupuesto-categoria-gasto" },
   { nombre: "Presupuesto", tab: "presupuesto-mensual", keywords: "quincena mensual gastos" },
-  { nombre: "Editor de flujo", tab: "presupuesto-flujo", keywords: "ruta flujo" },
   { nombre: "Estrategia de deudas", tab: "estrategia-deudas", keywords: "estrategia pagos" },
   { nombre: "Checklist de pagos", tab: "checklist-pagos", keywords: "pagar pendientes" },
   { nombre: "Movimientos", tab: "movimientos", keywords: "transacciones gastos ingresos" },

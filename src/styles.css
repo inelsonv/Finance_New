@@ -1897,12 +1897,6 @@ button:active {
   }
 }
 
-/* Nodos estilo Duolingo en el canvas de Flujo */
-.duolingo-flow-node:active {
-  transform: translateY(3px);
-  filter: brightness(0.96);
-}
-
 /* Columna fija (Categoría) en la matriz de Presupuesto Anual: opaca, sólida y sobre las celdas desplazables */
 .presupuesto-col-sticky,
 .presupuesto-grid thead > tr:first-child > th:first-child,

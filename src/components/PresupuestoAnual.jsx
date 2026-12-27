@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
-import { Landmark, PiggyBank, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar as CalendarIcon, ClipboardList as ClipboardListIcon, Palmtree as PalmtreeIcon, HandCoins as HandCoinsIcon, ScrollText as ScrollTextIcon, ListOrdered, CreditCard, Lock, FileText, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, Sliders, PieChart, Sparkles, Heart, Users, Share2, Eye, X, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Wallet } from "lucide-react";
+import { Landmark, PiggyBank, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar as CalendarIcon, ClipboardList as ClipboardListIcon, Palmtree as PalmtreeIcon, HandCoins as HandCoinsIcon, ScrollText as ScrollTextIcon, CreditCard, Lock, FileText, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, Sliders, PieChart, Sparkles, Heart, Users, Share2, Eye, X, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Wallet } from "lucide-react";
 import {
   setPresupuestoCelda,
   watchPagoRapido,
@@ -20,7 +20,6 @@ import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "./Contrat
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { consumoPresupuesto } from "../lib/presupuestoConsumo";
 import { esCategoriaNoEsencial } from "../lib/noEsenciales";
-import { formatearOrdenPrioridad } from "../lib/flujoPrioridad";
 import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, clasificarFecha } from "../lib/quincenaConfig";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
@@ -596,7 +595,6 @@ export default function PresupuestoAnual({
   ahorroConfig = {},
   onChangeYear,
   renovaciones = [],
-  flujo = {},
   diasCobro = [15, 30],
   puntosHistorial = [],
   entidades = [],
@@ -763,11 +761,6 @@ export default function PresupuestoAnual({
       setModalMetodologiaAbierto(true);
     }
   }, [abrirModalMetodologia]);
-
-  // Puramente informativo: el orden de prioridad definido en el Editor de
-  // flujo, mostrado como referencia visual. No depende de ningún otro cálculo
-  // de este componente ni los modifica.
-  const ordenFlujoReferencia = useMemo(() => formatearOrdenPrioridad(flujo?.nodes, flujo?.edges), [flujo]);
 
   // Quincena activa y próxima, para resaltar la cabecera de la tabla. Usa la
   // configuración de días de cobro (etapa 3 de la migración).
@@ -2915,29 +2908,6 @@ export default function PresupuestoAnual({
             <strong>{Math.round(nivelEndeudamiento)}%</strong> (Alto/Crítico). Prioriza gastos fijos y deudas
             primero. Puedes cambiar esto en Configuración → Modo Ahorro.
           </div>
-        </div>
-      )}
-
-      {ordenFlujoReferencia && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            background: "var(--sage-bg)",
-            border: "1px solid var(--sage)",
-            borderRadius: 10,
-            padding: "9px 12px",
-            marginBottom: 14,
-            fontSize: 12,
-            color: "var(--sage)",
-            flexWrap: "wrap",
-          }}
-        >
-          <ListOrdered size={14} style={{ flexShrink: 0 }} />
-          <span>
-            <strong>Orden de prioridad (según tu Editor de flujo):</strong> {ordenFlujoReferencia}
-          </span>
         </div>
       )}
 
