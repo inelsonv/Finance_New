@@ -1618,7 +1618,10 @@ export default function App() {
                 saludMedicos={saludMedicos}
                 saludControles={saludControles}
                 saludIndicadores={saludIndicadores}
+                userProfile={authUser}
                 onNavigate={handleSearchNavigate}
+                onOpenBusinessProfile={abrirPerfilNegocio}
+                onOpenAgentProfile={abrirPerfilAgente}
                 onOpenChange={setSearchOpen}
                 isOwner={esPropietario}
               />
