@@ -77,7 +77,11 @@ import PerfilNegocio from "./components/PerfilNegocio.jsx";
 import PanelNegocio from "./components/PanelNegocio.jsx";
 import { EMPLEADOS_AGENTES } from "./lib/agentesConfig";
 import { INFLUENCERS_PERFILES } from "./lib/influencersConfig";
-import { NEGOCIOS_PERFILES, resolverNegocioDeAuthUser } from "./lib/negociosConfig";
+import { NEGOCIOS_PERFILES, leerReservasNegocios, resolverNegocioDeAuthUser } from "./lib/negociosConfig";
+import {
+  registrarCuentaNegocioEnFirestore,
+  sincronizarReservasPendientesConNegocio,
+} from "./lib/negociosFirestore";
 import { normalizarTema } from "./lib/themes";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 
@@ -591,15 +595,20 @@ export default function App() {
       }
 
       // Si es una cuenta de negocio (ej. restaurante El Nido), abrir directamente su portal sin inicializar espacio personal
-      if (resolverNegocioDeAuthUser(user)) {
+      const bizId = resolverNegocioDeAuthUser(user);
+      if (bizId) {
         resetUserState();
         setCurrentDbUser(null);
         setDuoSharedMemberStatus(false);
         setDuoInfo({ esDuo: false, titularEmail: null });
+        registrarCuentaNegocioEnFirestore(user, bizId).catch(() => {});
         setAuthUser(user);
         setLoading(false);
         return;
       }
+
+      // Sincronizar en segundo plano cualquier reserva local pendiente hacia El Nido en Firestore
+      sincronizarReservasPendientesConNegocio("el-nido", leerReservasNegocios(), user).catch(() => {});
 
       // Limpiar estados anteriores inmediatamente antes de suscribirse a los del nuevo usuario
       resetUserState();

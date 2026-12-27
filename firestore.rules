@@ -119,6 +119,36 @@ service cloud.firestore {
       allow delete: if isOwner() || ownsUser(userId);
     }
 
+    function isBusinessAccount(negocioId) {
+      return signedIn() &&
+        negocioId == 'el-nido' &&
+        request.auth.token.email == 'elnido@negocio.smartfinance.app';
+    }
+
+    function validReservaNegocioCreate(negocioId) {
+      return request.resource.data.negocioId == negocioId &&
+        request.resource.data.clienteUid == request.auth.uid &&
+        request.resource.data.fecha is string && request.resource.data.fecha.size() <= 20 &&
+        request.resource.data.hora is string && request.resource.data.hora.size() <= 10 &&
+        request.resource.data.personas is int && request.resource.data.personas >= 1 && request.resource.data.personas <= 20 &&
+        request.resource.data.estado in ['Pendiente', 'Confirmada', 'En mesa', 'Completada', 'Cancelada'];
+    }
+
+    // Negocios verificados (configuración pública de menú y publicaciones) y reservas
+    match /negocios/{negocioId} {
+      allow read: if signedIn();
+      allow write: if isOwner() || isBusinessAccount(negocioId);
+
+      match /reservas/{reservaId} {
+        allow read: if isOwner() || isBusinessAccount(negocioId) ||
+          (signedIn() && resource.data.clienteUid == request.auth.uid);
+        allow create: if isOwner() || (signedIn() && validReservaNegocioCreate(negocioId));
+        allow update: if isOwner() || isBusinessAccount(negocioId);
+        allow delete: if isOwner() || isBusinessAccount(negocioId) ||
+          (signedIn() && resource.data.clienteUid == request.auth.uid);
+      }
+    }
+
     // duoMembers, duoMembersByEmail, and plansConfig remain owner-only through
     // the default root rule above; no Duo data is shared with other accounts.
   }

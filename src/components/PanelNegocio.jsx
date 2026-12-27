@@ -30,6 +30,14 @@ import {
   leerPublicacionesNegocio,
   guardarPublicacionesNegocio,
 } from "../lib/negociosConfig";
+import {
+  fusionarListasReservas,
+  guardarConfigPublicaNegocioEnNube,
+  guardarOActualizarReservaDesdeNegocio,
+  registrarCuentaNegocioEnFirestore,
+  watchConfigPublicaNegocio,
+  watchReservasParaNegocio,
+} from "../lib/negociosFirestore";
 import { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
 
 const ESTADOS_RESERVA = ["Pendiente", "Confirmada", "En mesa", "Completada", "Cancelada"];
@@ -82,21 +90,6 @@ function calcularStats(lista) {
     comensalesActivos: activas.reduce((acc, r) => acc + (Number(r.personas) || 0), 0),
     consumoEstimadoActivo: activas.reduce((acc, r) => acc + (Number(r.montoEstimado) || 0), 0),
   };
-}
-
-function combinarReservas(remotas = [], locales = [], negocioId) {
-  const porId = new Map();
-  for (const r of locales || []) {
-    if (r && r.negocioId === negocioId && r.id) porId.set(r.id, r);
-  }
-  for (const r of remotas || []) {
-    if (r && r.negocioId === negocioId && r.id) {
-      porId.set(r.id, { ...(porId.get(r.id) || {}), ...r });
-    }
-  }
-  return Array.from(porId.values()).sort((a, b) =>
-    String(b.creadaEn || "").localeCompare(String(a.creadaEn || ""))
-  );
 }
 
 function esRespuestaJson(resp) {
@@ -174,9 +167,9 @@ export default function PanelNegocio({
 
   const cargarDesdeLocal = useCallback(() => {
     const resLocal = leerReservasNegocios().filter((r) => r.negocioId === negocioId);
-    setReservas(resLocal);
-    setMenuOverrides(leerMenuOverridesNegocio(negocioId));
-    setCustomPublicaciones(leerPublicacionesNegocio(negocioId));
+    setReservas((prev) => fusionarListasReservas([prev, resLocal], negocioId));
+    setMenuOverrides((prev) => prev || leerMenuOverridesNegocio(negocioId));
+    setCustomPublicaciones((prev) => (prev && prev.length > 0 ? prev : leerPublicacionesNegocio(negocioId)));
   }, [negocioId]);
 
   const cargarPanel = useCallback(
@@ -196,43 +189,99 @@ export default function PanelNegocio({
             headers: { Authorization: `Bearer ${bearer}` },
             cache: "no-store",
           });
-          if (resp.status === 401 && esRespuestaJson(resp)) {
+          if (resp.status === 401 && esRespuestaJson(resp) && token && !authUser) {
             onLogout?.();
             return;
           }
           if (resp.ok && esRespuestaJson(resp)) {
             const data = await resp.json().catch(() => null);
             if (data?.ok) {
-              const mergedRes = combinarReservas(data.reservas || [], localesRes, negocioId);
-              setReservas(mergedRes);
-              const nextMenu = data.menuOverrides || localMenu;
-              setMenuOverrides(nextMenu);
-              guardarMenuOverridesNegocio(negocioId, nextMenu);
-              const nextPubs =
-                Array.isArray(data.customPublicaciones) && data.customPublicaciones.length > 0
-                  ? data.customPublicaciones
-                  : localPubs;
-              setCustomPublicaciones(nextPubs);
-              guardarPublicacionesNegocio(negocioId, nextPubs);
+              setReservas((prev) => {
+                const mergedRes = fusionarListasReservas(
+                  [prev, data.reservas || [], localesRes],
+                  negocioId
+                );
+                return mergedRes;
+              });
+              // Promover a Firestore cualquier reserva recibida por API que todavía no esté en la nube
+              if (authUser?.uid && Array.isArray(data.reservas) && data.reservas.length > 0) {
+                data.reservas.slice(0, 30).forEach((r) => {
+                  guardarOActualizarReservaDesdeNegocio(negocioId, authUser.uid, r.id, {}, r).catch(() => {});
+                });
+              }
+              if (data.menuOverrides) {
+                const hasOverrides =
+                  Object.keys(data.menuOverrides.availability || {}).length > 0 ||
+                  Object.keys(data.menuOverrides.priceOverrides || {}).length > 0 ||
+                  (Array.isArray(data.menuOverrides.customDishes) && data.menuOverrides.customDishes.length > 0);
+                if (hasOverrides) {
+                  setMenuOverrides(data.menuOverrides);
+                  guardarMenuOverridesNegocio(negocioId, data.menuOverrides);
+                }
+              }
+              if (Array.isArray(data.customPublicaciones) && data.customPublicaciones.length > 0) {
+                setCustomPublicaciones(data.customPublicaciones);
+                guardarPublicacionesNegocio(negocioId, data.customPublicaciones);
+              }
               return;
             }
           }
         }
-        // Entorno estático (ej. GitHub Pages sin servidor Express): sincronización compartida local
-        setReservas(localesRes);
-        setMenuOverrides(localMenu);
-        setCustomPublicaciones(localPubs);
+        // Entorno estático (ej. GitHub Pages sin servidor Express): fusionar con local y mantener Firestore vivo
+        setReservas((prev) => fusionarListasReservas([prev, localesRes], negocioId));
+        setMenuOverrides((prev) => prev || localMenu);
+        setCustomPublicaciones((prev) => (prev && prev.length > 0 ? prev : localPubs));
       } catch {
-        setReservas(localesRes);
-        setMenuOverrides(localMenu);
-        setCustomPublicaciones(localPubs);
+        setReservas((prev) => fusionarListasReservas([prev, localesRes], negocioId));
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [negocioId, getBearerToken, onLogout]
+    [negocioId, token, authUser, getBearerToken, onLogout]
   );
+
+  // Registro del UID del negocio + escucha en tiempo real en Firebase Firestore
+  useEffect(() => {
+    let active = true;
+    if (authUser?.uid) {
+      registrarCuentaNegocioEnFirestore(authUser, negocioId).catch(() => {});
+    }
+
+    const unsubReservas = authUser?.uid
+      ? watchReservasParaNegocio(negocioId, authUser.uid, (cloudReservas) => {
+          if (!active) return;
+          const localesRes = leerReservasNegocios().filter((r) => r.negocioId === negocioId);
+          setReservas((prev) => {
+            const merged = fusionarListasReservas([prev, localesRes, cloudReservas], negocioId);
+            return merged;
+          });
+          setLoading(false);
+        })
+      : () => {};
+
+    const unsubConfig = watchConfigPublicaNegocio(
+      negocioId,
+      authUser?.uid || null,
+      ({ menuOverrides: m, customPublicaciones: p }) => {
+        if (!active) return;
+        if (m) {
+          setMenuOverrides(m);
+          guardarMenuOverridesNegocio(negocioId, m);
+        }
+        if (Array.isArray(p)) {
+          setCustomPublicaciones(p);
+          guardarPublicacionesNegocio(negocioId, p);
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubReservas();
+      unsubConfig();
+    };
+  }, [negocioId, authUser]);
 
   useEffect(() => {
     cargarPanel(false);
@@ -266,14 +315,15 @@ export default function PanelNegocio({
   };
 
   const persistirReservaLocal = (reservaId, patch) => {
+    const nowIso = new Date().toISOString();
     const todas = leerReservasNegocios();
     const nextTodas = todas.map((r) =>
-      r.id === reservaId ? { ...r, ...patch, actualizadaEn: new Date().toISOString() } : r
+      r.id === reservaId ? { ...r, ...patch, actualizadaEn: nowIso } : r
     );
     guardarReservasNegocios(nextTodas);
     setReservas((prev) =>
       prev.map((r) =>
-        r.id === reservaId ? { ...r, ...patch, actualizadaEn: new Date().toISOString() } : r
+        r.id === reservaId ? { ...r, ...patch, actualizadaEn: nowIso } : r
       )
     );
   };
@@ -282,7 +332,19 @@ export default function PanelNegocio({
     setSavingReservaId(reservaId);
     setError("");
     try {
+      const reservaActual = reservas.find((r) => r.id === reservaId) || null;
       persistirReservaLocal(reservaId, payload);
+
+      // 1. Guardar en Firebase Firestore en tiempo real para que el cliente vea el cambio al instante
+      await guardarOActualizarReservaDesdeNegocio(
+        negocioId,
+        authUser?.uid || null,
+        reservaId,
+        payload,
+        reservaActual
+      );
+
+      // 2. Respaldo con servidor Express si está disponible
       const bearer = await getBearerToken();
       if (bearer) {
         try {
@@ -320,6 +382,9 @@ export default function PanelNegocio({
     });
     setMenuOverrides(next);
     guardarMenuOverridesNegocio(negocioId, next);
+    guardarConfigPublicaNegocioEnNube(negocioId, authUser?.uid || null, {
+      menuOverrides: next,
+    }).catch(() => {});
     return next;
   };
 
@@ -497,6 +562,9 @@ export default function PanelNegocio({
       const nextPubs = [nueva, ...customPublicaciones].slice(0, 20);
       setCustomPublicaciones(nextPubs);
       guardarPublicacionesNegocio(negocioId, nextPubs);
+      await guardarConfigPublicaNegocioEnNube(negocioId, authUser?.uid || null, {
+        customPublicaciones: nextPubs,
+      }).catch(() => {});
 
       const bearer = await getBearerToken();
       if (bearer) {
@@ -540,6 +608,9 @@ export default function PanelNegocio({
     const nextPubs = customPublicaciones.filter((p) => p.id !== pubId);
     setCustomPublicaciones(nextPubs);
     guardarPublicacionesNegocio(negocioId, nextPubs);
+    guardarConfigPublicaNegocioEnNube(negocioId, authUser?.uid || null, {
+      customPublicaciones: nextPubs,
+    }).catch(() => {});
 
     const bearer = await getBearerToken();
     if (bearer) {

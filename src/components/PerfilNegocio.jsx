@@ -33,6 +33,14 @@ import {
   leerPublicacionesNegocio,
   guardarPublicacionesNegocio,
 } from "../lib/negociosConfig";
+import {
+  eliminarReservaNegocioEnNube,
+  fusionarListasReservas,
+  guardarReservaNegocioEnNube,
+  sincronizarReservasPendientesConNegocio,
+  watchConfigPublicaNegocio,
+  watchReservasClienteEnNegocio,
+} from "../lib/negociosFirestore";
 import { auth } from "../firebase";
 import {
   FEED_DISMISSED_KEY,
@@ -301,6 +309,7 @@ function ModalReservaNegocio({
         id: `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         negocioId: negocio.id,
         negocioNombre: negocio.nombre,
+        clienteUid: auth.currentUser?.uid || "",
         clienteNombre: auth.currentUser?.displayName || auth.currentUser?.email || "Cliente Smart Finance",
         clienteEmail: auth.currentUser?.email || "",
         fecha,
@@ -316,11 +325,19 @@ function ModalReservaNegocio({
         estado: "Pendiente",
         respuestaNegocio: "",
         creadaEn: new Date().toISOString(),
+        actualizadaEn: new Date().toISOString(),
       };
 
-      // Sincronizar con el portal del restaurante si el cliente tiene sesión activa
+      // 1. Guardar en Firebase Firestore para entrega inmediata en tiempo real al panel del negocio
+      const currentUser = auth.currentUser;
       try {
-        const currentUser = auth.currentUser;
+        await guardarReservaNegocioEnNube(negocio.id, nuevaReserva, currentUser);
+      } catch (cloudErr) {
+        console.warn("No se pudo guardar reserva en Firestore:", cloudErr?.message || cloudErr);
+      }
+
+      // 2. Respaldo adicional con el servidor Express si está disponible
+      try {
         if (currentUser) {
           const idToken = await currentUser.getIdToken();
           const resp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/reservas`, {
@@ -341,7 +358,7 @@ function ModalReservaNegocio({
           }
         }
       } catch {
-        // continuar con guardado local si el servidor no respondió
+        // continuar sin bloquear si corre en hosting estático sin /api
       }
 
       onConfirm(nuevaReserva);
@@ -693,12 +710,55 @@ export default function PerfilNegocio({
     leerSetLocal(FEED_MUTED_AGENTS_KEY)
   );
 
-  // Cargar menú en vivo, publicaciones personalizadas y estado actualizado de reservas del cliente
+  // Cargar y escuchar en tiempo real menú, publicaciones y reservas del cliente en Firestore + API
   useEffect(() => {
     let active = true;
+    const currentUser = auth.currentUser;
     setMenuOverrides(leerMenuOverridesNegocio(negocio.id));
     setCustomPublicaciones(leerPublicacionesNegocio(negocio.id));
 
+    const mezclarReservasEnEstado = (nuevasLista) => {
+      if (!active || !Array.isArray(nuevasLista)) return;
+      setReservas((prev) => {
+        const otrosNegocios = prev.filter((r) => r.negocioId !== negocio.id);
+        const deEsteNegocio = fusionarListasReservas([prev, nuevasLista], negocio.id);
+        const merged = [...deEsteNegocio, ...otrosNegocios];
+        guardarReservasNegocios(merged);
+        return merged;
+      });
+    };
+
+    // 1. Subir cualquier reserva local previa que todavía no haya llegado al buzón del negocio
+    if (currentUser) {
+      sincronizarReservasPendientesConNegocio(negocio.id, leerReservasNegocios(), currentUser)
+        .then((combinadas) => {
+          if (active && combinadas.length > 0) {
+            mezclarReservasEnEstado(combinadas);
+          }
+        })
+        .catch(() => {});
+    }
+
+    // 2. Escucha en tiempo real de reservas y configuración pública desde Firestore
+    const unsubReservas = currentUser
+      ? watchReservasClienteEnNegocio(negocio.id, currentUser, (remotas) => {
+          mezclarReservasEnEstado(remotas);
+        })
+      : () => {};
+
+    const unsubConfig = watchConfigPublicaNegocio(negocio.id, null, ({ menuOverrides: m, customPublicaciones: p }) => {
+      if (!active) return;
+      if (m) {
+        setMenuOverrides(m);
+        guardarMenuOverridesNegocio(negocio.id, m);
+      }
+      if (Array.isArray(p)) {
+        setCustomPublicaciones(p);
+        guardarPublicacionesNegocio(negocio.id, p);
+      }
+    });
+
+    // 3. Respaldo con Express API cuando esté disponible
     async function cargarDatosEnVivo() {
       try {
         const pubResp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/public`, {
@@ -719,7 +779,6 @@ export default function PerfilNegocio({
       } catch {}
 
       try {
-        const currentUser = auth.currentUser;
         if (!currentUser) return;
         const idToken = await currentUser.getIdToken();
         const resResp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/mis-reservas`, {
@@ -729,17 +788,7 @@ export default function PerfilNegocio({
         const isJson = (resResp.headers.get("content-type") || "").toLowerCase().includes("application/json");
         const resData = isJson ? await resResp.json().catch(() => ({})) : {};
         if (active && resResp.ok && resData?.ok && Array.isArray(resData.reservas)) {
-          setReservas((prev) => {
-            const remotasPorId = new Map(resData.reservas.map((r) => [r.id, r]));
-            const localesActualizadas = prev.map((r) =>
-              remotasPorId.has(r.id) ? { ...r, ...remotasPorId.get(r.id) } : r
-            );
-            const idsExistentes = new Set(localesActualizadas.map((r) => r.id));
-            const nuevasRemotas = resData.reservas.filter((r) => !idsExistentes.has(r.id));
-            const merged = [...nuevasRemotas, ...localesActualizadas];
-            guardarReservasNegocios(merged);
-            return merged;
-          });
+          mezclarReservasEnEstado(resData.reservas);
         }
       } catch {}
     }
@@ -760,6 +809,8 @@ export default function PerfilNegocio({
     window.addEventListener("storage", onStorage);
     return () => {
       active = false;
+      unsubReservas();
+      unsubConfig();
       window.removeEventListener("storage", onStorage);
     };
   }, [negocio.id]);
@@ -904,6 +955,7 @@ export default function PerfilNegocio({
       setReservaReciente(null);
     }
     const currentUser = auth.currentUser;
+    eliminarReservaNegocioEnNube(negocio.id, reservaId, currentUser).catch(() => {});
     if (currentUser) {
       currentUser
         .getIdToken()

@@ -3782,7 +3782,42 @@ interface NegocioLiveStore {
   customPublicaciones: CustomPublicacionRecord[];
 }
 
+const NEGOCIOS_STORE_FILE = '/tmp/smart-finance-negocios-store.json';
 const negociosLiveStore = new Map<string, NegocioLiveStore>();
+
+function cargarNegociosStoreDesdeDisco() {
+  try {
+    if (!fs.existsSync(NEGOCIOS_STORE_FILE)) return;
+    const raw = fs.readFileSync(NEGOCIOS_STORE_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [negId, data] of Object.entries(parsed as Record<string, any>)) {
+        if (!data || typeof data !== 'object') continue;
+        negociosLiveStore.set(negId, {
+          reservas: Array.isArray(data.reservas) ? data.reservas : [],
+          menuOverrides: {
+            availability: data.menuOverrides?.availability && typeof data.menuOverrides.availability === 'object' ? data.menuOverrides.availability : {},
+            priceOverrides: data.menuOverrides?.priceOverrides && typeof data.menuOverrides.priceOverrides === 'object' ? data.menuOverrides.priceOverrides : {},
+            customDishes: Array.isArray(data.menuOverrides?.customDishes) ? data.menuOverrides.customDishes : [],
+          },
+          customPublicaciones: Array.isArray(data.customPublicaciones) ? data.customPublicaciones : [],
+        });
+      }
+    }
+  } catch {}
+}
+
+function guardarNegociosStoreADisco() {
+  try {
+    const out: Record<string, NegocioLiveStore> = {};
+    for (const [k, v] of negociosLiveStore.entries()) {
+      out[k] = v;
+    }
+    fs.writeFileSync(NEGOCIOS_STORE_FILE, JSON.stringify(out), 'utf8');
+  } catch {}
+}
+
+cargarNegociosStoreDesdeDisco();
 
 function getNegocioStore(negocioId: string): NegocioLiveStore {
   let store = negociosLiveStore.get(negocioId);
@@ -4009,6 +4044,7 @@ app.post('/api/negocios/:negocioId/reservas', requirePushAuth, (req, res) => {
 
   const store = getNegocioStore(negocioId);
   store.reservas = [nuevaReserva, ...store.reservas.filter((r) => r.id !== id)].slice(0, 200);
+  guardarNegociosStoreADisco();
   return res.status(201).json({ ok: true, reserva: nuevaReserva });
 });
 
@@ -4025,6 +4061,7 @@ app.delete('/api/negocios/:negocioId/mis-reservas/:reservaId', requirePushAuth, 
     return res.status(404).json({ ok: false, error: 'Reserva no encontrada.' });
   }
   store.reservas.splice(idx, 1);
+  guardarNegociosStoreADisco();
   return res.json({ ok: true });
 });
 
@@ -4076,6 +4113,7 @@ app.patch('/api/negocios/:negocioId/reservas/:reservaId', requireBusinessAuth, (
     reserva.respuestaNegocio = req.body.respuestaNegocio.trim().slice(0, 240);
   }
   reserva.actualizadaEn = new Date().toISOString();
+  guardarNegociosStoreADisco();
   return res.json({ ok: true, reserva });
 });
 
@@ -4097,6 +4135,7 @@ app.put('/api/negocios/:negocioId/menu', requireBusinessAuth, (req, res) => {
     } else {
       store.menuOverrides.availability[id] = disponible;
     }
+    guardarNegociosStoreADisco();
     return res.json({ ok: true, menuOverrides: store.menuOverrides });
   }
 
@@ -4113,6 +4152,7 @@ app.put('/api/negocios/:negocioId/menu', requireBusinessAuth, (req, res) => {
     } else {
       store.menuOverrides.priceOverrides[id] = cleanPrecio;
     }
+    guardarNegociosStoreADisco();
     return res.json({ ok: true, menuOverrides: store.menuOverrides });
   }
 
@@ -4137,12 +4177,14 @@ app.put('/api/negocios/:negocioId/menu', requireBusinessAuth, (req, res) => {
       disponible: true,
     };
     store.menuOverrides.customDishes = [nuevo, ...store.menuOverrides.customDishes];
+    guardarNegociosStoreADisco();
     return res.status(201).json({ ok: true, dish: nuevo, menuOverrides: store.menuOverrides });
   }
 
   if (body.action === 'delete-dish' && typeof body.dishId === 'string') {
     const id = body.dishId.trim();
     store.menuOverrides.customDishes = store.menuOverrides.customDishes.filter((d) => d.id !== id);
+    guardarNegociosStoreADisco();
     return res.json({ ok: true, menuOverrides: store.menuOverrides });
   }
 
@@ -4180,6 +4222,7 @@ app.post('/api/negocios/:negocioId/publicaciones', requireBusinessAuth, (req, re
     creadaEn: new Date().toISOString(),
   };
   store.customPublicaciones = [nueva, ...store.customPublicaciones].slice(0, 20);
+  guardarNegociosStoreADisco();
   return res.status(201).json({ ok: true, publicacion: nueva, customPublicaciones: store.customPublicaciones });
 });
 
@@ -4192,6 +4235,7 @@ app.delete('/api/negocios/:negocioId/publicaciones/:pubId', requireBusinessAuth,
   const pubId = String(req.params.pubId || '').trim();
   const store = getNegocioStore(negocioId);
   store.customPublicaciones = store.customPublicaciones.filter((p) => p.id !== pubId);
+  guardarNegociosStoreADisco();
   return res.json({ ok: true, customPublicaciones: store.customPublicaciones });
 });
 
