@@ -410,6 +410,7 @@ export function construirPresupuestoDetalladoQuincena({
     if (!infoEv || infoEv.year !== year || infoEv.month !== month || infoEv.quincena !== quincena) continue;
     const montoEv = Number(e.montoEstimado) || 0;
     if (montoEv <= 0) continue;
+    if (e.categoriaGasto && categoriasAgregadas.has(e.categoriaGasto.trim().toLowerCase())) continue;
     const eventKey = `evento-${e.id}`;
     if (estaEliminado([eventKey])) continue;
     const saved = checklist?.items?.[eventKey] || {};

@@ -160,7 +160,7 @@ function CeldaPresupuestoInput({
       onChange={handleChange}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
-      placeholder={montoEvento > 0 ? `+${Math.round(montoEvento).toLocaleString("en-US")}` : "—"}
+      placeholder={montoEvento > 0 ? Math.round(montoEvento).toLocaleString("en-US") : "—"}
       readOnly={bloqueada}
       title={tooltipTexto}
       style={{
@@ -1420,7 +1420,10 @@ export default function PresupuestoAnual({
   // existe como categoría de gasto manual, no se crea una fila aparte (para
   // no repetirla) — su monto sigue sumando al total general igual que antes,
   // y se marca con un pequeño ícono de calendario junto al nombre.
-  const nombresCategoriasManuales = useMemo(() => new Set(categorias.map((c) => c.nombre)), [categorias]);
+  const nombresCategoriasManuales = useMemo(
+    () => new Set(categorias.map((c) => String(c.nombre || "").trim().toLowerCase())),
+    [categorias]
+  );
 
   // Notas dejadas al canjear puntos hacia una categoría/quincena específica
   // (ej. "Necesito comprar medias") — se muestran como tooltip en esa celda.
@@ -1433,14 +1436,19 @@ export default function PresupuestoAnual({
     return map;
   }, [puntosHistorial, year]);
   const categoriasEventosUnicas = useMemo(
-    () => [...new Set(eventosConGasto.map((e) => e.categoriaGasto))].filter((nombre) => !nombresCategoriasManuales.has(nombre)),
+    () =>
+      [...new Set(eventosConGasto.map((e) => e.categoriaGasto))].filter(
+        (nombre) => !nombresCategoriasManuales.has(String(nombre || "").trim().toLowerCase())
+      ),
     [eventosConGasto, nombresCategoriasManuales]
   );
 
-  const getCeldaEventoCategoria = (categoriaNombre, mes, quincena) =>
-    eventosConGasto
-      .filter((e) => e.categoriaGasto === categoriaNombre)
+  const getCeldaEventoCategoria = (categoriaNombre, mes, quincena) => {
+    const target = String(categoriaNombre || "").trim().toLowerCase();
+    return eventosConGasto
+      .filter((e) => String(e.categoriaGasto || "").trim().toLowerCase() === target)
       .reduce((s, e) => s + getCeldaEvento(e, mes, quincena), 0);
+  };
 
   const totalMesEventoCategoria = (categoriaNombre, mes) =>
     getCeldaEventoCategoria(categoriaNombre, mes, "Q1") + getCeldaEventoCategoria(categoriaNombre, mes, "Q2");
@@ -1484,6 +1492,18 @@ export default function PresupuestoAnual({
   };
 
   const totalMesCategoria = (categoria, mes) => (getCelda(categoria, mes, "Q1") || 0) + (getCelda(categoria, mes, "Q2") || 0);
+
+  // Presupuesto efectivo por celda (mes, quincena) para una categoría manual:
+  // si el usuario ya asignó un monto manual (> 0), prevalece sobre el estimado del
+  // evento de Calendario ligado a esa categoría para no duplicar el gasto.
+  const getCeldaCategoriaEfectiva = (categoria, mes, quincena) => {
+    const manual = getCelda(categoria, mes, quincena) || 0;
+    if (manual > 0) return manual;
+    return getCeldaEventoCategoria(categoria, mes, quincena);
+  };
+
+  const totalMesCategoriaEfectiva = (categoria, mes) =>
+    getCeldaCategoriaEfectiva(categoria, mes, "Q1") + getCeldaCategoriaEfectiva(categoria, mes, "Q2");
 
   const totalPorPrestamo = (p) => {
     let total = 0;
@@ -1651,7 +1671,7 @@ export default function PresupuestoAnual({
     const totals = Array(12).fill(0);
     for (const cat of categorias) {
       if (!desactivadasEmulacion.has(`cat:${cat.nombre}`)) {
-        for (let m = 1; m <= 12; m++) totals[m - 1] += totalMesCategoria(cat.nombre, m);
+        for (let m = 1; m <= 12; m++) totals[m - 1] += totalMesCategoriaEfectiva(cat.nombre, m);
       }
     }
     for (const p of prestamosActivos) {
@@ -1682,9 +1702,9 @@ export default function PresupuestoAnual({
         for (let m = 1; m <= 12; m++) totals[m - 1] += totalMesMeta(meta, m);
       }
     }
-    for (const evento of eventosConGasto) {
-      if (!desactivadasEmulacion.has(`evento:${evento.categoriaGasto}`)) {
-        for (let m = 1; m <= 12; m++) totals[m - 1] += totalMesEvento(evento, m);
+    for (const catNombre of categoriasEventosUnicas) {
+      if (!desactivadasEmulacion.has(`evento:${catNombre}`)) {
+        for (let m = 1; m <= 12; m++) totals[m - 1] += totalMesEventoCategoria(catNombre, m);
       }
     }
     for (const orden of ordenesConGasto) {
@@ -1709,7 +1729,7 @@ export default function PresupuestoAnual({
       for (let m = 1; m <= 12; m++) totals[m - 1] += ahorroMensual;
     }
     return totals;
-  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion]);
+  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, categoriasEventosUnicas, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion]);
 
   const totalPorQuincenaGlobal = useMemo(() => {
     const totals = {};
@@ -1718,8 +1738,8 @@ export default function PresupuestoAnual({
       totals[`${m}-Q2`] = 0;
       for (const cat of categorias) {
         if (!desactivadasEmulacion.has(`cat:${cat.nombre}`)) {
-          totals[`${m}-Q1`] += getCelda(cat.nombre, m, "Q1") || 0;
-          totals[`${m}-Q2`] += getCelda(cat.nombre, m, "Q2") || 0;
+          totals[`${m}-Q1`] += getCeldaCategoriaEfectiva(cat.nombre, m, "Q1");
+          totals[`${m}-Q2`] += getCeldaCategoriaEfectiva(cat.nombre, m, "Q2");
         }
       }
       for (const p of prestamosActivos) {
@@ -1753,10 +1773,10 @@ export default function PresupuestoAnual({
           totals[`${m}-Q2`] += getCeldaMeta(meta, m, "Q2");
         }
       }
-      for (const evento of eventosConGasto) {
-        if (!desactivadasEmulacion.has(`evento:${evento.categoriaGasto}`)) {
-          totals[`${m}-Q1`] += getCeldaEvento(evento, m, "Q1");
-          totals[`${m}-Q2`] += getCeldaEvento(evento, m, "Q2");
+      for (const catNombre of categoriasEventosUnicas) {
+        if (!desactivadasEmulacion.has(`evento:${catNombre}`)) {
+          totals[`${m}-Q1`] += getCeldaEventoCategoria(catNombre, m, "Q1");
+          totals[`${m}-Q2`] += getCeldaEventoCategoria(catNombre, m, "Q2");
         }
       }
       for (const orden of ordenesConGasto) {
@@ -1791,13 +1811,13 @@ export default function PresupuestoAnual({
       }
     }
     return totals;
-  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion]);
+  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, categoriasEventosUnicas, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion]);
 
 
   const totalPorCategoria = (categoria) => {
     let total = 0;
     for (let m = 1; m <= 12; m++) {
-      total += totalMesCategoria(categoria, m) + totalMesEventoCategoria(categoria, m);
+      total += totalMesCategoriaEfectiva(categoria, m);
     }
     return total;
   };
@@ -1805,7 +1825,7 @@ export default function PresupuestoAnual({
   const getCeldaGrupoSuperior = (catsDelGrupo, mes, quincena) => {
     return (catsDelGrupo || [])
       .filter((c) => !desactivadasEmulacion.has(`cat:${c.nombre}`))
-      .reduce((sum, c) => sum + (getCelda(c.nombre, mes, quincena) || 0) + getCeldaEventoCategoria(c.nombre, mes, quincena), 0);
+      .reduce((sum, c) => sum + getCeldaCategoriaEfectiva(c.nombre, mes, quincena), 0);
   };
 
   const totalGrupoSuperior = (catsDelGrupo) => {
@@ -1856,7 +1876,7 @@ export default function PresupuestoAnual({
   const totalAnualBase = useMemo(() => {
     let sum = 0;
     for (const cat of categorias) {
-      for (let m = 1; m <= 12; m++) sum += totalMesCategoria(cat.nombre, m);
+      for (let m = 1; m <= 12; m++) sum += totalMesCategoriaEfectiva(cat.nombre, m);
     }
     for (const p of prestamosActivos) {
       for (let m = 1; m <= 12; m++) sum += totalMesPrestamo(p, m);
@@ -1878,8 +1898,8 @@ export default function PresupuestoAnual({
     for (const meta of metasActivas) {
       for (let m = 1; m <= 12; m++) sum += totalMesMeta(meta, m);
     }
-    for (const evento of eventosConGasto) {
-      for (let m = 1; m <= 12; m++) sum += totalMesEvento(evento, m);
+    for (const catNombre of categoriasEventosUnicas) {
+      for (let m = 1; m <= 12; m++) sum += totalMesEventoCategoria(catNombre, m);
     }
     for (const orden of ordenesConGasto) {
       for (let m = 1; m <= 12; m++) sum += totalMesOrden(orden, m);
@@ -1902,6 +1922,7 @@ export default function PresupuestoAnual({
     tipoCambio,
     metasActivas,
     eventosConGasto,
+    categoriasEventosUnicas,
     ordenesConGasto,
     vacacionesConGasto,
     renovacionesConGasto,
@@ -1950,7 +1971,7 @@ export default function PresupuestoAnual({
       if (desactivadasEmulacion.has(`cat:${cat.nombre}`)) continue;
       const b = ensureBucket(`cat:${cat.nombre}`, cat.nombre, "categoria", cat.color || null);
       for (let m = 1; m <= 12; m++) {
-        b.values[m - 1] += totalMesCategoria(cat.nombre, m);
+        b.values[m - 1] += totalMesCategoriaEfectiva(cat.nombre, m);
       }
     }
 
@@ -2006,16 +2027,11 @@ export default function PresupuestoAnual({
       }
     }
 
-    for (const evento of eventosConGasto) {
-      if (desactivadasEmulacion.has(`evento:${evento.categoriaGasto}`)) continue;
-      const tieneCatActiva =
-        nombresCategoriasManuales.has(evento.categoriaGasto) &&
-        !desactivadasEmulacion.has(`cat:${evento.categoriaGasto}`);
-      const b = tieneCatActiva
-        ? ensureBucket(`cat:${evento.categoriaGasto}`, evento.categoriaGasto, "categoria")
-        : ensureBucket(`evento:${evento.categoriaGasto}`, evento.categoriaGasto, "evento");
+    for (const catNombre of categoriasEventosUnicas) {
+      if (desactivadasEmulacion.has(`evento:${catNombre}`)) continue;
+      const b = ensureBucket(`evento:${catNombre}`, catNombre, "evento");
       for (let m = 1; m <= 12; m++) {
-        b.values[m - 1] += totalMesEvento(evento, m);
+        b.values[m - 1] += totalMesEventoCategoria(catNombre, m);
       }
     }
 
@@ -2083,6 +2099,7 @@ export default function PresupuestoAnual({
     tipoCambio,
     metasActivas,
     eventosConGasto,
+    categoriasEventosUnicas,
     nombresCategoriasManuales,
     ordenesConGasto,
     vacacionesConGasto,
@@ -3897,8 +3914,8 @@ export default function PresupuestoAnual({
                                   <Sliders size={8.5} />
                                 </button>
                               )}
-                              {eventosConGasto.some((e) => e.categoriaGasto === cat.nombre) && (
-                                <span title="Esta categoría también tiene eventos del calendario sumados a su total" style={{ marginLeft: 4, opacity: 0.7, flexShrink: 0 }}>
+                              {eventosConGasto.some((e) => String(e.categoriaGasto || "").trim().toLowerCase() === String(cat.nombre || "").trim().toLowerCase()) && (
+                                <span title="Esta categoría tiene eventos vinculados en el Calendario" style={{ marginLeft: 4, opacity: 0.7, flexShrink: 0 }}>
                                   <CalendarIcon size={10} style={{ display: "inline-block" }} />
                                 </span>
                               )}
@@ -3921,6 +3938,7 @@ export default function PresupuestoAnual({
                               const key = `${cat.nombre}-${mes}-${q}`;
                               const val = getCelda(cat.nombre, mes, q);
                               const montoEvento = getCeldaEventoCategoria(cat.nombre, mes, q);
+                              const tieneManual = (val || 0) > 0;
                               const asigCat = asignacionesGastoPorCelda[key];
                               const nota = notasPorCelda[key];
                               const bloqueada = cat.soloAsignablePorPuntos;
@@ -3928,7 +3946,9 @@ export default function PresupuestoAnual({
                                 ? "Categoría no esencial (Deseo): solo se puede habilitar usando puntos generados en Puntos o al registrar el gasto."
                                 : [
                                     montoEvento > 0
-                                      ? `Presupuesto base: ${val != null ? formatMoney(val) : "—"} · Agendado en Calendario: ${formatMoney(montoEvento)} (Total quincena: ${formatMoney((val || 0) + montoEvento)})`
+                                      ? tieneManual
+                                        ? `Presupuesto asignado: ${formatMoney(val)} · Agendado en Calendario: ${formatMoney(montoEvento)} (ya incluido en el monto asignado)`
+                                        : `Agendado en Calendario: ${formatMoney(montoEvento)} (escribe un monto si deseas reemplazarlo)`
                                       : null,
                                     asigCat?.total > 0
                                       ? `Refuerzo por quincena/extraordinario: ${formatMoney(asigCat.total)} (${asigCat.items.map((it) => it.eventoTipo || "Quincena").join(", ")})`
@@ -3956,7 +3976,7 @@ export default function PresupuestoAnual({
                                 >
                                   <CeldaPresupuestoInput
                                     val={val}
-                                    montoEvento={montoEvento}
+                                    montoEvento={tieneManual ? 0 : montoEvento}
                                     bloqueada={bloqueada}
                                     tooltipTexto={tooltipTexto}
                                     savingKey={savingKey}
@@ -3983,9 +4003,14 @@ export default function PresupuestoAnual({
                                         pointerEvents: "none",
                                         lineHeight: 1,
                                       }}
-                                      title={`Agendado en Calendario: +${formatMoney(montoEvento)}`}
+                                      title={
+                                        tieneManual
+                                          ? `Evento en Calendario (${formatMoney(montoEvento)}) cubierto por el presupuesto asignado`
+                                          : `Agendado en Calendario: ${formatMoney(montoEvento)}`
+                                      }
                                     >
-                                      <CalendarIcon size={8} />+{Math.round(montoEvento).toLocaleString()}
+                                      <CalendarIcon size={8} />
+                                      {!tieneManual && Math.round(montoEvento).toLocaleString()}
                                     </div>
                                   )}
                                   {asigCat?.total > 0 && (
@@ -4162,7 +4187,7 @@ export default function PresupuestoAnual({
                           >
                             <CeldaPresupuestoInput
                               val={val}
-                              montoEvento={montoEvento}
+                              montoEvento={(val || 0) > 0 ? 0 : montoEvento}
                               savingKey={savingKey}
                               cellKey={key}
                               cellStyle={{

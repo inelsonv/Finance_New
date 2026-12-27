@@ -250,7 +250,9 @@ export default function PresupuestoMovil({
       const limite = quincenas.reduce((s, q) => {
         const base = q === "Q1" ? q1Base : q2Base;
         const evt = q === "Q1" ? q1Evt : q2Evt;
-        return s + base + evt;
+        // Si el usuario ya asignó un monto manual (> 0) en esta quincena,
+        // ese valor define el presupuesto y no se suma otra vez el evento del calendario.
+        return s + (base > 0 ? base : evt);
       }, 0);
 
       const gastado = gastosPorCat.get(cat.nombre) || 0;
@@ -267,6 +269,8 @@ export default function PresupuestoMovil({
         limite,
         q1Base,
         q2Base,
+        q1Evt,
+        q2Evt,
         pct,
         editable: !cat.soloAsignablePorPuntos && !esVistaCompartida,
         soloPuntos: Boolean(cat.soloAsignablePorPuntos),
@@ -863,7 +867,7 @@ export default function PresupuestoMovil({
                             inputMode="decimal"
                             min="0"
                             step="0.01"
-                            placeholder="0"
+                            placeholder={itemDetalleVivo.q1Evt > 0 ? String(itemDetalleVivo.q1Evt) : "0"}
                             value={editQ1}
                             onChange={(e) => setEditQ1(e.target.value)}
                             className="despensa-mono despensa-pm-sheet-input"
@@ -876,13 +880,30 @@ export default function PresupuestoMovil({
                             inputMode="decimal"
                             min="0"
                             step="0.01"
-                            placeholder="0"
+                            placeholder={itemDetalleVivo.q2Evt > 0 ? String(itemDetalleVivo.q2Evt) : "0"}
                             value={editQ2}
                             onChange={(e) => setEditQ2(e.target.value)}
                             className="despensa-mono despensa-pm-sheet-input"
                           />
                         </label>
                       </div>
+                      {((itemDetalleVivo.q1Evt > 0 && !(itemDetalleVivo.q1Base > 0)) ||
+                        (itemDetalleVivo.q2Evt > 0 && !(itemDetalleVivo.q2Base > 0))) && (
+                        <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 6 }}>
+                          Tomado de Calendario:{" "}
+                          {[
+                            itemDetalleVivo.q1Evt > 0 && !(itemDetalleVivo.q1Base > 0)
+                              ? `Q1 ${formatMoney(itemDetalleVivo.q1Evt)}`
+                              : null,
+                            itemDetalleVivo.q2Evt > 0 && !(itemDetalleVivo.q2Base > 0)
+                              ? `Q2 ${formatMoney(itemDetalleVivo.q2Evt)}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          . Si escribes un monto manual, reemplaza ese estimado.
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={guardarPresupuestoDetalle}

@@ -15,12 +15,19 @@ export function calcularResumenQuincena({ year, month, quincena, presupuesto, ca
   const { fechaInicio, fechaFin } = rangoFechasQuincena(year, month, quincena, diasCobro);
 
   let presupuestado = 0;
+  const categoriasManualesConMonto = new Set();
   for (const c of categoriasGasto || []) {
     const val = presupuesto?.[c.nombre]?.[String(month)]?.[quincena];
-    if (typeof val === "number") presupuestado += val;
+    if (typeof val === "number" && val > 0) {
+      presupuestado += val;
+      categoriasManualesConMonto.add(String(c.nombre || "").trim().toLowerCase());
+    }
   }
   for (const e of eventos || []) {
     if (e.estado === "Cancelado" || !e.montoEstimado || !e.fecha) continue;
+    if (e.categoriaGasto && categoriasManualesConMonto.has(String(e.categoriaGasto).trim().toLowerCase())) {
+      continue;
+    }
     if (e.fecha >= fechaInicio && e.fecha <= fechaFin) {
       presupuestado += Number(e.montoEstimado) || 0;
     }

@@ -95,6 +95,8 @@ export function generarPlanChecklistPeriodo({
     !presupuestoYear ||
     periodo.year === presupuestoYear;
 
+  const categoriasAgregadas = new Set();
+
   if (presupuestoDisponible) {
     // Reunir nombres únicos de categorias existentes en categoriasGasto y en las llaves del presupuesto
     const nombresCategoriasAProcesar = new Set();
@@ -106,8 +108,6 @@ export function generarPlanChecklistPeriodo({
         nombresCategoriasAProcesar.add(nombreKey.trim());
       }
     }
-
-    const categoriasAgregadas = new Set();
 
     for (const nombreCat of nombresCategoriasAProcesar) {
       const lower = nombreCat.toLowerCase();
@@ -274,6 +274,11 @@ export function generarPlanChecklistPeriodo({
       /\b(cita|odontol[oó]g|dentist|m[eé]dic[ao]|consulta|terapia|examen|laboratorio|cirug[ií]a)\b/i.test(e.titulo || "");
 
     if (montoEvento <= 0 && !e.categoriaGasto && !esCitaOServicio) {
+      continue;
+    }
+    // Si la categoría de gasto del evento ya tiene un monto asignado en el presupuesto
+    // de esta quincena, no duplicarlo como una segunda partida con monto aparte.
+    if (e.categoriaGasto && categoriasAgregadas.has(e.categoriaGasto.trim().toLowerCase())) {
       continue;
     }
 
