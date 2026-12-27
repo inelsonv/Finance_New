@@ -77,7 +77,7 @@ import PerfilNegocio from "./components/PerfilNegocio.jsx";
 import PanelNegocio from "./components/PanelNegocio.jsx";
 import { EMPLEADOS_AGENTES } from "./lib/agentesConfig";
 import { INFLUENCERS_PERFILES } from "./lib/influencersConfig";
-import { NEGOCIOS_PERFILES } from "./lib/negociosConfig";
+import { NEGOCIOS_PERFILES, resolverNegocioDeAuthUser } from "./lib/negociosConfig";
 import { normalizarTema } from "./lib/themes";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 
@@ -590,6 +590,17 @@ export default function App() {
         return;
       }
 
+      // Si es una cuenta de negocio (ej. restaurante El Nido), abrir directamente su portal sin inicializar espacio personal
+      if (resolverNegocioDeAuthUser(user)) {
+        resetUserState();
+        setCurrentDbUser(null);
+        setDuoSharedMemberStatus(false);
+        setDuoInfo({ esDuo: false, titularEmail: null });
+        setAuthUser(user);
+        setLoading(false);
+        return;
+      }
+
       // Limpiar estados anteriores inmediatamente antes de suscribirse a los del nuevo usuario
       resetUserState();
       setLoading(true);
@@ -664,7 +675,8 @@ export default function App() {
     return () => window.removeEventListener("smart-finance-plan-changed", handlePlanChanged);
   }, []);
 
-  const authorized = Boolean(authUser);
+  const negocioAutenticadoId = resolverNegocioDeAuthUser(authUser);
+  const authorized = Boolean(authUser) && !negocioAutenticadoId;
 
   useEffect(() => {
     if (!authorized || loading) {
@@ -1480,6 +1492,23 @@ export default function App() {
         theme={theme}
         onSelectTheme={seleccionarModo}
         onLogout={() => setBusinessAuth(null)}
+      />
+    );
+  }
+
+  if (negocioAutenticadoId && authUser) {
+    return (
+      <PanelNegocio
+        negocioId={negocioAutenticadoId}
+        authUser={authUser}
+        session={{
+          negocioId: negocioAutenticadoId,
+          usuario: "elnido",
+          negocioNombre: NEGOCIOS_PERFILES[negocioAutenticadoId]?.nombre || "El Nido",
+        }}
+        theme={theme}
+        onSelectTheme={seleccionarModo}
+        onLogout={() => signOut(auth)}
       />
     );
   }

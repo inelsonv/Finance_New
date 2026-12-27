@@ -22,9 +22,16 @@ import {
 } from "lucide-react";
 import {
   NEGOCIOS_PERFILES,
+  RESERVAS_NEGOCIOS_KEY,
+  MENU_OVERRIDES_NEGOCIO_PREFIX,
+  PUBS_NEGOCIO_PREFIX,
   aplicarMenuOverrides,
   guardarReservasNegocios,
   leerReservasNegocios,
+  leerMenuOverridesNegocio,
+  guardarMenuOverridesNegocio,
+  leerPublicacionesNegocio,
+  guardarPublicacionesNegocio,
 } from "../lib/negociosConfig";
 import { auth } from "../firebase";
 import {
@@ -294,6 +301,8 @@ function ModalReservaNegocio({
         id: `res-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         negocioId: negocio.id,
         negocioNombre: negocio.nombre,
+        clienteNombre: auth.currentUser?.displayName || auth.currentUser?.email || "Cliente Smart Finance",
+        clienteEmail: auth.currentUser?.email || "",
         fecha,
         hora,
         personas,
@@ -325,7 +334,8 @@ function ModalReservaNegocio({
               clienteNombre: currentUser.displayName || currentUser.email || "",
             }),
           });
-          const data = await resp.json().catch(() => ({}));
+          const isJson = (resp.headers.get("content-type") || "").toLowerCase().includes("application/json");
+          const data = isJson ? await resp.json().catch(() => ({})) : {};
           if (resp.ok && data?.ok && data?.reserva) {
             nuevaReserva = { ...nuevaReserva, ...data.reserva };
           }
@@ -671,8 +681,10 @@ export default function PerfilNegocio({
   const [modalAbierto, setModalAbierto] = useState(Boolean(abrirReservaInicial));
   const [reservas, setReservas] = useState(() => leerReservasNegocios());
   const [reservaReciente, setReservaReciente] = useState(null);
-  const [menuOverrides, setMenuOverrides] = useState(null);
-  const [customPublicaciones, setCustomPublicaciones] = useState([]);
+  const [menuOverrides, setMenuOverrides] = useState(() => leerMenuOverridesNegocio(negocio.id));
+  const [customPublicaciones, setCustomPublicaciones] = useState(() =>
+    leerPublicacionesNegocio(negocio.id)
+  );
 
   const [dismissed] = useState(() => leerSetLocal(FEED_DISMISSED_KEY));
   const [saved, setSaved] = useState(() => leerSetLocal(FEED_SAVED_KEY));
@@ -684,13 +696,25 @@ export default function PerfilNegocio({
   // Cargar menú en vivo, publicaciones personalizadas y estado actualizado de reservas del cliente
   useEffect(() => {
     let active = true;
+    setMenuOverrides(leerMenuOverridesNegocio(negocio.id));
+    setCustomPublicaciones(leerPublicacionesNegocio(negocio.id));
+
     async function cargarDatosEnVivo() {
       try {
-        const pubResp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/public`);
-        const pubData = await pubResp.json().catch(() => ({}));
+        const pubResp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/public`, {
+          cache: "no-store",
+        });
+        const isJson = (pubResp.headers.get("content-type") || "").toLowerCase().includes("application/json");
+        const pubData = isJson ? await pubResp.json().catch(() => ({})) : {};
         if (active && pubResp.ok && pubData?.ok) {
-          setMenuOverrides(pubData.menuOverrides || null);
-          setCustomPublicaciones(Array.isArray(pubData.customPublicaciones) ? pubData.customPublicaciones : []);
+          if (pubData.menuOverrides) {
+            setMenuOverrides(pubData.menuOverrides);
+            guardarMenuOverridesNegocio(negocio.id, pubData.menuOverrides);
+          }
+          if (Array.isArray(pubData.customPublicaciones) && pubData.customPublicaciones.length > 0) {
+            setCustomPublicaciones(pubData.customPublicaciones);
+            guardarPublicacionesNegocio(negocio.id, pubData.customPublicaciones);
+          }
         }
       } catch {}
 
@@ -700,8 +724,10 @@ export default function PerfilNegocio({
         const idToken = await currentUser.getIdToken();
         const resResp = await fetch(`/api/negocios/${encodeURIComponent(negocio.id)}/mis-reservas`, {
           headers: { Authorization: `Bearer ${idToken}` },
+          cache: "no-store",
         });
-        const resData = await resResp.json().catch(() => ({}));
+        const isJson = (resResp.headers.get("content-type") || "").toLowerCase().includes("application/json");
+        const resData = isJson ? await resResp.json().catch(() => ({})) : {};
         if (active && resResp.ok && resData?.ok && Array.isArray(resData.reservas)) {
           setReservas((prev) => {
             const remotasPorId = new Map(resData.reservas.map((r) => [r.id, r]));
@@ -718,8 +744,23 @@ export default function PerfilNegocio({
       } catch {}
     }
     cargarDatosEnVivo();
+
+    const onStorage = (e) => {
+      if (!active) return;
+      if (!e.key || e.key === RESERVAS_NEGOCIOS_KEY) {
+        setReservas(leerReservasNegocios());
+      }
+      if (!e.key || e.key === `${MENU_OVERRIDES_NEGOCIO_PREFIX}${negocio.id}`) {
+        setMenuOverrides(leerMenuOverridesNegocio(negocio.id));
+      }
+      if (!e.key || e.key === `${PUBS_NEGOCIO_PREFIX}${negocio.id}`) {
+        setCustomPublicaciones(leerPublicacionesNegocio(negocio.id));
+      }
+    };
+    window.addEventListener("storage", onStorage);
     return () => {
       active = false;
+      window.removeEventListener("storage", onStorage);
     };
   }, [negocio.id]);
 

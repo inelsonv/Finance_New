@@ -19,7 +19,16 @@ import {
 } from "lucide-react";
 import {
   NEGOCIOS_PERFILES,
+  RESERVAS_NEGOCIOS_KEY,
+  MENU_OVERRIDES_NEGOCIO_PREFIX,
+  PUBS_NEGOCIO_PREFIX,
   aplicarMenuOverrides,
+  leerReservasNegocios,
+  guardarReservasNegocios,
+  leerMenuOverridesNegocio,
+  guardarMenuOverridesNegocio,
+  leerPublicacionesNegocio,
+  guardarPublicacionesNegocio,
 } from "../lib/negociosConfig";
 import { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
 
@@ -63,14 +72,47 @@ function estadoClase(estado) {
   return "is-pending";
 }
 
+function calcularStats(lista) {
+  const arr = Array.isArray(lista) ? lista : [];
+  const activas = arr.filter((r) => r.estado !== "Cancelada");
+  return {
+    totalReservas: arr.length,
+    pendientes: arr.filter((r) => (r.estado || "Pendiente") === "Pendiente").length,
+    confirmadas: arr.filter((r) => r.estado === "Confirmada" || r.estado === "En mesa").length,
+    comensalesActivos: activas.reduce((acc, r) => acc + (Number(r.personas) || 0), 0),
+    consumoEstimadoActivo: activas.reduce((acc, r) => acc + (Number(r.montoEstimado) || 0), 0),
+  };
+}
+
+function combinarReservas(remotas = [], locales = [], negocioId) {
+  const porId = new Map();
+  for (const r of locales || []) {
+    if (r && r.negocioId === negocioId && r.id) porId.set(r.id, r);
+  }
+  for (const r of remotas || []) {
+    if (r && r.negocioId === negocioId && r.id) {
+      porId.set(r.id, { ...(porId.get(r.id) || {}), ...r });
+    }
+  }
+  return Array.from(porId.values()).sort((a, b) =>
+    String(b.creadaEn || "").localeCompare(String(a.creadaEn || ""))
+  );
+}
+
+function esRespuestaJson(resp) {
+  return Boolean(resp && (resp.headers.get("content-type") || "").toLowerCase().includes("application/json"));
+}
+
 export default function PanelNegocio({
+  negocioId: negocioIdProp,
   token,
+  authUser,
   session,
   theme = "dark",
   onSelectTheme,
   onLogout,
 }) {
-  const negocioId = session?.negocioId || "el-nido";
+  const negocioId = negocioIdProp || session?.negocioId || "el-nido";
   const negocioBase = NEGOCIOS_PERFILES[negocioId] || NEGOCIOS_PERFILES["el-nido"];
 
   const [tab, setTab] = useState("reservas"); // "reservas" | "menu" | "publicaciones"
@@ -79,16 +121,13 @@ export default function PanelNegocio({
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
 
-  const [reservas, setReservas] = useState([]);
-  const [menuOverrides, setMenuOverrides] = useState(null);
-  const [customPublicaciones, setCustomPublicaciones] = useState([]);
-  const [stats, setStats] = useState({
-    totalReservas: 0,
-    pendientes: 0,
-    confirmadas: 0,
-    comensalesActivos: 0,
-    consumoEstimadoActivo: 0,
-  });
+  const [reservas, setReservas] = useState(() =>
+    leerReservasNegocios().filter((r) => r.negocioId === negocioId)
+  );
+  const [menuOverrides, setMenuOverrides] = useState(() => leerMenuOverridesNegocio(negocioId));
+  const [customPublicaciones, setCustomPublicaciones] = useState(() =>
+    leerPublicacionesNegocio(negocioId)
+  );
 
   const [filtroEstado, setFiltroEstado] = useState("Todas");
   const [notasDraft, setNotasDraft] = useState({});
@@ -121,120 +160,218 @@ export default function PanelNegocio({
     }, 3000);
   }, []);
 
-  const authHeaders = useMemo(
-    () => ({
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    }),
-    [token]
-  );
+  const getBearerToken = useCallback(async () => {
+    if (token) return token;
+    if (authUser && typeof authUser.getIdToken === "function") {
+      try {
+        return await authUser.getIdToken();
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }, [token, authUser]);
+
+  const cargarDesdeLocal = useCallback(() => {
+    const resLocal = leerReservasNegocios().filter((r) => r.negocioId === negocioId);
+    setReservas(resLocal);
+    setMenuOverrides(leerMenuOverridesNegocio(negocioId));
+    setCustomPublicaciones(leerPublicacionesNegocio(negocioId));
+  }, [negocioId]);
 
   const cargarPanel = useCallback(
     async (silent = false) => {
-      if (!token) return;
       if (silent) setRefreshing(true);
       else setLoading(true);
       setError("");
+
+      const localesRes = leerReservasNegocios().filter((r) => r.negocioId === negocioId);
+      const localMenu = leerMenuOverridesNegocio(negocioId);
+      const localPubs = leerPublicacionesNegocio(negocioId);
+
       try {
-        const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/panel`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (resp.status === 401) {
-          onLogout?.();
-          return;
+        const bearer = await getBearerToken();
+        if (bearer) {
+          const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/panel`, {
+            headers: { Authorization: `Bearer ${bearer}` },
+            cache: "no-store",
+          });
+          if (resp.status === 401 && esRespuestaJson(resp)) {
+            onLogout?.();
+            return;
+          }
+          if (resp.ok && esRespuestaJson(resp)) {
+            const data = await resp.json().catch(() => null);
+            if (data?.ok) {
+              const mergedRes = combinarReservas(data.reservas || [], localesRes, negocioId);
+              setReservas(mergedRes);
+              const nextMenu = data.menuOverrides || localMenu;
+              setMenuOverrides(nextMenu);
+              guardarMenuOverridesNegocio(negocioId, nextMenu);
+              const nextPubs =
+                Array.isArray(data.customPublicaciones) && data.customPublicaciones.length > 0
+                  ? data.customPublicaciones
+                  : localPubs;
+              setCustomPublicaciones(nextPubs);
+              guardarPublicacionesNegocio(negocioId, nextPubs);
+              return;
+            }
+          }
         }
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || !data?.ok) {
-          setError(data?.error || "No se pudo cargar el panel del negocio.");
-          return;
-        }
-        setReservas(Array.isArray(data.reservas) ? data.reservas : []);
-        setMenuOverrides(data.menuOverrides || null);
-        setCustomPublicaciones(Array.isArray(data.customPublicaciones) ? data.customPublicaciones : []);
-        if (data.stats) setStats(data.stats);
+        // Entorno estático (ej. GitHub Pages sin servidor Express): sincronización compartida local
+        setReservas(localesRes);
+        setMenuOverrides(localMenu);
+        setCustomPublicaciones(localPubs);
       } catch {
-        setError("Error de conexión al actualizar los datos del negocio.");
+        setReservas(localesRes);
+        setMenuOverrides(localMenu);
+        setCustomPublicaciones(localPubs);
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [negocioId, token, onLogout]
+    [negocioId, getBearerToken, onLogout]
   );
 
   useEffect(() => {
     cargarPanel(false);
   }, [cargarPanel]);
 
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (
+        !e.key ||
+        e.key === RESERVAS_NEGOCIOS_KEY ||
+        e.key === `${MENU_OVERRIDES_NEGOCIO_PREFIX}${negocioId}` ||
+        e.key === `${PUBS_NEGOCIO_PREFIX}${negocioId}`
+      ) {
+        cargarDesdeLocal();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [negocioId, cargarDesdeLocal]);
+
   const handleLogoutClick = async () => {
-    try {
-      await fetch("/api/negocio-auth/logout", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    } catch {
-      // continuar cerrando sesión en memoria
+    if (token) {
+      try {
+        await fetch("/api/negocio-auth/logout", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch {}
     }
     onLogout?.();
+  };
+
+  const persistirReservaLocal = (reservaId, patch) => {
+    const todas = leerReservasNegocios();
+    const nextTodas = todas.map((r) =>
+      r.id === reservaId ? { ...r, ...patch, actualizadaEn: new Date().toISOString() } : r
+    );
+    guardarReservasNegocios(nextTodas);
+    setReservas((prev) =>
+      prev.map((r) =>
+        r.id === reservaId ? { ...r, ...patch, actualizadaEn: new Date().toISOString() } : r
+      )
+    );
   };
 
   const actualizarReserva = async (reservaId, payload, mensajeExito) => {
     setSavingReservaId(reservaId);
     setError("");
     try {
-      const resp = await fetch(
-        `/api/negocios/${encodeURIComponent(negocioId)}/reservas/${encodeURIComponent(reservaId)}`,
-        {
-          method: "PATCH",
-          headers: authHeaders,
-          body: JSON.stringify(payload),
-        }
-      );
-      if (resp.status === 401) {
-        onLogout?.();
-        return;
+      persistirReservaLocal(reservaId, payload);
+      const bearer = await getBearerToken();
+      if (bearer) {
+        try {
+          const resp = await fetch(
+            `/api/negocios/${encodeURIComponent(negocioId)}/reservas/${encodeURIComponent(reservaId)}`,
+            {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${bearer}`,
+              },
+              body: JSON.stringify(payload),
+            }
+          );
+          if (resp.ok && esRespuestaJson(resp)) {
+            const data = await resp.json().catch(() => null);
+            if (data?.ok && data?.reserva) {
+              persistirReservaLocal(reservaId, data.reserva);
+            }
+          }
+        } catch {}
       }
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok) {
-        setError(data?.error || "No se pudo actualizar la reserva.");
-        return;
-      }
-      setReservas((prev) => prev.map((r) => (r.id === reservaId ? data.reserva : r)));
       showToast(mensajeExito || "Reserva actualizada");
-      cargarPanel(true);
-    } catch {
-      setError("Error de conexión al actualizar la reserva.");
     } finally {
       setSavingReservaId(null);
     }
   };
 
-  const toggleDisponibilidadPlato = async (plato) => {
-    setSavingMenu(true);
-    setError("");
+  const aplicarCambioMenuLocal = (mutator) => {
+    const actual = menuOverrides || { availability: {}, priceOverrides: {}, customDishes: [] };
+    const next = mutator({
+      availability: { ...(actual.availability || {}) },
+      priceOverrides: { ...(actual.priceOverrides || {}) },
+      customDishes: Array.isArray(actual.customDishes) ? [...actual.customDishes] : [],
+    });
+    setMenuOverrides(next);
+    guardarMenuOverridesNegocio(negocioId, next);
+    return next;
+  };
+
+  const sincronizarMenuServidor = async (body) => {
+    const bearer = await getBearerToken();
+    if (!bearer) return;
     try {
       const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/menu`, {
         method: "PUT",
-        headers: authHeaders,
-        body: JSON.stringify({
-          action: "toggle-availability",
-          dishId: plato.id,
-          disponible: !plato.disponible,
-        }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify(body),
       });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok) {
-        setError(data?.error || "No se pudo actualizar el plato.");
-        return;
+      if (resp.ok && esRespuestaJson(resp)) {
+        const data = await resp.json().catch(() => null);
+        if (data?.ok && data?.menuOverrides) {
+          setMenuOverrides(data.menuOverrides);
+          guardarMenuOverridesNegocio(negocioId, data.menuOverrides);
+        }
       }
-      setMenuOverrides(data.menuOverrides);
+    } catch {}
+  };
+
+  const toggleDisponibilidadPlato = async (plato) => {
+    setSavingMenu(true);
+    setError("");
+    const nuevoEstado = !plato.disponible;
+    try {
+      aplicarCambioMenuLocal((draft) => {
+        const customIdx = draft.customDishes.findIndex((d) => d.id === plato.id);
+        if (customIdx !== -1) {
+          draft.customDishes[customIdx] = {
+            ...draft.customDishes[customIdx],
+            disponible: nuevoEstado,
+          };
+        } else {
+          draft.availability[plato.id] = nuevoEstado;
+        }
+        return draft;
+      });
+      await sincronizarMenuServidor({
+        action: "toggle-availability",
+        dishId: plato.id,
+        disponible: nuevoEstado,
+      });
       showToast(
-        !plato.disponible
+        nuevoEstado
           ? `"${plato.nombre}" marcado disponible`
           : `"${plato.nombre}" marcado agotado`
       );
-    } catch {
-      setError("Error de conexión al editar el menú.");
     } finally {
       setSavingMenu(false);
     }
@@ -246,29 +383,30 @@ export default function PanelNegocio({
       setError("Ingresa un precio válido mayor a 0.");
       return;
     }
+    const cleanPrecio = Math.round(precioNum);
     setSavingMenu(true);
     setError("");
     try {
-      const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/menu`, {
-        method: "PUT",
-        headers: authHeaders,
-        body: JSON.stringify({
-          action: "update-price",
-          dishId,
-          precio: Math.round(precioNum),
-        }),
+      aplicarCambioMenuLocal((draft) => {
+        const customIdx = draft.customDishes.findIndex((d) => d.id === dishId);
+        if (customIdx !== -1) {
+          draft.customDishes[customIdx] = {
+            ...draft.customDishes[customIdx],
+            precio: cleanPrecio,
+          };
+        } else {
+          draft.priceOverrides[dishId] = cleanPrecio;
+        }
+        return draft;
       });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok) {
-        setError(data?.error || "No se pudo actualizar el precio.");
-        return;
-      }
-      setMenuOverrides(data.menuOverrides);
+      await sincronizarMenuServidor({
+        action: "update-price",
+        dishId,
+        precio: cleanPrecio,
+      });
       setPrecioEditandoId(null);
       setPrecioEditValor("");
       showToast("Precio actualizado en el menú público");
-    } catch {
-      setError("Error de conexión al actualizar el precio.");
     } finally {
       setSavingMenu(false);
     }
@@ -276,34 +414,40 @@ export default function PanelNegocio({
 
   const agregarPlato = async (e) => {
     e.preventDefault();
-    if (!platoNombre.trim() || !platoPrecio) return;
+    const nombre = platoNombre.trim();
+    const precioNum = Number(platoPrecio);
+    if (!nombre || !Number.isFinite(precioNum) || precioNum < 1) {
+      setError("Ingresa un nombre y precio válido para el plato.");
+      return;
+    }
     setSavingMenu(true);
     setError("");
+    const nuevo = {
+      id: `en-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      categoria: platoCategoria,
+      nombre,
+      descripcion: platoDesc.trim() || "Especialidad del día en El Nido.",
+      precio: Math.round(precioNum),
+      destacado: false,
+      disponible: true,
+    };
     try {
-      const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/menu`, {
-        method: "PUT",
-        headers: authHeaders,
-        body: JSON.stringify({
-          action: "add-dish",
-          nombre: platoNombre.trim(),
-          categoria: platoCategoria,
-          precio: Number(platoPrecio),
-          descripcion: platoDesc.trim(),
-        }),
+      aplicarCambioMenuLocal((draft) => {
+        draft.customDishes = [nuevo, ...draft.customDishes].slice(0, 40);
+        return draft;
       });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok) {
-        setError(data?.error || "No se pudo agregar el plato.");
-        return;
-      }
-      setMenuOverrides(data.menuOverrides);
+      await sincronizarMenuServidor({
+        action: "add-dish",
+        nombre: nuevo.nombre,
+        categoria: nuevo.categoria,
+        precio: nuevo.precio,
+        descripcion: nuevo.descripcion,
+      });
       setPlatoNombre("");
       setPlatoPrecio("");
       setPlatoDesc("");
       setNuevoPlatoAbierto(false);
       showToast("Plato agregado al menú de El Nido");
-    } catch {
-      setError("Error de conexión al agregar el plato.");
     } finally {
       setSavingMenu(false);
     }
@@ -313,20 +457,12 @@ export default function PanelNegocio({
     setSavingMenu(true);
     setError("");
     try {
-      const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/menu`, {
-        method: "PUT",
-        headers: authHeaders,
-        body: JSON.stringify({ action: "delete-dish", dishId }),
+      aplicarCambioMenuLocal((draft) => {
+        draft.customDishes = draft.customDishes.filter((d) => d.id !== dishId);
+        return draft;
       });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok) {
-        setError(data?.error || "No se pudo quitar el plato.");
-        return;
-      }
-      setMenuOverrides(data.menuOverrides);
+      await sincronizarMenuServidor({ action: "delete-dish", dishId });
       showToast("Plato eliminado del menú");
-    } catch {
-      setError("Error de conexión al eliminar el plato.");
     } finally {
       setSavingMenu(false);
     }
@@ -334,34 +470,66 @@ export default function PanelNegocio({
 
   const crearPublicacion = async (e) => {
     e.preventDefault();
-    if (!pubTitulo.trim() || !pubCuerpo.trim()) return;
+    const titulo = pubTitulo.trim();
+    const cuerpo = pubCuerpo.trim();
+    if (!titulo || !cuerpo) return;
     setSavingPub(true);
     setError("");
+
+    const nueva = {
+      id: `negocio-${negocioId}-pub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      autorTipo: "negocio",
+      negocioId,
+      tema: pubTema.trim() || "Restaurante · Novedad",
+      cadencia: "Nuevo",
+      prioridad: 99,
+      titulo,
+      cuerpo,
+      lista:
+        pubDestacadoTexto.trim() && pubDestacadoDetalle.trim()
+          ? [{ texto: pubDestacadoTexto.trim(), detalle: pubDestacadoDetalle.trim() }]
+          : [],
+      accionNegocio: { label: "Reservar mesa", negocioId, abrirReserva: true },
+      creadaEn: new Date().toISOString(),
+    };
+
     try {
-      const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/publicaciones`, {
-        method: "POST",
-        headers: authHeaders,
-        body: JSON.stringify({
-          titulo: pubTitulo.trim(),
-          tema: pubTema.trim(),
-          cuerpo: pubCuerpo.trim(),
-          destacadoTexto: pubDestacadoTexto.trim(),
-          destacadoDetalle: pubDestacadoDetalle.trim(),
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok) {
-        setError(data?.error || "No se pudo publicar el anuncio.");
-        return;
+      const nextPubs = [nueva, ...customPublicaciones].slice(0, 20);
+      setCustomPublicaciones(nextPubs);
+      guardarPublicacionesNegocio(negocioId, nextPubs);
+
+      const bearer = await getBearerToken();
+      if (bearer) {
+        try {
+          const resp = await fetch(`/api/negocios/${encodeURIComponent(negocioId)}/publicaciones`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${bearer}`,
+            },
+            body: JSON.stringify({
+              titulo,
+              tema: nueva.tema,
+              cuerpo,
+              destacadoTexto: pubDestacadoTexto.trim(),
+              destacadoDetalle: pubDestacadoDetalle.trim(),
+            }),
+          });
+          if (resp.ok && esRespuestaJson(resp)) {
+            const data = await resp.json().catch(() => null);
+            if (data?.ok && Array.isArray(data.customPublicaciones)) {
+              setCustomPublicaciones(data.customPublicaciones);
+              guardarPublicacionesNegocio(negocioId, data.customPublicaciones);
+            }
+          }
+        } catch {}
       }
-      setCustomPublicaciones(data.customPublicaciones || []);
+
       setPubTitulo("");
       setPubCuerpo("");
       setPubDestacadoTexto("");
       setPubDestacadoDetalle("");
       showToast("Publicación visible en el perfil de El Nido");
-    } catch {
-      setError("Error de conexión al publicar.");
     } finally {
       setSavingPub(false);
     }
@@ -369,24 +537,23 @@ export default function PanelNegocio({
 
   const eliminarPublicacion = async (pubId) => {
     setError("");
-    try {
-      const resp = await fetch(
-        `/api/negocios/${encodeURIComponent(negocioId)}/publicaciones/${encodeURIComponent(pubId)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok) {
-        setError(data?.error || "No se pudo eliminar la publicación.");
-        return;
-      }
-      setCustomPublicaciones(data.customPublicaciones || []);
-      showToast("Publicación eliminada");
-    } catch {
-      setError("Error de conexión al eliminar la publicación.");
+    const nextPubs = customPublicaciones.filter((p) => p.id !== pubId);
+    setCustomPublicaciones(nextPubs);
+    guardarPublicacionesNegocio(negocioId, nextPubs);
+
+    const bearer = await getBearerToken();
+    if (bearer) {
+      try {
+        await fetch(
+          `/api/negocios/${encodeURIComponent(negocioId)}/publicaciones/${encodeURIComponent(pubId)}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${bearer}` },
+          }
+        );
+      } catch {}
     }
+    showToast("Publicación eliminada");
   };
 
   const menuCompleto = useMemo(
@@ -394,9 +561,11 @@ export default function PanelNegocio({
     [negocioBase.menu, menuOverrides]
   );
 
+  const stats = useMemo(() => calcularStats(reservas), [reservas]);
+
   const reservasFiltradas = useMemo(() => {
     if (filtroEstado === "Todas") return reservas;
-    return reservas.filter((r) => r.estado === filtroEstado);
+    return reservas.filter((r) => (r.estado || "Pendiente") === filtroEstado);
   }, [reservas, filtroEstado]);
 
   return (
@@ -571,6 +740,7 @@ export default function PanelNegocio({
               <div className="despensa-biz-reservas-list">
                 {reservasFiltradas.map((res) => {
                   const busy = savingReservaId === res.id;
+                  const estadoActual = res.estado || "Pendiente";
                   const draftVal =
                     notasDraft[res.id] !== undefined
                       ? notasDraft[res.id]
@@ -597,8 +767,8 @@ export default function PanelNegocio({
                         </div>
 
                         <div className="despensa-biz-reserva-right">
-                          <span className={`despensa-biz-status ${estadoClase(res.estado)}`}>
-                            {res.estado}
+                          <span className={`despensa-biz-status ${estadoClase(estadoActual)}`}>
+                            {estadoActual}
                           </span>
                           {res.montoEstimado > 0 && (
                             <span className="despensa-mono despensa-biz-reserva-amount">
@@ -628,7 +798,7 @@ export default function PanelNegocio({
                             <button
                               key={est}
                               type="button"
-                              disabled={busy || res.estado === est}
+                              disabled={busy || estadoActual === est}
                               onClick={() =>
                                 actualizarReserva(
                                   res.id,
@@ -636,7 +806,7 @@ export default function PanelNegocio({
                                   `Reserva marcada como "${est}"`
                                 )
                               }
-                              className={`despensa-biz-state-btn${res.estado === est ? " is-current" : ""}`}
+                              className={`despensa-biz-state-btn${estadoActual === est ? " is-current" : ""}`}
                             >
                               {est}
                             </button>

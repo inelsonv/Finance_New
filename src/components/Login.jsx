@@ -27,7 +27,10 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { auth, googleProvider, setCachedAccessToken } from "../firebase";
-import { NEGOCIOS_PERFILES } from "../lib/negociosConfig";
+import {
+  NEGOCIOS_PERFILES,
+  resolverCuentaNegocioPorInput,
+} from "../lib/negociosConfig";
 import { SmartFinanceMark } from "./SmartFinanceLogo.jsx";
 import welcomeHeroImg from "../assets/images/welcome_personal_finance_1798378615939.jpg";
 
@@ -83,8 +86,7 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
   const [heroError, setHeroError] = useState(false);
 
   // Estado para acceso de negocio (Restaurante El Nido)
-  const [businessStatus, setBusinessStatus] = useState(null);
-  const [businessStatusLoading, setBusinessStatusLoading] = useState(false);
+  const [businessRegisterMode, setBusinessRegisterMode] = useState(false);
   const [businessUserInput, setBusinessUserInput] = useState("elnido");
   const [businessPassInput, setBusinessPassInput] = useState("");
   const [businessPassConfirm, setBusinessPassConfirm] = useState("");
@@ -113,36 +115,26 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
     setVista("auth");
   };
 
-  const abrirAccesoNegocio = async () => {
+  const abrirAccesoNegocio = () => {
     setError(null);
     setErrorCode(null);
+    setBusinessUserInput("elnido");
     setBusinessPassInput("");
     setBusinessPassConfirm("");
+    setBusinessRegisterMode(false);
     setVista("business");
-    setBusinessStatusLoading(true);
-    try {
-      const resp = await fetch("/api/negocio-auth/status");
-      const data = await resp.json();
-      if (resp.ok && data?.ok) {
-        setBusinessStatus(data);
-        if (data.usuario) setBusinessUserInput(data.usuario);
-      } else {
-        setError(data?.error || "No se pudo consultar el acceso de negocio.");
-      }
-    } catch {
-      setError("No se pudo conectar con el servidor para el acceso de negocio.");
-    } finally {
-      setBusinessStatusLoading(false);
-    }
   };
 
   const handleBusinessSubmit = async (e) => {
     e.preventDefault();
-    const usuario = businessUserInput.trim();
-    if (!usuario || !businessPassInput) return;
+    const cuenta = resolverCuentaNegocioPorInput(businessUserInput);
+    if (!cuenta) {
+      setError('Usuario de negocio no reconocido. Usa "elnido" para acceder a El Nido.');
+      return;
+    }
+    if (!businessPassInput) return;
 
-    const esConfigInicial = businessStatus && !businessStatus.configured;
-    if (esConfigInicial) {
+    if (businessRegisterMode) {
       if (businessPassInput.length < 6) {
         setError("La contraseña debe tener al menos 6 caracteres.");
         return;
@@ -157,28 +149,38 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
     setError(null);
     setErrorCode(null);
     try {
-      const endpoint = esConfigInicial ? "/api/negocio-auth/setup" : "/api/negocio-auth/login";
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          usuario,
-          password: businessPassInput,
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.ok || !data?.token) {
-        if (data?.needsSetup) {
-          setBusinessStatus((prev) => (prev ? { ...prev, configured: false } : prev));
+      if (businessRegisterMode) {
+        const cred = await createUserWithEmailAndPassword(auth, cuenta.email, businessPassInput);
+        if (cred?.user) {
+          try {
+            await updateProfile(cred.user, { displayName: cuenta.nombre });
+          } catch {}
         }
-        setError(data?.error || "No se pudo iniciar sesión en la cuenta de negocio.");
-        return;
+      } else {
+        await signInWithEmailAndPassword(auth, cuenta.email, businessPassInput);
       }
-      if (typeof onBusinessLogin === "function") {
-        onBusinessLogin({ token: data.token, session: data.session });
+    } catch (err) {
+      setErrorCode(err?.code || null);
+      if (err?.code === "auth/email-already-in-use") {
+        setBusinessRegisterMode(false);
+        setError("El acceso de El Nido ya fue activado. Ingresa tu contraseña en Iniciar sesión.");
+      } else if (err?.code === "auth/weak-password") {
+        setError("La contraseña debe tener al menos 6 caracteres.");
+      } else if (
+        err?.code === "auth/invalid-credential" ||
+        err?.code === "auth/wrong-password" ||
+        err?.code === "auth/user-not-found"
+      ) {
+        setError(
+          'Usuario o contraseña incorrectos. Si es tu primera vez entrando como "elnido", cambia a "Activar clave" arriba para crear la contraseña.'
+        );
+      } else if (err?.code === "auth/too-many-requests") {
+        setError("Demasiados intentos seguidos. Espera un momento antes de intentar de nuevo.");
+      } else if (err?.code === "auth/operation-not-allowed") {
+        setError("El acceso con correo y contraseña aún no está habilitado en Firebase.");
+      } else {
+        setError(err?.message || "No se pudo iniciar sesión en la cuenta de negocio.");
       }
-    } catch {
-      setError("Error de conexión al iniciar sesión como negocio.");
     } finally {
       setLoading(false);
     }
@@ -416,20 +418,18 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
                 </button>
               </div>
 
-              {typeof onBusinessLogin === "function" && (
-                <div className="despensa-welcome-business-box">
-                  <button
-                    type="button"
-                    onClick={abrirAccesoNegocio}
-                    disabled={loading}
-                    className="despensa-welcome-business-btn"
-                  >
-                    <Store size={17} />
-                    <span>Acceso para negocios · El Nido</span>
-                    <ArrowRight size={15} className="despensa-welcome-btn-arrow" />
-                  </button>
-                </div>
-              )}
+              <div className="despensa-welcome-business-box">
+                <button
+                  type="button"
+                  onClick={abrirAccesoNegocio}
+                  disabled={loading}
+                  className="despensa-welcome-business-btn"
+                >
+                  <Store size={17} />
+                  <span>Acceso para negocios · El Nido</span>
+                  <ArrowRight size={15} className="despensa-welcome-btn-arrow" />
+                </button>
+              </div>
 
               <p className="despensa-welcome-footnote">
                 Cuenta personal · Privada · Gratis para empezar
@@ -461,26 +461,54 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
                   />
                 )}
                 <div className="despensa-welcome-biz-info">
-                  <strong>{businessStatus?.negocioNombre || elNidoPerfil?.nombre || "El Nido"}</strong>
-                  <span>
-                    {businessStatus?.handle || elNidoPerfil?.handle || "@elnido.bistro"} ·{" "}
-                    {businessStatus?.categoria || "Restaurante"}
-                  </span>
+                  <strong>{elNidoPerfil?.nombre || "El Nido"}</strong>
+                  <span>{elNidoPerfil?.handle || "@elnido.bistro"} · Restaurante</span>
                 </div>
+              </div>
+
+              <div
+                className="despensa-perfil-segmented despensa-welcome-segmented"
+                role="tablist"
+                aria-label="Modo de acceso negocio"
+                data-active={businessRegisterMode ? "1" : "0"}
+              >
+                <span className="despensa-perfil-segmented-thumb" aria-hidden="true" />
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!businessRegisterMode}
+                  className={`despensa-perfil-segmented-btn${!businessRegisterMode ? " is-active" : ""}`}
+                  onClick={() => {
+                    setBusinessRegisterMode(false);
+                    setError(null);
+                    setErrorCode(null);
+                  }}
+                >
+                  Iniciar sesión
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={businessRegisterMode}
+                  className={`despensa-perfil-segmented-btn${businessRegisterMode ? " is-active" : ""}`}
+                  onClick={() => {
+                    setBusinessRegisterMode(true);
+                    setError(null);
+                    setErrorCode(null);
+                  }}
+                >
+                  Activar clave
+                </button>
               </div>
 
               <div className="despensa-welcome-form-header">
                 <h2 className="despensa-welcome-title despensa-tab-font">
-                  {businessStatus && !businessStatus.configured
-                    ? "Activa el acceso de El Nido"
-                    : "Acceso de negocio"}
+                  {businessRegisterMode ? "Activa el acceso de El Nido" : "Acceso de negocio"}
                 </h2>
                 <p className="despensa-welcome-lead">
-                  {businessStatusLoading
-                    ? "Verificando configuración de la cuenta del restaurante…"
-                    : businessStatus && !businessStatus.configured
-                      ? `Define la contraseña inicial para el usuario "${businessStatus.usuario || "elnido"}" y comienza a gestionar reservas y menú de El Nido.`
-                      : `Ingresa con el usuario "${businessStatus?.usuario || "elnido"}" y tu contraseña para abrir el panel del restaurante.`}
+                  {businessRegisterMode
+                    ? 'Si es tu primera vez probando el negocio, define la contraseña para el usuario "elnido".'
+                    : 'Ingresa con el usuario "elnido" y tu contraseña para abrir el panel del restaurante.'}
                 </p>
               </div>
 
@@ -501,7 +529,7 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
 
               <div className="despensa-welcome-field">
                 <label htmlFor="sf-biz-password">
-                  {businessStatus && !businessStatus.configured ? "Crear contraseña" : "Contraseña"}
+                  {businessRegisterMode ? "Crear contraseña" : "Contraseña"}
                 </label>
                 <div className="despensa-welcome-password-wrap">
                   <input
@@ -510,17 +538,11 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
                     value={businessPassInput}
                     onChange={(e) => setBusinessPassInput(e.target.value)}
                     required
-                    minLength={businessStatus && !businessStatus.configured ? 6 : undefined}
+                    minLength={businessRegisterMode ? 6 : undefined}
                     placeholder={
-                      businessStatus && !businessStatus.configured
-                        ? "Mínimo 6 caracteres"
-                        : "Contraseña del negocio"
+                      businessRegisterMode ? "Mínimo 6 caracteres" : "Contraseña del negocio"
                     }
-                    autoComplete={
-                      businessStatus && !businessStatus.configured
-                        ? "new-password"
-                        : "current-password"
-                    }
+                    autoComplete={businessRegisterMode ? "new-password" : "current-password"}
                     className="despensa-welcome-input despensa-welcome-input--password"
                   />
                   <button
@@ -534,7 +556,7 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
                 </div>
               </div>
 
-              {businessStatus && !businessStatus.configured && (
+              {businessRegisterMode && (
                 <div className="despensa-welcome-field">
                   <label htmlFor="sf-biz-password-confirm">Confirmar contraseña</label>
                   <input
@@ -553,19 +575,15 @@ export function LoginScreen({ theme = "dark", onSelectTheme, onBusinessLogin }) 
 
               <button
                 type="submit"
-                disabled={loading || businessStatusLoading}
+                disabled={loading}
                 className="despensa-welcome-btn-primary"
               >
-                {businessStatus && !businessStatus.configured ? (
-                  <ShieldCheck size={17} />
-                ) : (
-                  <Store size={17} />
-                )}
+                {businessRegisterMode ? <ShieldCheck size={17} /> : <Store size={17} />}
                 <span>
                   {loading
                     ? "Verificando…"
-                    : businessStatus && !businessStatus.configured
-                      ? "Guardar contraseña y entrar"
+                    : businessRegisterMode
+                      ? "Activar y entrar a El Nido"
                       : "Entrar al panel de El Nido"}
                 </span>
               </button>

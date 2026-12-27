@@ -177,6 +177,83 @@ export function guardarReservasNegocios(lista) {
   } catch {}
 }
 
+export const NEGOCIO_CUENTAS_ACCESO = {
+  elnido: {
+    negocioId: "el-nido",
+    usuario: "elnido",
+    email: "elnido@negocio.smartfinance.app",
+    nombre: "El Nido",
+  },
+  "elnido@negocio.smartfinance.app": {
+    negocioId: "el-nido",
+    usuario: "elnido",
+    email: "elnido@negocio.smartfinance.app",
+    nombre: "El Nido",
+  },
+};
+
+export function resolverCuentaNegocioPorInput(rawInput) {
+  const key = String(rawInput || "").trim().toLowerCase();
+  if (!key) return null;
+  return NEGOCIO_CUENTAS_ACCESO[key] || null;
+}
+
+export function resolverNegocioDeAuthUser(user) {
+  const email = String(user?.email || "").trim().toLowerCase();
+  if (!email) return null;
+  const cuenta = NEGOCIO_CUENTAS_ACCESO[email];
+  return cuenta ? cuenta.negocioId : null;
+}
+
+export const MENU_OVERRIDES_NEGOCIO_PREFIX = "smart-finance-negocio-menu-v1-";
+export const PUBS_NEGOCIO_PREFIX = "smart-finance-negocio-pubs-v1-";
+
+export function leerMenuOverridesNegocio(negocioId) {
+  try {
+    const raw = localStorage.getItem(`${MENU_OVERRIDES_NEGOCIO_PREFIX}${negocioId}`);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object") {
+      return {
+        availability: parsed.availability && typeof parsed.availability === "object" ? parsed.availability : {},
+        priceOverrides: parsed.priceOverrides && typeof parsed.priceOverrides === "object" ? parsed.priceOverrides : {},
+        customDishes: Array.isArray(parsed.customDishes) ? parsed.customDishes : [],
+      };
+    }
+  } catch {}
+  return { availability: {}, priceOverrides: {}, customDishes: [] };
+}
+
+export function guardarMenuOverridesNegocio(negocioId, overrides) {
+  try {
+    localStorage.setItem(
+      `${MENU_OVERRIDES_NEGOCIO_PREFIX}${negocioId}`,
+      JSON.stringify({
+        availability: overrides?.availability || {},
+        priceOverrides: overrides?.priceOverrides || {},
+        customDishes: Array.isArray(overrides?.customDishes) ? overrides.customDishes : [],
+      })
+    );
+  } catch {}
+}
+
+export function leerPublicacionesNegocio(negocioId) {
+  try {
+    const raw = localStorage.getItem(`${PUBS_NEGOCIO_PREFIX}${negocioId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {}
+  return [];
+}
+
+export function guardarPublicacionesNegocio(negocioId, publicaciones) {
+  try {
+    localStorage.setItem(
+      `${PUBS_NEGOCIO_PREFIX}${negocioId}`,
+      JSON.stringify((publicaciones || []).slice(0, 20))
+    );
+  } catch {}
+}
+
 export function aplicarMenuOverrides(menuBase = [], menuOverrides = null) {
   const availability = menuOverrides?.availability || {};
   const priceOverrides = menuOverrides?.priceOverrides || {};
@@ -200,4 +277,3 @@ export function aplicarMenuOverrides(menuBase = [], menuOverrides = null) {
 
   return [...customMapped, ...baseMapped];
 }
-

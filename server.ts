@@ -3660,13 +3660,35 @@ function verifyBusinessSessionToken(authHeader: unknown): BusinessSessionPayload
   }
 }
 
-function requireBusinessAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+const BUSINESS_FIREBASE_EMAILS: Record<string, { negocioId: string; usuario: string }> = {
+  'elnido@negocio.smartfinance.app': { negocioId: 'el-nido', usuario: 'elnido' },
+};
+
+async function requireBusinessAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
   const session = verifyBusinessSessionToken(req.headers.authorization);
-  if (!session) {
-    return res.status(401).json({ ok: false, error: 'Sesión de negocio inválida o expirada. Inicia sesión nuevamente.' });
+  if (session) {
+    (req as any).businessUser = session;
+    return next();
   }
-  (req as any).businessUser = session;
-  next();
+  const fbUser = await verifyFirebaseAuthRequest(req);
+  const fbEmail = (fbUser?.email || '').trim().toLowerCase();
+  const mapped = fbEmail ? BUSINESS_FIREBASE_EMAILS[fbEmail] : null;
+  if (fbUser && mapped && BUSINESS_ACCOUNTS[mapped.negocioId]) {
+    const info = BUSINESS_ACCOUNTS[mapped.negocioId];
+    const nowSec = Math.floor(Date.now() / 1000);
+    (req as any).businessUser = {
+      sid: `fb-${fbUser.uid}`,
+      role: 'negocio',
+      negocioId: info.negocioId,
+      negocioNombre: info.negocioNombre,
+      handle: info.handle,
+      usuario: mapped.usuario,
+      iat: nowSec,
+      exp: nowSec + 3600,
+    } as BusinessSessionPayload;
+    return next();
+  }
+  return res.status(401).json({ ok: false, error: 'Sesión de negocio inválida o expirada. Inicia sesión nuevamente.' });
 }
 
 function getClientRateLimitKey(req: express.Request): string {
