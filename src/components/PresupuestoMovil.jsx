@@ -31,6 +31,7 @@ import {
   CheckSquare,
 } from "lucide-react";
 import { quincenaDeFecha } from "../lib/presupuestoConsumo";
+import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 
 const MESES_LARGOS = [
   "Enero",
@@ -170,6 +171,7 @@ export default function PresupuestoMovil({
   getCeldaDiezmoMes,
   getCeldaAhorroMes,
   getIngresoMes,
+  getDesgloseEntidades,
   onSaveCelda,
   onChangeYear,
   onOpenChecklist,
@@ -214,12 +216,18 @@ export default function PresupuestoMovil({
     const listMap = new Map();
 
     for (const m of movimientos || []) {
-      if (m.type !== "Gasto") continue;
+      const esEgreso =
+        m.type === "Gasto" ||
+        m.type === "Pago de préstamo" ||
+        m.type === "Pago de tarjeta" ||
+        m.type === "Pago de membresía" ||
+        m.type === "Pago de servicio";
+      if (!esEgreso) continue;
       const qInfo = quincenaDeFecha(m.date, diasCobro);
       if (!qInfo || qInfo.year !== year || qInfo.month !== mesSel) continue;
       if (alcance !== "MES" && qInfo.quincena !== alcance) continue;
 
-      const catKey = String(m.category || "Otros").trim() || "Otros";
+      const catKey = String(m.category || (m.type !== "Gasto" ? m.type : "Otros")).trim() || "Otros";
       const amt = Number(m.amount) || 0;
       sumMap.set(catKey, (sumMap.get(catKey) || 0) + amt);
       if (!listMap.has(catKey)) listMap.set(catKey, []);
@@ -298,7 +306,7 @@ export default function PresupuestoMovil({
       {
         id: "sys:contratos",
         nombre: "Contratos y servicios",
-        catMatch: /contrato/i,
+        catMatch: /contrato|pago de servicio/i,
         limite: quincenas.reduce((s, q) => s + (getCeldaContratosTodos ? getCeldaContratosTodos(mesSel, q) : 0), 0),
         Icono: FileText,
         color: "#2a8086",
@@ -447,6 +455,11 @@ export default function PresupuestoMovil({
       itemDetalle
     );
   }, [itemDetalle, itemsActivos, itemsInactivos]);
+
+  const desgloseEntidadesDetalle = useMemo(() => {
+    if (!itemDetalleVivo || !getDesgloseEntidades) return { tituloSeccion: "", items: [] };
+    return getDesgloseEntidades(itemDetalleVivo.id, mesSel, alcance) || { tituloSeccion: "", items: [] };
+  }, [itemDetalleVivo, getDesgloseEntidades, mesSel, alcance]);
 
   const guardarPresupuestoDetalle = async () => {
     if (!itemDetalleVivo || !itemDetalleVivo.editable || !onSaveCelda) return;
@@ -848,6 +861,74 @@ export default function PresupuestoMovil({
                   </div>
                 </div>
               </div>
+
+              {/* Desglose por entidad: muestra a qué entidad/banco va cada cuota del total */}
+              {desgloseEntidadesDetalle.items.length > 0 && (() => {
+                const totalDesglose = desgloseEntidadesDetalle.items.reduce((s, it) => s + (Number(it.monto) || 0), 0);
+                return (
+                  <div className="despensa-pm-desglose">
+                    <div className="despensa-pm-desglose-head">
+                      <span>{desgloseEntidadesDetalle.tituloSeccion || "Detalle por entidad"}</span>
+                      <span className="despensa-pm-desglose-count">
+                        {desgloseEntidadesDetalle.items.length}{" "}
+                        {desgloseEntidadesDetalle.items.length === 1 ? "entidad" : "entidades"}
+                      </span>
+                    </div>
+
+                    <div className="despensa-pm-desglose-list">
+                      {desgloseEntidadesDetalle.items.map((ent, idx) => {
+                        const pctParte = totalDesglose > 0 ? Math.round((ent.monto / totalDesglose) * 100) : 0;
+                        const estaPagado = ent.pagado > 0 && ent.pagado >= ent.monto - 0.01;
+                        const pagoParcial = ent.pagado > 0 && !estaPagado;
+
+                        return (
+                          <div
+                            key={ent.id || idx}
+                            className={`despensa-pm-desglose-row${idx > 0 ? " has-divider" : ""}`}
+                          >
+                            <EntidadLogoBadge
+                              entidad={ent.entidad}
+                              size={34}
+                              borderColor="var(--line)"
+                            />
+                            <div className="despensa-pm-desglose-main">
+                              <div className="despensa-pm-desglose-title">{ent.titulo}</div>
+                              <div className="despensa-pm-desglose-sub">
+                                <span>{ent.subtitulo}</span>
+                                {estaPagado && (
+                                  <span style={{ color: "var(--sage)", fontWeight: 600 }}> · Pagado</span>
+                                )}
+                                {pagoParcial && (
+                                  <span style={{ color: "var(--amber)", fontWeight: 600 }}>
+                                    {" "}· Abonado {formatMoney(ent.pagado)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="despensa-pm-desglose-right">
+                              <span className="despensa-mono despensa-pm-desglose-amt">
+                                {formatMoney(ent.monto)}
+                              </span>
+                              {desgloseEntidadesDetalle.items.length > 1 && (
+                                <span className="despensa-mono despensa-pm-desglose-pct">
+                                  {pctParte}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {desgloseEntidadesDetalle.items.length > 1 && (
+                      <div className="despensa-pm-desglose-total">
+                        <span>Total distribuido</span>
+                        <span className="despensa-mono">{formatMoney(totalDesglose)}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Edición directa del presupuesto Q1 y Q2 */}
               {itemDetalleVivo.tipo === "categoria" && (

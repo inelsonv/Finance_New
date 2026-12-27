@@ -3277,6 +3277,108 @@ th.presupuesto-col-sticky {
   cursor: pointer;
 }
 
+.despensa-pm-desglose {
+  margin-bottom: 14px;
+  padding: 12px 12px 6px;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+}
+
+.despensa-pm-desglose-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.despensa-pm-desglose-count {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.despensa-pm-desglose-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.despensa-pm-desglose-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  min-height: 46px;
+  box-sizing: border-box;
+}
+
+.despensa-pm-desglose-row.has-divider {
+  border-top: 1px solid var(--line-soft);
+}
+
+.despensa-pm-desglose-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.despensa-pm-desglose-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.despensa-pm-desglose-sub {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.despensa-pm-desglose-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.despensa-pm-desglose-amt {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.despensa-pm-desglose-pct {
+  font-size: 11px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.despensa-pm-desglose-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 0 4px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
 .despensa-pm-sheet-movs {
   padding-top: 4px;
 }

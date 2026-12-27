@@ -2366,6 +2366,355 @@ export default function PresupuestoAnual({
     return getIngresoEsperadoQuincena(mes, alcance) || 0;
   };
 
+  // Desglose por entidad para la hoja de detalle móvil: muestra exactamente
+  // cuánto corresponde pagar a cada banco/entidad/servicio que conforma el total.
+  const getDesgloseEntidadesMovil = (itemId, mes, alcance) => {
+    const quincenas = alcance === "MES" ? ["Q1", "Q2"] : [alcance];
+    const buscarEntidad = (entidadId, nombreFallback) => {
+      if (entidadId) {
+        const porId = (entidades || []).find((e) => e.docId === entidadId || e.id === entidadId);
+        if (porId) return porId;
+      }
+      const n = String(nombreFallback || "").trim().toLowerCase();
+      if (n) {
+        const porNombre = (entidades || []).find((e) => String(e.name || "").trim().toLowerCase() === n);
+        if (porNombre) return porNombre;
+      }
+      return nombreFallback ? { name: String(nombreFallback).trim() } : null;
+    };
+
+    const etiquetaQuincena = (q1Val, q2Val) => {
+      if (alcance !== "MES") return null;
+      if (q1Val > 0 && q2Val > 0) {
+        return `Q1 $${Math.round(q1Val).toLocaleString("es")} · Q2 $${Math.round(q2Val).toLocaleString("es")}`;
+      }
+      if (q1Val > 0) return "1ra quincena";
+      if (q2Val > 0) return "2da quincena";
+      return null;
+    };
+
+    // Movimientos dentro del periodo (mes + alcance) para verificar pagos ya realizados
+    const movsPeriodo = (movimientos || []).filter((m) => {
+      if (!m?.date) return false;
+      const esEgreso =
+        m.type === "Gasto" ||
+        m.type === "Pago de préstamo" ||
+        m.type === "Pago de tarjeta" ||
+        m.type === "Pago de membresía" ||
+        m.type === "Pago de servicio";
+      if (!esEgreso) return false;
+      const info = clasificarFecha(m.date, diasCobro);
+      if (!info || info.year !== year || info.month !== mes) return false;
+      return quincenas.includes(info.quincena);
+    });
+
+    if (itemId === "sys:prestamos") {
+      const rows = [];
+      for (const p of prestamosActivos) {
+        if (desactivadasEmulacion.has(`prestamo:${p.id}`)) continue;
+        const q1 = quincenas.includes("Q1") ? getCeldaPrestamo(p, mes, "Q1") : 0;
+        const q2 = quincenas.includes("Q2") ? getCeldaPrestamo(p, mes, "Q2") : 0;
+        const monto = q1 + q2;
+        if (monto <= 0) continue;
+
+        const entidadObj = buscarEntidad(p.entidadId, p.entidadName);
+        const entidadNombre = entidadObj?.name || p.entidadName || "Entidad sin asignar";
+        const diaInicio =
+          p.fechaInicio && typeof p.fechaInicio === "string" ? Number(p.fechaInicio.split("-")[2]) || null : null;
+        const pagado = movsPeriodo
+          .filter(
+            (m) =>
+              (m.category === "Pago de préstamo" || m.type === "Pago de préstamo") &&
+              ((p.id && m.prestamoId === p.id) || (p.numero && m.prestamoNumero === p.numero))
+          )
+          .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+
+        const subPartes = [
+          p.numero ? `Préstamo ${p.numero}` : "Préstamo",
+          diaInicio ? `Día ${diaInicio}` : null,
+          etiquetaQuincena(q1, q2),
+        ].filter(Boolean);
+
+        rows.push({
+          id: `prestamo:${p.id}`,
+          entidad: entidadObj || { name: entidadNombre },
+          titulo: entidadNombre,
+          subtitulo: subPartes.join(" · "),
+          monto,
+          pagado,
+        });
+      }
+      rows.sort((a, b) => b.monto - a.monto);
+      return { tituloSeccion: "Cuotas por entidad", items: rows };
+    }
+
+    if (itemId === "sys:contratos") {
+      const rows = [];
+      for (const c of contratosActivos) {
+        if (desactivadasEmulacion.has(`contrato:${c.id}`)) continue;
+        const q1 = quincenas.includes("Q1") ? getCeldaContrato(c, mes, "Q1") : 0;
+        const q2 = quincenas.includes("Q2") ? getCeldaContrato(c, mes, "Q2") : 0;
+        const monto = q1 + q2;
+        if (monto <= 0) continue;
+
+        const entidadObj = buscarEntidad(c.entidadId, c.entidadName || c.nombre);
+        const entidadNombre = entidadObj?.name || c.entidadName || c.nombre || "Servicio";
+        const pagado = movsPeriodo
+          .filter(
+            (m) =>
+              (m.category === "Pago de servicio" || m.type === "Pago de servicio" || /contrato/i.test(m.category || "")) &&
+              c.id &&
+              m.contratoId === c.id
+          )
+          .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+
+        const subPartes = [
+          c.nombre && c.nombre.toLowerCase() !== entidadNombre.toLowerCase() ? c.nombre : null,
+          c.diaPago ? `Día ${c.diaPago}` : null,
+          etiquetaQuincena(q1, q2),
+        ].filter(Boolean);
+
+        rows.push({
+          id: `contrato:${c.id}`,
+          entidad: entidadObj || { name: entidadNombre },
+          titulo: entidadNombre,
+          subtitulo: subPartes.join(" · ") || "Contrato activo",
+          monto,
+          pagado,
+        });
+      }
+      rows.sort((a, b) => b.monto - a.monto);
+      return { tituloSeccion: "Cuotas por entidad", items: rows };
+    }
+
+    if (itemId === "sys:tarjetas") {
+      const mapTarjetas = new Map();
+      for (let idx = 0; idx < tarjetasConPagoMinimo.length; idx++) {
+        const t = tarjetasConPagoMinimo[idx];
+        const keyRD = `tarjeta:${t.id || idx}-rd`;
+        const keyUSD = `tarjeta:${t.id || idx}-usd`;
+        let q1 = 0;
+        let q2 = 0;
+        let usaRD = false;
+        let usaUSD = false;
+
+        if (tarjetaTieneFilaRD(t) && !desactivadasEmulacion.has(keyRD)) {
+          const v1 = quincenas.includes("Q1") ? getCeldaTarjetaMinimo(t, mes, "Q1", "RD") : 0;
+          const v2 = quincenas.includes("Q2") ? getCeldaTarjetaMinimo(t, mes, "Q2", "RD") : 0;
+          if (v1 + v2 > 0) usaRD = true;
+          q1 += v1;
+          q2 += v2;
+        }
+        if (tarjetaTieneFilaUSD(t) && !desactivadasEmulacion.has(keyUSD)) {
+          const v1 = quincenas.includes("Q1") ? getCeldaTarjetaMinimo(t, mes, "Q1", "USD") : 0;
+          const v2 = quincenas.includes("Q2") ? getCeldaTarjetaMinimo(t, mes, "Q2", "USD") : 0;
+          if (v1 + v2 > 0) usaUSD = true;
+          q1 += v1;
+          q2 += v2;
+        }
+
+        if (q1 + q2 > 0) {
+          const k = t.id || `idx-${idx}`;
+          const entidadObj = buscarEntidad(t.entidadId, t.entidadName || t.banco || t.nombre);
+          const entidadNombre = entidadObj?.name || t.entidadName || t.banco || t.nombre || "Tarjeta";
+          mapTarjetas.set(k, {
+            id: `tarjeta:${k}`,
+            tarjeta: t,
+            entidad: entidadObj || { name: entidadNombre },
+            entidadNombre,
+            titulo: t.alias || t.nombre || entidadNombre,
+            q1,
+            q2,
+            usaRD,
+            usaUSD,
+            consumosPendientes: 0,
+          });
+        }
+      }
+
+      // Consumos con tarjeta cuya fecha de pago cae en este periodo
+      if (!desactivadasEmulacion.has("tarjeta-pendiente")) {
+        for (const q of quincenas) {
+          const { fechaInicio, fechaFin } = rangoFechasQuincenaConfigurado(year, mes, q, diasCobro);
+          for (const m of movimientos || []) {
+            if (m.type !== "Gasto" || m.metodoPago !== "Tarjeta de crédito" || !m.fechaPagoTarjeta) continue;
+            if (m.fechaPagoTarjeta < fechaInicio || m.fechaPagoTarjeta > fechaFin) continue;
+            const amt = Number(m.amount) || 0;
+            if (amt <= 0) continue;
+            const tRef = (tarjetas || []).find((x) => x.id === m.tarjetaId);
+            const k = m.tarjetaId || m.tarjetaNombre || "sin-tarjeta";
+            if (!mapTarjetas.has(k)) {
+              const entidadObj = buscarEntidad(tRef?.entidadId, tRef?.entidadName || tRef?.banco || m.tarjetaNombre || "Tarjeta");
+              const entidadNombre = entidadObj?.name || tRef?.entidadName || tRef?.banco || m.tarjetaNombre || "Tarjeta";
+              mapTarjetas.set(k, {
+                id: `tarjeta:${k}`,
+                tarjeta: tRef || null,
+                entidad: entidadObj || { name: entidadNombre },
+                entidadNombre,
+                titulo: tRef?.alias || tRef?.nombre || m.tarjetaNombre || "Tarjeta de crédito",
+                q1: 0,
+                q2: 0,
+                usaRD: false,
+                usaUSD: false,
+                consumosPendientes: 0,
+              });
+            }
+            const entry = mapTarjetas.get(k);
+            if (q === "Q1") entry.q1 += amt;
+            else entry.q2 += amt;
+            entry.consumosPendientes += amt;
+          }
+        }
+      }
+
+      const rows = [...mapTarjetas.values()].map((entry) => {
+        const monto = entry.q1 + entry.q2;
+        const pagado = movsPeriodo
+          .filter(
+            (m) =>
+              (m.category === "Pago de tarjeta" || m.type === "Pago de tarjeta") &&
+              entry.tarjeta?.id &&
+              m.tarjetaId === entry.tarjeta.id
+          )
+          .reduce((s, m) => s + (Number(m.amount) || 0), 0);
+        const monedas = [entry.usaRD ? "RD$" : null, entry.usaUSD ? "USD" : null].filter(Boolean).join(" + ");
+        const subPartes = [
+          entry.entidadNombre && entry.entidadNombre.toLowerCase() !== entry.titulo.toLowerCase()
+            ? entry.entidadNombre
+            : null,
+          entry.tarjeta?.fechaPago ? `Vence día ${entry.tarjeta.fechaPago}` : null,
+          monedas || (entry.consumosPendientes > 0 ? "Consumos del ciclo" : null),
+          etiquetaQuincena(entry.q1, entry.q2),
+        ].filter(Boolean);
+
+        return {
+          id: entry.id,
+          entidad: entry.entidad,
+          titulo: entry.titulo,
+          subtitulo: subPartes.join(" · ") || "Tarjeta de crédito",
+          monto,
+          pagado,
+        };
+      });
+      rows.sort((a, b) => b.monto - a.monto);
+      return { tituloSeccion: "Pagos por tarjeta / entidad", items: rows };
+    }
+
+    if (itemId === "sys:ahorro") {
+      const rows = [];
+      for (const meta of metasActivas) {
+        if (desactivadasEmulacion.has(`meta:${meta.id}`)) continue;
+        const q1 = quincenas.includes("Q1") ? getCeldaMeta(meta, mes, "Q1") : 0;
+        const q2 = quincenas.includes("Q2") ? getCeldaMeta(meta, mes, "Q2") : 0;
+        const monto = q1 + q2;
+        if (monto <= 0) continue;
+        const cta = (cuentas || []).find((c) => c.id === meta.cuentaId);
+        const entidadObj = buscarEntidad(cta?.entidadId, cta?.entidadName || cta?.banco || meta.nombre);
+        const destino = entidadObj?.name || cta?.nombre || "Meta de ahorro";
+        const subPartes = [
+          cta?.nombre && cta.nombre.toLowerCase() !== destino.toLowerCase() ? cta.nombre : destino,
+          etiquetaQuincena(q1, q2),
+        ].filter(Boolean);
+        rows.push({
+          id: `meta:${meta.id}`,
+          entidad: entidadObj || { name: meta.nombre || "Meta" },
+          titulo: meta.nombre || "Meta de ahorro",
+          subtitulo: subPartes.join(" · "),
+          monto,
+          pagado: 0,
+        });
+      }
+      const ahorroAuto = getCeldaAhorroMes(mes, alcance);
+      if (ahorroAuto > 0) {
+        rows.push({
+          id: "ahorro-auto",
+          entidad: { name: "Ahorro" },
+          titulo: "Ahorro automático",
+          subtitulo: ahorroConfig?.porcentaje ? `${ahorroConfig.porcentaje}% del ingreso` : "Reserva automática",
+          monto: ahorroAuto,
+          pagado: 0,
+        });
+      }
+      rows.sort((a, b) => b.monto - a.monto);
+      return { tituloSeccion: "Destino del ahorro", items: rows };
+    }
+
+    if (typeof itemId === "string" && itemId.startsWith("cat:")) {
+      const catNombre = itemId.slice(4);
+      const target = catNombre.trim().toLowerCase();
+      const rows = [];
+
+      // 1. Eventos del calendario con entidad/monto en esta categoría y periodo
+      for (const ev of eventosConGasto) {
+        if (String(ev.categoriaGasto || "").trim().toLowerCase() !== target) continue;
+        const q1 = quincenas.includes("Q1") ? getCeldaEvento(ev, mes, "Q1") : 0;
+        const q2 = quincenas.includes("Q2") ? getCeldaEvento(ev, mes, "Q2") : 0;
+        const monto = q1 + q2;
+        if (monto <= 0) continue;
+        const entidadObj = buscarEntidad(ev.entidadId, ev.entidadName || ev.titulo || catNombre);
+        const entidadNombre = entidadObj?.name || ev.entidadName || ev.titulo || catNombre;
+        const fechaParts = typeof ev.fecha === "string" ? ev.fecha.split("-") : [];
+        const fechaCorta = fechaParts.length === 3 ? `${fechaParts[2]}/${fechaParts[1]}` : "";
+        const subPartes = [
+          ev.titulo && ev.titulo.toLowerCase() !== entidadNombre.toLowerCase() ? ev.titulo : null,
+          fechaCorta ? `Agendado ${fechaCorta}` : null,
+          etiquetaQuincena(q1, q2),
+        ].filter(Boolean);
+        rows.push({
+          id: `ev:${ev.id}`,
+          entidad: entidadObj || { name: entidadNombre },
+          titulo: entidadNombre,
+          subtitulo: subPartes.join(" · ") || "Evento agendado",
+          monto,
+          pagado: 0,
+        });
+      }
+
+      if (rows.length > 0) {
+        rows.sort((a, b) => b.monto - a.monto);
+        return { tituloSeccion: "Detalle por entidad", items: rows };
+      }
+
+      // 2. Si hay movimientos con entidad en esta categoría durante el periodo, agrupar por entidad
+      const porEntidad = new Map();
+      for (const m of movsPeriodo) {
+        if (String(m.category || "").trim().toLowerCase() !== target) continue;
+        const nombreEnt = String(m.entidadName || "").trim();
+        if (!nombreEnt) continue;
+        const key = nombreEnt.toLowerCase();
+        if (!porEntidad.has(key)) {
+          const entidadObj = buscarEntidad(m.entidadId, nombreEnt);
+          porEntidad.set(key, {
+            id: `ent:${key}`,
+            entidad: entidadObj || { name: nombreEnt },
+            titulo: entidadObj?.name || nombreEnt,
+            count: 0,
+            monto: 0,
+          });
+        }
+        const entry = porEntidad.get(key);
+        entry.count += 1;
+        entry.monto += Number(m.amount) || 0;
+      }
+
+      if (porEntidad.size > 0) {
+        const entRows = [...porEntidad.values()]
+          .sort((a, b) => b.monto - a.monto)
+          .map((e) => ({
+            id: e.id,
+            entidad: e.entidad,
+            titulo: e.titulo,
+            subtitulo: `${e.count} ${e.count === 1 ? "registro" : "registros"} en el periodo`,
+            monto: e.monto,
+            pagado: e.monto,
+          }));
+        return { tituloSeccion: "Gastado por entidad", items: entRows };
+      }
+    }
+
+    return { tituloSeccion: "", items: [] };
+  };
+
   return (
     <div>
       {mostrarVistaMovil ? (
@@ -2385,6 +2734,7 @@ export default function PresupuestoAnual({
           getCeldaDiezmoMes={getCeldaDiezmoMes}
           getCeldaAhorroMes={getCeldaAhorroMes}
           getIngresoMes={getIngresoMesMovil}
+          getDesgloseEntidades={getDesgloseEntidadesMovil}
           onSaveCelda={handleBlur}
           onChangeYear={onChangeYear}
           onOpenChecklist={onOpenChecklist}
