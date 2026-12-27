@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   TrendingDown,
   CheckSquare,
   X,
   ChevronRight,
+  ChevronUp,
 } from "lucide-react";
 import QuickGasto from "./QuickGasto.jsx";
 import {
@@ -21,6 +22,11 @@ import {
   IconoCompras,
   IconoMovimientos,
   IconoCampana,
+  IconoPresupuesto,
+  IconoWallet,
+  IconoBanco,
+  IconoObjetivo,
+  IconoPatrimonio,
 } from "./NavFlatIcons.jsx";
 
 
@@ -28,9 +34,19 @@ function activoEnGrupo(tab, grupoId) {
   if (tab === grupoId) return true;
   const prefijosPorGrupo = {
     compras: ["catalogo", "ordenes-compra"],
+    "presupuesto-mensual": [
+      "presupuesto",
+      "presupuesto-categoria-gasto",
+      "presupuesto-metodologia",
+      "vacaciones",
+      "vuelos",
+    ],
+    activos: ["activos", "seguros"],
   };
   return (prefijosPorGrupo[grupoId] || []).includes(tab);
 }
+
+const LONG_PRESS_MS = 340;
 
 export default function BottomNav({
   tab,
@@ -65,7 +81,89 @@ export default function BottomNav({
 }) {
   const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
+  const [showAbanico, setShowAbanico] = useState(false);
   const [leidas, setLeidas] = useState(() => leerNotifLeidas());
+
+  const longPressTimerRef = useRef(null);
+  const longPressTriggeredRef = useRef(false);
+
+  const abanicoItems = useMemo(() => {
+    const primerAcceso = isOwner
+      ? { id: "movimientos", label: "Movimientos", icon: IconoMovimientos }
+      : { id: "activos", label: "Activos", icon: IconoPatrimonio };
+    return [
+      { ...primerAcceso, angle: -66, order: 2 },
+      { id: "wallet", label: "Wallet", icon: IconoWallet, angle: -33, order: 1 },
+      {
+        id: "presupuesto-mensual",
+        label: "Presupuesto",
+        icon: IconoPresupuesto,
+        angle: 0,
+        order: 0,
+        featured: true,
+      },
+      { id: "prestamos", label: "Préstamos", icon: IconoBanco, angle: 33, order: 1 },
+      { id: "ahorro", label: "Ahorro", icon: IconoObjetivo, angle: 66, order: 2 },
+    ];
+  }, [isOwner]);
+
+  const limpiarLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => limpiarLongPress, [limpiarLongPress]);
+
+  useEffect(() => {
+    if (!showAbanico) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setShowAbanico(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showAbanico]);
+
+  const handleHomePointerDown = () => {
+    limpiarLongPress();
+    longPressTriggeredRef.current = false;
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      longPressTimerRef.current = null;
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try {
+          navigator.vibrate(12);
+        } catch {
+          // ignore haptic unsupported
+        }
+      }
+      setShowOpciones(false);
+      setShowAbanico(true);
+    }, LONG_PRESS_MS);
+  };
+
+  const handleHomeClick = () => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return;
+    }
+    if (showAbanico) {
+      setShowAbanico(false);
+      return;
+    }
+    if (tab === "inicio") {
+      setShowOpciones(false);
+      setShowAbanico(true);
+      return;
+    }
+    setTab("inicio");
+  };
+
+  const navegarDesdeAbanico = (destinoId) => {
+    setShowAbanico(false);
+    setTab(destinoId);
+  };
 
   useEffect(() => {
     const sync = () => setLeidas(leerNotifLeidas());
@@ -123,7 +221,10 @@ export default function BottomNav({
           return (
             <button
               type="button"
-              onClick={() => setTab("calendario")}
+              onClick={() => {
+                setShowAbanico(false);
+                setTab("calendario");
+              }}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Calendario"
               aria-current={act ? "page" : undefined}
@@ -141,7 +242,10 @@ export default function BottomNav({
           return (
             <button
               type="button"
-              onClick={() => setShowOpciones(true)}
+              onClick={() => {
+                setShowAbanico(false);
+                setShowOpciones(true);
+              }}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Registrar gasto o Checklist de pagos"
               aria-current={act ? "page" : undefined}
@@ -159,14 +263,26 @@ export default function BottomNav({
           return (
             <button
               type="button"
-              onClick={() => setTab("inicio")}
-              className={`despensa-bottomnav-item despensa-bottomnav-item--home${act ? " is-active" : ""}`}
-              title="Inicio"
+              onPointerDown={handleHomePointerDown}
+              onPointerUp={limpiarLongPress}
+              onPointerLeave={limpiarLongPress}
+              onPointerCancel={limpiarLongPress}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={handleHomeClick}
+              className={`despensa-bottomnav-item despensa-bottomnav-item--home${act ? " is-active" : ""}${showAbanico ? " is-fan-open" : ""}`}
+              title={act ? "Toca o mantén presionado para accesos rápidos" : "Inicio (mantén presionado para accesos rápidos)"}
               aria-current={act ? "page" : undefined}
+              aria-expanded={showAbanico}
+              aria-haspopup="menu"
             >
               <span className="despensa-bottomnav-home-bump" aria-hidden="true" />
               <span className="despensa-bottomnav-home-circle">
                 <IconoInicio active={false} size={22} strokeWidth={act ? 2.2 : 2} />
+                {act && !showAbanico && (
+                  <span className="despensa-bottomnav-home-cue" aria-hidden="true">
+                    <ChevronUp size={10} strokeWidth={3} />
+                  </span>
+                )}
               </span>
               <span className="despensa-bottomnav-label">Inicio</span>
             </button>
@@ -179,7 +295,10 @@ export default function BottomNav({
             return (
               <button
                 type="button"
-                onClick={() => setTab("compras")}
+                onClick={() => {
+                  setShowAbanico(false);
+                  setTab("compras");
+                }}
                 className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
                 title="Tienda"
                 aria-current={act ? "page" : undefined}
@@ -197,7 +316,10 @@ export default function BottomNav({
             return (
               <button
                 type="button"
-                onClick={() => setTab("movimientos")}
+                onClick={() => {
+                  setShowAbanico(false);
+                  setTab("movimientos");
+                }}
                 className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
                 title="Movimientos"
                 aria-current={act ? "page" : undefined}
@@ -217,6 +339,7 @@ export default function BottomNav({
             <button
               type="button"
               onClick={() => {
+                setShowAbanico(false);
                 if (notificaciones.length > 0) {
                   const actualizadas = marcarTodasNotifComoLeidas(notificaciones);
                   setLeidas(actualizadas);
@@ -242,6 +365,60 @@ export default function BottomNav({
           );
         })()}
       </nav>
+
+      {showAbanico && (
+        <div
+          className="despensa-abanico-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Accesos rápidos"
+          onClick={() => setShowAbanico(false)}
+        >
+          <div
+            className="despensa-abanico-stage"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="despensa-abanico-arc" aria-hidden="true" />
+
+            {abanicoItems.map((item) => {
+              const Icon = item.icon;
+              const rad = (item.angle * Math.PI) / 180;
+              const fx = Number(Math.sin(rad).toFixed(4));
+              const fy = Number((-Math.cos(rad)).toFixed(4));
+              const activo = activoEnGrupo(tab, item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => navegarDesdeAbanico(item.id)}
+                  className={`despensa-abanico-item${activo ? " is-active" : ""}${item.featured ? " is-featured" : ""}`}
+                  style={{
+                    "--fan-x": fx,
+                    "--fan-y": fy,
+                    "--fan-delay": `${item.order * 36}ms`,
+                  }}
+                >
+                  <span className="despensa-abanico-circle">
+                    <Icon active={activo} size={22} />
+                  </span>
+                  <span className="despensa-abanico-label">{item.label}</span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setShowAbanico(false)}
+              className="despensa-abanico-close"
+              aria-label="Cerrar accesos rápidos"
+              title="Cerrar"
+            >
+              <X size={20} strokeWidth={2.5} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {showOpciones && (
         <div
