@@ -2,11 +2,8 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Bookmark,
-  Check,
   MessageCircle,
   RotateCcw,
-  ThumbsUp,
   UserCheck,
   UserPlus,
 } from "lucide-react";
@@ -21,7 +18,7 @@ import {
   leerSetLocal,
 } from "../lib/feedAgentesData";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
-import { FeedPostMedia } from "./FeedAgentes.jsx";
+import { FeedPostCard } from "./FeedAgentes.jsx";
 
 export default function PerfilAgente({
   agenteId = "asistente-personal",
@@ -325,103 +322,21 @@ export default function PerfilAgente({
                 </p>
               </div>
             ) : (
-              publicacionesAgente.map((post) => {
-                const isSaved = saved.has(post.id);
-                const isLiked = liked.has(post.id);
-                const fueVista = dismissed.has(post.id);
-
-                return (
-                  <article key={post.id} className="despensa-feed-card">
-                    <header className="despensa-feed-card-head">
-                      <EmpleadoAvatar agente={agente} size={40} />
-                      <div className="despensa-feed-author">
-                        <div className="despensa-feed-author-name">{agente.nombreCorto}</div>
-                        <div className="despensa-feed-meta">
-                          <span>{post.tema}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{post.cadencia}</span>
-                          {fueVista && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>Vista en Inicio</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      {fueVista && (
-                        <span
-                          className="despensa-agente-perfil-seen-mark"
-                          title="Marcada como vista en el feed de Inicio"
-                          aria-label="Marcada como vista"
-                        >
-                          <Check size={15} />
-                        </span>
-                      )}
-                    </header>
-
-                    <div className="despensa-feed-body">
-                      <h3 className="despensa-tab-font despensa-feed-title">{post.titulo}</h3>
-                      <p className="despensa-feed-copy">{post.cuerpo}</p>
-
-                      {post.imagen && (
-                        <FeedPostMedia
-                          src={post.imagen}
-                          alt={post.imagenAlt}
-                          tema={post.tema}
-                          agente={agente}
-                        />
-                      )}
-
-                      {post.lista && post.lista.length > 0 && (
-                        <ul className="despensa-feed-list">
-                          {post.lista.map((item, idx) => (
-                            <li key={`${item.texto}-${idx}`} className="despensa-feed-list-row">
-                              <span className="despensa-feed-list-text">{item.texto}</span>
-                              <span className="despensa-mono despensa-feed-list-detail">
-                                {item.detalle}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-
-                    <footer className="despensa-feed-footer">
-                      <div className="despensa-feed-reactions">
-                        <button
-                          type="button"
-                          className={`despensa-feed-icon-action${isLiked ? " is-active" : ""}`}
-                          onClick={() => toggleLiked(post.id)}
-                          aria-pressed={isLiked}
-                        >
-                          <ThumbsUp size={15} />
-                          <span>Útil</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={`despensa-feed-icon-action${isSaved ? " is-active" : ""}`}
-                          onClick={() => toggleSaved(post.id)}
-                          aria-pressed={isSaved}
-                        >
-                          <Bookmark size={15} />
-                          <span>{isSaved ? "Guardada" : "Guardar"}</span>
-                        </button>
-                      </div>
-
-                      {post.accion && onNavigate && (
-                        <button
-                          type="button"
-                          className="despensa-feed-cta"
-                          onClick={() => onNavigate(post.accion.tab, post.accion.opts)}
-                        >
-                          <span>{post.accion.label}</span>
-                          <ArrowRight size={14} />
-                        </button>
-                      )}
-                    </footer>
-                  </article>
-                );
-              })
+              publicacionesAgente.map((post) => (
+                <FeedPostCard
+                  key={post.id}
+                  post={post}
+                  agente={agente}
+                  isLiked={liked.has(post.id)}
+                  isSaved={saved.has(post.id)}
+                  fueVista={dismissed.has(post.id)}
+                  canDismiss={false}
+                  showAuthorLinks={false}
+                  onToggleLike={() => toggleLiked(post.id)}
+                  onToggleSave={() => toggleSaved(post.id)}
+                  onNavigate={onNavigate}
+                />
+              ))
             )}
           </div>
         ) : (

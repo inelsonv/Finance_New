@@ -1,10 +1,14 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
+  BadgeCheck,
   Bookmark,
   Check,
   RotateCcw,
+  Share2,
   ThumbsUp,
+  X,
 } from "lucide-react";
 import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
 import {
@@ -51,13 +55,13 @@ function AgentAvatar({ agente, size = 40 }) {
   );
 }
 
-export function FeedPostMedia({ src, alt, tema, agente }) {
+export function FeedPostMedia({ src, alt, tema, agente, onOpen, fullAspect = false }) {
   const [failed, setFailed] = useState(false);
 
   if (!src || failed) {
     return (
       <div
-        className="despensa-feed-media-fallback"
+        className={`despensa-feed-media-fallback${fullAspect ? " is-full" : ""}`}
         style={{ background: agente?.colorFondo || "var(--line-soft)" }}
       >
         <span className="despensa-tab-font" style={{ color: agente?.colorAcento || "var(--ink)" }}>
@@ -67,18 +71,411 @@ export function FeedPostMedia({ src, alt, tema, agente }) {
     );
   }
 
+  const content = (
+    <img
+      src={src}
+      alt={alt || tema || "Imagen editorial de la publicación"}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="despensa-feed-media-img"
+    />
+  );
+
+  if (onOpen) {
+    return (
+      <button
+        type="button"
+        className={`despensa-feed-media despensa-feed-media--interactive${fullAspect ? " is-full" : ""}`}
+        onClick={onOpen}
+        aria-label={`Ampliar publicación: ${alt || tema || "Ver detalle"}`}
+      >
+        {content}
+      </button>
+    );
+  }
+
   return (
-    <figure className="despensa-feed-media">
-      <img
-        src={src}
-        alt={alt || tema || "Imagen editorial de la publicación"}
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className="despensa-feed-media-img"
-      />
+    <figure className={`despensa-feed-media${fullAspect ? " is-full" : ""}`}>
+      {content}
     </figure>
+  );
+}
+
+function FeedPostLightbox({
+  post,
+  agente,
+  isLiked,
+  isSaved,
+  onToggleLike,
+  onToggleSave,
+  onOpenProfile,
+  onNavigate,
+  onClose,
+}) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      className="despensa-feed-lightbox-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={post.titulo}
+      onClick={onClose}
+    >
+      <div
+        className="despensa-feed-lightbox-sheet"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="despensa-feed-lightbox-head">
+          <div className="despensa-feed-lightbox-author">
+            <button
+              type="button"
+              className="despensa-feed-avatar-btn"
+              onClick={() => {
+                onClose();
+                onOpenProfile?.(agente.id);
+              }}
+              aria-label={`Ver perfil de ${agente.nombreCorto}`}
+            >
+              <AgentAvatar agente={agente} size={36} />
+            </button>
+            <div className="despensa-feed-author">
+              <div className="despensa-feed-author-line">
+                <button
+                  type="button"
+                  className="despensa-feed-author-name-btn"
+                  onClick={() => {
+                    onClose();
+                    onOpenProfile?.(agente.id);
+                  }}
+                >
+                  {agente.nombreCorto}
+                </button>
+                <BadgeCheck size={15} className="despensa-feed-verified-icon" aria-hidden="true" />
+              </div>
+              <div className="despensa-feed-meta">
+                <span>{post.tema}</span>
+                <span aria-hidden="true">·</span>
+                <span>{post.cadencia}</span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="despensa-feed-dismiss-btn"
+            onClick={onClose}
+            aria-label="Cerrar vista ampliada"
+            title="Cerrar"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="despensa-feed-lightbox-scroll">
+          {post.imagen && (
+            <FeedPostMedia
+              src={post.imagen}
+              alt={post.imagenAlt}
+              tema={post.tema}
+              agente={agente}
+              fullAspect
+            />
+          )}
+
+          <div className="despensa-feed-lightbox-body">
+            <h3 className="despensa-tab-font despensa-feed-lightbox-title">{post.titulo}</h3>
+            <p className="despensa-feed-lightbox-copy">{post.cuerpo}</p>
+
+            {post.lista && post.lista.length > 0 && (
+              <ul className="despensa-feed-list despensa-feed-list--padded">
+                {post.lista.map((item, idx) => (
+                  <li key={`${item.texto}-${idx}`} className="despensa-feed-list-row">
+                    <span className="despensa-feed-list-text">{item.texto}</span>
+                    <span className="despensa-mono despensa-feed-list-detail">
+                      {item.detalle}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <footer className="despensa-feed-footer despensa-feed-lightbox-footer">
+          <div className="despensa-feed-reactions">
+            <button
+              type="button"
+              className={`despensa-feed-icon-action${isLiked ? " is-active" : ""}`}
+              onClick={onToggleLike}
+              aria-pressed={isLiked}
+            >
+              <ThumbsUp size={16} fill={isLiked ? "currentColor" : "none"} />
+              <span>Útil</span>
+            </button>
+            <button
+              type="button"
+              className={`despensa-feed-icon-action${isSaved ? " is-active" : ""}`}
+              onClick={onToggleSave}
+              aria-pressed={isSaved}
+            >
+              <Bookmark size={16} fill={isSaved ? "currentColor" : "none"} />
+              <span>{isSaved ? "Guardada" : "Guardar"}</span>
+            </button>
+          </div>
+
+          {post.accion && onNavigate && (
+            <button
+              type="button"
+              className="despensa-feed-cta"
+              onClick={() => {
+                onClose();
+                onNavigate(post.accion.tab, post.accion.opts);
+              }}
+            >
+              <span>{post.accion.label}</span>
+              <ArrowRight size={14} />
+            </button>
+          )}
+        </footer>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+export function FeedPostCard({
+  post,
+  agente,
+  isLiked,
+  isSaved,
+  fueVista = false,
+  canDismiss = true,
+  onToggleLike,
+  onToggleSave,
+  onDismiss,
+  onOpenProfile,
+  onNavigate,
+  showAuthorLinks = true,
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  const handleShare = async () => {
+    const shareText = `${post.titulo}\n\n${post.cuerpo} — ${agente.nombreCorto} (${agente.cargo})`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: post.titulo, text: shareText });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      }
+    } catch {
+      // Cancelado por el usuario o portapapeles no disponible
+    }
+  };
+
+  return (
+    <>
+      <article className="despensa-feed-card">
+        {/* Cabecera estilo social: avatar + nombre verificado + metadatos + cerrar */}
+        <header className="despensa-feed-card-head">
+          {showAuthorLinks && onOpenProfile ? (
+            <button
+              type="button"
+              className="despensa-feed-avatar-btn"
+              onClick={() => onOpenProfile(agente.id)}
+              aria-label={`Ver perfil de ${agente.nombreCorto}`}
+              title={`Ver perfil de ${agente.nombreCorto}`}
+            >
+              <AgentAvatar agente={agente} size={42} />
+            </button>
+          ) : (
+            <AgentAvatar agente={agente} size={42} />
+          )}
+
+          <div className="despensa-feed-author">
+            <div className="despensa-feed-author-line">
+              {showAuthorLinks && onOpenProfile ? (
+                <button
+                  type="button"
+                  className="despensa-feed-author-name-btn"
+                  onClick={() => onOpenProfile(agente.id)}
+                  title={`Ver perfil de ${agente.nombreCorto}`}
+                >
+                  {agente.nombreCorto}
+                </button>
+              ) : (
+                <span className="despensa-feed-author-name">{agente.nombreCorto}</span>
+              )}
+              <BadgeCheck size={15} className="despensa-feed-verified-icon" aria-hidden="true" />
+            </div>
+
+            <div className="despensa-feed-meta">
+              <span>{post.tema}</span>
+              <span aria-hidden="true">·</span>
+              <span>{post.cadencia}</span>
+              {fueVista && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Vista</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {canDismiss && onDismiss ? (
+            <button
+              type="button"
+              className="despensa-feed-dismiss-btn"
+              onClick={onDismiss}
+              title="Ocultar publicación"
+              aria-label={`Ocultar publicación de ${agente.nombreCorto}`}
+            >
+              <X size={18} />
+            </button>
+          ) : fueVista ? (
+            <span
+              className="despensa-agente-perfil-seen-mark"
+              title="Ocultada en el feed de Inicio"
+              aria-label="Ocultada en Inicio"
+            >
+              <Check size={15} />
+            </span>
+          ) : null}
+        </header>
+
+        {/* Texto compacto estilo feed social con Ver más / Ver menos */}
+        <div className="despensa-feed-caption">
+          <h3 className="despensa-tab-font despensa-feed-title">{post.titulo}</h3>
+
+          {!expanded ? (
+            <div className="despensa-feed-copy-preview">
+              <p className="despensa-feed-copy is-clamped">{post.cuerpo}</p>
+              <button
+                type="button"
+                className="despensa-feed-see-more-btn"
+                onClick={() => setExpanded(true)}
+              >
+                Ver más
+              </button>
+            </div>
+          ) : (
+            <div className="despensa-feed-copy-expanded">
+              <p className="despensa-feed-copy">{post.cuerpo}</p>
+
+              {post.lista && post.lista.length > 0 && (
+                <ul className="despensa-feed-list">
+                  {post.lista.map((item, idx) => (
+                    <li key={`${item.texto}-${idx}`} className="despensa-feed-list-row">
+                      <span className="despensa-feed-list-text">{item.texto}</span>
+                      <span className="despensa-mono despensa-feed-list-detail">
+                        {item.detalle}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <button
+                type="button"
+                className="despensa-feed-see-more-btn"
+                onClick={() => setExpanded(false)}
+              >
+                Ver menos
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Fotografía editorial de extremo a extremo (100% ancho sin márgenes) */}
+        {post.imagen && (
+          <FeedPostMedia
+            src={post.imagen}
+            alt={post.imagenAlt}
+            tema={post.tema}
+            agente={agente}
+            onOpen={() => setLightboxOpen(true)}
+          />
+        )}
+
+        {/* Barra inferior limpia de reacciones y acción */}
+        <footer className="despensa-feed-footer">
+          <div className="despensa-feed-reactions">
+            <button
+              type="button"
+              className={`despensa-feed-icon-action${isLiked ? " is-active" : ""}`}
+              onClick={onToggleLike}
+              aria-pressed={isLiked}
+              title="Me resulta útil"
+            >
+              <ThumbsUp size={17} fill={isLiked ? "currentColor" : "none"} />
+              <span>Útil</span>
+            </button>
+
+            <button
+              type="button"
+              className={`despensa-feed-icon-action${isSaved ? " is-active" : ""}`}
+              onClick={onToggleSave}
+              aria-pressed={isSaved}
+              title={isSaved ? "Quitar de guardados" : "Guardar publicación"}
+            >
+              <Bookmark size={17} fill={isSaved ? "currentColor" : "none"} />
+              <span>{isSaved ? "Guardada" : "Guardar"}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`despensa-feed-icon-action${copied ? " is-active" : ""}`}
+              onClick={handleShare}
+              title="Compartir o copiar consejo"
+            >
+              {copied ? <Check size={16} /> : <Share2 size={16} />}
+              <span>{copied ? "Copiado" : "Compartir"}</span>
+            </button>
+          </div>
+
+          {post.accion && onNavigate && (
+            <button
+              type="button"
+              className="despensa-feed-cta"
+              onClick={() => onNavigate(post.accion.tab, post.accion.opts)}
+            >
+              <span>{post.accion.label}</span>
+              <ArrowRight size={14} />
+            </button>
+          )}
+        </footer>
+      </article>
+
+      {lightboxOpen && (
+        <FeedPostLightbox
+          post={post}
+          agente={agente}
+          isLiked={isLiked}
+          isSaved={isSaved}
+          onToggleLike={onToggleLike}
+          onToggleSave={onToggleSave}
+          onOpenProfile={onOpenProfile}
+          onNavigate={onNavigate}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
+    </>
   );
 }
 
@@ -175,7 +572,7 @@ export default function FeedAgentes({
 
   return (
     <div className="despensa-feed-layout">
-      {/* Columna principal: Feed editorial de agentes */}
+      {/* Columna principal: Feed editorial de extremo a extremo */}
       <div className="despensa-feed-main">
         {/* Filtros interactivos por agente */}
         <div className="despensa-feed-filters" role="tablist" aria-label="Filtrar publicaciones por agente">
@@ -246,119 +643,20 @@ export default function FeedAgentes({
             {visibles.map((post) => {
               const agente =
                 EMPLEADOS_AGENTES[post.agenteId] || EMPLEADOS_AGENTES["asistente-personal"];
-              const isSaved = saved.has(post.id);
-              const isLiked = liked.has(post.id);
-
               return (
-                <article key={post.id} className="despensa-feed-card">
-                  {/* Cabecera del autor (clic en foto o nombre abre perfil del agente) */}
-                  <header className="despensa-feed-card-head">
-                    <button
-                      type="button"
-                      className="despensa-feed-avatar-btn"
-                      onClick={() => abrirPerfil(agente.id)}
-                      aria-label={`Ver perfil de ${agente.nombreCorto}`}
-                      title={`Ver perfil de ${agente.nombreCorto}`}
-                    >
-                      <AgentAvatar agente={agente} size={40} />
-                    </button>
-
-                    <div className="despensa-feed-author">
-                      <button
-                        type="button"
-                        className="despensa-feed-author-name-btn"
-                        onClick={() => abrirPerfil(agente.id)}
-                        title={`Ver perfil de ${agente.nombreCorto}`}
-                      >
-                        {agente.nombreCorto}
-                      </button>
-                      <div className="despensa-feed-meta">
-                        <span>{agente.cargo}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{post.tema}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{post.cadencia}</span>
-                      </div>
-                    </div>
-
-                    {filtroAgente !== "guardados" && (
-                      <button
-                        type="button"
-                        className="despensa-feed-dismiss-btn"
-                        onClick={() => dismissPost(post.id)}
-                        title="Marcar como vista"
-                        aria-label={`Marcar publicación de ${agente.nombreCorto} como vista`}
-                      >
-                        <Check size={16} />
-                      </button>
-                    )}
-                  </header>
-
-                  {/* Contenido editorial + imagen generada por IA */}
-                  <div className="despensa-feed-body">
-                    <h3 className="despensa-tab-font despensa-feed-title">{post.titulo}</h3>
-                    <p className="despensa-feed-copy">{post.cuerpo}</p>
-
-                    {post.imagen && (
-                      <FeedPostMedia
-                        src={post.imagen}
-                        alt={post.imagenAlt}
-                        tema={post.tema}
-                        agente={agente}
-                      />
-                    )}
-
-                    {post.lista && post.lista.length > 0 && (
-                      <ul className="despensa-feed-list">
-                        {post.lista.map((item, idx) => (
-                          <li key={`${item.texto}-${idx}`} className="despensa-feed-list-row">
-                            <span className="despensa-feed-list-text">{item.texto}</span>
-                            <span className="despensa-mono despensa-feed-list-detail">
-                              {item.detalle}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  {/* Pie de interacciones y acción */}
-                  <footer className="despensa-feed-footer">
-                    <div className="despensa-feed-reactions">
-                      <button
-                        type="button"
-                        className={`despensa-feed-icon-action${isLiked ? " is-active" : ""}`}
-                        onClick={() => toggleLiked(post.id)}
-                        aria-pressed={isLiked}
-                        title="Me resulta útil"
-                      >
-                        <ThumbsUp size={15} />
-                        <span>Útil</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`despensa-feed-icon-action${isSaved ? " is-active" : ""}`}
-                        onClick={() => toggleSaved(post.id)}
-                        aria-pressed={isSaved}
-                        title={isSaved ? "Quitar de guardados" : "Guardar publicación"}
-                      >
-                        <Bookmark size={15} />
-                        <span>{isSaved ? "Guardada" : "Guardar"}</span>
-                      </button>
-                    </div>
-
-                    {post.accion && onNavigate && (
-                      <button
-                        type="button"
-                        className="despensa-feed-cta"
-                        onClick={() => onNavigate(post.accion.tab, post.accion.opts)}
-                      >
-                        <span>{post.accion.label}</span>
-                        <ArrowRight size={14} />
-                      </button>
-                    )}
-                  </footer>
-                </article>
+                <FeedPostCard
+                  key={post.id}
+                  post={post}
+                  agente={agente}
+                  isLiked={liked.has(post.id)}
+                  isSaved={saved.has(post.id)}
+                  canDismiss={filtroAgente !== "guardados"}
+                  onToggleLike={() => toggleLiked(post.id)}
+                  onToggleSave={() => toggleSaved(post.id)}
+                  onDismiss={() => dismissPost(post.id)}
+                  onOpenProfile={abrirPerfil}
+                  onNavigate={onNavigate}
+                />
               );
             })}
 
@@ -367,8 +665,8 @@ export default function FeedAgentes({
                 <span>
                   {cantidadOcultas}{" "}
                   {cantidadOcultas === 1
-                    ? "publicación marcada como vista"
-                    : "publicaciones marcadas como vistas"}
+                    ? "publicación oculta"
+                    : "publicaciones ocultas"}
                 </span>
                 <button
                   type="button"

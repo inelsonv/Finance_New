@@ -4633,28 +4633,41 @@ th.presupuesto-col-sticky {
 .despensa-feed-stream {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .despensa-feed-card {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 16px 16px 0;
+  border-radius: 14px;
+  padding: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 12px;
 }
 
 .despensa-feed-card-head {
   display: flex;
   align-items: center;
   gap: 11px;
+  padding: 12px 14px 8px;
 }
 
 .despensa-feed-author {
   min-width: 0;
   flex: 1;
+}
+
+.despensa-feed-author-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.despensa-feed-verified-icon {
+  color: var(--blue);
+  flex-shrink: 0;
 }
 
 .despensa-feed-avatar-btn {
@@ -4680,13 +4693,15 @@ th.presupuesto-col-sticky {
 }
 
 .despensa-feed-avatar-btn:focus-visible,
-.despensa-feed-author-name-btn:focus-visible {
+.despensa-feed-author-name-btn:focus-visible,
+.despensa-feed-media--interactive:focus-visible,
+.despensa-feed-see-more-btn:focus-visible {
   outline: 2px solid var(--sage);
   outline-offset: 2px;
 }
 
 .despensa-feed-author-name {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--ink);
   line-height: 1.2;
@@ -4696,7 +4711,7 @@ th.presupuesto-col-sticky {
   padding: 0;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--ink);
   line-height: 1.2;
@@ -4725,10 +4740,10 @@ th.presupuesto-col-sticky {
 }
 
 .despensa-feed-dismiss-btn {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
   color: var(--ink-soft);
   display: inline-flex;
@@ -4737,18 +4752,20 @@ th.presupuesto-col-sticky {
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.14s ease, color 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .despensa-feed-dismiss-btn:hover,
 .despensa-feed-dismiss-btn:active {
   background: var(--line-soft);
-  color: var(--sage);
+  color: var(--ink);
 }
 
-.despensa-feed-body {
+.despensa-feed-caption {
+  padding: 0 14px 11px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 5px;
 }
 
 .despensa-feed-title {
@@ -4756,25 +4773,74 @@ th.presupuesto-col-sticky {
   font-size: 15.5px;
   font-weight: 700;
   color: var(--ink);
-  line-height: 1.32;
+  line-height: 1.3;
   text-wrap: balance;
+}
+
+.despensa-feed-copy-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.despensa-feed-copy-expanded {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .despensa-feed-copy {
   margin: 0;
   font-size: 13.5px;
   color: var(--ink-soft);
-  line-height: 1.55;
+  line-height: 1.5;
+}
+
+.despensa-feed-copy.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.despensa-feed-see-more-btn {
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.despensa-feed-see-more-btn:hover {
+  color: var(--sage);
 }
 
 .despensa-feed-media {
-  margin: 4px -16px 0;
-  aspect-ratio: 16 / 9;
-  width: calc(100% + 32px);
-  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: none;
   border-top: 1px solid var(--line-soft);
   border-bottom: 1px solid var(--line-soft);
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  overflow: hidden;
   background: var(--paper);
+  display: block;
+}
+
+.despensa-feed-media.is-full {
+  aspect-ratio: 16 / 9;
+}
+
+.despensa-feed-media--interactive {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .despensa-feed-media-img {
@@ -4782,12 +4848,17 @@ th.presupuesto-col-sticky {
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.despensa-feed-media--interactive:hover .despensa-feed-media-img {
+  transform: scale(1.015);
 }
 
 .despensa-feed-media-fallback {
-  margin: 4px -16px 0;
-  aspect-ratio: 16 / 9;
-  width: calc(100% + 32px);
+  margin: 0;
+  aspect-ratio: 16 / 10;
+  width: 100%;
   border-top: 1px solid var(--line-soft);
   border-bottom: 1px solid var(--line-soft);
   display: flex;
@@ -4797,103 +4868,13 @@ th.presupuesto-col-sticky {
   font-weight: 700;
 }
 
-.despensa-feed-media + .despensa-feed-list,
-.despensa-feed-media-fallback + .despensa-feed-list {
-  border-top: none;
-  padding-top: 0;
-}
-
-.despensa-feed-progress-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-top: 2px;
-}
-
-.despensa-feed-progress-track {
-  flex: 1;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--line-soft);
-  overflow: hidden;
-}
-
-.despensa-feed-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.25s ease;
-}
-
-.despensa-feed-progress-fill.is-sage {
-  background: var(--sage);
-}
-
-.despensa-feed-progress-fill.is-amber {
-  background: var(--amber);
-}
-
-.despensa-feed-progress-fill.is-stamp {
-  background: var(--stamp);
-}
-
-.despensa-feed-progress-fill.is-blue {
-  background: var(--blue);
-}
-
-.despensa-feed-progress-caption {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink-soft);
-  white-space: nowrap;
-}
-
-.despensa-feed-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.despensa-feed-metric {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.despensa-feed-metric-label {
-  font-size: 11.5px;
-  color: var(--ink-soft);
-}
-
-.despensa-feed-metric-val {
-  font-size: 14.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.despensa-feed-metric-val.is-ink {
-  color: var(--ink);
-}
-
-.despensa-feed-metric-val.is-sage {
-  color: var(--sage);
-}
-
-.despensa-feed-metric-val.is-stamp {
-  color: var(--stamp);
-}
-
-.despensa-feed-metric-val.is-amber {
-  color: var(--amber);
+.despensa-feed-media-fallback.is-full {
+  aspect-ratio: 16 / 9;
 }
 
 .despensa-feed-list {
   list-style: none;
+  width: 100%;
   margin: 0;
   padding: 6px 0 0;
   border-top: 1px solid var(--line-soft);
@@ -4901,12 +4882,16 @@ th.presupuesto-col-sticky {
   flex-direction: column;
 }
 
+.despensa-feed-list--padded {
+  margin-top: 12px;
+}
+
 .despensa-feed-list-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 0;
+  padding: 7px 0;
   font-size: 13px;
 }
 
@@ -4931,34 +4916,35 @@ th.presupuesto-col-sticky {
 }
 
 .despensa-feed-footer {
-  margin: 2px -16px 0;
-  padding: 6px 12px;
-  border-top: 1px solid var(--line-soft);
+  margin: 0;
+  padding: 4px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .despensa-feed-reactions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .despensa-feed-icon-action {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 38px;
+  min-height: 42px;
+  min-width: 42px;
   padding: 0 10px;
   border-radius: 10px;
   border: none;
   background: transparent;
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
   -webkit-tap-highlight-color: transparent;
@@ -4976,9 +4962,9 @@ th.presupuesto-col-sticky {
 .despensa-feed-cta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 0 12px;
+  gap: 5px;
+  min-height: 42px;
+  padding: 0 10px;
   border-radius: 10px;
   border: none;
   background: transparent;
@@ -4986,6 +4972,7 @@ th.presupuesto-col-sticky {
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background-color 0.14s ease;
   -webkit-tap-highlight-color: transparent;
@@ -4994,6 +4981,138 @@ th.presupuesto-col-sticky {
 .despensa-feed-cta:hover,
 .despensa-feed-cta:active {
   background: var(--sage-bg);
+}
+
+/* Experiencia móvil de extremo a extremo (sin márgenes laterales en tarjetas ni fotos) */
+@media (max-width: 640px) {
+  .despensa-feed-filters {
+    margin-left: -1rem;
+    margin-right: -1rem;
+    padding: 0 1rem 2px;
+  }
+
+  .despensa-feed-stream {
+    margin-left: -1rem;
+    margin-right: -1rem;
+    gap: 8px;
+  }
+
+  .despensa-feed-card {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .despensa-feed-media,
+  .despensa-feed-media-fallback {
+    aspect-ratio: 4 / 3;
+  }
+
+  .despensa-feed-restored-bar {
+    margin: 0 1rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .despensa-feed-icon-action {
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+
+  .despensa-feed-reactions .despensa-feed-icon-action:nth-child(3) span {
+    display: none;
+  }
+}
+
+/* Visor ampliado de publicación al tocar la foto */
+.despensa-feed-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  background: rgba(0, 0, 0, 0.74);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.despensa-feed-lightbox-sheet {
+  width: 100%;
+  max-width: 640px;
+  max-height: 90dvh;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.despensa-feed-lightbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  flex-shrink: 0;
+}
+
+.despensa-feed-lightbox-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.despensa-feed-lightbox-scroll {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.despensa-feed-lightbox-body {
+  padding: 16px;
+}
+
+.despensa-feed-lightbox-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.despensa-feed-lightbox-copy {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+  line-height: 1.6;
+}
+
+.despensa-feed-lightbox-footer {
+  border-top: 1px solid var(--line-soft);
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .despensa-feed-lightbox-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .despensa-feed-lightbox-sheet {
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 18px 18px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
 .despensa-feed-empty {
