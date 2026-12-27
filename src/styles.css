@@ -1179,6 +1179,10 @@ button:active {
 .despensa-bottomnav-item--home {
   z-index: 2;
   overflow: visible;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .despensa-bottomnav-home-bump {
@@ -1363,6 +1367,10 @@ button:active {
   background: rgba(12, 13, 14, 0.72);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   animation: despensaAbanicoFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -1464,7 +1472,33 @@ button:active {
   color: #ffffff;
 }
 
-.despensa-abanico-item:active .despensa-abanico-circle {
+/* Al deslizar el dedo sobre otra opción, atenúa suavemente el tab activo anterior para destacar solo la opción bajo el dedo */
+.despensa-abanico-backdrop.is-scrubbing .despensa-abanico-item.is-active:not(.is-hovered) .despensa-abanico-circle {
+  background: var(--card);
+  border-color: var(--sage);
+  color: var(--sage);
+  --nav-icon-cutout: var(--card);
+}
+
+.despensa-abanico-item.is-hovered {
+  z-index: 4;
+}
+
+.despensa-abanico-item.is-hovered .despensa-abanico-circle {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #0b140e;
+  --nav-icon-cutout: var(--sage);
+  transform: scale(1.16);
+  box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.24), 0 12px 26px rgba(0, 0, 0, 0.46);
+}
+
+:root[data-theme="light"] .despensa-abanico-item.is-hovered .despensa-abanico-circle {
+  color: #ffffff;
+  box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.26), 0 12px 24px rgba(15, 23, 42, 0.24);
+}
+
+.despensa-abanico-item:active:not(.is-hovered) .despensa-abanico-circle {
   transform: scale(0.91);
 }
 
@@ -1476,12 +1510,18 @@ button:active {
   white-space: nowrap;
   letter-spacing: -0.01em;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms ease;
 }
 
 .despensa-abanico-item.is-featured .despensa-abanico-label,
-.despensa-abanico-item.is-active .despensa-abanico-label {
+.despensa-abanico-item.is-active .despensa-abanico-label,
+.despensa-abanico-item.is-hovered .despensa-abanico-label {
   font-weight: 700;
   color: #ffffff;
+}
+
+.despensa-abanico-item.is-hovered .despensa-abanico-label {
+  transform: translateY(3px) scale(1.06);
 }
 
 .despensa-abanico-close {

@@ -46,7 +46,22 @@ function activoEnGrupo(tab, grupoId) {
   return (prefijosPorGrupo[grupoId] || []).includes(tab);
 }
 
-const LONG_PRESS_MS = 340;
+const LONG_PRESS_MS = 240;
+const DRAG_OPEN_THRESHOLD = 18;
+const CENTER_DEAD_ZONE = 30;
+const CIRCLE_MAGNET_RADIUS = 56;
+const MAX_FAN_DRAG_RADIUS = 240;
+const MAX_FAN_ANGLE_DEG = 114;
+
+function vibrarSuave(ms = 8) {
+  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // ignore haptic unsupported
+    }
+  }
+}
 
 export default function BottomNav({
   tab,
@@ -82,10 +97,33 @@ export default function BottomNav({
   const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
   const [showAbanico, setShowAbanico] = useState(false);
+  const [hoveredAbanicoId, setHoveredAbanicoId] = useState(null);
   const [leidas, setLeidas] = useState(() => leerNotifLeidas());
 
   const longPressTimerRef = useRef(null);
-  const longPressTriggeredRef = useRef(false);
+  const suppressClickTimerRef = useRef(null);
+  const suppressNextClickRef = useRef(false);
+  const showAbanicoRef = useRef(false);
+  const hoveredAbanicoIdRef = useRef(null);
+  const stageRef = useRef(null);
+  const itemCircleRefs = useRef({});
+  const dragRef = useRef({
+    active: false,
+    pointerId: null,
+    originX: 0,
+    originY: 0,
+    openedInSession: false,
+    startedInBackdrop: false,
+    moved: false,
+  });
+
+  useEffect(() => {
+    showAbanicoRef.current = showAbanico;
+    if (!showAbanico) {
+      hoveredAbanicoIdRef.current = null;
+      setHoveredAbanicoId(null);
+    }
+  }, [showAbanico]);
 
   const abanicoItems = useMemo(() => {
     const primerAcceso = isOwner
@@ -113,6 +151,22 @@ export default function BottomNav({
     ];
   }, [isOwner]);
 
+  const actualizarHovered = useCallback((nextId) => {
+    if (hoveredAbanicoIdRef.current === nextId) return;
+    hoveredAbanicoIdRef.current = nextId;
+    setHoveredAbanicoId(nextId);
+    if (nextId) vibrarSuave(7);
+  }, []);
+
+  const marcarSuppressClick = useCallback(() => {
+    suppressNextClickRef.current = true;
+    if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+    suppressClickTimerRef.current = setTimeout(() => {
+      suppressNextClickRef.current = false;
+      suppressClickTimerRef.current = null;
+    }, 320);
+  }, []);
+
   const limpiarLongPress = useCallback(() => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
@@ -120,7 +174,181 @@ export default function BottomNav({
     }
   }, []);
 
-  useEffect(() => limpiarLongPress, [limpiarLongPress]);
+  const navegarDesdeAbanico = useCallback(
+    (destinoId) => {
+      hoveredAbanicoIdRef.current = null;
+      setHoveredAbanicoId(null);
+      setShowAbanico(false);
+      setTab(destinoId);
+    },
+    [setTab]
+  );
+
+  const detectarOpcionCercana = useCallback(
+    (clientX, clientY, { requireDirectHit = false } = {}) => {
+      // 1. Proximidad directa a los círculos renderizados del abanico
+      let closestByCircle = null;
+      let minCircleDist = Infinity;
+      for (const item of abanicoItems) {
+        const el = itemCircleRefs.current[item.id];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const d = Math.hypot(clientX - cx, clientY - cy);
+        if (d < minCircleDist) {
+          minCircleDist = d;
+          closestByCircle = item.id;
+        }
+      }
+      if (closestByCircle && minCircleDist <= CIRCLE_MAGNET_RADIUS) {
+        return closestByCircle;
+      }
+      if (requireDirectHit) return null;
+
+      // 2. Dirección radial desde el centro del abanico (permite deslizar el dedo hacia un lado)
+      let originX = dragRef.current.originX;
+      let originY = dragRef.current.originY;
+      if (stageRef.current) {
+        const stageRect = stageRef.current.getBoundingClientRect();
+        originX = stageRect.left;
+        originY = stageRect.top;
+      }
+
+      const dx = clientX - originX;
+      const dy = clientY - originY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < CENTER_DEAD_ZONE || dist > MAX_FAN_DRAG_RADIUS) return null;
+
+      const angleDeg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+      if (Math.abs(angleDeg) > MAX_FAN_ANGLE_DEG) return null;
+
+      let closestByAngle = null;
+      let minAngleDiff = Infinity;
+      for (const item of abanicoItems) {
+        const diff = Math.abs(item.angle - angleDeg);
+        if (diff < minAngleDiff) {
+          minAngleDiff = diff;
+          closestByAngle = item.id;
+        }
+      }
+      return closestByAngle;
+    },
+    [abanicoItems]
+  );
+
+  const abrirAbanicoDesdeGesto = useCallback(() => {
+    if (showAbanicoRef.current) return;
+    showAbanicoRef.current = true;
+    dragRef.current.openedInSession = true;
+    vibrarSuave(12);
+    setShowOpciones(false);
+    setShowAbanico(true);
+  }, []);
+
+  const finalizarDrag = useCallback(() => {
+    limpiarLongPress();
+    dragRef.current.active = false;
+    dragRef.current.pointerId = null;
+    dragRef.current.openedInSession = false;
+    dragRef.current.startedInBackdrop = false;
+    dragRef.current.moved = false;
+  }, [limpiarLongPress]);
+
+  useEffect(() => {
+    const onWindowPointerMove = (e) => {
+      const drag = dragRef.current;
+      if (!drag.active || e.pointerId !== drag.pointerId) return;
+
+      const moveDx = e.clientX - drag.startX;
+      const moveDy = e.clientY - drag.startY;
+      const moveDist = Math.hypot(moveDx, moveDy);
+
+      if (moveDist > 8) drag.moved = true;
+
+      // Si arrastra hacia arriba o hacia los lados desde Inicio, abrir el abanico al instante
+      if (!showAbanicoRef.current) {
+        if (moveDist >= DRAG_OPEN_THRESHOLD && moveDy <= 16) {
+          limpiarLongPress();
+          abrirAbanicoDesdeGesto();
+        } else {
+          return;
+        }
+      }
+
+      const cercana = detectarOpcionCercana(e.clientX, e.clientY);
+      actualizarHovered(cercana);
+    };
+
+    const onWindowPointerUp = (e) => {
+      const drag = dragRef.current;
+      if (!drag.active || e.pointerId !== drag.pointerId) return;
+
+      const openedInSession = drag.openedInSession;
+      const startedInBackdrop = drag.startedInBackdrop;
+      const moved = drag.moved;
+      const destino = hoveredAbanicoIdRef.current;
+
+      finalizarDrag();
+
+      if (destino && showAbanicoRef.current) {
+        marcarSuppressClick();
+        navegarDesdeAbanico(destino);
+        return;
+      }
+
+      if (openedInSession) {
+        // Mantuvo presionado sin deslizar a una opción: dejar el abanico abierto
+        marcarSuppressClick();
+        return;
+      }
+
+      if (startedInBackdrop && moved) {
+        marcarSuppressClick();
+        actualizarHovered(null);
+      }
+    };
+
+    const onWindowPointerCancel = (e) => {
+      const drag = dragRef.current;
+      if (!drag.active || e.pointerId !== drag.pointerId) return;
+      finalizarDrag();
+      actualizarHovered(null);
+    };
+
+    const onWindowTouchMove = (e) => {
+      if (dragRef.current.active && showAbanicoRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener("pointermove", onWindowPointerMove);
+    window.addEventListener("pointerup", onWindowPointerUp);
+    window.addEventListener("pointercancel", onWindowPointerCancel);
+    window.addEventListener("touchmove", onWindowTouchMove, { passive: false });
+    return () => {
+      window.removeEventListener("pointermove", onWindowPointerMove);
+      window.removeEventListener("pointerup", onWindowPointerUp);
+      window.removeEventListener("pointercancel", onWindowPointerCancel);
+      window.removeEventListener("touchmove", onWindowTouchMove);
+    };
+  }, [
+    abrirAbanicoDesdeGesto,
+    actualizarHovered,
+    detectarOpcionCercana,
+    finalizarDrag,
+    limpiarLongPress,
+    marcarSuppressClick,
+    navegarDesdeAbanico,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      limpiarLongPress();
+      if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+    };
+  }, [limpiarLongPress]);
 
   useEffect(() => {
     if (!showAbanico) return undefined;
@@ -131,27 +359,62 @@ export default function BottomNav({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showAbanico]);
 
-  const handleHomePointerDown = () => {
+  const handleHomePointerDown = (e) => {
+    if (e.button && e.button !== 0) return;
     limpiarLongPress();
-    longPressTriggeredRef.current = false;
-    longPressTimerRef.current = setTimeout(() => {
-      longPressTriggeredRef.current = true;
-      longPressTimerRef.current = null;
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        try {
-          navigator.vibrate(12);
-        } catch {
-          // ignore haptic unsupported
-        }
-      }
-      setShowOpciones(false);
-      setShowAbanico(true);
-    }, LONG_PRESS_MS);
+    const rect = e.currentTarget.getBoundingClientRect();
+    dragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: rect.left + rect.width / 2,
+      originY: rect.top + rect.height / 2,
+      openedInSession: false,
+      startedInBackdrop: false,
+      moved: false,
+    };
+
+    if (!showAbanicoRef.current) {
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        if (!dragRef.current.active) return;
+        abrirAbanicoDesdeGesto();
+      }, LONG_PRESS_MS);
+    }
+  };
+
+  const handleBackdropPointerDown = (e) => {
+    if (e.button && e.button !== 0) return;
+    if (e.target.closest?.(".despensa-abanico-close")) return;
+
+    let originX = e.clientX;
+    let originY = e.clientY;
+    if (stageRef.current) {
+      const stageRect = stageRef.current.getBoundingClientRect();
+      originX = stageRect.left;
+      originY = stageRect.top;
+    }
+
+    dragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX,
+      originY,
+      openedInSession: false,
+      startedInBackdrop: true,
+      moved: false,
+    };
+
+    const cercana = detectarOpcionCercana(e.clientX, e.clientY, { requireDirectHit: true });
+    actualizarHovered(cercana);
   };
 
   const handleHomeClick = () => {
-    if (longPressTriggeredRef.current) {
-      longPressTriggeredRef.current = false;
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
       return;
     }
     if (showAbanico) {
@@ -166,9 +429,12 @@ export default function BottomNav({
     setTab("inicio");
   };
 
-  const navegarDesdeAbanico = (destinoId) => {
+  const handleBackdropClick = () => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     setShowAbanico(false);
-    setTab(destinoId);
   };
 
   useEffect(() => {
@@ -270,13 +536,10 @@ export default function BottomNav({
             <button
               type="button"
               onPointerDown={handleHomePointerDown}
-              onPointerUp={limpiarLongPress}
-              onPointerLeave={limpiarLongPress}
-              onPointerCancel={limpiarLongPress}
               onContextMenu={(e) => e.preventDefault()}
               onClick={handleHomeClick}
               className={`despensa-bottomnav-item despensa-bottomnav-item--home${act ? " is-active" : ""}${showAbanico ? " is-fan-open" : ""}`}
-              title={act ? "Toca o mantén presionado para accesos rápidos" : "Inicio (mantén presionado para accesos rápidos)"}
+              title={act ? "Toca, o mantén presionado y desliza para elegir" : "Inicio (mantén presionado y desliza para accesos rápidos)"}
               aria-current={act ? "page" : undefined}
               aria-expanded={showAbanico}
               aria-haspopup="menu"
@@ -374,13 +637,16 @@ export default function BottomNav({
 
       {showAbanico && (
         <div
-          className="despensa-abanico-backdrop"
+          className={`despensa-abanico-backdrop${hoveredAbanicoId ? " is-scrubbing" : ""}`}
           role="dialog"
           aria-modal="true"
           aria-label="Accesos rápidos"
-          onClick={() => setShowAbanico(false)}
+          onPointerDown={handleBackdropPointerDown}
+          onContextMenu={(e) => e.preventDefault()}
+          onClick={handleBackdropClick}
         >
           <div
+            ref={stageRef}
             className="despensa-abanico-stage"
             onClick={(e) => e.stopPropagation()}
           >
@@ -392,21 +658,44 @@ export default function BottomNav({
               const fx = Number(Math.sin(rad).toFixed(4));
               const fy = Number((-Math.cos(rad)).toFixed(4));
               const activo = activoEnGrupo(tab, item.id);
+              const hovered = hoveredAbanicoId === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   role="menuitem"
-                  onClick={() => navegarDesdeAbanico(item.id)}
-                  className={`despensa-abanico-item${activo ? " is-active" : ""}${item.featured ? " is-featured" : ""}`}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "mouse" && !dragRef.current.active) {
+                      actualizarHovered(item.id);
+                    }
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType === "mouse" && !dragRef.current.active) {
+                      actualizarHovered(null);
+                    }
+                  }}
+                  onClick={() => {
+                    if (suppressNextClickRef.current) {
+                      suppressNextClickRef.current = false;
+                      return;
+                    }
+                    navegarDesdeAbanico(item.id);
+                  }}
+                  className={`despensa-abanico-item${activo ? " is-active" : ""}${hovered ? " is-hovered" : ""}${item.featured ? " is-featured" : ""}`}
                   style={{
                     "--fan-x": fx,
                     "--fan-y": fy,
                     "--fan-delay": `${item.order * 36}ms`,
                   }}
                 >
-                  <span className="despensa-abanico-circle">
-                    <Icon active={activo} size={22} />
+                  <span
+                    ref={(el) => {
+                      if (el) itemCircleRefs.current[item.id] = el;
+                      else delete itemCircleRefs.current[item.id];
+                    }}
+                    className="despensa-abanico-circle"
+                  >
+                    <Icon active={activo || hovered} size={22} />
                   </span>
                   <span className="despensa-abanico-label">{item.label}</span>
                 </button>
