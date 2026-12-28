@@ -44,6 +44,7 @@ import {
 import ProductoImagen from "./ProductoImagen.jsx";
 import EntidadLogoBadge, { resolverEntidadProducto } from "./EntidadLogoBadge.jsx";
 import MapaSupermercado from "./MapaSupermercado.jsx";
+import SwipeableRow from "./SwipeableRow.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -389,6 +390,16 @@ export default function OrdenesCompra({
   const eliminarItemOrden = async (orden, idx) => {
     const nuevosItems = orden.items.filter((_, i) => i !== idx);
     await updateOrdenCompra(orden.id, { items: nuevosItems });
+  };
+
+  const confirmarEliminarItemOrden = async (orden, idx, item) => {
+    const nombre = item?.productName || "este artículo";
+    const ok = await confirm(`¿Seguro que deseas borrar "${nombre}" de esta orden de compra?`, {
+      confirmLabel: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
+    await eliminarItemOrden(orden, idx);
   };
 
   const cambiarCantidadItem = async (orden, idx, cantidad) => {
@@ -845,18 +856,29 @@ export default function OrdenesCompra({
               );
               const ubicadoEnMapa = entry.estaMapeado || tienePinCaminado;
 
+              const puedeBorrarItem =
+                ordenEnModoCompra.estado !== "Completada" && ordenEnModoCompra.estado !== "Cancelada";
+
               return (
-                <div
-                  key={idx}
-                  onClick={() => toggleCompradoItem(ordenEnModoCompra, idx)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      toggleCompradoItem(ordenEnModoCompra, idx);
-                    }
-                  }}
+                <SwipeableRow
+                  key={`${ordenEnModoCompra.id}-${idx}-${it.productId || it.productName}`}
+                  direction="right"
+                  borderRadius={12}
+                  background="transparent"
+                  deleteLabel="Borrar"
+                  disabled={!puedeBorrarItem}
+                  onDelete={() => confirmarEliminarItemOrden(ordenEnModoCompra, idx, it)}
+                >
+                  <div
+                    onClick={() => toggleCompradoItem(ordenEnModoCompra, idx)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleCompradoItem(ordenEnModoCompra, idx);
+                      }
+                    }}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -1009,7 +1031,8 @@ export default function OrdenesCompra({
                   >
                     {it.comprado && <Check size={20} />}
                   </div>
-                </div>
+                  </div>
+                </SwipeableRow>
               );
             });
           })()}
@@ -1428,19 +1451,28 @@ export default function OrdenesCompra({
                       const imgSrc = it.imagenUrl || producto?.imageUrl || "";
                       const esImgExterna = Boolean(it.imagenUrl);
                       const modoCompra = o.estado === "Compra presencial" && editandoId !== o.id;
+                      const puedeBorrarItem = o.estado !== "Completada" && o.estado !== "Cancelada";
                       return (
-                        <div
-                          key={idx}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 10,
-                            background: modoCompra && it.comprado ? "var(--sage-bg)" : "var(--paper)",
-                            border: modoCompra && it.comprado ? "1px solid var(--sage)" : "1px solid transparent",
-                            borderRadius: 7,
-                            padding: modoCompra ? "8px 10px" : "6px 9px",
-                          }}
+                        <SwipeableRow
+                          key={`${o.id}-${idx}-${it.productId || it.productName}`}
+                          direction="right"
+                          borderRadius={7}
+                          background="transparent"
+                          deleteLabel="Borrar"
+                          disabled={!puedeBorrarItem}
+                          onDelete={() => confirmarEliminarItemOrden(o, idx, it)}
                         >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 10,
+                              background: modoCompra && it.comprado ? "var(--sage-bg)" : "var(--paper)",
+                              border: modoCompra && it.comprado ? "1px solid var(--sage)" : "1px solid transparent",
+                              borderRadius: 7,
+                              padding: modoCompra ? "8px 10px" : "6px 9px",
+                            }}
+                          >
                           {modoCompra && (
                             <div style={{ position: "relative", flexShrink: 0 }}>
                               <div
@@ -1510,7 +1542,7 @@ export default function OrdenesCompra({
                           )}
                           {editandoId === o.id && (
                             <button
-                              onClick={() => eliminarItemOrden(o, idx)}
+                              onClick={() => confirmarEliminarItemOrden(o, idx, it)}
                               title="Quitar de la orden"
                               style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, background: "transparent", color: "var(--stamp)", border: "none", cursor: "pointer", flexShrink: 0 }}
                             >
@@ -1537,7 +1569,8 @@ export default function OrdenesCompra({
                               {it.comprado && <Check size={18} />}
                             </button>
                           )}
-                        </div>
+                          </div>
+                        </SwipeableRow>
                       );
                     })}
 

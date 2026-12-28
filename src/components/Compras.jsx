@@ -14,11 +14,13 @@ import {
   normalizarMapa,
   calcularRutaCompra,
 } from "../lib/mapaSupermercado";
+import { confirm } from "../lib/confirm";
 import ProductoImagen from "./ProductoImagen.jsx";
 import EntidadLogoBadge, { resolverEntidadProducto } from "./EntidadLogoBadge.jsx";
 import Catalogo from "./Catalogo.jsx";
 import AgendaSupermercado from "./AgendaSupermercado.jsx";
 import MapaSupermercado from "./MapaSupermercado.jsx";
+import SwipeableRow from "./SwipeableRow.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -49,6 +51,7 @@ function ChecklistPresencialConMapa({
   entidades = [],
   onToggleItem,
   onCambiarCantidad,
+  onEliminarItem,
 }) {
   const items = orden.items || [];
   const tiendaKey = normalizarClaveTienda(orden.proveedorId, orden.proveedorNombre);
@@ -283,7 +286,7 @@ function ChecklistPresencialConMapa({
             Sin productos ubicados en este pasillo todavía. Toca el ícono de ubicación en cualquier producto para asignarlo aquí.
           </div>
         ) : (
-          listaVisible.map((entry) => {
+          listaVisible.map((entry, visIdx) => {
             const it = entry.item;
             const idx = entry.originalIdx;
             const producto = it.productId ? productMap.get(it.productId) : null;
@@ -304,18 +307,30 @@ function ChecklistPresencialConMapa({
             const ubicadoEnMapa = entry.estaMapeado || tienePinCaminado;
 
             return (
-              <div
+              <SwipeableRow
                 key={`${orden.id}-${idx}-${it.productId || it.productName}`}
-                role="checkbox"
-                aria-checked={checked}
-                onClick={() => handleToggleConAprendizaje(entry)}
-                className={`despensa-orden-item-row${checked ? " despensa-orden-item-row--checked" : ""}`}
-                style={{
-                  cursor: "pointer",
-                  outline: estaSeleccionadoUbicar ? "1.5px solid var(--blue)" : "none",
-                  borderRadius: 10,
-                }}
+                direction="right"
+                borderRadius={10}
+                background="transparent"
+                deleteLabel="Borrar"
+                disabled={!onEliminarItem}
+                onDelete={() => onEliminarItem?.(orden, idx, it)}
               >
+                <div
+                  role="checkbox"
+                  aria-checked={checked}
+                  onClick={() => handleToggleConAprendizaje(entry)}
+                  className={`despensa-orden-item-row${checked ? " despensa-orden-item-row--checked" : ""}`}
+                  style={{
+                    cursor: "pointer",
+                    outline: estaSeleccionadoUbicar ? "1.5px solid var(--blue)" : "none",
+                    borderRadius: 10,
+                    background:
+                      !checked && visIdx % 2 === 1
+                        ? "color-mix(in srgb, var(--line-soft) 85%, var(--paper))"
+                        : undefined,
+                  }}
+                >
                 <span
                   style={{
                     width: 28,
@@ -482,7 +497,8 @@ function ChecklistPresencialConMapa({
                     {formatMoney(precioUnit * qty)}
                   </span>
                 )}
-              </div>
+                </div>
+              </SwipeableRow>
             );
           })
         )}
@@ -674,6 +690,17 @@ export default function Compras({
   const cambiarCantidadItem = async (orden, idx, nuevaCantidad) => {
     const cant = Math.max(1, parseInt(nuevaCantidad, 10) || 1);
     const nuevosItems = (orden.items || []).map((it, i) => (i === idx ? { ...it, cantidad: cant } : it));
+    await updateOrdenCompra(orden.id, { items: nuevosItems });
+  };
+
+  const confirmarEliminarItemOrden = async (orden, idx, item) => {
+    const nombre = item?.productName || "este artículo";
+    const ok = await confirm(`¿Seguro que deseas borrar "${nombre}" de esta orden de compra?`, {
+      confirmLabel: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
+    const nuevosItems = (orden.items || []).filter((_, i) => i !== idx);
     await updateOrdenCompra(orden.id, { items: nuevosItems });
   };
 
@@ -1083,6 +1110,7 @@ export default function Compras({
                       entidades={entidades}
                       onToggleItem={toggleCompradoItem}
                       onCambiarCantidad={cambiarCantidadItem}
+                      onEliminarItem={confirmarEliminarItemOrden}
                     />
                   ) : (
                     <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 2 }}>
@@ -1101,11 +1129,24 @@ export default function Compras({
                           const qty = Math.max(1, parseInt(it.cantidad, 10) || 1);
                           const precioUnit = Number(it.precioUnitario) || 0;
                           return (
-                            <div
+                            <SwipeableRow
                               key={`${o.id}-${idx}-${it.productId || it.productName}`}
-                              className="despensa-orden-item-row"
-                              style={{ cursor: "default" }}
+                              direction="right"
+                              borderRadius={10}
+                              background="transparent"
+                              deleteLabel="Borrar"
+                              onDelete={() => confirmarEliminarItemOrden(o, idx, it)}
                             >
+                              <div
+                                className="despensa-orden-item-row"
+                                style={{
+                                  cursor: "default",
+                                  background:
+                                    idx % 2 === 1
+                                      ? "color-mix(in srgb, var(--line-soft) 85%, var(--paper))"
+                                      : undefined,
+                                }}
+                              >
                               <div style={{ position: "relative", flexShrink: 0 }}>
                                 <div
                                   style={{
@@ -1199,7 +1240,8 @@ export default function Compras({
                                   {formatMoney(precioUnit * qty)}
                                 </span>
                               )}
-                            </div>
+                              </div>
+                            </SwipeableRow>
                           );
                         })
                       )}
