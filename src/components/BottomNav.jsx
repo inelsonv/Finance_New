@@ -510,7 +510,7 @@ export default function BottomNav({
         })()}
 
         {(() => {
-          const act = tab === "checklist-pagos";
+          const act = showOpciones || Boolean(quickGastoModo);
           return (
             <button
               type="button"
@@ -520,7 +520,7 @@ export default function BottomNav({
               }}
               className={`despensa-bottomnav-item${act ? " is-active" : ""}`}
               title="Registrar gasto o Checklist de pagos"
-              aria-current={act ? "page" : undefined}
+              aria-expanded={showOpciones}
             >
               <span className="despensa-bottomnav-icon-wrap">
                 <IconoGastos active={act} size={21} />
