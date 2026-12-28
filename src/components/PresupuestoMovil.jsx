@@ -433,8 +433,8 @@ export default function PresupuestoMovil({
   const ringColor = excedidoGlobal ? "var(--stamp)" : pctGlobal >= 85 ? "var(--amber)" : "var(--sage)";
 
   // Geometría SVG del anillo circular
-  const ringSize = 94;
-  const strokeW = 9;
+  const ringSize = 86;
+  const strokeW = 8;
   const radius = (ringSize - strokeW) / 2;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (pctRing / 100) * circumference;
@@ -574,19 +574,9 @@ export default function PresupuestoMovil({
         ))}
       </div>
 
-      {/* Tarjeta principal Hero (Gastado | Anillo % | Restante) */}
+      {/* Tarjeta principal Hero (Anillo % a la izquierda | Gastado y Restante/Excedido a la derecha sin interferencia) */}
       <div className="despensa-pm-hero-card">
         <div className="despensa-pm-hero-grid">
-          <div className="despensa-pm-hero-col despensa-pm-hero-col--left">
-            <span className="despensa-pm-hero-label">Gastado</span>
-            <span className="despensa-mono despensa-pm-hero-value">
-              {formatMoney(totalGastado)}
-            </span>
-            <span className="despensa-pm-hero-sub">
-              de {formatMoney(totalLimite)} límite
-            </span>
-          </div>
-
           <div className="despensa-pm-ring-wrap" aria-label={`${pctGlobal}% del límite usado`}>
             <svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`}>
               <circle
@@ -612,22 +602,40 @@ export default function PresupuestoMovil({
               />
             </svg>
             <div className="despensa-pm-ring-center">
-              <span className="despensa-mono despensa-pm-ring-pct">{pctGlobal}%</span>
+              <span
+                className={`despensa-mono despensa-pm-ring-pct${pctGlobal >= 1000 ? " is-compact" : ""}`}
+              >
+                {pctGlobal}%
+              </span>
               <span className="despensa-pm-ring-sub">del límite</span>
             </div>
           </div>
 
-          <div className="despensa-pm-hero-col despensa-pm-hero-col--right">
-            <span className="despensa-pm-hero-label">{excedidoGlobal ? "Excedido" : "Restante"}</span>
-            <span
-              className="despensa-mono despensa-pm-hero-value"
-              style={{ color: excedidoGlobal ? "var(--stamp)" : "var(--sage)" }}
-            >
-              {formatMoney(Math.abs(restante))}
-            </span>
-            <span className="despensa-pm-hero-sub">
-              {excedidoGlobal ? "sobre límite" : "disponible"}
-            </span>
+          <div className="despensa-pm-hero-metrics">
+            <div className="despensa-pm-hero-col">
+              <span className="despensa-pm-hero-label">Gastado</span>
+              <span className="despensa-mono despensa-pm-hero-value">
+                {formatMoney(totalGastado)}
+              </span>
+              <span className="despensa-pm-hero-sub">
+                de {formatMoney(totalLimite)} límite
+              </span>
+            </div>
+
+            <div className="despensa-pm-hero-col despensa-pm-hero-col--divider">
+              <span className="despensa-pm-hero-label">{excedidoGlobal ? "Excedido" : "Restante"}</span>
+              <div className="despensa-pm-hero-value-row">
+                <span
+                  className="despensa-mono despensa-pm-hero-value"
+                  style={{ color: excedidoGlobal ? "var(--stamp)" : "var(--sage)" }}
+                >
+                  {formatMoney(Math.abs(restante))}
+                </span>
+                <span className="despensa-pm-hero-sub">
+                  {excedidoGlobal ? "sobre límite" : "disponible"}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 
