@@ -20,6 +20,7 @@ import {
   generarPublicacionesAgentes,
   guardarSetLocal,
   leerSetLocal,
+  obtenerFechaHoyClave,
 } from "../lib/feedAgentesData";
 
 function AuthorAvatar({ autor, esNegocio = false, size = 40 }) {
@@ -525,12 +526,36 @@ export default function FeedAgentes({
   const [saved, setSaved] = useState(() => leerSetLocal(FEED_SAVED_KEY));
   const [liked, setLiked] = useState(() => leerSetLocal(FEED_LIKED_KEY));
   const [mutedAgents] = useState(() => leerSetLocal(FEED_MUTED_AGENTS_KEY));
+  const [fechaHoyClave, setFechaHoyClave] = useState(() => obtenerFechaHoyClave());
+
+  useEffect(() => {
+    const verificarCambioDia = () => {
+      const siguiente = obtenerFechaHoyClave();
+      setFechaHoyClave((prev) => (prev !== siguiente ? siguiente : prev));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") verificarCambioDia();
+    };
+    window.addEventListener("focus", verificarCambioDia);
+    document.addEventListener("visibilitychange", onVisibility);
+    const intervalId = window.setInterval(verificarCambioDia, 60000);
+    return () => {
+      window.removeEventListener("focus", verificarCambioDia);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   const creadoresDisponibles = INFLUENCERS_LISTA;
 
   const publicaciones = useMemo(
-    () => generarPublicacionesAgentes({ isOwner }),
-    [isOwner]
+    () =>
+      generarPublicacionesAgentes({
+        isOwner,
+        diasHistorial: 3,
+        fechaReferencia: fechaHoyClave,
+      }),
+    [isOwner, fechaHoyClave]
   );
 
   const toggleSaved = (id) => {

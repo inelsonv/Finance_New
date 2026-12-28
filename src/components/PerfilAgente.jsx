@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,6 +18,7 @@ import {
   generarPublicacionesAgentes,
   guardarSetLocal,
   leerSetLocal,
+  obtenerFechaHoyClave,
 } from "../lib/feedAgentesData";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import { FeedPostCard } from "./FeedAgentes.jsx";
@@ -77,6 +78,25 @@ export default function PerfilAgente({
   const [saved, setSaved] = useState(() => leerSetLocal(FEED_SAVED_KEY));
   const [liked, setLiked] = useState(() => leerSetLocal(FEED_LIKED_KEY));
   const [mutedAgents, setMutedAgents] = useState(() => leerSetLocal(FEED_MUTED_AGENTS_KEY));
+  const [fechaHoyClave, setFechaHoyClave] = useState(() => obtenerFechaHoyClave());
+
+  useEffect(() => {
+    const verificarCambioDia = () => {
+      const siguiente = obtenerFechaHoyClave();
+      setFechaHoyClave((prev) => (prev !== siguiente ? siguiente : prev));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") verificarCambioDia();
+    };
+    window.addEventListener("focus", verificarCambioDia);
+    document.addEventListener("visibilitychange", onVisibility);
+    const intervalId = window.setInterval(verificarCambioDia, 60000);
+    return () => {
+      window.removeEventListener("focus", verificarCambioDia);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   // Resuelve primero en los creadores/influencers públicos y solo como respaldo en asistentes internos
   const esInfluencer = Boolean(INFLUENCERS_PERFILES[agenteId]);
@@ -101,8 +121,13 @@ export default function PerfilAgente({
   }, [esCreadorPublico, isOwner, agente.id]);
 
   const todasPublicaciones = useMemo(
-    () => generarPublicacionesAgentes({ isOwner }),
-    [isOwner]
+    () =>
+      generarPublicacionesAgentes({
+        isOwner,
+        diasHistorial: 7,
+        fechaReferencia: fechaHoyClave,
+      }),
+    [isOwner, fechaHoyClave]
   );
 
   const publicacionesPerfil = useMemo(

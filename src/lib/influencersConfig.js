@@ -21,7 +21,7 @@ export const INFLUENCERS_PERFILES = {
     descripcion:
       "Comparto guías claras sobre ahorro práctico, fondo de emergencia y uso inteligente de tarjetas de crédito para la vida cotidiana. Contenido general y educativo, sin jerga complicada.",
     frecuenciaPublicacion:
-      "Publica guías semanales sobre finanzas personales, hábitos de ahorro y buenas prácticas de crédito para toda la comunidad.",
+      "Publica todos los días al menos una guía práctica sobre finanzas personales, hábitos de ahorro y uso inteligente del crédito.",
     temas: [
       {
         titulo: "Ahorro automático",
@@ -54,7 +54,7 @@ export const INFLUENCERS_PERFILES = {
     descripcion:
       "Escribo sobre rutinas realistas, micro-hábitos sostenibles y orden semanal para vivir con menos estrés y más claridad al tomar decisiones.",
     frecuenciaPublicacion:
-      "Comparte reflexiones y herramientas generales cada semana para mantener consistencia en tus hábitos y tu tiempo.",
+      "Comparte una publicación diaria con herramientas prácticas para mantener consistencia en tus hábitos, enfoque y organización.",
     temas: [
       {
         titulo: "Rituales semanales",
@@ -87,7 +87,7 @@ export const INFLUENCERS_PERFILES = {
     descripcion:
       "Comparto ideas prácticas para hacer compras más inteligentes, organizar la despensa y aprovechar mejor el presupuesto mensual del hogar sin perder calidad.",
     frecuenciaPublicacion:
-      "Publica consejos prácticos de ahorro en supermercado, organización del hogar y consumo consciente.",
+      "Publica a diario consejos prácticos de ahorro en supermercado, organización del hogar y consumo consciente.",
     temas: [
       {
         titulo: "Compras sin impulsos",
