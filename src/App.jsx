@@ -1725,6 +1725,7 @@ export default function App() {
         onRetry={() => {
           setError(null);
           setLoading(true);
+          setDuoSyncVersion((v) => v + 1);
         }}
         onContinue={() => {
           setError(null);

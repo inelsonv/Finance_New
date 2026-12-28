@@ -8,6 +8,7 @@ import {
   orderBy,
   query,
   where,
+  limit,
   getDocs,
   serverTimestamp,
   setDoc,
@@ -161,7 +162,7 @@ import { httpsCallable } from "firebase/functions";
 
 export function watchConnectionStatus(onChange) {
   return onSnapshot(
-    collection(db, "productos"),
+    query(collection(db, "productos"), limit(1)),
     { includeMetadataChanges: true },
     (snap) => onChange(!snap.metadata.fromCache),
     () => onChange(false)
@@ -760,6 +761,13 @@ export async function addEntidad({ name, type, address, phone, notes, logoUrl, n
 
 export async function updateEntidad(docId, fields) {
   await updateDoc(doc(db, "entidades", docId), fields);
+}
+
+export async function uploadTarjetaAfiliadoImage(entidadId, lado, blob) {
+  const safeLado = lado === "reverso" ? "reverso" : "frente";
+  const imgRef = ref(storage, `tarjetasAfiliado/${entidadId}/${safeLado}_${Date.now()}.jpg`);
+  await uploadBytes(imgRef, blob, { contentType: "image/jpeg" });
+  return await getDownloadURL(imgRef);
 }
 
 export async function deleteEntidad(docId) {
@@ -1779,7 +1787,7 @@ export function watchPuntos(onChange, onError) {
 
 export function watchPuntosHistorial(onChange, onError) {
   return onSnapshot(
-    query(collection(db, "puntosHistorial"), orderBy("createdAt", "desc")),
+    query(collection(db, "puntosHistorial"), orderBy("createdAt", "desc"), limit(200)),
     (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
     (err) => onError && onError(err)
   );
@@ -1822,7 +1830,7 @@ export async function saveTopeAjuste(categoria, monto) {
 
 export function watchAjustesPresupuestoHistorial(onChange, onError) {
   return onSnapshot(
-    query(collection(db, "ajustesPresupuestoHistorial"), orderBy("createdAt", "desc")),
+    query(collection(db, "ajustesPresupuestoHistorial"), orderBy("createdAt", "desc"), limit(100)),
     (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
     (err) => onError && onError(err)
   );

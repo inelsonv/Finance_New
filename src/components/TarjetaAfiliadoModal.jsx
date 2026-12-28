@@ -18,7 +18,7 @@ import {
   ArrowRight,
   ShoppingCart,
 } from "lucide-react";
-import { updateEntidad } from "../lib/db";
+import { updateEntidad, uploadTarjetaAfiliadoImage } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import {
   comprimirImagenTarjeta,
@@ -376,6 +376,20 @@ export default function TarjetaAfiliadoModal({
     setShowLiveScanner(false);
   };
 
+  const resolverUrlImagenTarjeta = async (valor, lado) => {
+    const clean = String(valor || "").trim();
+    if (!clean) return "";
+    if (!clean.startsWith("data:image/") || !entidad.docId) return clean;
+    try {
+      const resp = await fetch(clean);
+      const blob = await resp.blob();
+      const url = await uploadTarjetaAfiliadoImage(entidad.docId, lado, blob);
+      return url || clean;
+    } catch {
+      return clean;
+    }
+  };
+
   const guardarTarjeta = async () => {
     const cleanCodigo = codigo.trim();
     const cleanNombre = nombre.trim();
@@ -386,27 +400,34 @@ export default function TarjetaAfiliadoModal({
       return;
     }
 
-    const tarjetaPayload = {
-      nombre: cleanNombre || `Tarjeta ${entidad.name || "de afiliado"}`,
-      codigo: cleanCodigo,
-      formatoCodigo: cleanCodigo ? formatoCodigo : "NINGUNO",
-      imagenFrente: imagenFrente || "",
-      imagenReverso: imagenReverso || "",
-      notas: cleanNotas,
-      updatedAt: new Date().toISOString(),
-    };
-
     setSaving(true);
     setError("");
     try {
+      const [urlFrente, urlReverso] = await Promise.all([
+        resolverUrlImagenTarjeta(imagenFrente, "frente"),
+        resolverUrlImagenTarjeta(imagenReverso, "reverso"),
+      ]);
+
+      const tarjetaPayload = {
+        nombre: cleanNombre || `Tarjeta ${entidad.name || "de afiliado"}`,
+        codigo: cleanCodigo,
+        formatoCodigo: cleanCodigo ? formatoCodigo : "NINGUNO",
+        imagenFrente: urlFrente,
+        imagenReverso: urlReverso,
+        notas: cleanNotas,
+        updatedAt: new Date().toISOString(),
+      };
+
       if (entidad.docId) {
         await updateEntidad(entidad.docId, { tarjetaAfiliado: tarjetaPayload });
       }
+      setImagenFrente(urlFrente);
+      setImagenReverso(urlReverso);
       onSaved?.(tarjetaPayload);
       // Cambiar a vista de pase lista para mostrar
       if (cleanCodigo && tarjetaPayload.formatoCodigo !== "NINGUNO") {
         setVistaVer("codigo");
-      } else if (imagenFrente) {
+      } else if (urlFrente) {
         setVistaVer("frente");
       } else {
         setVistaVer("reverso");

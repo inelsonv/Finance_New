@@ -15,6 +15,7 @@ service cloud.firestore {
 export default function FirebaseErrorScreen({ error, user, onRetry, onContinue, onSignOut }) {
   const [copied, setCopied] = useState(false);
   const isPermissionError = /permission|permisos|denied|insufficient/i.test(error || "");
+  const isQuotaError = /quota|resource-exhausted/i.test(error || "");
 
   const handleCopyRules = () => {
     if (navigator?.clipboard) {
@@ -42,7 +43,7 @@ export default function FirebaseErrorScreen({ error, user, onRetry, onContinue, 
           border: "1px solid var(--line)",
           borderRadius: 14,
           padding: "2rem",
-          maxWidth: isPermissionError ? 560 : 420,
+          maxWidth: isPermissionError || isQuotaError ? 560 : 420,
           width: "100%",
           boxShadow: "0 10px 25px -5px rgba(0,0,0,0.06)",
         }}
@@ -67,6 +68,8 @@ export default function FirebaseErrorScreen({ error, user, onRetry, onContinue, 
             <div style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", letterSpacing: "-0.01em" }}>
               {isPermissionError
                 ? "Permisos de Firestore pendientes en Firebase Console"
+                : isQuotaError
+                ? "Cuota diaria de Firebase Firestore alcanzada"
                 : "No se pudo sincronizar con Firebase"}
             </div>
             <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>
@@ -75,7 +78,46 @@ export default function FirebaseErrorScreen({ error, user, onRetry, onContinue, 
           </div>
         </div>
 
-        {isPermissionError ? (
+        {isQuotaError ? (
+          <div style={{ marginBottom: 16 }}>
+            <div
+              style={{
+                background: "var(--amber-bg)",
+                color: "var(--amber)",
+                borderRadius: 8,
+                padding: "10px 12px",
+                fontSize: 12.5,
+                fontWeight: 600,
+                marginBottom: 12,
+              }}
+            >
+              Se alcanzó el límite diario gratuito de lecturas/escrituras de Cloud Firestore en el proyecto <code>finance-6e127</code>.
+            </div>
+            <p style={{ fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.55, margin: "0 0 12px" }}>
+              La cuota gratuita (plan Spark) se restablece automáticamente al día siguiente a la <strong>medianoche hora del Pacífico</strong>. Mientras tanto puedes entrar a la app para consultar los datos guardados en caché local o revisar el uso y límites de tu base de datos:
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
+              <a
+                href="https://console.firebase.google.com/project/finance-6e127/firestore/usage"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: "var(--blue)", textDecoration: "underline", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                Ver uso o actualizar plan en Firebase Console (finance-6e127)
+                <ExternalLink size={12} />
+              </a>
+              <a
+                href="https://firebase.google.com/pricing#cloud-firestore"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: "var(--blue)", textDecoration: "underline", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                Detalles de límites gratuitos (Spark / Enterprise) de Cloud Firestore
+                <ExternalLink size={12} />
+              </a>
+            </div>
+          </div>
+        ) : isPermissionError ? (
           <div>
             <p style={{ fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.5, margin: "0 0 14px" }}>
               Para que tu cuenta (<strong>{user?.email}</strong>) y las cuentas adicionales tengan acceso inmediato a la base de datos de tu proyecto <code>finance-6e127</code>, publica la regla de acceso autenticado en tu consola de Firebase.
