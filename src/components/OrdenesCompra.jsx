@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Camera,
   MapPin,
+  CreditCard,
 } from "lucide-react";
 import {
   addOrdenCompra,
@@ -41,10 +42,12 @@ import {
   normalizarMapa,
   calcularRutaCompra,
 } from "../lib/mapaSupermercado";
+import { resolverEntidadOrden, tieneTarjetaAfiliado } from "../lib/tarjetaAfiliado";
 import ProductoImagen from "./ProductoImagen.jsx";
 import EntidadLogoBadge, { resolverEntidadProducto } from "./EntidadLogoBadge.jsx";
 import MapaSupermercado from "./MapaSupermercado.jsx";
 import SwipeableRow from "./SwipeableRow.jsx";
+import TarjetaAfiliadoModal from "./TarjetaAfiliadoModal.jsx";
 
 const ESTADO_COLORES = {
   Borrador: { bg: "var(--line-soft)", color: "var(--ink-soft)" },
@@ -127,10 +130,25 @@ export default function OrdenesCompra({
   const [zonaFiltradaId, setZonaFiltradaId] = useState(null);
   const [productoParaUbicar, setProductoParaUbicar] = useState(null);
   const [avisoMapa, setAvisoMapa] = useState("");
+  const [tarjetaModal, setTarjetaModal] = useState(null); // { entidadId, initialMode } | null
   const caminataRef = useRef({ grabando: false, mx: 0, my: 0, pasos: 0, headingDeg: 0 });
   const handleEstadoCaminataChange = useCallback((st) => {
     caminataRef.current = st;
   }, []);
+
+  const entidadTarjetaActiva = useMemo(() => {
+    if (!tarjetaModal?.entidadId) return null;
+    return (entidades || []).find((e) => e.docId === tarjetaModal.entidadId) || null;
+  }, [entidades, tarjetaModal]);
+
+  const renderModalTarjetaAfiliado = () =>
+    entidadTarjetaActiva ? (
+      <TarjetaAfiliadoModal
+        entidad={entidadTarjetaActiva}
+        initialMode={tarjetaModal?.initialMode || "ver"}
+        onClose={() => setTarjetaModal(null)}
+      />
+    ) : null;
 
   useEffect(() => {
     if (!autoOpenOrdenId) return;
@@ -713,6 +731,8 @@ export default function OrdenesCompra({
     const totalItems = items.length;
     const compradosCount = items.filter((it) => it.comprado).length;
     const busyThis = busy === ordenEnModoCompra.id;
+    const entidadModoCompra = resolverEntidadOrden(ordenEnModoCompra, entidades);
+    const tieneTarjetaModoCompra = tieneTarjetaAfiliado(entidadModoCompra);
     return (
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
@@ -722,7 +742,7 @@ export default function OrdenesCompra({
           >
             <ChevronUp size={18} style={{ transform: "rotate(-90deg)" }} />
           </button>
-          <div style={{ minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontSize: 16, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {ordenEnModoCompra.proveedorNombre || "Compra presencial"}
             </div>
@@ -730,6 +750,43 @@ export default function OrdenesCompra({
               {ordenEnModoCompra.folio} · {compradosCount} de {totalItems} comprados
             </div>
           </div>
+          {entidadModoCompra && (
+            <button
+              type="button"
+              onClick={() =>
+                setTarjetaModal({
+                  entidadId: entidadModoCompra.docId,
+                  initialMode: tieneTarjetaModoCompra ? "ver" : "editar",
+                })
+              }
+              title={
+                tieneTarjetaModoCompra
+                  ? `Mostrar ${entidadModoCompra.tarjetaAfiliado?.nombre || "tarjeta de afiliado"} en caja`
+                  : `Asociar tarjeta de afiliado a ${entidadModoCompra.name}`
+              }
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "8px 12px",
+                fontSize: 12.5,
+                fontWeight: 600,
+                background: tieneTarjetaModoCompra ? "var(--blue)" : "var(--blue-bg)",
+                color: tieneTarjetaModoCompra ? "#fff" : "var(--blue)",
+                border: tieneTarjetaModoCompra ? "none" : "1px solid var(--blue)",
+                borderRadius: 9,
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <CreditCard size={15} />
+              <span>
+                {tieneTarjetaModoCompra
+                  ? entidadModoCompra.tarjetaAfiliado?.nombre || "Tarjeta"
+                  : "Asociar tarjeta"}
+              </span>
+            </button>
+          )}
         </div>
 
         <div style={{ height: 8, background: "var(--line-soft)", borderRadius: 4, overflow: "hidden", marginBottom: 14 }}>
@@ -1145,32 +1202,65 @@ export default function OrdenesCompra({
             </>
           )}
           {ordenEnModoCompra.estado === "Compra presencial" && (
-            <button
-              onClick={() => solicitarFinalizarCompra(ordenEnModoCompra, true)}
-              disabled={busyThis}
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                padding: "14px",
-                fontSize: 14,
-                fontWeight: 600,
-                background: "var(--sage)",
-                color: "#fff",
-                border: "none",
-                borderRadius: 10,
-                cursor: busyThis ? "wait" : "pointer",
-                boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
-              }}
-            >
-              <Check size={16} /> Finalizar compra
-            </button>
+            <>
+              {entidadModoCompra && tieneTarjetaModoCompra && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTarjetaModal({
+                      entidadId: entidadModoCompra.docId,
+                      initialMode: "ver",
+                    })
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 7,
+                    padding: "14px 16px",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    background: "var(--blue)",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 10,
+                    cursor: "pointer",
+                    boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
+                  }}
+                >
+                  <CreditCard size={16} />
+                  {entidadModoCompra.tarjetaAfiliado?.nombre || "Tarjeta afiliado"}
+                </button>
+              )}
+              <button
+                onClick={() => solicitarFinalizarCompra(ordenEnModoCompra, true)}
+                disabled={busyThis}
+                style={{
+                  flex: 1,
+                  minWidth: 160,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "14px",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 10,
+                  cursor: busyThis ? "wait" : "pointer",
+                  boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
+                }}
+              >
+                <Check size={16} /> Finalizar compra
+              </button>
+            </>
           )}
         </div>
         {renderModalPagoOrden()}
         {renderModalCompraFinalizada()}
+        {renderModalTarjetaAfiliado()}
       </div>
     );
   }
@@ -1346,6 +1436,8 @@ export default function OrdenesCompra({
           {ordenesVisibles.map((o) => {
             const estadoStyle = ESTADO_COLORES[o.estado] || ESTADO_COLORES.Borrador;
             const busyThis = busy === o.id;
+            const entidadOrden = resolverEntidadOrden(o, entidades);
+            const tieneTarjeta = tieneTarjetaAfiliado(entidadOrden);
             return (
               <div key={o.id} data-record-id={o.id} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
@@ -1358,6 +1450,40 @@ export default function OrdenesCompra({
                       >
                         {o.estado}
                       </span>
+                      {entidadOrden && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTarjetaModal({
+                              entidadId: entidadOrden.docId,
+                              initialMode: tieneTarjeta ? "ver" : "editar",
+                            })
+                          }
+                          title={
+                            tieneTarjeta
+                              ? `Mostrar tarjeta ${entidadOrden.tarjetaAfiliado?.nombre || "de afiliado"}`
+                              : `Asociar tarjeta de afiliado a ${entidadOrden.name}`
+                          }
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "2px 8px",
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            borderRadius: 20,
+                            border: tieneTarjeta ? "none" : "1px solid var(--blue)",
+                            background: tieneTarjeta ? "var(--blue)" : "var(--blue-bg)",
+                            color: tieneTarjeta ? "#fff" : "var(--blue)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <CreditCard size={11} />
+                          {tieneTarjeta
+                            ? entidadOrden.tarjetaAfiliado?.nombre || "Tarjeta afiliado"
+                            : "Asociar tarjeta"}
+                        </button>
+                      )}
                     </div>
                     <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 3 }}>
                       {formatDateDisplay(o.fecha)} · {(o.items || []).length} producto(s) · {formatMoney(totalOrden(o))}
@@ -1714,6 +1840,7 @@ export default function OrdenesCompra({
       )}
       {renderModalPagoOrden()}
       {renderModalCompraFinalizada()}
+      {renderModalTarjetaAfiliado()}
     </div>
   );
 }

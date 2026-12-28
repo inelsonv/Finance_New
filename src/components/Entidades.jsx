@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, Search, X, MapPin, Phone, Pencil, Check } from "lucide-react";
+import { Plus, Trash2, Search, X, MapPin, Phone, Pencil, Check, CreditCard } from "lucide-react";
 import { addEntidad, deleteEntidad, updateEntidad, addTipoEntidad } from "../lib/db";
 import { confirm } from "../lib/confirm";
+import { tieneTarjetaAfiliado } from "../lib/tarjetaAfiliado";
 import Pagination from "./Pagination.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
+import TarjetaAfiliadoModal from "./TarjetaAfiliadoModal.jsx";
 
 const PAGE_SIZE = 10;
 
@@ -48,6 +50,12 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
   });
   const [nuevoTipoNombre, setNuevoTipoNombre] = useState("");
   const [nuevoTipoTarget, setNuevoTipoTarget] = useState(null); // "form" | "edit" | null
+  const [tarjetaModal, setTarjetaModal] = useState(null); // { entidadId, initialMode } | null
+
+  const entidadTarjetaActiva = useMemo(() => {
+    if (!tarjetaModal?.entidadId) return null;
+    return (entidades || []).find((e) => e.docId === tarjetaModal.entidadId) || null;
+  }, [entidades, tarjetaModal]);
 
   const cambiarVistaModo = (modo) => {
     setVistaModo(modo);
@@ -242,13 +250,36 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button
           onClick={saveEdit}
           disabled={editSaving}
           style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", fontSize: 13, fontWeight: 500, background: "var(--sage)", color: "#fff", border: "none", borderRadius: 8, cursor: editSaving ? "not-allowed" : "pointer" }}
         >
           <Check size={14} /> {editSaving ? "Guardando…" : "Guardar cambios"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const ent = entidades.find((x) => x.docId === editingId);
+            if (ent) setTarjetaModal({ entidadId: ent.docId, initialMode: tieneTarjetaAfiliado(ent) ? "ver" : "editar" });
+          }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "7px 12px",
+            fontSize: 12.5,
+            fontWeight: 600,
+            background: "var(--blue-bg)",
+            color: "var(--blue)",
+            border: "1px solid var(--line)",
+            borderRadius: 8,
+            cursor: "pointer",
+          }}
+        >
+          <CreditCard size={14} />
+          {tieneTarjetaAfiliado(entidades.find((x) => x.docId === editingId)) ? "Ver / editar tarjeta afiliado" : "Asociar tarjeta afiliado"}
         </button>
         <button
           onClick={cancelEdit}
@@ -525,6 +556,40 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
                 </button>
               ),
             },
+            {
+              key: "tarjetaAfiliado",
+              label: "Tarjeta",
+              align: "center",
+              render: (e) => {
+                const tiene = tieneTarjetaAfiliado(e);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setTarjetaModal({ entidadId: e.docId, initialMode: tiene ? "ver" : "editar" })}
+                    title={tiene ? `Mostrar tarjeta ${e.tarjetaAfiliado?.nombre || "de afiliado"}` : "Asociar tarjeta de afiliado / cliente leal"}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "3px 9px",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      background: tiene ? "var(--blue-bg)" : "var(--line-soft)",
+                      color: tiene ? "var(--blue)" : "var(--ink-soft)",
+                      border: `1px solid ${tiene ? "var(--blue)" : "var(--line)"}`,
+                      borderRadius: 6,
+                      cursor: "pointer",
+                      maxWidth: 130,
+                    }}
+                  >
+                    <CreditCard size={12} style={{ flexShrink: 0 }} />
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {tiene ? e.tarjetaAfiliado?.nombre || "Ver tarjeta" : "Asociar"}
+                    </span>
+                  </button>
+                );
+              },
+            },
           ]}
           onEdit={(e) => startEdit(e)}
           onDelete={async (e) => {
@@ -619,6 +684,40 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
                         <WhatsAppIcon size={12} color={e.notificarWhatsapp !== false ? "#25D366" : "var(--ink-soft)"} />
                         <span>{e.notificarWhatsapp !== false ? "WS Activado" : "WS Desactivado"}</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTarjetaModal({
+                            entidadId: e.docId,
+                            initialMode: tieneTarjetaAfiliado(e) ? "ver" : "editar",
+                          })
+                        }
+                        title={
+                          tieneTarjetaAfiliado(e)
+                            ? `Mostrar tarjeta ${e.tarjetaAfiliado?.nombre || "de afiliado"}`
+                            : "Asociar tarjeta de afiliado / cliente leal"
+                        }
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "2px 8px",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          background: tieneTarjetaAfiliado(e) ? "var(--blue-bg)" : "var(--line-soft)",
+                          color: tieneTarjetaAfiliado(e) ? "var(--blue)" : "var(--ink-soft)",
+                          border: `1px solid ${tieneTarjetaAfiliado(e) ? "var(--blue)" : "var(--line)"}`,
+                          borderRadius: 6,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <CreditCard size={12} />
+                        <span>
+                          {tieneTarjetaAfiliado(e)
+                            ? e.tarjetaAfiliado?.nombre || "Tarjeta afiliado"
+                            : "Asociar tarjeta"}
+                        </span>
+                      </button>
                     </div>
                   </div>
                   <button
@@ -669,6 +768,14 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
       )}
 
       <Pagination page={page} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+
+      {entidadTarjetaActiva && (
+        <TarjetaAfiliadoModal
+          entidad={entidadTarjetaActiva}
+          initialMode={tarjetaModal?.initialMode || "ver"}
+          onClose={() => setTarjetaModal(null)}
+        />
+      )}
     </div>
   );
 }

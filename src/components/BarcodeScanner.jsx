@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 
-export default function BarcodeScanner({ onDetected, onClose }) {
+export default function BarcodeScanner({ onDetected, onClose, hint = "Apunta la cámara al código de barras…", zIndex = 1200 }) {
   const videoRef = useRef(null);
   const controlsRef = useRef(null);
   const detectedRef = useRef(false);
@@ -16,10 +16,11 @@ export default function BarcodeScanner({ onDetected, onClose }) {
       .decodeFromConstraints(
         { video: { facingMode: "environment" } },
         videoRef.current,
-        (result, err) => {
+        (result) => {
           if (result && !detectedRef.current) {
             detectedRef.current = true;
-            onDetected(result.getText());
+            const rawFmt = typeof result.getBarcodeFormat === "function" ? result.getBarcodeFormat() : null;
+            onDetected(result.getText(), rawFmt);
           }
           // los NotFoundException son normales (aún no encuentra nada en el frame), se ignoran
         }
@@ -43,7 +44,7 @@ export default function BarcodeScanner({ onDetected, onClose }) {
         position: "fixed",
         inset: 0,
         background: "rgba(0,0,0,0.88)",
-        zIndex: 1000,
+        zIndex,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -52,6 +53,7 @@ export default function BarcodeScanner({ onDetected, onClose }) {
       }}
     >
       <button
+        type="button"
         onClick={onClose}
         style={{
           position: "absolute",
@@ -82,7 +84,7 @@ export default function BarcodeScanner({ onDetected, onClose }) {
             playsInline
             style={{ width: "100%", maxWidth: 420, borderRadius: 14, border: "2px solid var(--sage)" }}
           />
-          <div style={{ color: "#fff", marginTop: 14, fontSize: 13 }}>Apunta la cámara al código de barras…</div>
+          <div style={{ color: "#fff", marginTop: 14, fontSize: 13, textAlign: "center" }}>{hint}</div>
         </>
       )}
     </div>

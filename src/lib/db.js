@@ -740,8 +740,8 @@ export function watchEntidades(onChange, onError) {
   );
 }
 
-export async function addEntidad({ name, type, address, phone, notes, logoUrl, notificarWhatsapp }) {
-  const docRef = await addDoc(collection(db, "entidades"), {
+export async function addEntidad({ name, type, address, phone, notes, logoUrl, notificarWhatsapp, tarjetaAfiliado }) {
+  const payload = {
     name,
     type,
     address: address || "",
@@ -750,7 +750,11 @@ export async function addEntidad({ name, type, address, phone, notes, logoUrl, n
     logoUrl: logoUrl || "",
     notificarWhatsapp: notificarWhatsapp !== false,
     createdAt: serverTimestamp(),
-  });
+  };
+  if (tarjetaAfiliado) {
+    payload.tarjetaAfiliado = tarjetaAfiliado;
+  }
+  const docRef = await addDoc(collection(db, "entidades"), payload);
   return docRef;
 }
 
