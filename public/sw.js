@@ -52,10 +52,14 @@ self.addEventListener("fetch", (event) => {
 
   const isHtml = event.request.mode === "navigate" || event.request.headers.get("accept")?.includes("text/html");
 
+  const networkPromise = isHtml
+    ? fetch(event.request.url, { cache: "no-store", credentials: "same-origin" })
+    : fetch(event.request);
+
   event.respondWith(
-    fetch(event.request, isHtml ? { cache: "no-store" } : undefined)
+    networkPromise
       .then((res) => {
-        if (res && res.status === 200) {
+        if (res && res.status === 200 && res.type === "basic") {
           const resClone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, resClone)).catch(() => {});
         }

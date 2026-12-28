@@ -4703,6 +4703,12 @@ async function startServer() {
         res.setHeader('Content-Type', 'model/gltf-binary');
       } else if (filePath.endsWith('.gltf')) {
         res.setHeader('Content-Type', 'model/gltf+json');
+      } else if (
+        filePath.endsWith('.html') ||
+        filePath.endsWith('sw.js') ||
+        filePath.endsWith('version.json')
+      ) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       }
     };
     app.use(express.static(path.resolve(__dirname, 'dist'), { setHeaders: setStaticHeaders }));
@@ -4711,6 +4717,7 @@ async function startServer() {
       if (/\.(glb|gltf|wasm|js|css|png|jpg|jpeg|svg|webp|ico|json)$/i.test(req.path)) {
         return res.status(404).end();
       }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
     });
   }
