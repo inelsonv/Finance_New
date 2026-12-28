@@ -130,7 +130,8 @@ export default function OrdenesCompra({
   const [zonaFiltradaId, setZonaFiltradaId] = useState(null);
   const [productoParaUbicar, setProductoParaUbicar] = useState(null);
   const [avisoMapa, setAvisoMapa] = useState("");
-  const [tarjetaModal, setTarjetaModal] = useState(null); // { entidadId, initialMode } | null
+  const [tarjetaModal, setTarjetaModal] = useState(null); // { entidadId, initialMode, checkoutOrden } | null
+  const [pendingAutoPagoOrdenId, setPendingAutoPagoOrdenId] = useState(null);
   const caminataRef = useRef({ grabando: false, mx: 0, my: 0, pasos: 0, headingDeg: 0 });
   const handleEstadoCaminataChange = useCallback((st) => {
     caminataRef.current = st;
@@ -141,21 +142,15 @@ export default function OrdenesCompra({
     return (entidades || []).find((e) => e.docId === tarjetaModal.entidadId) || null;
   }, [entidades, tarjetaModal]);
 
-  const renderModalTarjetaAfiliado = () =>
-    entidadTarjetaActiva ? (
-      <TarjetaAfiliadoModal
-        entidad={entidadTarjetaActiva}
-        initialMode={tarjetaModal?.initialMode || "ver"}
-        onClose={() => setTarjetaModal(null)}
-      />
-    ) : null;
-
   useEffect(() => {
     if (!autoOpenOrdenId) return;
-    const target = (ordenes || []).find((o) => o.id === autoOpenOrdenId);
+    const targetId = typeof autoOpenOrdenId === "object" ? autoOpenOrdenId.id : autoOpenOrdenId;
+    const iniciarPago = typeof autoOpenOrdenId === "object" && Boolean(autoOpenOrdenId.iniciarPago);
+    const target = (ordenes || []).find((o) => o.id === targetId);
     if (target) {
       setVerHistorial(false);
       setModoCompraId(target.id);
+      if (iniciarPago) setPendingAutoPagoOrdenId(target.id);
       if (onAutoOpenDone) onAutoOpenDone();
     }
   }, [autoOpenOrdenId, ordenes, onAutoOpenDone]);
@@ -490,6 +485,37 @@ export default function OrdenesCompra({
     await finalizarCompraPresencial(orden, null);
     if (cerrarModoCompra) setModoCompraId(null);
   };
+
+  useEffect(() => {
+    if (!pendingAutoPagoOrdenId) return;
+    const target = (ordenes || []).find((o) => o.id === pendingAutoPagoOrdenId);
+    if (target) {
+      setPendingAutoPagoOrdenId(null);
+      solicitarFinalizarCompra(target, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAutoPagoOrdenId, ordenes]);
+
+  const renderModalTarjetaAfiliado = () =>
+    entidadTarjetaActiva ? (
+      <TarjetaAfiliadoModal
+        entidad={entidadTarjetaActiva}
+        initialMode={tarjetaModal?.initialMode || "ver"}
+        onClose={() => setTarjetaModal(null)}
+        checkoutFlow={
+          tarjetaModal?.checkoutOrden
+            ? {
+                onContinuarPago: () => {
+                  const ord = tarjetaModal.checkoutOrden;
+                  setTarjetaModal(null);
+                  solicitarFinalizarCompra(ord, true);
+                },
+                onSeguirComprando: () => setTarjetaModal(null),
+              }
+            : null
+        }
+      />
+    ) : null;
 
   const renderModalPagoOrden = () => {
     if (!modalPagoOrden) return null;
@@ -1201,62 +1227,62 @@ export default function OrdenesCompra({
               </button>
             </>
           )}
-          {ordenEnModoCompra.estado === "Compra presencial" && (
-            <>
-              {entidadModoCompra && tieneTarjetaModoCompra && (
-                <button
-                  type="button"
-                  onClick={() =>
+          {ordenEnModoCompra.estado === "Compra presencial" && (() => {
+            const listaCompleta = totalItems > 0 && compradosCount === totalItems;
+            const nombreTarjeta = entidadModoCompra?.tarjetaAfiliado?.nombre || "tarjeta de afiliado";
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  if (entidadModoCompra && tieneTarjetaModoCompra) {
                     setTarjetaModal({
                       entidadId: entidadModoCompra.docId,
                       initialMode: "ver",
-                    })
+                      checkoutOrden: ordenEnModoCompra,
+                    });
+                  } else {
+                    solicitarFinalizarCompra(ordenEnModoCompra, true);
                   }
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 7,
-                    padding: "14px 16px",
-                    fontSize: 13.5,
-                    fontWeight: 600,
-                    background: "var(--blue)",
-                    color: "#fff",
-                    border: "none",
-                    borderRadius: 10,
-                    cursor: "pointer",
-                    boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
-                  }}
-                >
-                  <CreditCard size={16} />
-                  {entidadModoCompra.tarjetaAfiliado?.nombre || "Tarjeta afiliado"}
-                </button>
-              )}
-              <button
-                onClick={() => solicitarFinalizarCompra(ordenEnModoCompra, true)}
+                }}
                 disabled={busyThis}
                 style={{
                   flex: 1,
-                  minWidth: 160,
+                  minWidth: 180,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   gap: 8,
-                  padding: "14px",
+                  padding: "14px 16px",
                   fontSize: 14,
-                  fontWeight: 600,
-                  background: "var(--sage)",
+                  fontWeight: 700,
+                  background: listaCompleta
+                    ? "var(--sage)"
+                    : tieneTarjetaModoCompra
+                    ? "var(--blue)"
+                    : "var(--sage)",
                   color: "#fff",
                   border: "none",
-                  borderRadius: 10,
+                  borderRadius: 12,
                   cursor: busyThis ? "wait" : "pointer",
-                  boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
+                  boxShadow: listaCompleta
+                    ? "0 6px 22px rgba(22, 163, 74, 0.35)"
+                    : "0 4px 14px rgba(0,0,0,0.18)",
+                  transition: "background-color 0.2s ease, box-shadow 0.2s ease",
                 }}
               >
-                <Check size={16} /> Finalizar compra
+                {tieneTarjetaModoCompra ? <CreditCard size={17} /> : <Check size={17} />}
+                <span>
+                  {tieneTarjetaModoCompra
+                    ? listaCompleta
+                      ? `¡Lista completa! Pagar con ${nombreTarjeta}`
+                      : `Pagar con ${nombreTarjeta}`
+                    : listaCompleta
+                    ? "¡Lista completa! Finalizar compra"
+                    : "Finalizar compra"}
+                </span>
               </button>
-            </>
-          )}
+            );
+          })()}
         </div>
         {renderModalPagoOrden()}
         {renderModalCompraFinalizada()}

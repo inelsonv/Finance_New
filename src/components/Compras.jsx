@@ -1321,6 +1321,62 @@ export default function Compras({
                       </span>
                     </div>
                   </div>
+
+                  {/* Botón fijo abajo para pasar a caja en compra presencial */}
+                  {esPresencial && items.length > 0 && (() => {
+                    const listaCompleta = compradosCount === items.length;
+                    const nombreTarjeta = entidadOrden?.tarjetaAfiliado?.nombre || "tarjeta de afiliado";
+                    return (
+                      <div style={{ position: "sticky", bottom: 12, zIndex: 15, marginTop: 14 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (entidadOrden && tieneTarjeta) {
+                              setTarjetaModal({
+                                entidadId: entidadOrden.docId,
+                                initialMode: "ver",
+                                checkoutOrdenId: o.id,
+                              });
+                            } else if (onOpenOrdenChecklist) {
+                              onOpenOrdenChecklist(o.id, { iniciarPago: true });
+                            } else {
+                              onNavigate("ordenes-compra");
+                            }
+                          }}
+                          style={{
+                            width: "100%",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 8,
+                            padding: "14px 16px",
+                            fontSize: 14,
+                            fontWeight: 700,
+                            background: listaCompleta ? "var(--sage)" : tieneTarjeta ? "var(--blue)" : "var(--sage)",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: 12,
+                            cursor: "pointer",
+                            boxShadow: listaCompleta
+                              ? "0 6px 22px rgba(22, 163, 74, 0.35)"
+                              : "0 4px 16px rgba(0,0,0,0.22)",
+                            transition: "background-color 0.2s ease, box-shadow 0.2s ease",
+                          }}
+                        >
+                          {tieneTarjeta ? <CreditCard size={17} /> : <Check size={17} />}
+                          <span>
+                            {tieneTarjeta
+                              ? listaCompleta
+                                ? `¡Lista completa! Pagar con ${nombreTarjeta}`
+                                : `Pagar con ${nombreTarjeta}`
+                              : listaCompleta
+                              ? "¡Lista completa! Finalizar compra"
+                              : "Finalizar compra"}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -1453,6 +1509,22 @@ export default function Compras({
           entidad={entidadTarjetaActiva}
           initialMode={tarjetaModal?.initialMode || "ver"}
           onClose={() => setTarjetaModal(null)}
+          checkoutFlow={
+            tarjetaModal?.checkoutOrdenId
+              ? {
+                  onContinuarPago: () => {
+                    const oid = tarjetaModal.checkoutOrdenId;
+                    setTarjetaModal(null);
+                    if (onOpenOrdenChecklist) {
+                      onOpenOrdenChecklist(oid, { iniciarPago: true });
+                    } else {
+                      onNavigate("ordenes-compra");
+                    }
+                  },
+                  onSeguirComprando: () => setTarjetaModal(null),
+                }
+              : null
+          }
         />
       )}
     </div>

@@ -2169,8 +2169,8 @@ export default function App() {
             ordenesCompra={ordenesCompra}
             historialCompras={historialCompras}
             onNavigate={setTab}
-            onOpenOrdenChecklist={(ordenId) => {
-              setAutoOpenOrdenId(ordenId);
+            onOpenOrdenChecklist={(ordenId, opts) => {
+              setAutoOpenOrdenId(opts?.iniciarPago ? { id: ordenId, iniciarPago: true } : ordenId);
               setTab("ordenes-compra");
             }}
             entidades={entidades}

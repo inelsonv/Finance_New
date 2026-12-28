@@ -15,6 +15,8 @@ import {
   RotateCw,
   Sparkles,
   Sun,
+  ArrowRight,
+  ShoppingCart,
 } from "lucide-react";
 import { updateEntidad } from "../lib/db";
 import { confirm } from "../lib/confirm";
@@ -295,6 +297,7 @@ export default function TarjetaAfiliadoModal({
   initialMode = "ver",
   onClose,
   onSaved,
+  checkoutFlow = null, // { onContinuarPago, onSeguirComprando } | null
 }) {
   const tieneTarjeta = tieneTarjetaAfiliado(entidad);
   const [modo, setModo] = useState(tieneTarjeta && initialMode === "ver" ? "ver" : "editar");
@@ -553,6 +556,24 @@ export default function TarjetaAfiliadoModal({
 
         {modo === "ver" ? (
           <div>
+            {checkoutFlow && (
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "4px 10px",
+                  borderRadius: 99,
+                  background: "var(--blue-bg)",
+                  color: "var(--blue)",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  marginBottom: 10,
+                }}
+              >
+                <span>Paso 1 de 2 · Muestra tu tarjeta en caja</span>
+              </div>
+            )}
             {/* Selector de vista (Código / Frente / Reverso) si hay más de una opción */}
             {Number(tieneCodigoDigital) + Number(tieneFrente) + Number(tieneReverso) > 1 && (
               <div
@@ -769,6 +790,56 @@ export default function TarjetaAfiliadoModal({
               <Sun size={13} />
               <span>Muestra esta pantalla en caja (sube el brillo si van a escanear el código).</span>
             </div>
+
+            {checkoutFlow && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
+                <button
+                  type="button"
+                  onClick={() => checkoutFlow.onContinuarPago?.()}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    padding: "13px 16px",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    background: "var(--sage)",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 11,
+                    cursor: "pointer",
+                    boxShadow: "0 4px 14px rgba(0,0,0,0.18)",
+                  }}
+                >
+                  <span>Continuar al pago</span>
+                  <ArrowRight size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (checkoutFlow.onSeguirComprando ? checkoutFlow.onSeguirComprando() : onClose?.())}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 7,
+                    padding: "10px 14px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    background: "var(--paper)",
+                    color: "var(--ink)",
+                    border: "1px solid var(--line)",
+                    borderRadius: 10,
+                    cursor: "pointer",
+                  }}
+                >
+                  <ShoppingCart size={14} />
+                  <span>Seguir comprando</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
