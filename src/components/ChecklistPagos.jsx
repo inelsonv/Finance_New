@@ -9,7 +9,7 @@ import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
-import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, clasificarFecha } from "../lib/quincenaConfig";
+import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, clasificarFecha, fechaStrEnZona } from "../lib/quincenaConfig";
 import { consumoPresupuesto } from "../lib/presupuestoConsumo";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
@@ -49,6 +49,15 @@ const MES_NOMBRES = [
 
 function periodoActual(diasCobro) {
   return periodoActualConfigurado(diasCobro);
+}
+
+function compararPeriodos(a, b) {
+  if (!a || !b) return 0;
+  if (a.year !== b.year) return a.year - b.year;
+  if (a.month !== b.month) return a.month - b.month;
+  const qa = parseInt(String(a.quincena || "Q1").replace("Q", ""), 10) || 1;
+  const qb = parseInt(String(b.quincena || "Q1").replace("Q", ""), 10) || 1;
+  return qa - qb;
 }
 
 function periodoAdyacente(periodo, dir) {
@@ -129,6 +138,45 @@ export default function ChecklistPagos({
   }, [periodoInicial]);
 
   const periodoKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+
+  const [hoyFechaStr, setHoyFechaStr] = useState(() => fechaStrEnZona(new Date()));
+
+  useEffect(() => {
+    const actualizarHoy = () => {
+      const actual = fechaStrEnZona(new Date());
+      setHoyFechaStr((prev) => (prev === actual ? prev : actual));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") actualizarHoy();
+    };
+    window.addEventListener("focus", actualizarHoy);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = window.setInterval(actualizarHoy, 60000);
+    return () => {
+      window.removeEventListener("focus", actualizarHoy);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const periodoHoy = useMemo(
+    () => clasificarFecha(hoyFechaStr, diasCobro) || periodoActual(diasCobro),
+    [hoyFechaStr, diasCobro]
+  );
+
+  const rangoPeriodoActual = useMemo(
+    () => rangoFechasQuincenaConfigurado(periodo.year, periodo.month, periodo.quincena, diasCobro),
+    [periodo.year, periodo.month, periodo.quincena, diasCobro]
+  );
+
+  const esPeriodoFuturo = useMemo(
+    () => compararPeriodos(periodo, periodoHoy) > 0,
+    [periodo, periodoHoy]
+  );
+
+  const fechaHabilitacionTexto = rangoPeriodoActual?.fechaInicio
+    ? formatoFechaCuota(rangoPeriodoActual.fechaInicio)
+    : `${MESES[periodo.month - 1]} ${periodo.year}`;
 
   const [esMovil, setEsMovil] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 768px)").matches : false
@@ -288,7 +336,28 @@ export default function ChecklistPagos({
   const [ahorroRapidoToast, setAhorroRapidoToast] = useState(null);
   const [guardandoAhorroRapido, setGuardandoAhorroRapido] = useState(false);
 
+  const mostrarAvisoPeriodoFuturo = () => {
+    setAhorroRapidoToast(
+      `Este período aún no ha iniciado. Podrás marcar pagos de esta quincena a partir del ${fechaHabilitacionTexto}.`
+    );
+    setTimeout(() => setAhorroRapidoToast(null), 5000);
+  };
+
+  const irAPeriodoActual = () => {
+    if (!periodoHoy) return;
+    setChecklist({});
+    setMoviendoAbiertoKey(null);
+    setMoviendoGastoKey(null);
+    setModoSeleccion(false);
+    setSeleccionados(new Set());
+    setPeriodo(periodoHoy);
+  };
+
   const registrarAhorroObligatorioRapido = async () => {
+    if (esPeriodoFuturo) {
+      mostrarAvisoPeriodoFuturo();
+      return;
+    }
     const monto = Math.max(Math.round(reglaAhorro.faltanteAhorro || reglaAhorro.montoMinimo), 1);
     const itemAhorroRapido = {
       key: `ahorro-obligatorio-${periodoKey}`,
@@ -1064,6 +1133,10 @@ export default function ChecklistPagos({
   // pagado y crea el movimiento correspondiente. La usan tanto el flujo de
   // un solo ítem como el de confirmación en lote (selección múltiple).
   const confirmarPagoItem = async (it, cuentaOrigen = null) => {
+    if (esPeriodoFuturo) {
+      mostrarAvisoPeriodoFuturo();
+      return;
+    }
     const actual = checklist?.items?.[it.key] || {};
     const metodoBase = actual.metodoPago || it.metodoDefault || (cuentaOrigen ? "Transferencia" : "Efectivo");
     const metodoPago = cuentaOrigen && metodoBase === "Efectivo" ? "Transferencia" : metodoBase;
@@ -1215,6 +1288,12 @@ export default function ChecklistPagos({
       return;
     }
 
+    // Regla 0: No permitir marcar pagos en períodos futuros que aún no han iniciado
+    if (esPeriodoFuturo) {
+      mostrarAvisoPeriodoFuturo();
+      return;
+    }
+
     // Regla 1: Ahorro obligatorio bloquea marcar gastos si endeudamiento <= límite y no se ha ahorrado el mínimo
     if (reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it)) {
       setAhorroRapidoToast(
@@ -1261,6 +1340,10 @@ export default function ChecklistPagos({
   const fuenteIngresoActiva = useMemo(() => (fuentesIngreso || []).find((f) => f.estado === "Activo"), [fuentesIngreso]);
 
   const toggleSeleccion = (key) => {
+    if (esPeriodoFuturo) {
+      mostrarAvisoPeriodoFuturo();
+      return;
+    }
     const targetItem = items.find((i) => i.key === key);
     if (reglaAhorro.bloqueaGastosChecklist && targetItem && !esItemAhorro(targetItem)) {
       setAhorroRapidoToast(
@@ -1283,6 +1366,11 @@ export default function ChecklistPagos({
   };
 
   const confirmarSeleccionados = async () => {
+    if (esPeriodoFuturo) {
+      mostrarAvisoPeriodoFuturo();
+      salirModoSeleccion();
+      return;
+    }
     const itemsSeleccionados = items.filter((it) => seleccionados.has(it.key));
     if (itemsSeleccionados.length === 0) return;
     if (reglaAhorro.bloqueaGastosChecklist && itemsSeleccionados.some((it) => !esItemAhorro(it))) {
@@ -1374,6 +1462,8 @@ export default function ChecklistPagos({
               onClick={() => {
                 if (periodo.quincena !== "Q1") {
                   setChecklist({});
+                  setModoSeleccion(false);
+                  setSeleccionados(new Set());
                   setPeriodo((p) => ({ ...p, quincena: "Q1" }));
                 }
               }}
@@ -1396,6 +1486,8 @@ export default function ChecklistPagos({
               onClick={() => {
                 if (periodo.quincena !== "Q2") {
                   setChecklist({});
+                  setModoSeleccion(false);
+                  setSeleccionados(new Set());
                   setPeriodo((p) => ({ ...p, quincena: "Q2" }));
                 }
               }}
@@ -1633,26 +1725,28 @@ export default function ChecklistPagos({
             {resumenAbierto ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
 
-          <div>
-            {modoSeleccion ? (
-              <button
-                type="button"
-                onClick={salirModoSeleccion}
-                disabled={confirmandoLote}
-                style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "transparent", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer" }}
-              >
-                Cancelar selección
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setModoSeleccion(true)}
-                style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage-bg)", color: "var(--sage)", border: "none", borderRadius: 8, cursor: "pointer" }}
-              >
-                Seleccionar varios
-              </button>
-            )}
-          </div>
+          {!esPeriodoFuturo && (
+            <div>
+              {modoSeleccion ? (
+                <button
+                  type="button"
+                  onClick={salirModoSeleccion}
+                  disabled={confirmandoLote}
+                  style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "transparent", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer" }}
+                >
+                  Cancelar selección
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setModoSeleccion(true)}
+                  style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage-bg)", color: "var(--sage)", border: "none", borderRadius: 8, cursor: "pointer" }}
+                >
+                  Seleccionar varios
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1752,7 +1846,58 @@ export default function ChecklistPagos({
         </div>
       )}
 
-      {reglaAhorro.obligatorio && !reglaAhorro.endeudamientoAlto && (
+      {esPeriodoFuturo && (
+        <div
+          style={{
+            marginBottom: 14,
+            padding: "12px 14px",
+            borderRadius: 11,
+            background: "var(--amber-bg)",
+            border: "1.5px solid var(--amber)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 210 }}>
+            <Lock size={18} style={{ color: "var(--amber)", flexShrink: 0, marginTop: 2 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--amber)" }}>
+                Período futuro · Disponible a partir del {fechaHabilitacionTexto}
+              </div>
+              <div style={{ fontSize: 12, color: "var(--ink)", marginTop: 2, lineHeight: 1.4 }}>
+                Esta quincena aún no ha iniciado. Puedes revisar o planificar montos, pero no marcar categorías ni cuotas como pagadas hasta que llegue esa fecha.
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={irAPeriodoActual}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 13px",
+              fontSize: 12,
+              fontWeight: 700,
+              borderRadius: 9,
+              border: "none",
+              background: "var(--sage)",
+              color: "#fff",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <Calendar size={14} />
+            Ir a la quincena actual
+          </button>
+        </div>
+      )}
+
+      {!esPeriodoFuturo && reglaAhorro.obligatorio && !reglaAhorro.endeudamientoAlto && (
         <div
           style={{
             marginBottom: 14,
@@ -2004,17 +2149,23 @@ export default function ChecklistPagos({
                 {/* Fila superior: Checkbox + Icono + Nombre/Badges (flex: 1) + Monto a la derecha */}
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, width: "100%", minWidth: 0 }}>
                   {(() => {
-                    const bloqueadoPorAhorro = !estado.pagado && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+                    const bloqueadoPorPeriodo = !estado.pagado && esPeriodoFuturo;
+                    const bloqueadoPorAhorro = !estado.pagado && !bloqueadoPorPeriodo && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+                    const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorAhorro;
                     const disabledCheck =
                       confirmandoKey === it.key ||
                       it.bloqueadoPagado ||
-                      bloqueadoPorAhorro ||
+                      bloqueadoCheck ||
                       confirmandoLote ||
                       (modoSeleccion && estado.pagado);
                     return (
                   <button
                     onClick={() => {
                       if (it.bloqueadoPagado) return;
+                      if (bloqueadoPorPeriodo) {
+                        mostrarAvisoPeriodoFuturo();
+                        return;
+                      }
                       if (bloqueadoPorAhorro) {
                         setAhorroRapidoToast(
                           `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear este gasto.`
@@ -2030,7 +2181,9 @@ export default function ChecklistPagos({
                     }}
                     disabled={disabledCheck}
                     title={
-                      bloqueadoPorAhorro
+                      bloqueadoPorPeriodo
+                        ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
+                        : bloqueadoPorAhorro
                         ? `Ahorro obligatorio activo: ahorra ${formatMoney(reglaAhorro.faltanteAhorro)} primero para desbloquear`
                         : it.bloqueadoPagado
                           ? it.esAbonadoPrestamo
@@ -2051,7 +2204,7 @@ export default function ChecklistPagos({
                       width: 26,
                       height: 26,
                       borderRadius: 7,
-                      border: bloqueadoPorAhorro
+                      border: bloqueadoCheck
                         ? "2px solid var(--amber)"
                         : modoSeleccion
                           ? seleccionados.has(it.key)
@@ -2068,7 +2221,7 @@ export default function ChecklistPagos({
                               : it.esPrestamo
                                 ? "2px solid var(--amber)"
                                 : "2px solid var(--ink-soft)",
-                      background: bloqueadoPorAhorro
+                      background: bloqueadoCheck
                         ? "var(--amber-bg)"
                         : modoSeleccion
                           ? seleccionados.has(it.key)
@@ -2085,16 +2238,16 @@ export default function ChecklistPagos({
                               : it.esPrestamo
                                 ? "var(--amber-bg)"
                                 : "var(--paper)",
-                      color: bloqueadoPorAhorro ? "var(--amber)" : "#ffffff",
+                      color: bloqueadoCheck ? "var(--amber)" : "#ffffff",
                       boxShadow: "none",
-                      cursor: it.bloqueadoPagado || bloqueadoPorAhorro || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
+                      cursor: it.bloqueadoPagado || bloqueadoCheck || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
                       flexShrink: 0,
-                      opacity: bloqueadoPorAhorro ? 0.75 : modoSeleccion && estado.pagado ? 0.4 : 1,
+                      opacity: bloqueadoCheck ? 0.75 : modoSeleccion && estado.pagado ? 0.4 : 1,
                       transition: "background 0.15s ease, border-color 0.15s ease",
                       marginTop: 1,
                     }}
                   >
-                    {bloqueadoPorAhorro ? (
+                    {bloqueadoCheck ? (
                       <Lock size={13} />
                     ) : (modoSeleccion ? seleccionados.has(it.key) : estado.pagado) ? (
                       <Check size={16} strokeWidth={3.5} style={{ color: "#ffffff" }} />
@@ -2792,7 +2945,9 @@ export default function ChecklistPagos({
           const renderFilaCompactaMovil = (it, idx) => {
             const estadoBase = checklist?.items?.[it.key] || {};
             const pagado = esItemPagado(it);
-            const bloqueadoPorAhorro = !pagado && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+            const bloqueadoPorPeriodo = !pagado && esPeriodoFuturo;
+            const bloqueadoPorAhorro = !pagado && !bloqueadoPorPeriodo && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+            const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorAhorro;
             const metodoTexto = estadoBase.metodoPago || it.metodoDefault || "Sin método";
             const tag = obtenerTagMovil(it);
             const seleccionado = modoSeleccion && seleccionados.has(it.key);
@@ -2862,6 +3017,10 @@ export default function ChecklistPagos({
 
             const handleToggleCheck = () => {
               if (it.bloqueadoPagado) return;
+              if (bloqueadoPorPeriodo) {
+                mostrarAvisoPeriodoFuturo();
+                return;
+              }
               if (bloqueadoPorAhorro) {
                 setAhorroRapidoToast(
                   `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear este gasto.`
@@ -2879,7 +3038,7 @@ export default function ChecklistPagos({
             const disabledCheck =
               confirmandoKey === it.key ||
               it.bloqueadoPagado ||
-              bloqueadoPorAhorro ||
+              bloqueadoCheck ||
               confirmandoLote ||
               (modoSeleccion && pagado);
 
@@ -2893,11 +3052,22 @@ export default function ChecklistPagos({
                   className="despensa-clm-check-hit"
                   onClick={handleToggleCheck}
                   disabled={disabledCheck}
-                  aria-label={pagado ? `Desmarcar ${it.nombre}` : `Marcar ${it.nombre} como pagado`}
+                  title={
+                    bloqueadoPorPeriodo
+                      ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
+                      : undefined
+                  }
+                  aria-label={
+                    bloqueadoPorPeriodo
+                      ? `${it.nombre} bloqueado hasta el ${fechaHabilitacionTexto}`
+                      : pagado
+                        ? `Desmarcar ${it.nombre}`
+                        : `Marcar ${it.nombre} como pagado`
+                  }
                 >
                   <span
                     className={`despensa-clm-circle${
-                      bloqueadoPorAhorro
+                      bloqueadoCheck
                         ? " is-locked"
                         : modoSeleccion
                           ? seleccionado
@@ -2908,7 +3078,7 @@ export default function ChecklistPagos({
                             : ""
                     }`}
                   >
-                    {bloqueadoPorAhorro ? (
+                    {bloqueadoCheck ? (
                       <Lock size={12} />
                     ) : (modoSeleccion ? seleccionado : pagado) ? (
                       <Check size={14} strokeWidth={3} />
@@ -2920,7 +3090,7 @@ export default function ChecklistPagos({
                   type="button"
                   className="despensa-clm-row-main"
                   onClick={() => {
-                    if (modoSeleccion && !pagado && !bloqueadoPorAhorro && !it.bloqueadoPagado) {
+                    if (modoSeleccion && !pagado && !bloqueadoCheck && !it.bloqueadoPagado) {
                       toggleSeleccion(it.key);
                     } else {
                       setItemMovilDetalleKey(it.key);
@@ -2939,7 +3109,7 @@ export default function ChecklistPagos({
                   type="button"
                   className="despensa-clm-row-right"
                   onClick={() => {
-                    if (modoSeleccion && !pagado && !bloqueadoPorAhorro && !it.bloqueadoPagado) {
+                    if (modoSeleccion && !pagado && !bloqueadoCheck && !it.bloqueadoPagado) {
                       toggleSeleccion(it.key);
                     } else {
                       setItemMovilDetalleKey(it.key);
@@ -2966,7 +3136,7 @@ export default function ChecklistPagos({
 
           const bloquesMovil = [];
           if (itemsPendientes.length > 0) {
-            if (reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
+            if (!esPeriodoFuturo && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
               bloquesMovil.push({ key: "ahorros", label: `Primero · Ahorro (${ahorrosPendientes.length})`, tone: "sage", list: ahorrosPendientes });
               if (noAhorrosPendientes.length > 0) {
                 bloquesMovil.push({ key: "bloqueados", label: `Bloqueados hasta ahorrar (${noAhorrosPendientes.length})`, tone: "amber", list: noAhorrosPendientes });
@@ -3031,7 +3201,7 @@ export default function ChecklistPagos({
                         : "Selecciona pagos arriba"}
                   </button>
                 </div>
-              ) : itemsPendientes.length > 0 ? (
+              ) : !esPeriodoFuturo && itemsPendientes.length > 0 ? (
                 <button
                   type="button"
                   className="despensa-clm-primary-btn"
@@ -3133,7 +3303,7 @@ export default function ChecklistPagos({
               </div>
 
               {itemsPendientes.length > 0 ? (
-                reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0 ? (
+                !esPeriodoFuturo && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                     <div>
                       <div
