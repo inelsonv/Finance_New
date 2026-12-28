@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
-import { generarItemsPeriodo, generarPlanChecklistPeriodo } from "../lib/generadorChecklistItems";
+import { generarItemsPeriodo, generarPlanChecklistPeriodo, agruparItemsChecklist } from "../lib/generadorChecklistItems";
 import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
@@ -3077,11 +3077,23 @@ export default function ChecklistPagos({
           if (itemsPendientes.length > 0) {
             if (!esPeriodoFuturo && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
               bloquesMovil.push({ key: "ahorros", label: `Primero · Ahorro (${ahorrosPendientes.length})`, tone: "sage", list: ahorrosPendientes });
-              if (noAhorrosPendientes.length > 0) {
-                bloquesMovil.push({ key: "bloqueados", label: `Bloqueados hasta ahorrar (${noAhorrosPendientes.length})`, tone: "amber", list: noAhorrosPendientes });
+              for (const grupo of agruparItemsChecklist(noAhorrosPendientes)) {
+                bloquesMovil.push({
+                  key: `bloq-${grupo.id}`,
+                  label: `${grupo.label} · ${grupo.items.length} (${formatMoney(grupo.total)})`,
+                  tone: grupo.tone || "muted",
+                  list: grupo.items,
+                });
               }
             } else {
-              bloquesMovil.push({ key: "pendientes", label: null, tone: "muted", list: itemsPendientes });
+              for (const grupo of agruparItemsChecklist(itemsPendientes)) {
+                bloquesMovil.push({
+                  key: `pend-${grupo.id}`,
+                  label: `${grupo.label} · ${grupo.items.length} (${formatMoney(grupo.total)})`,
+                  tone: grupo.tone || "muted",
+                  list: grupo.items,
+                });
+              }
             }
           }
           if (itemsPagados.length > 0) {
@@ -3265,7 +3277,7 @@ export default function ChecklistPagos({
                       </div>
                     </div>
                     {noAhorrosPendientes.length > 0 && (
-                      <div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                         <div
                           style={{
                             fontSize: 11.5,
@@ -3273,7 +3285,6 @@ export default function ChecklistPagos({
                             color: "var(--amber)",
                             textTransform: "uppercase",
                             letterSpacing: "0.04em",
-                            marginBottom: 8,
                             display: "flex",
                             alignItems: "center",
                             gap: 6,
@@ -3281,15 +3292,63 @@ export default function ChecklistPagos({
                         >
                           <Lock size={12} /> Bloqueados hasta ahorrar ({noAhorrosPendientes.length})
                         </div>
-                        <div className="checklist-items-grid">
-                          {noAhorrosPendientes.map(renderChecklistItem)}
-                        </div>
+                        {agruparItemsChecklist(noAhorrosPendientes).map((grupo) => (
+                          <div key={`bloq-${grupo.id}`}>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                fontSize: 11,
+                                fontWeight: 700,
+                                color: grupo.tone === "amber" ? "var(--amber)" : grupo.tone === "sage" ? "var(--sage)" : "var(--ink-soft)",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.04em",
+                                marginBottom: 7,
+                                paddingBottom: 4,
+                                borderBottom: "1px solid var(--line-soft)",
+                              }}
+                            >
+                              <span>{grupo.label} ({grupo.items.length})</span>
+                              <span className="despensa-mono">{formatMoney(grupo.total)}</span>
+                            </div>
+                            <div className="checklist-items-grid">
+                              {grupo.items.map(renderChecklistItem)}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="checklist-items-grid">
-                    {itemsPendientes.map(renderChecklistItem)}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    {agruparItemsChecklist(itemsPendientes).map((grupo) => (
+                      <div key={`pend-${grupo.id}`}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            color: grupo.tone === "amber" ? "var(--amber)" : grupo.tone === "sage" ? "var(--sage)" : "var(--ink-soft)",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.04em",
+                            marginBottom: 7,
+                            paddingBottom: 4,
+                            borderBottom: "1px solid var(--line-soft)",
+                          }}
+                        >
+                          <span>{grupo.label} ({grupo.items.length})</span>
+                          <span className="despensa-mono">{formatMoney(grupo.total)}</span>
+                        </div>
+                        <div className="checklist-items-grid">
+                          {grupo.items.map(renderChecklistItem)}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )
               ) : (

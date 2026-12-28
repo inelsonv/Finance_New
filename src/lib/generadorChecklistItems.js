@@ -57,6 +57,149 @@ export function esCategoriaConsumoGradual(categoriaOItem) {
   return false;
 }
 
+const REGEX_COMBUSTIBLE_CL = /^(combustible|gasolina|gasoil|di[eé]sel)$/i;
+const REGEX_DEUDA_CAT_CL = /^(pago de pr[eé]stamo|pr[eé]stamos?|pago de tarjeta|tarjetas?|deudas?)$/i;
+const REGEX_AHORRO_CAT_CL = /^(ahorro|ahorros|diezmo|inversi[oó]n|inversiones|fondo de emergencia)$/i;
+
+export const GRUPOS_CHECKLIST = [
+  { id: "gastos_fijos", label: "Gastos fijos", orden: 0, tone: "muted" },
+  { id: "pago_deudas", label: "Pago de deudas", orden: 1, tone: "amber" },
+  { id: "ahorro_diezmo", label: "Ahorro y diezmo", orden: 2, tone: "sage" },
+  { id: "gastos_variables", label: "Gastos variables", orden: 3, tone: "muted" },
+  { id: "eventos_renovaciones", label: "Eventos y renovaciones", orden: 4, tone: "muted" },
+];
+
+const GRUPOS_CHECKLIST_BY_ID = Object.fromEntries(GRUPOS_CHECKLIST.map((g) => [g.id, g]));
+
+export function clasificarGrupoChecklist(item) {
+  if (!item) return GRUPOS_CHECKLIST_BY_ID.gastos_variables;
+  const nombre = String(item.nombre || "").trim();
+
+  // 1. Deudas: préstamos, tarjetas o categorías explícitas de deuda
+  if (item.esPrestamo || item.esTarjeta || REGEX_DEUDA_CAT_CL.test(nombre)) {
+    return GRUPOS_CHECKLIST_BY_ID.pago_deudas;
+  }
+
+  // 2. Ahorro y diezmo
+  if (item.esDiezmo || item.esMetaAhorro || REGEX_AHORRO_CAT_CL.test(nombre)) {
+    return GRUPOS_CHECKLIST_BY_ID.ahorro_diezmo;
+  }
+
+  // 3. Eventos agendados y renovaciones
+  if (item.esEvento || item.esRenovacion) {
+    return GRUPOS_CHECKLIST_BY_ID.eventos_renovaciones;
+  }
+
+  // 4. Gastos fijos (incluye Combustible/Gasolina y Contratos/Servicios fijos)
+  if (item.esContrato || item.clasificacion === "Fijo" || REGEX_COMBUSTIBLE_CL.test(nombre)) {
+    return GRUPOS_CHECKLIST_BY_ID.gastos_fijos;
+  }
+
+  // 5. Resto de gastos variables presupuestados
+  return GRUPOS_CHECKLIST_BY_ID.gastos_variables;
+}
+
+function subOrdenDentroDeGrupo(item, grupoId) {
+  const nombre = String(item?.nombre || "").trim();
+  if (grupoId === "gastos_fijos") {
+    if (REGEX_COMBUSTIBLE_CL.test(nombre)) return 0;
+    if (!item.esContrato) return 1;
+    return 2;
+  }
+  if (grupoId === "pago_deudas") {
+    if (item.esPrestamo) return 0;
+    if (item.esTarjeta) return 1;
+    return 2;
+  }
+  if (grupoId === "ahorro_diezmo") {
+    if (item.esDiezmo) return 0;
+    return 1;
+  }
+  if (grupoId === "eventos_renovaciones") {
+    if (item.esEvento) return 0;
+    return 1;
+  }
+  return 0;
+}
+
+function compararItemsChecklist(a, b) {
+  const grupoA = clasificarGrupoChecklist(a);
+  const grupoB = clasificarGrupoChecklist(b);
+  if (grupoA.orden !== grupoB.orden) return grupoA.orden - grupoB.orden;
+
+  const subA = subOrdenDentroDeGrupo(a, grupoA.id);
+  const subB = subOrdenDentroDeGrupo(b, grupoB.id);
+  if (subA !== subB) return subA - subB;
+
+  if (grupoA.id === "pago_deudas") {
+    if (a.esPrestamo && b.esPrestamo) {
+      const numA = String(a.prestamoNumero || "").trim();
+      const numB = String(b.prestamoNumero || "").trim();
+      if (numA && numB && numA !== numB) {
+        return numA.localeCompare(numB, "es", { numeric: true, sensitivity: "base" });
+      }
+      if (numA && !numB) return -1;
+      if (!numA && numB) return 1;
+
+      const fechaA = String(a.fechaCuota || "");
+      const fechaB = String(b.fechaCuota || "");
+      if (fechaA && fechaB && fechaA !== fechaB) return fechaA.localeCompare(fechaB);
+
+      const cmpNombre = String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", {
+        numeric: true,
+        sensitivity: "base",
+      });
+      if (cmpNombre !== 0) return cmpNombre;
+    }
+
+    if (a.esTarjeta && b.esTarjeta) {
+      const nomA = String(a.tarjetaNombre || a.nombre || "");
+      const nomB = String(b.tarjetaNombre || b.nombre || "");
+      const cmpTar = nomA.localeCompare(nomB, "es", { numeric: true, sensitivity: "base" });
+      if (cmpTar !== 0) return cmpTar;
+      const monA = a.monedaOriginal === "USD" ? 1 : 0;
+      const monB = b.monedaOriginal === "USD" ? 1 : 0;
+      if (monA !== monB) return monA - monB;
+    }
+  }
+
+  if (grupoA.id === "gastos_fijos" && a.esContrato && b.esContrato) {
+    const diaA = Number(a.diaPago) || 99;
+    const diaB = Number(b.diaPago) || 99;
+    if (diaA !== diaB) return diaA - diaB;
+  }
+
+  if (grupoA.id === "eventos_renovaciones") {
+    const fechaA = String(a.fechaEvento || "");
+    const fechaB = String(b.fechaEvento || "");
+    if (fechaA && fechaB && fechaA !== fechaB) return fechaA.localeCompare(fechaB);
+  }
+
+  const diffMonto = (Number(b.monto) || 0) - (Number(a.monto) || 0);
+  if (Math.abs(diffMonto) > 0.001) return diffMonto;
+
+  return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+export function agruparItemsChecklist(items = []) {
+  const buckets = new Map();
+  for (const g of GRUPOS_CHECKLIST) {
+    buckets.set(g.id, { ...g, items: [], total: 0 });
+  }
+  for (const it of items || []) {
+    const grupo = clasificarGrupoChecklist(it);
+    const bucket = buckets.get(grupo.id) || buckets.get("gastos_variables");
+    bucket.items.push(it);
+    bucket.total += Number(it?.monto) || 0;
+  }
+  return GRUPOS_CHECKLIST
+    .map((g) => buckets.get(g.id))
+    .filter((b) => b && b.items.length > 0);
+}
+
 export function generarPlanChecklistPeriodo({
   periodo,
   categoriasGasto = [],
@@ -816,16 +959,15 @@ export function generarPlanChecklistPeriodo({
     }
   }
 
-  const esGastoPrioritario = (item) =>
-    item.clasificacion === "Fijo" || /^(combustible|gasolina)$/i.test(item.nombre?.trim() || "");
-
   const listFiltrada = list.filter((it) => !estaItemEliminado(it));
 
-  const itemsOrdenados = listFiltrada.sort((a, b) => {
-    const prioridadA = esGastoPrioritario(a) ? 0 : 1;
-    const prioridadB = esGastoPrioritario(b) ? 0 : 1;
-    return prioridadA - prioridadB || b.monto - a.monto;
-  });
+  for (const it of listFiltrada) {
+    const grupo = clasificarGrupoChecklist(it);
+    it.grupoChecklist = grupo.id;
+    it.grupoChecklistLabel = grupo.label;
+  }
+
+  const itemsOrdenados = listFiltrada.sort(compararItemsChecklist);
 
   return {
     items: itemsOrdenados,
