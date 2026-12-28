@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ChevronLeft,
@@ -31,6 +31,7 @@ import {
   CheckSquare,
 } from "lucide-react";
 import { quincenaDeFecha } from "../lib/presupuestoConsumo";
+import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 
 const MESES_LARGOS = [
@@ -178,14 +179,37 @@ export default function PresupuestoMovil({
   esVistaCompartida = false,
   savingKey = null,
 }) {
-  const [mesSel, setMesSel] = useState(() => Math.min(12, Math.max(1, initialMonth || new Date().getMonth() + 1)));
-  const [alcance, setAlcance] = useState("MES"); // "MES" | "Q1" | "Q2"
+  const periodoHoy = useMemo(() => periodoActualConfigurado(diasCobro), [diasCobro]);
+  const quincenaInicial =
+    initialQuincena === "Q1" || initialQuincena === "Q2"
+      ? initialQuincena
+      : periodoHoy.quincena === "Q2"
+        ? "Q2"
+        : "Q1";
+
+  const [mesSel, setMesSel] = useState(() =>
+    Math.min(12, Math.max(1, initialMonth || periodoHoy.month || new Date().getMonth() + 1))
+  );
+  const [alcance, setAlcance] = useState(quincenaInicial); // "MES" | "Q1" | "Q2"
   const [selectorMesAbierto, setSelectorMesAbierto] = useState(false);
   const [mostrarSinPresupuesto, setMostrarSinPresupuesto] = useState(false);
   const [itemDetalle, setItemDetalle] = useState(null);
   const [editQ1, setEditQ1] = useState("");
   const [editQ2, setEditQ2] = useState("");
   const [guardadoOk, setGuardadoOk] = useState(false);
+  const usuarioEditoPeriodoRef = useRef(false);
+
+  // Si la configuración de días de cobro llega desde Firestore después del primer render
+  // y el usuario todavía no cambió el periodo manualmente, alinea mes y quincena con el Checklist.
+  useEffect(() => {
+    if (usuarioEditoPeriodoRef.current) return;
+    setMesSel(Math.min(12, Math.max(1, initialMonth || periodoHoy.month)));
+    setAlcance(quincenaInicial);
+    if (onChangeYear && periodoHoy.year && periodoHoy.year !== year) {
+      onChangeYear(periodoHoy.year);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodoHoy.year, periodoHoy.month, periodoHoy.quincena, initialMonth, quincenaInicial]);
 
   // Sincroniza si el año cambia desde fuera
   useEffect(() => {
@@ -193,6 +217,7 @@ export default function PresupuestoMovil({
   }, [year]);
 
   const navegarMes = (delta) => {
+    usuarioEditoPeriodoRef.current = true;
     setSelectorMesAbierto(false);
     const next = mesSel + delta;
     if (next < 1) {
@@ -470,7 +495,7 @@ export default function PresupuestoMovil({
   };
 
   const etiquetaMesActual = `${MESES_LARGOS[mesSel - 1]} ${year}`;
-  const esMesActualReal = year === new Date().getFullYear() && mesSel === new Date().getMonth() + 1;
+  const esMesActualReal = year === periodoHoy.year && mesSel === periodoHoy.month;
 
   return (
     <div className="despensa-presupuesto-movil">
@@ -502,7 +527,10 @@ export default function PresupuestoMovil({
               <div className="despensa-pm-month-year-row">
                 <button
                   type="button"
-                  onClick={() => onChangeYear && onChangeYear(year - 1)}
+                  onClick={() => {
+                    usuarioEditoPeriodoRef.current = true;
+                    if (onChangeYear) onChangeYear(year - 1);
+                  }}
                   className="despensa-pm-arrow-btn"
                   aria-label="Año anterior"
                 >
@@ -513,7 +541,10 @@ export default function PresupuestoMovil({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onChangeYear && onChangeYear(year + 1)}
+                  onClick={() => {
+                    usuarioEditoPeriodoRef.current = true;
+                    if (onChangeYear) onChangeYear(year + 1);
+                  }}
                   className="despensa-pm-arrow-btn"
                   aria-label="Año siguiente"
                 >
@@ -529,6 +560,7 @@ export default function PresupuestoMovil({
                       key={nombreMes}
                       type="button"
                       onClick={() => {
+                        usuarioEditoPeriodoRef.current = true;
                         setMesSel(mNum);
                         setSelectorMesAbierto(false);
                       }}
@@ -566,7 +598,10 @@ export default function PresupuestoMovil({
             type="button"
             role="tab"
             aria-selected={alcance === opt.id}
-            onClick={() => setAlcance(opt.id)}
+            onClick={() => {
+              usuarioEditoPeriodoRef.current = true;
+              setAlcance(opt.id);
+            }}
             className={`despensa-pm-seg-btn${alcance === opt.id ? " is-active" : ""}`}
           >
             {opt.label}
