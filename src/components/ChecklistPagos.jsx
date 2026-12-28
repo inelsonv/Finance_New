@@ -343,16 +343,6 @@ export default function ChecklistPagos({
     setTimeout(() => setAhorroRapidoToast(null), 5000);
   };
 
-  const irAPeriodoActual = () => {
-    if (!periodoHoy) return;
-    setChecklist({});
-    setMoviendoAbiertoKey(null);
-    setMoviendoGastoKey(null);
-    setModoSeleccion(false);
-    setSeleccionados(new Set());
-    setPeriodo(periodoHoy);
-  };
-
   const registrarAhorroObligatorioRapido = async () => {
     if (esPeriodoFuturo) {
       mostrarAvisoPeriodoFuturo();
@@ -1843,57 +1833,6 @@ export default function ChecklistPagos({
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {esPeriodoFuturo && (
-        <div
-          style={{
-            marginBottom: 14,
-            padding: "12px 14px",
-            borderRadius: 11,
-            background: "var(--amber-bg)",
-            border: "1.5px solid var(--amber)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 210 }}>
-            <Lock size={18} style={{ color: "var(--amber)", flexShrink: 0, marginTop: 2 }} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--amber)" }}>
-                Período futuro · Disponible a partir del {fechaHabilitacionTexto}
-              </div>
-              <div style={{ fontSize: 12, color: "var(--ink)", marginTop: 2, lineHeight: 1.4 }}>
-                Esta quincena aún no ha iniciado. Puedes revisar o planificar montos, pero no marcar categorías ni cuotas como pagadas hasta que llegue esa fecha.
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={irAPeriodoActual}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 13px",
-              fontSize: 12,
-              fontWeight: 700,
-              borderRadius: 9,
-              border: "none",
-              background: "var(--sage)",
-              color: "#fff",
-              cursor: "pointer",
-              flexShrink: 0,
-            }}
-          >
-            <Calendar size={14} />
-            Ir a la quincena actual
-          </button>
         </div>
       )}
 
