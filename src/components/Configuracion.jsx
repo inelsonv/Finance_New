@@ -17,8 +17,9 @@ import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { MODULOS_INFO, SECTION_IDS_DEFAULT } from "./Inicio.jsx";
 import UserAvatar, { useUserAvatar } from "./UserAvatar.jsx";
 import AvatarEditorModal from "./AvatarEditorModal.jsx";
+import ApplePayShortcutConfig from "./ApplePayShortcutConfig.jsx";
 
-export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate }) {
+export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate, onSyncApplePay }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
   const [showAvatarEditor, setShowAvatarEditor] = useState(false);
   const liveAvatarConfig = useUserAvatar();
@@ -1554,6 +1555,14 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
             </div>
           )}
         </div>
+      </Section>
+
+      <Section icon={Smartphone} title="Apple Pay · Atajo de iPhone">
+        <ApplePayShortcutConfig
+          tarjetas={tarjetas}
+          onSyncApplePay={onSyncApplePay}
+          onNavigate={onNavigate}
+        />
       </Section>
 
       <Section icon={Mail} title="Notificaciones por correo">

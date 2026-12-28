@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, TrendingUp, TrendingDown, Landmark, PiggyBank, CreditCard, Ticket, Briefcase, Zap, Fuel, SquareParking, UtensilsCrossed, Coffee, ShoppingBag, Check, AlertTriangle, Pencil, History, Download, Calendar, Lock, ChevronRight } from "lucide-react";
+import { Plus, Trash2, X, TrendingUp, TrendingDown, Landmark, PiggyBank, CreditCard, Ticket, Briefcase, Zap, Fuel, SquareParking, UtensilsCrossed, Coffee, ShoppingBag, Check, AlertTriangle, Pencil, History, Download, Calendar, Lock, ChevronRight, Smartphone } from "lucide-react";
 import { addMovimiento, deleteMovimiento, updateMovimientoFecha, updateMovimientoMonto, marcarConsumosComoPagados } from "../lib/db";
+import { resolverCategoriaParaUsuario } from "../lib/applePayShortcut";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 import SwipeableRow from "./SwipeableRow.jsx";
 import Pagination from "./Pagination.jsx";
@@ -76,8 +77,11 @@ const emptyForm = () => ({
   monedaTarjeta: "RDS",
 });
 
-export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [] }) {
+export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], applePayPendientes = [], onConfirmApplePayItem, onDismissApplePayItem, onOpenApplePayConfig }) {
   const isMobile = useIsMobile();
+  const [applePayCatOverrides, setApplePayCatOverrides] = useState({});
+  const [applePayBusyId, setApplePayBusyId] = useState(null);
+  const [applePayItemError, setApplePayItemError] = useState({});
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState(null);
@@ -775,9 +779,193 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         </div>
       )}
 
+      {applePayPendientes.length > 0 && (
+        <div
+          style={{
+            background: "var(--card)",
+            border: "1px solid var(--sage)",
+            borderRadius: 12,
+            padding: "12px 14px",
+            marginBottom: 16,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <Smartphone size={15} style={{ color: "var(--sage)" }} />
+              <span className="despensa-tab-font" style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
+                Pagos de Apple Pay por confirmar ({applePayPendientes.length})
+              </span>
+            </div>
+          </div>
+
+          {applePayPendientes.map((tx) => {
+            const catActual =
+              applePayCatOverrides[tx.id] ||
+              resolverCategoriaParaUsuario(tx.categoriaSugerida || "Otro variable", categoriasGasto, tx.comercio || "");
+            const catOptions = Array.from(
+              new Set([
+                ...GASTO_CATS_VARIABLE,
+                ...GASTO_CATS_FIJO,
+                ...(categoriasGasto || []).map((c) => c?.nombre).filter(Boolean),
+                catActual,
+              ])
+            );
+            const busy = applePayBusyId === tx.id;
+            const errTxt = applePayItemError[tx.id] || tx.errorMotivo || "";
+            const simbolo = tx.moneda === "USD" ? "US$" : "RD$";
+
+            return (
+              <div
+                key={tx.id}
+                style={{
+                  padding: "10px 11px",
+                  borderRadius: 9,
+                  background: "var(--paper)",
+                  border: "1px solid var(--line-soft)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>
+                      {tx.comercio || "Pago con Apple Pay"}
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                      {formatDateDisplay(tx.fecha)}
+                      {tx.tarjeta ? ` · ${tx.tarjeta}` : ""}
+                    </div>
+                  </div>
+                  <span className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--stamp)" }}>
+                    -{simbolo} {Number(tx.monto || 0).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <select
+                    value={catActual}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setApplePayCatOverrides((prev) => ({ ...prev, [tx.id]: val }));
+                      setApplePayItemError((prev) => ({ ...prev, [tx.id]: "" }));
+                    }}
+                    style={{
+                      flex: "1 1 150px",
+                      padding: "6px 8px",
+                      fontSize: 12,
+                      borderRadius: 7,
+                      border: "1px solid var(--line)",
+                      background: "var(--card)",
+                      color: "var(--ink)",
+                    }}
+                  >
+                    {catOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!onConfirmApplePayItem) return;
+                      setApplePayBusyId(tx.id);
+                      setApplePayItemError((prev) => ({ ...prev, [tx.id]: "" }));
+                      try {
+                        await onConfirmApplePayItem(tx, { categoriaOverride: catActual });
+                      } catch (err) {
+                        setApplePayItemError((prev) => ({
+                          ...prev,
+                          [tx.id]: err?.message || "No se pudo registrar el movimiento.",
+                        }));
+                      } finally {
+                        setApplePayBusyId(null);
+                      }
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "6px 12px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 7,
+                      border: "none",
+                      background: "var(--sage)",
+                      color: "#fff",
+                      cursor: busy ? "wait" : "pointer",
+                    }}
+                  >
+                    <Check size={13} />
+                    {busy ? "Guardando…" : "Registrar"}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onDismissApplePayItem?.(tx)}
+                    title="Descartar"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "6px 8px",
+                      fontSize: 12,
+                      borderRadius: 7,
+                      border: "1px solid var(--line)",
+                      background: "var(--card)",
+                      color: "var(--ink-soft)",
+                      cursor: busy ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                {errTxt && (
+                  <div style={{ fontSize: 11.5, color: "var(--stamp)", fontWeight: 500 }}>
+                    {errTxt}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div style={{ marginBottom: 16 }}>
-        <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 8 }}>
-          Pago exprés
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+          <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+            Pago exprés
+          </div>
+          {onOpenApplePayConfig && (
+            <button
+              type="button"
+              onClick={onOpenApplePayConfig}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "3px 8px",
+                fontSize: 11,
+                fontWeight: 600,
+                background: "var(--card)",
+                color: "var(--ink-soft)",
+                border: "1px solid var(--line)",
+                borderRadius: 7,
+                cursor: "pointer",
+              }}
+            >
+              <Smartphone size={12} />
+              Apple Pay (Atajo)
+            </button>
+          )}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {PAGO_EXPRES.map((p) => {

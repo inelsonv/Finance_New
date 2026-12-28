@@ -26,7 +26,8 @@ app.use((req, res, next) => {
     req.path.startsWith('/api/push') ||
     req.path.startsWith('/api/agentes') ||
     req.path.startsWith('/api/negocio-auth') ||
-    req.path.startsWith('/api/negocios')
+    req.path.startsWith('/api/negocios') ||
+    req.path.startsWith('/api/shortcuts')
   ) {
     return next();
   }
@@ -4237,6 +4238,454 @@ app.delete('/api/negocios/:negocioId/publicaciones/:pubId', requireBusinessAuth,
   store.customPublicaciones = store.customPublicaciones.filter((p) => p.id !== pubId);
   guardarNegociosStoreADisco();
   return res.json({ ok: true, customPublicaciones: store.customPublicaciones });
+});
+
+// ============================================================================
+// Integración con Atajos de iPhone (Apple Pay / Wallet → Movimientos)
+// ============================================================================
+
+interface ApplePayShortcutTx {
+  id: string;
+  uid: string;
+  monto: number;
+  moneda: 'DOP' | 'USD';
+  comercio: string;
+  tarjeta: string;
+  categoriaSugerida: string;
+  fecha: string;
+  notas: string;
+  origen: 'apple-pay-shortcut' | 'apple-pay-prueba';
+  createdAt: string;
+  importedAt?: string | null;
+}
+
+interface ShortcutUserRecord {
+  uid: string;
+  email: string | null;
+  tokenHash: string | null;
+  tokenHint: string | null;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  totalReceived: number;
+  pendientes: ApplePayShortcutTx[];
+  recientes: ApplePayShortcutTx[];
+}
+
+const SHORTCUTS_STORE_FILE = '/tmp/smart-finance-shortcuts-store.json';
+const shortcutsByUid = new Map<string, ShortcutUserRecord>();
+const shortcutWebhookRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function hashShortcutToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+function cargarShortcutsStoreDesdeDisco() {
+  try {
+    if (!fs.existsSync(SHORTCUTS_STORE_FILE)) return;
+    const raw = fs.readFileSync(SHORTCUTS_STORE_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [uid, data] of Object.entries(parsed as Record<string, any>)) {
+        if (!data || typeof data !== 'object' || !uid) continue;
+        shortcutsByUid.set(uid, {
+          uid,
+          email: typeof data.email === 'string' ? data.email : null,
+          tokenHash: typeof data.tokenHash === 'string' && data.tokenHash.length === 64 ? data.tokenHash : null,
+          tokenHint: typeof data.tokenHint === 'string' ? data.tokenHint.slice(0, 8) : null,
+          createdAt: typeof data.createdAt === 'string' ? data.createdAt : null,
+          lastUsedAt: typeof data.lastUsedAt === 'string' ? data.lastUsedAt : null,
+          totalReceived: Number.isFinite(Number(data.totalReceived)) ? Number(data.totalReceived) : 0,
+          pendientes: Array.isArray(data.pendientes) ? data.pendientes.slice(0, 100) : [],
+          recientes: Array.isArray(data.recientes) ? data.recientes.slice(0, 50) : [],
+        });
+      }
+    }
+  } catch {}
+}
+
+function guardarShortcutsStoreADisco() {
+  try {
+    const out: Record<string, ShortcutUserRecord> = {};
+    for (const [k, v] of shortcutsByUid.entries()) {
+      out[k] = v;
+    }
+    fs.writeFileSync(SHORTCUTS_STORE_FILE, JSON.stringify(out), 'utf8');
+  } catch {}
+}
+
+cargarShortcutsStoreDesdeDisco();
+
+function getOrCreateShortcutUser(uid: string, email: string | null = null): ShortcutUserRecord {
+  let rec = shortcutsByUid.get(uid);
+  if (!rec) {
+    rec = {
+      uid,
+      email,
+      tokenHash: null,
+      tokenHint: null,
+      createdAt: null,
+      lastUsedAt: null,
+      totalReceived: 0,
+      pendientes: [],
+      recientes: [],
+    };
+    shortcutsByUid.set(uid, rec);
+  } else if (email && !rec.email) {
+    rec.email = email;
+  }
+  return rec;
+}
+
+function findShortcutUserByToken(rawToken: string): ShortcutUserRecord | null {
+  const clean = String(rawToken || '').trim();
+  if (clean.length < 20 || clean.length > 160) return null;
+  const candidateBuf = Buffer.from(hashShortcutToken(clean), 'hex');
+  for (const rec of shortcutsByUid.values()) {
+    if (!rec.tokenHash || rec.tokenHash.length !== 64) continue;
+    try {
+      const storedBuf = Buffer.from(rec.tokenHash, 'hex');
+      if (storedBuf.length === candidateBuf.length && crypto.timingSafeEqual(storedBuf, candidateBuf)) {
+        return rec;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+function checkShortcutWebhookRateLimit(key: string): boolean {
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const maxRequests = 60;
+  const existing = shortcutWebhookRateMap.get(key);
+  if (!existing || existing.resetAt <= now) {
+    shortcutWebhookRateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (existing.count >= maxRequests) return false;
+  existing.count += 1;
+  return true;
+}
+
+function parseApplePayAmount(rawMonto: unknown, rawMoneda?: unknown): { amount: number; currency: 'DOP' | 'USD' } | null {
+  let currency: 'DOP' | 'USD' = 'DOP';
+  const monedaHint = String(rawMoneda || '').trim().toUpperCase();
+  if (monedaHint === 'USD' || monedaHint === 'US$' || monedaHint === 'DOLARES') {
+    currency = 'USD';
+  }
+
+  if (typeof rawMonto === 'number') {
+    if (!Number.isFinite(rawMonto) || rawMonto <= 0 || rawMonto > 10_000_000) return null;
+    return { amount: Math.round(rawMonto * 100) / 100, currency };
+  }
+
+  const str = String(rawMonto || '').trim();
+  if (!str || str.length > 48) return null;
+
+  if (/\b(USD|US\$)\b/i.test(str) && !/\b(DOP|RD\$)\b/i.test(str)) {
+    currency = 'USD';
+  } else if (/\b(DOP|RD\$)\b/i.test(str)) {
+    currency = 'DOP';
+  }
+
+  let cleaned = str.replace(/[^0-9.,-]/g, '');
+  if (!cleaned) return null;
+
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+  if (lastComma > -1 && lastDot > -1) {
+    if (lastComma > lastDot) {
+      // Formato europeo/latino: 2.500,50
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      // Formato US/RD: 2,500.50
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (lastComma > -1) {
+    const decimals = cleaned.length - lastComma - 1;
+    if (decimals === 2 || decimals === 1) {
+      cleaned = cleaned.replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  }
+
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 10_000_000) return null;
+  return { amount: Math.round(parsed * 100) / 100, currency };
+}
+
+function inferirCategoriaComercioServidor(comercio: string, categoriaManual?: string): string {
+  const manual = String(categoriaManual || '').trim();
+  if (manual && manual.length <= 60) return manual;
+
+  const text = normalizarTextoSimple(comercio);
+  if (!text) return 'Otro variable';
+
+  if (/(texaco|shell|sunix|totalenergies|total |sigma|next |isla |esso|nativa|petromovil|combustible|gasolin|estacion|chevron|mobil|exxon|fuel|gas )/.test(text)) {
+    return 'Combustible';
+  }
+  if (/(parqueo|estacionamiento|parking|peaje|rd vial|paso rapido)/.test(text)) {
+    return 'Estacionamiento';
+  }
+  if (/(uber(?!\s*eats)|didi|indrive|cabify|taxi|metro|teleferico|transporte|autobus)/.test(text)) {
+    return 'Transporte';
+  }
+  if (/(farmacia|carol|gbc|hidalgos|medicar|clinica|hospital|laboratorio|referencia|amadita|odonto|dental|doctor|medico|salud|optica)/.test(text)) {
+    return 'Salud';
+  }
+  if (/(bravo|sirena|jumbo|nacional|pricesmart|ole |iberia|supermercado|colmado|mercado|ikea|ochoa|bellon|ferreteria|amazon|ebay|shein|walmart|target)/.test(text)) {
+    return 'Compras';
+  }
+  if (/(restaurante|el nido|cafe|coffee|starbucks|mcdonald|burger|pizza|wendy|kfc|taco|sushi|bistro|panaderia|heladeria|pedidosya|uber eats|ubereats|domino|papa john|chilis|friday|pollo|comida|bakery|bar |grill)/.test(text)) {
+    return 'Alimentación';
+  }
+  if (/(cine|caribbean cinemas|netflix|spotify|disney|hbo|max |apple com|steam|playstation|xbox|teatro|concierto|ticket|bolera)/.test(text)) {
+    return 'Entretenimiento';
+  }
+  if (/(zara|bershka|pull|bear|nike|adidas|hm |ropa|zapateria|calzado|boutique|tienda|mall)/.test(text)) {
+    return 'Ropa';
+  }
+  if (/(edesur|edenorte|edeeste|claro|altice|viva|caasd|internet|electricidad|energia)/.test(text)) {
+    return 'Servicios';
+  }
+  return 'Otro variable';
+}
+
+function fechaHoySantoDomingo(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santo_Domingo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {}
+  return new Date().toISOString().slice(0, 10);
+}
+
+app.use('/api/shortcuts', restrictPushCors);
+
+app.get('/api/shortcuts/status', requirePushAuth, (req, res) => {
+  const user = (req as any).pushUser as { uid: string; email: string | null };
+  const rec = shortcutsByUid.get(user.uid);
+  return res.json({
+    ok: true,
+    configured: Boolean(rec?.tokenHash),
+    tokenHint: rec?.tokenHint || null,
+    createdAt: rec?.createdAt || null,
+    lastUsedAt: rec?.lastUsedAt || null,
+    totalReceived: rec?.totalReceived || 0,
+    pendientesCount: rec?.pendientes?.length || 0,
+    recientes: (rec?.recientes || []).slice(0, 10),
+  });
+});
+
+app.post('/api/shortcuts/token', requirePushAuth, (req, res) => {
+  const user = (req as any).pushUser as { uid: string; email: string | null };
+  const rec = getOrCreateShortcutUser(user.uid, user.email);
+  const rawToken = `sf_ap_${crypto.randomBytes(24).toString('base64url')}`;
+  const nowIso = new Date().toISOString();
+  rec.tokenHash = hashShortcutToken(rawToken);
+  rec.tokenHint = rawToken.slice(-4);
+  rec.createdAt = nowIso;
+  guardarShortcutsStoreADisco();
+  return res.status(201).json({
+    ok: true,
+    token: rawToken,
+    tokenHint: rec.tokenHint,
+    createdAt: nowIso,
+  });
+});
+
+app.delete('/api/shortcuts/token', requirePushAuth, (req, res) => {
+  const user = (req as any).pushUser as { uid: string; email: string | null };
+  const rec = shortcutsByUid.get(user.uid);
+  if (rec) {
+    rec.tokenHash = null;
+    rec.tokenHint = null;
+    rec.createdAt = null;
+    guardarShortcutsStoreADisco();
+  }
+  return res.json({ ok: true });
+});
+
+// Webhook público autenticado por token secreto personal (llamado por Atajos de iPhone)
+app.post('/api/shortcuts/apple-pay', (req, res) => {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const headerToken = String(req.headers['x-shortcut-token'] || '').trim();
+  const rawToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : headerToken;
+
+  const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  if (!checkShortcutWebhookRateLimit(`ip:${clientIp}`)) {
+    return res.status(429).json({ ok: false, error: 'Demasiadas solicitudes. Intenta en unos minutos.' });
+  }
+
+  if (!rawToken) {
+    return res.status(401).json({ ok: false, error: 'Falta el token de autorización del atajo.' });
+  }
+
+  const userRec = findShortcutUserByToken(rawToken);
+  if (!userRec) {
+    return res.status(401).json({ ok: false, error: 'Token de atajo inválido o revocado.' });
+  }
+
+  if (!checkShortcutWebhookRateLimit(`uid:${userRec.uid}`)) {
+    return res.status(429).json({ ok: false, error: 'Límite temporal de registros alcanzado.' });
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const montoRaw = body.monto ?? body.amount ?? body.importe ?? body.valor;
+  const monedaRaw = body.moneda ?? body.currency;
+  const parsedAmount = parseApplePayAmount(montoRaw, monedaRaw);
+  if (!parsedAmount) {
+    return res.status(400).json({ ok: false, error: 'Monto inválido. Envía un monto mayor a 0.' });
+  }
+
+  const comercioRaw = body.comercio ?? body.merchant ?? body.negocio ?? body.nombre ?? '';
+  const comercio = typeof comercioRaw === 'string' ? comercioRaw.trim().slice(0, 120) : '';
+  const tarjetaRaw = body.tarjeta ?? body.card ?? body.pase ?? body.pass ?? '';
+  const tarjeta = typeof tarjetaRaw === 'string' ? tarjetaRaw.trim().slice(0, 80) : '';
+  const categoriaRaw = body.categoria ?? body.category ?? '';
+  const categoriaManual = typeof categoriaRaw === 'string' ? categoriaRaw.trim().slice(0, 60) : '';
+  const notasRaw = body.notas ?? body.notes ?? '';
+  const notas = typeof notasRaw === 'string' ? notasRaw.trim().slice(0, 200) : '';
+  const fechaRaw = typeof (body.fecha ?? body.date) === 'string' ? String(body.fecha ?? body.date).trim() : '';
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(fechaRaw) ? fechaRaw : fechaHoySantoDomingo();
+
+  const categoriaSugerida = inferirCategoriaComercioServidor(comercio, categoriaManual);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Deduplicación de 90 segundos para evitar dobles disparos accidentales de iOS
+  const duplicado = userRec.pendientes.find((p) => {
+    const dt = nowMs - new Date(p.createdAt).getTime();
+    return (
+      dt >= 0 &&
+      dt <= 90_000 &&
+      Math.abs(p.monto - parsedAmount.amount) < 0.005 &&
+      p.comercio.toLowerCase() === comercio.toLowerCase() &&
+      p.tarjeta.toLowerCase() === tarjeta.toLowerCase()
+    );
+  });
+
+  if (duplicado) {
+    return res.status(200).json({
+      ok: true,
+      duplicado: true,
+      id: duplicado.id,
+      mensaje: `Movimiento ya recibido: ${duplicado.comercio || 'Apple Pay'} · ${duplicado.moneda === 'USD' ? 'US$' : 'RD$'} ${duplicado.monto.toLocaleString('es')}`,
+      movimiento: duplicado,
+    });
+  }
+
+  const tx: ApplePayShortcutTx = {
+    id: `ap-${nowMs}-${crypto.randomBytes(3).toString('hex')}`,
+    uid: userRec.uid,
+    monto: parsedAmount.amount,
+    moneda: parsedAmount.currency,
+    comercio: comercio || 'Pago con Apple Pay',
+    tarjeta,
+    categoriaSugerida,
+    fecha,
+    notas,
+    origen: 'apple-pay-shortcut',
+    createdAt: nowIso,
+    importedAt: null,
+  };
+
+  userRec.pendientes = [tx, ...userRec.pendientes].slice(0, 100);
+  userRec.lastUsedAt = nowIso;
+  userRec.totalReceived = (userRec.totalReceived || 0) + 1;
+  guardarShortcutsStoreADisco();
+
+  const simbolo = tx.moneda === 'USD' ? 'US$' : 'RD$';
+  return res.status(201).json({
+    ok: true,
+    id: tx.id,
+    mensaje: `Registrado en Smart Finance: ${tx.comercio} · ${simbolo} ${tx.monto.toLocaleString('es')} (${tx.categoriaSugerida})`,
+    movimiento: tx,
+  });
+});
+
+app.get('/api/shortcuts/pendientes', requirePushAuth, (req, res) => {
+  const user = (req as any).pushUser as { uid: string; email: string | null };
+  const rec = shortcutsByUid.get(user.uid);
+  return res.json({
+    ok: true,
+    pendientes: rec?.pendientes || [],
+    recientes: (rec?.recientes || []).slice(0, 10),
+  });
+});
+
+app.post('/api/shortcuts/pendientes/confirmar', requirePushAuth, (req, res) => {
+  const user = (req as any).pushUser as { uid: string; email: string | null };
+  const rec = shortcutsByUid.get(user.uid);
+  const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const idSet = new Set(
+    rawIds
+      .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+      .map((id: string) => id.trim().slice(0, 80))
+      .slice(0, 100)
+  );
+
+  if (!rec || idSet.size === 0) {
+    return res.json({ ok: true, confirmedCount: 0 });
+  }
+
+  const nowIso = new Date().toISOString();
+  const confirmados: ApplePayShortcutTx[] = [];
+  const restantes: ApplePayShortcutTx[] = [];
+
+  for (const tx of rec.pendientes) {
+    if (idSet.has(tx.id)) {
+      confirmados.push({ ...tx, importedAt: nowIso });
+    } else {
+      restantes.push(tx);
+    }
+  }
+
+  rec.pendientes = restantes;
+  rec.recientes = [...confirmados, ...rec.recientes].slice(0, 50);
+  guardarShortcutsStoreADisco();
+  return res.json({ ok: true, confirmedCount: confirmados.length });
+});
+
+app.post('/api/shortcuts/prueba', requirePushAuth, (req, res) => {
+  const user = (req as any).pushUser as { uid: string; email: string | null };
+  const rec = getOrCreateShortcutUser(user.uid, user.email);
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const parsedAmount = parseApplePayAmount(body.monto ?? 1500, body.moneda ?? 'DOP') || { amount: 1500, currency: 'DOP' as const };
+  const comercio = typeof body.comercio === 'string' && body.comercio.trim() ? body.comercio.trim().slice(0, 120) : 'Texaco (Prueba Apple Pay)';
+  const tarjeta = typeof body.tarjeta === 'string' ? body.tarjeta.trim().slice(0, 80) : '';
+  const categoriaSugerida = inferirCategoriaComercioServidor(comercio, typeof body.categoria === 'string' ? body.categoria : '');
+  const nowIso = new Date().toISOString();
+
+  const tx: ApplePayShortcutTx = {
+    id: `ap-test-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    uid: user.uid,
+    monto: parsedAmount.amount,
+    moneda: parsedAmount.currency,
+    comercio,
+    tarjeta,
+    categoriaSugerida,
+    fecha: fechaHoySantoDomingo(),
+    notas: 'Simulación desde Configuración',
+    origen: 'apple-pay-prueba',
+    createdAt: nowIso,
+    importedAt: null,
+  };
+
+  rec.pendientes = [tx, ...rec.pendientes].slice(0, 100);
+  rec.lastUsedAt = nowIso;
+  guardarShortcutsStoreADisco();
+
+  return res.status(201).json({ ok: true, movimiento: tx });
 });
 
 async function startServer() {

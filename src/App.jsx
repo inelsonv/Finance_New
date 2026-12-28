@@ -9,8 +9,17 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento } from "./lib/db";
 import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
+import {
+  capturarApplePayDesdeUrl,
+  confirmarPendientesApplePayShortcut,
+  construirPayloadMovimientoApplePay,
+  leerIdsImportadosApplePay,
+  leerPreferenciasApplePay,
+  marcarIdsImportadosApplePay,
+  obtenerPendientesApplePayShortcut,
+} from "./lib/applePayShortcut";
 import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
@@ -517,7 +526,32 @@ export default function App() {
     setSaludControles([]);
     setSaludIndicadores([]);
     setPresupuestoAnual(null);
+    setApplePayPendientes([]);
+    setApplePayAviso(null);
   };
+
+  const [applePayPendientes, setApplePayPendientes] = useState([]);
+  const [applePayAviso, setApplePayAviso] = useState(null);
+  const applePaySyncLockRef = useRef(false);
+  const applePayUrlTxRef = useRef(null);
+  const tarjetasRef = useRef([]);
+  const categoriasGastoRef = useRef([]);
+
+  useEffect(() => {
+    tarjetasRef.current = tarjetas;
+  }, [tarjetas]);
+
+  useEffect(() => {
+    categoriasGastoRef.current = categoriasGasto;
+  }, [categoriasGasto]);
+
+  // Captura inmediata si el iPhone abrió la app mediante el modo alternativo "Abrir URL" (?applepay=1...)
+  useEffect(() => {
+    const captured = capturarApplePayDesdeUrl();
+    if (captured) {
+      applePayUrlTxRef.current = captured;
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -899,6 +933,145 @@ export default function App() {
       clearTimeout(syncTimeout);
     };
   }, [authorized, duoSyncVersion]);
+
+  const sincronizarApplePayShortcut = async ({ force = false } = {}) => {
+    if (!authorized || applePaySyncLockRef.current) return;
+    applePaySyncLockRef.current = true;
+    try {
+      const importadosLocal = leerIdsImportadosApplePay();
+      const listaEntrante = [];
+
+      if (applePayUrlTxRef.current) {
+        listaEntrante.push(applePayUrlTxRef.current);
+        applePayUrlTxRef.current = null;
+      }
+
+      try {
+        const res = await obtenerPendientesApplePayShortcut();
+        if (Array.isArray(res?.pendientes)) {
+          listaEntrante.push(...res.pendientes);
+        }
+      } catch {
+        // En hosting estático o sin conexión al backend se omite silenciosamente
+      }
+
+      const nuevos = listaEntrante.filter((tx) => tx && tx.id && !importadosLocal.has(tx.id));
+      if (nuevos.length === 0) {
+        if (force) {
+          setApplePayPendientes((prev) => prev.filter((item) => !importadosLocal.has(item.id)));
+        }
+        return;
+      }
+
+      const prefs = leerPreferenciasApplePay();
+      const autoImportados = [];
+      const idsParaConfirmarServidor = [];
+      const pendientesManual = [];
+
+      for (const tx of nuevos) {
+        if (!prefs.autoImportar) {
+          pendientesManual.push(tx);
+          continue;
+        }
+        try {
+          const payload = construirPayloadMovimientoApplePay(tx, {
+            tarjetas: tarjetasRef.current,
+            categoriasGasto: categoriasGastoRef.current,
+            tarjetaDefaultId: prefs.tarjetaDefaultId,
+          });
+          await addMovimiento(payload);
+          autoImportados.push({ tx, payload });
+          if (tx.origen !== "apple-pay-url") {
+            idsParaConfirmarServidor.push(tx.id);
+          }
+        } catch (err) {
+          pendientesManual.push({
+            ...tx,
+            errorMotivo: err?.message || "Requiere confirmar categoría o puntos antes de registrar.",
+          });
+        }
+      }
+
+      if (autoImportados.length > 0) {
+        marcarIdsImportadosApplePay(autoImportados.map((a) => a.tx.id));
+        if (idsParaConfirmarServidor.length > 0) {
+          confirmarPendientesApplePayShortcut(idsParaConfirmarServidor).catch(() => {});
+        }
+        const primero = autoImportados[0];
+        const simbolo = primero.tx.moneda === "USD" ? "US$" : "RD$";
+        const textoAviso =
+          autoImportados.length === 1
+            ? `Apple Pay registrado: ${primero.tx.comercio} · ${simbolo} ${Number(primero.tx.monto).toLocaleString("es")} (${primero.payload.category})`
+            : `Se registraron ${autoImportados.length} pagos nuevos de Apple Pay en tus Movimientos.`;
+        setApplePayAviso(textoAviso);
+        window.setTimeout(() => {
+          setApplePayAviso((prev) => (prev === textoAviso ? null : prev));
+        }, 7000);
+      }
+
+      if (pendientesManual.length > 0) {
+        setApplePayPendientes((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          const merged = [...prev];
+          for (const item of pendientesManual) {
+            if (!seen.has(item.id)) {
+              merged.unshift(item);
+              seen.add(item.id);
+            }
+          }
+          return merged;
+        });
+      }
+    } finally {
+      applePaySyncLockRef.current = false;
+    }
+  };
+
+  const handleConfirmApplePayItem = async (tx, { categoriaOverride = "" } = {}) => {
+    const prefs = leerPreferenciasApplePay();
+    const payload = construirPayloadMovimientoApplePay(tx, {
+      tarjetas: tarjetasRef.current,
+      categoriasGasto: categoriasGastoRef.current,
+      tarjetaDefaultId: prefs.tarjetaDefaultId,
+      categoriaOverride,
+    });
+    await addMovimiento(payload);
+    marcarIdsImportadosApplePay([tx.id]);
+    if (tx.origen !== "apple-pay-url") {
+      confirmarPendientesApplePayShortcut([tx.id]).catch(() => {});
+    }
+    setApplePayPendientes((prev) => prev.filter((item) => item.id !== tx.id));
+  };
+
+  const handleDismissApplePayItem = async (tx) => {
+    marcarIdsImportadosApplePay([tx.id]);
+    if (tx.origen !== "apple-pay-url") {
+      confirmarPendientesApplePayShortcut([tx.id]).catch(() => {});
+    }
+    setApplePayPendientes((prev) => prev.filter((item) => item.id !== tx.id));
+  };
+
+  useEffect(() => {
+    if (!authorized || loading) return undefined;
+    const initTimer = window.setTimeout(() => {
+      sincronizarApplePayShortcut();
+    }, 650);
+    const onFocus = () => {
+      sincronizarApplePayShortcut();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        sincronizarApplePayShortcut();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [authorized, loading]);
 
   // Sincronización automática de la Lista de Deseos desde Google Sheets al abrir la app o volver a ella
   const ejecutarSincronizacionDeseosSheet = async ({
@@ -2045,6 +2218,10 @@ export default function App() {
             diasCobro={diasCobro}
             puntos={puntos}
             puntosHistorial={puntosHistorial}
+            applePayPendientes={applePayPendientes}
+            onConfirmApplePayItem={handleConfirmApplePayItem}
+            onDismissApplePayItem={handleDismissApplePayItem}
+            onOpenApplePayConfig={() => setTab("configuracion")}
           />
         )}
         {tab === "prestamos" && (
@@ -2272,6 +2449,7 @@ export default function App() {
             presupuestoYear={presupuestoYear}
             tipoCambio={tipoCambio}
             onNavigate={setTab}
+            onSyncApplePay={sincronizarApplePayShortcut}
           />
         )}
         {tab === "perfil" && (
@@ -2626,6 +2804,68 @@ export default function App() {
           presupuestoYear={presupuestoYear}
           onNavigate={handleNavigate}
         />
+      )}
+
+      {applePayAviso && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            left: "50%",
+            bottom: 84,
+            transform: "translateX(-50%)",
+            zIndex: 1200,
+            maxWidth: "min(460px, 92vw)",
+            background: "var(--ink)",
+            color: "var(--paper)",
+            borderRadius: 12,
+            padding: "10px 14px",
+            boxShadow: "0 12px 30px rgba(0,0,0,0.28)",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            fontSize: 12.5,
+            lineHeight: 1.35,
+          }}
+        >
+          <span style={{ flex: 1 }}>{applePayAviso}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setTab("movimientos");
+              setApplePayAviso(null);
+            }}
+            style={{
+              background: "var(--sage)",
+              color: "#fff",
+              border: "none",
+              borderRadius: 7,
+              padding: "5px 10px",
+              fontSize: 11.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Ver
+          </button>
+          <button
+            type="button"
+            onClick={() => setApplePayAviso(null)}
+            aria-label="Cerrar aviso"
+            style={{
+              background: "transparent",
+              color: "var(--paper)",
+              border: "none",
+              padding: 2,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
       )}
 
     </div>
