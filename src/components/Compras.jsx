@@ -1000,7 +1000,7 @@ export default function Compras({
               const esPresencial = o.estado === "Compra presencial";
               const compradosCount = items.filter((it) => it.comprado).length;
               const busy = busyOrdenId === o.id;
-              const entidadOrden = resolverEntidadOrden(o, entidades);
+              const entidadOrden = resolverEntidadOrden(o, entidades, products);
               const tieneTarjeta = tieneTarjetaAfiliado(entidadOrden);
               return (
                 <div

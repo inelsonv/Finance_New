@@ -757,7 +757,7 @@ export default function OrdenesCompra({
     const totalItems = items.length;
     const compradosCount = items.filter((it) => it.comprado).length;
     const busyThis = busy === ordenEnModoCompra.id;
-    const entidadModoCompra = resolverEntidadOrden(ordenEnModoCompra, entidades);
+    const entidadModoCompra = resolverEntidadOrden(ordenEnModoCompra, entidades, products);
     const tieneTarjetaModoCompra = tieneTarjetaAfiliado(entidadModoCompra);
     return (
       <div>
@@ -1462,7 +1462,7 @@ export default function OrdenesCompra({
           {ordenesVisibles.map((o) => {
             const estadoStyle = ESTADO_COLORES[o.estado] || ESTADO_COLORES.Borrador;
             const busyThis = busy === o.id;
-            const entidadOrden = resolverEntidadOrden(o, entidades);
+            const entidadOrden = resolverEntidadOrden(o, entidades, products);
             const tieneTarjeta = tieneTarjetaAfiliado(entidadOrden);
             return (
               <div key={o.id} data-record-id={o.id} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>

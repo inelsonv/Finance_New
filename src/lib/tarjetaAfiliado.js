@@ -23,26 +23,74 @@ export function tieneTarjetaAfiliado(entidad) {
   );
 }
 
+function buscarEntidadPorTexto(texto, entidades = []) {
+  const buscado = normalizarTexto(texto);
+  if (!buscado) return null;
+  return (
+    entidades.find((e) => normalizarTexto(e.name) === buscado) ||
+    entidades.find((e) => {
+      const n = normalizarTexto(e.name);
+      return n.length >= 4 && (n.includes(buscado) || buscado.includes(n));
+    }) ||
+    null
+  );
+}
+
 /**
- * Encuentra la entidad correspondiente a una orden de compra, primero por
- * proveedorId y como respaldo por nombre del proveedor.
+ * Encuentra la entidad correspondiente a una orden de compra:
+ * 1) por proveedorId,
+ * 2) por proveedorNombre,
+ * 3) como respaldo inteligente, infiriéndola desde los productos de la orden
+ *    (útil cuando la orden se armó desde el catálogo sin asignar proveedor).
  */
-export function resolverEntidadOrden(orden, entidades = []) {
+export function resolverEntidadOrden(orden, entidades = [], products = []) {
   if (!orden || !Array.isArray(entidades) || entidades.length === 0) return null;
   if (orden.proveedorId) {
     const exacta = entidades.find((e) => e.docId === orden.proveedorId || e.id === orden.proveedorId);
     if (exacta) return exacta;
   }
-  const nombreBuscado = normalizarTexto(orden.proveedorNombre);
-  if (!nombreBuscado) return null;
-  return (
-    entidades.find((e) => normalizarTexto(e.name) === nombreBuscado) ||
-    entidades.find((e) => {
-      const n = normalizarTexto(e.name);
-      return n.length >= 4 && (n.includes(nombreBuscado) || nombreBuscado.includes(n));
-    }) ||
-    null
-  );
+  const porNombre = buscarEntidadPorTexto(orden.proveedorNombre, entidades);
+  if (porNombre) return porNombre;
+
+  const items = Array.isArray(orden.items) ? orden.items : [];
+  if (items.length === 0) return null;
+
+  const prodMap = new Map();
+  if (Array.isArray(products)) {
+    for (const p of products) {
+      if (p?.id) prodMap.set(p.id, p);
+    }
+  }
+
+  const conteo = new Map(); // docId -> { entidad, count }
+  for (const it of items) {
+    const prod = it.productId ? prodMap.get(it.productId) : null;
+    let ent = null;
+    if (prod?.entidadId) {
+      ent = entidades.find((e) => e.docId === prod.entidadId || e.id === prod.entidadId) || null;
+    }
+    if (!ent) {
+      const candidato = prod?.entidadName || prod?.tienda || it.tienda || "";
+      ent = buscarEntidadPorTexto(candidato, entidades);
+    }
+    if (!ent) {
+      const url = String(prod?.urlReferencia || it.enlace || "").toLowerCase();
+      if (url.includes("superbravo") || url.includes("bravova")) {
+        ent = entidades.find((e) => /bravo/i.test(e.name || "")) || null;
+      }
+    }
+    if (ent?.docId) {
+      const prev = conteo.get(ent.docId);
+      conteo.set(ent.docId, { entidad: ent, count: (prev?.count || 0) + 1 });
+    }
+  }
+
+  if (conteo.size === 0) return null;
+  const ordenados = Array.from(conteo.values()).sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return Number(tieneTarjetaAfiliado(b.entidad)) - Number(tieneTarjetaAfiliado(a.entidad));
+  });
+  return ordenados[0].entidad;
 }
 
 /**
