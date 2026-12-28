@@ -2878,6 +2878,11 @@ th.presupuesto-col-sticky {
   flex-shrink: 0;
 }
 
+.despensa-pm-header > .despensa-pm-arrow-btn {
+  width: 42px;
+  height: 42px;
+}
+
 .despensa-pm-tabla-btn {
   display: inline-flex;
   align-items: center;

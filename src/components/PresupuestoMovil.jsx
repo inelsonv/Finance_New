@@ -508,7 +508,7 @@ export default function PresupuestoMovil({
           aria-label="Mes anterior"
           className="despensa-pm-arrow-btn"
         >
-          <ChevronLeft size={17} strokeWidth={2.75} />
+          <ChevronLeft size={22} strokeWidth={2.75} />
         </button>
 
         <div className="despensa-pm-month-center">
@@ -582,7 +582,7 @@ export default function PresupuestoMovil({
           aria-label="Mes siguiente"
           className="despensa-pm-arrow-btn"
         >
-          <ChevronRight size={17} strokeWidth={2.75} />
+          <ChevronRight size={22} strokeWidth={2.75} />
         </button>
       </div>
 

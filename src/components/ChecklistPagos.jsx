@@ -1428,8 +1428,9 @@ export default function ChecklistPagos({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: 32,
-            height: 32,
+            width: 42,
+            height: 42,
+            flexShrink: 0,
             border: "none",
             borderRadius: "50%",
             background: "var(--sage)",
@@ -1440,9 +1441,9 @@ export default function ChecklistPagos({
             boxShadow: "none",
           }}
         >
-          <ChevronLeft size={18} strokeWidth={2.75} />
+          <ChevronLeft size={22} strokeWidth={2.75} />
         </button>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 220 }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0 }}>
           <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, textAlign: "center", color: "var(--ink)" }}>
             {MESES[periodo.month - 1]} {periodo.year}
           </div>
@@ -1505,8 +1506,9 @@ export default function ChecklistPagos({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: 32,
-            height: 32,
+            width: 42,
+            height: 42,
+            flexShrink: 0,
             border: "none",
             borderRadius: "50%",
             background: "var(--sage)",
@@ -1517,7 +1519,7 @@ export default function ChecklistPagos({
             boxShadow: "none",
           }}
         >
-          <ChevronRight size={18} strokeWidth={2.75} />
+          <ChevronRight size={22} strokeWidth={2.75} />
         </button>
       </div>
 
