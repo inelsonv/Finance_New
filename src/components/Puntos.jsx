@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Trophy, Landmark, HandCoins, PiggyBank, Gift, Check, ArrowRight, Flame, Target, CreditCard, PenLine, Volume2, VolumeX, Sparkles } from "lucide-react";
+import { Trophy, Landmark, HandCoins, PiggyBank, Gift, Check, ArrowRight, Flame, Target, CreditCard, PenLine, Volume2, VolumeX, Sparkles, Store, Clock, AlertTriangle, ChevronRight } from "lucide-react";
 import { canjearPuntos, revertirCanje, ajustarPuntosManual } from "../lib/db";
 import { calcularIngresoQuincenal } from "../lib/quincenaResumen";
 import { confirm } from "../lib/confirm";
@@ -8,6 +8,16 @@ import { calcularRacha, historialRachaVisual } from "../lib/racha";
 import { GASTO_CATS_VARIABLE } from "../lib/categorias";
 import { esCategoriaNoEsencial } from "../lib/noEsenciales";
 import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
+import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
+import TarjetaAfiliadoModal from "./TarjetaAfiliadoModal.jsx";
+import {
+  calcularEquivalenciaPesos,
+  calcularPorcentajeRetorno,
+  calcularProximoVencimientoPuntos,
+  normalizarEstadoPuntos,
+  normalizarReglasPuntos,
+  tieneTarjetaAfiliado,
+} from "../lib/tarjetaAfiliado";
 import {
   estanSonidosHabilitados,
   setSonidosHabilitados,
@@ -46,7 +56,18 @@ function formatDateDisplay(dateStr) {
   return `${d}/${m}/${y}`;
 }
 
-export default function Puntos({ puntos, puntosHistorial, categoriasGasto, checklistTodos, categoriasPuntos, fuentesIngreso, topesAjuste, recompensas }) {
+export default function Puntos({
+  puntos,
+  puntosHistorial,
+  categoriasGasto,
+  checklistTodos,
+  categoriasPuntos,
+  fuentesIngreso,
+  topesAjuste,
+  recompensas,
+  entidades = [],
+  onNavigate,
+}) {
   const [categoria, setCategoria] = useState("");
   const [monto, setMonto] = useState("");
   const [quincena, setQuincena] = useState("Q1");
@@ -60,6 +81,83 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
   const [savingAjuste, setSavingAjuste] = useState(false);
   const [errorAjuste, setErrorAjuste] = useState(null);
   const [sonidosOn, setSonidosOn] = useState(estanSonidosHabilitados());
+  const [tarjetaModal, setTarjetaModal] = useState(null); // { entidadId, initialMode } | null
+
+  // Comercios con tarjeta de afiliado / programa de puntos y cálculo de vencimientos
+  const programasComercios = useMemo(() => {
+    const ahora = new Date();
+    const list = [];
+    for (const ent of entidades || []) {
+      const tarjeta = ent?.tarjetaAfiliado;
+      if (!tarjeta || typeof tarjeta !== "object") continue;
+      const tieneCard = tieneTarjetaAfiliado(ent);
+      const reglas = normalizarReglasPuntos(tarjeta.reglasPuntos);
+      const estado = normalizarEstadoPuntos(tarjeta.puntos);
+      if (!tieneCard && !reglas.habilitado && estado.saldo <= 0) continue;
+
+      const valorPesos = reglas.habilitado
+        ? calcularEquivalenciaPesos(estado.saldo, reglas)
+        : 0;
+      const pctRetorno = reglas.habilitado ? calcularPorcentajeRetorno(reglas) : 0;
+      const vencimiento = reglas.habilitado
+        ? calcularProximoVencimientoPuntos(reglas, ahora)
+        : null;
+      const porVencerPronto = Boolean(
+        vencimiento && estado.saldo > 0 && vencimiento.diasRestantes <= 60
+      );
+      const puedeCanjear = Boolean(
+        reglas.habilitado &&
+          estado.saldo > 0 &&
+          (reglas.minimoRedencion <= 0 || estado.saldo >= reglas.minimoRedencion)
+      );
+      const progresoCanje =
+        reglas.habilitado && reglas.minimoRedencion > 0
+          ? Math.min(100, Math.round((estado.saldo / reglas.minimoRedencion) * 100))
+          : estado.saldo > 0
+            ? 100
+            : 0;
+
+      list.push({
+        entidad: ent,
+        tarjeta,
+        nombreTarjeta: tarjeta.nombre || `Tarjeta ${ent.name}`,
+        reglas,
+        estado,
+        valorPesos,
+        pctRetorno,
+        vencimiento,
+        porVencerPronto,
+        puedeCanjear,
+        progresoCanje,
+      });
+    }
+
+    list.sort((a, b) => {
+      if (a.porVencerPronto !== b.porVencerPronto) return a.porVencerPronto ? -1 : 1;
+      if (a.porVencerPronto && b.porVencerPronto) {
+        return (a.vencimiento?.diasRestantes ?? 999) - (b.vencimiento?.diasRestantes ?? 999);
+      }
+      if (b.valorPesos !== a.valorPesos) return b.valorPesos - a.valorPesos;
+      if (b.estado.saldo !== a.estado.saldo) return b.estado.saldo - a.estado.saldo;
+      return Number(b.reglas.habilitado) - Number(a.reglas.habilitado);
+    });
+    return list;
+  }, [entidades]);
+
+  const totalValorComercios = useMemo(
+    () => programasComercios.reduce((s, p) => s + (p.valorPesos || 0), 0),
+    [programasComercios]
+  );
+
+  const comerciosPorVencer = useMemo(
+    () => programasComercios.filter((p) => p.porVencerPronto),
+    [programasComercios]
+  );
+
+  const entidadModalActiva = useMemo(() => {
+    if (!tarjetaModal?.entidadId) return null;
+    return (entidades || []).find((e) => (e.docId || e.id) === tarjetaModal.entidadId) || null;
+  }, [tarjetaModal, entidades]);
 
   const handleAjusteManual = async () => {
     const montoNum = parseInt(montoAjuste, 10);
@@ -327,6 +425,372 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
             />
           </div>
         </div>
+      </div>
+
+      {/* Puntos y recompensas de comercios (tarjetas de afiliado) */}
+      <div
+        style={{
+          background: "var(--card)",
+          border: "1px solid var(--line)",
+          borderRadius: 12,
+          padding: "16px 18px",
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Store size={17} style={{ color: "var(--amber)" }} />
+            <span className="despensa-tab-font" style={{ fontSize: 15, fontWeight: 700 }}>
+              Puntos y recompensas de comercios
+            </span>
+          </div>
+          {totalValorComercios > 0 && (
+            <span
+              className="despensa-mono"
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                padding: "3px 9px",
+                borderRadius: 99,
+                background: "var(--amber-bg)",
+                color: "var(--amber)",
+              }}
+            >
+              Total: {formatMoney(totalValorComercios)}
+            </span>
+          )}
+        </div>
+
+        {/* Aviso destacado si hay puntos próximos a vencer */}
+        {comerciosPorVencer.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: comerciosPorVencer.some((c) => c.vencimiento?.nivelAlerta === "urgente")
+                ? "var(--stamp-bg)"
+                : "var(--amber-bg)",
+              border: `1px solid ${
+                comerciosPorVencer.some((c) => c.vencimiento?.nivelAlerta === "urgente")
+                  ? "var(--stamp)"
+                  : "var(--amber)"
+              }`,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 12,
+                fontWeight: 700,
+                color: comerciosPorVencer.some((c) => c.vencimiento?.nivelAlerta === "urgente")
+                  ? "var(--stamp)"
+                  : "var(--amber)",
+              }}
+            >
+              <AlertTriangle size={14} />
+              <span>Puntos próximos a vencer</span>
+            </div>
+            {comerciosPorVencer.map((item) => {
+              const urgente = item.vencimiento?.nivelAlerta === "urgente";
+              return (
+                <button
+                  key={`exp-${item.entidad.docId || item.entidad.id}`}
+                  type="button"
+                  onClick={() =>
+                    setTarjetaModal({
+                      entidadId: item.entidad.docId || item.entidad.id,
+                      initialMode: "ver",
+                    })
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    width: "100%",
+                    padding: "7px 9px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: "var(--card)",
+                    color: "var(--ink)",
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    <EntidadLogoBadge entidad={item.entidad} size={26} borderColor="var(--line)" />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {item.nombreTarjeta} · {item.estado.saldo.toLocaleString("es")} pts ({formatMoney(item.valorPesos)})
+                      </div>
+                      <div style={{ fontSize: 11, color: urgente ? "var(--stamp)" : "var(--amber)", fontWeight: 600 }}>
+                        {item.vencimiento.diasRestantes === 0
+                          ? "¡Vencen hoy!"
+                          : `Vencen en ${item.vencimiento.diasRestantes} día${item.vencimiento.diasRestantes === 1 ? "" : "s"} (${item.vencimiento.fechaTexto})`}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight size={15} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {programasComercios.length === 0 ? (
+          <div
+            style={{
+              padding: "12px 10px",
+              borderRadius: 10,
+              background: "var(--paper)",
+              border: "1px dashed var(--line)",
+              textAlign: "center",
+              fontSize: 12.5,
+              color: "var(--ink-soft)",
+            }}
+          >
+            <div>Aún no tienes tarjetas de cliente leal configuradas en tus comercios.</div>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("entidades")}
+                style={{
+                  marginTop: 8,
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  borderRadius: 8,
+                  border: "1px solid var(--line)",
+                  background: "var(--card)",
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                Ir a Entidades para asociar una tarjeta
+              </button>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {programasComercios.map((item) => {
+              const {
+                entidad: ent,
+                nombreTarjeta,
+                reglas,
+                estado,
+                valorPesos,
+                pctRetorno,
+                vencimiento,
+                puedeCanjear,
+                progresoCanje,
+              } = item;
+              const urgente = vencimiento && estado.saldo > 0 && vencimiento.nivelAlerta === "urgente";
+              const proximo = vencimiento && estado.saldo > 0 && vencimiento.nivelAlerta === "proximo";
+              const entId = ent.docId || ent.id;
+              return (
+                <div
+                  key={entId}
+                  onClick={() =>
+                    setTarjetaModal({
+                      entidadId: entId,
+                      initialMode: reglas.habilitado ? "ver" : "editar",
+                    })
+                  }
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setTarjetaModal({
+                        entidadId: entId,
+                        initialMode: reglas.habilitado ? "ver" : "editar",
+                      });
+                    }
+                  }}
+                  style={{
+                    background: "var(--paper)",
+                    border: urgente
+                      ? "1px solid var(--stamp)"
+                      : proximo
+                        ? "1px solid var(--amber)"
+                        : "1px solid var(--line)",
+                    borderRadius: 11,
+                    padding: "12px 13px",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                    <EntidadLogoBadge entidad={ent} size={38} borderColor="var(--line)" />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span
+                          style={{
+                            fontSize: 13.5,
+                            fontWeight: 700,
+                            color: "var(--ink)",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {nombreTarjeta}
+                        </span>
+                        {ent.name && !nombreTarjeta.toLowerCase().includes(ent.name.toLowerCase()) && (
+                          <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>· {ent.name}</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                        {reglas.habilitado
+                          ? `${pctRetorno}% retorno · ${reglas.puntosPorMonto} pt c/$${reglas.montoPorPunto}`
+                          : "Tarjeta asociada · toca para configurar reglas de puntos"}
+                      </div>
+                    </div>
+
+                    {reglas.habilitado ? (
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <div
+                          className="despensa-mono"
+                          style={{ fontSize: 17, fontWeight: 800, color: "var(--ink)", lineHeight: 1.1 }}
+                        >
+                          {estado.saldo.toLocaleString("es")} <span style={{ fontSize: 11, fontWeight: 600 }}>pts</span>
+                        </div>
+                        <div className="despensa-mono" style={{ fontSize: 11, color: "var(--sage)", fontWeight: 600 }}>
+                          {formatMoney(valorPesos)}
+                        </div>
+                      </div>
+                    ) : (
+                      <span
+                        style={{
+                          padding: "4px 9px",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          borderRadius: 8,
+                          background: "var(--card)",
+                          border: "1px solid var(--line)",
+                          color: "var(--ink)",
+                          flexShrink: 0,
+                        }}
+                      >
+                        Configurar
+                      </span>
+                    )}
+                  </div>
+
+                  {reglas.habilitado && (
+                    <>
+                      {reglas.minimoRedencion > 0 && (
+                        <div>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              fontSize: 11,
+                              color: puedeCanjear ? "var(--sage)" : "var(--ink-soft)",
+                              fontWeight: puedeCanjear ? 600 : 500,
+                              marginBottom: 4,
+                            }}
+                          >
+                            <span>
+                              {puedeCanjear
+                                ? "¡Listo para canjear en caja!"
+                                : `Faltan ${Math.max(0, reglas.minimoRedencion - estado.saldo).toLocaleString("es")} pts para mínimo de canje`}
+                            </span>
+                            <span className="despensa-mono">
+                              {estado.saldo}/{reglas.minimoRedencion}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              height: 5,
+                              borderRadius: 99,
+                              background: "var(--line)",
+                              overflow: "hidden",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${progresoCanje}%`,
+                                height: "100%",
+                                borderRadius: 99,
+                                background: puedeCanjear ? "var(--sage)" : "var(--amber)",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          fontSize: 11,
+                        }}
+                      >
+                        {vencimiento ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: urgente || proximo ? "2px 8px" : 0,
+                              borderRadius: 99,
+                              background: urgente
+                                ? "var(--stamp-bg)"
+                                : proximo
+                                  ? "var(--amber-bg)"
+                                  : "transparent",
+                              color: urgente
+                                ? "var(--stamp)"
+                                : proximo
+                                  ? "var(--amber)"
+                                  : "var(--ink-soft)",
+                              fontWeight: urgente || proximo ? 700 : 500,
+                            }}
+                          >
+                            <Clock size={11} />
+                            {vencimiento.diasRestantes === 0
+                              ? "Vence hoy"
+                              : `Vence: ${vencimiento.fechaTexto} (en ${vencimiento.diasRestantes} d)`}
+                          </span>
+                        ) : (
+                          <span style={{ color: "var(--ink-soft)" }}>
+                            {reglas.vencimientoTexto || "Sin vencimiento definido"}
+                          </span>
+                        )}
+
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 3,
+                            color: "var(--blue)",
+                            fontWeight: 600,
+                          }}
+                        >
+                          Ver tarjeta y puntos <ChevronRight size={13} />
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Control y prueba de Efectos de Sonido */}
@@ -672,6 +1136,14 @@ export default function Puntos({ puntos, puntosHistorial, categoriasGasto, check
         )}
         <Pagination page={pageHistorial} totalItems={(puntosHistorial || []).length} pageSize={PAGE_SIZE_HISTORIAL} onPageChange={setPageHistorial} />
       </div>
+
+      {entidadModalActiva && (
+        <TarjetaAfiliadoModal
+          entidad={entidadModalActiva}
+          initialMode={tarjetaModal?.initialMode || "ver"}
+          onClose={() => setTarjetaModal(null)}
+        />
+      )}
     </div>
   );
 }

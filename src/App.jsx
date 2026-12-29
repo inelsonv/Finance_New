@@ -2114,6 +2114,8 @@ export default function App() {
             fuentesIngreso={fuentesIngreso}
             topesAjuste={topesAjuste}
             recompensas={recompensas}
+            entidades={entidades}
+            onNavigate={seleccionarTab}
           />
         )}
         {tab === "agentes" && (

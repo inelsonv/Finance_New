@@ -121,6 +121,79 @@ export function calcularPorcentajeRetorno(reglasRaw) {
   return Math.round(((reglas.puntosPorMonto * reglas.valorPorPunto) / reglas.montoPorPunto) * 10000) / 100;
 }
 
+const MESES_ES_MAP = {
+  ene: 1, enero: 1,
+  feb: 2, febrero: 2,
+  mar: 3, marzo: 3,
+  abr: 4, abril: 4,
+  may: 5, mayo: 5,
+  jun: 6, junio: 6,
+  jul: 7, julio: 7,
+  ago: 8, agosto: 8,
+  sep: 9, sept: 9, septiembre: 9, setiembre: 9,
+  oct: 10, octubre: 10,
+  nov: 11, noviembre: 11,
+  dic: 12, diciembre: 12,
+};
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/**
+ * Calcula la próxima fecha de vencimiento de puntos según las reglas del comercio
+ * (usa vencimientoDia/vencimientoMes o interpreta fechas en español en vencimientoTexto).
+ */
+export function calcularProximoVencimientoPuntos(reglasRaw, ahora = new Date()) {
+  const reglas = normalizarReglasPuntos(reglasRaw);
+  let dia = Number(reglas.vencimientoDia) || 0;
+  let mes = Number(reglas.vencimientoMes) || 0;
+
+  if ((!dia || !mes) && reglas.vencimientoTexto) {
+    const norm = normalizarTexto(reglas.vencimientoTexto);
+    const matchText = norm.match(/(\d{1,2})\s*(?:de\s+)?([a-z]+)/);
+    if (matchText) {
+      const d = parseInt(matchText[1], 10);
+      const m = MESES_ES_MAP[matchText[2]];
+      if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
+        dia = d;
+        mes = m;
+      }
+    } else {
+      const matchSlash = norm.match(/(\d{1,2})[/-](\d{1,2})/);
+      if (matchSlash) {
+        const d = parseInt(matchSlash[1], 10);
+        const m = parseInt(matchSlash[2], 10);
+        if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
+          dia = d;
+          mes = m;
+        }
+      }
+    }
+  }
+
+  if (!dia || !mes || mes < 1 || mes > 12 || dia < 1 || dia > 31) {
+    return null;
+  }
+
+  const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  let targetYear = hoy.getFullYear();
+  let target = new Date(targetYear, mes - 1, dia);
+  if (target < hoy) {
+    targetYear += 1;
+    target = new Date(targetYear, mes - 1, dia);
+  }
+
+  const diasRestantes = Math.round((target.getTime() - hoy.getTime()) / 86400000);
+  const nivelAlerta =
+    diasRestantes <= 30 ? "urgente" : diasRestantes <= 60 ? "proximo" : "normal";
+
+  return {
+    fecha: target,
+    fechaTexto: `${dia} ${MESES_CORTOS[mes - 1]} ${targetYear}`,
+    diasRestantes,
+    nivelAlerta,
+  };
+}
+
 /**
  * Indica si una entidad tiene una tarjeta de afiliado/fidelidad registrada
  * (ya sea por código digital o por foto de frente/reverso).
