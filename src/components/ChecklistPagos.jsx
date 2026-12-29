@@ -1447,7 +1447,7 @@ export default function ChecklistPagos({
           <div className="despensa-tab-font" style={{ fontSize: 16, fontWeight: 700, textAlign: "center", color: "var(--ink)" }}>
             {MESES[periodo.month - 1]} {periodo.year}
           </div>
-          <div style={{ display: "flex", gap: 4, background: "var(--paper)", padding: "3px 4px", borderRadius: 8, border: "1px solid var(--line)" }}>
+          <div style={{ display: "flex", gap: 4, background: "var(--card)", padding: "3px 4px", borderRadius: 8, border: "none" }}>
             <button
               type="button"
               onClick={() => {
@@ -1744,27 +1744,17 @@ export default function ChecklistPagos({
 
       {/* Sección desplegable con totales, dashboard y qué hacer con lo pendiente */}
       {resumenAbierto && (
-        <div
-          className="fade-in-quick"
-          style={{
-            marginBottom: 16,
-            padding: "12px",
-            background: "var(--card)",
-            border: "1px solid var(--line)",
-            borderRadius: 12,
-            boxShadow: "none",
-          }}
-        >
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, marginBottom: 12 }}>
-            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+        <div className="fade-in-quick despensa-clm-resumen-panel">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8, marginBottom: 12 }}>
+            <div style={{ background: "var(--paper)", border: "none", borderRadius: 8, padding: "9px 11px" }}>
               <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Total a pagar</div>
               <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700 }}>{formatMoney(totales.total)}</div>
             </div>
-            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+            <div style={{ background: "var(--paper)", border: "none", borderRadius: 8, padding: "9px 11px" }}>
               <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Ya pagado</div>
               <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700, color: "var(--sage)" }}>{formatMoney(totales.pagado)}</div>
             </div>
-            <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+            <div style={{ background: "var(--paper)", border: "none", borderRadius: 8, padding: "9px 11px" }}>
               <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Pendiente</div>
               <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700, color: totales.pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>{formatMoney(totales.pendiente)}</div>
             </div>
@@ -1971,9 +1961,10 @@ export default function ChecklistPagos({
                     display: "flex",
                     flexDirection: "column",
                     background: "var(--card)",
-                    border: `1px solid ${excedido ? "var(--stamp)" : "var(--line)"}`,
-                    borderRadius: 10,
-                    padding: "10px 12px",
+                    border: "none",
+                    borderLeft: excedido ? "3px solid var(--stamp)" : "none",
+                    borderRadius: 6,
+                    padding: "9px 11px",
                     width: "100%",
                     boxSizing: "border-box",
                   }}
@@ -2069,20 +2060,19 @@ export default function ChecklistPagos({
                       : it.esPrestamo
                         ? "var(--amber-bg)"
                         : "var(--card)",
-                  border: `1px solid ${
-                    estado.pagado
-                      ? "var(--sage)"
-                      : it.esTarjeta
-                        ? "var(--cal-super-border)"
-                        : it.esPrestamo
-                          ? "var(--amber)"
-                          : "var(--line)"
-                  }`,
-                  borderRadius: 10,
-                  padding: "10px 12px",
+                  border: "none",
+                  borderLeft: estado.pagado
+                    ? "3px solid var(--sage)"
+                    : it.esTarjeta
+                      ? "3px solid var(--cal-super-border)"
+                      : it.esPrestamo
+                        ? "3px solid var(--amber)"
+                        : "none",
+                  borderRadius: 6,
+                  padding: "9px 11px",
                   opacity: 1,
                   boxShadow: "none",
-                  transition: "background 0.2s ease, border-color 0.2s ease",
+                  transition: "background 0.2s ease",
                   width: "100%",
                   boxSizing: "border-box",
                 }}

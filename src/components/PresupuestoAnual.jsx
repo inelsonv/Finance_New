@@ -3809,7 +3809,7 @@ export default function PresupuestoAnual({
         </div>
       )}
 
-      <div ref={tablaPresupuestoRef} style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+      <div ref={tablaPresupuestoRef} className="despensa-presupuesto-tabla-wrap">
         <table className="despensa-mono presupuesto-grid" style={{ borderCollapse: "separate", borderSpacing: 0, fontSize: 11, minWidth: 1500, width: "100%" }}>
           <thead>
             {/* Fila 1: Grupos de Trimestres con colores distintivos */}
