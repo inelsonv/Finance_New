@@ -62,7 +62,26 @@ export const EMPLEADOS_AGENTES = {
     colorFondo: "var(--blue-bg)",
     colorAvatarBg: "#2563EB",
     soloPropietario: false,
+    tareasNotificacion: [
+      {
+        id: "reportar-ingreso-quincena",
+        titulo: "Reportar ingreso neto en días de cobro",
+        descripcion:
+          "En cada día de cobro te envía una notificación para registrar tu ingreso neto real y fijarlo en el presupuesto de esa quincena (bloqueado una vez reportado).",
+        frecuencia: "Cada día de cobro",
+        inmutable: true,
+        activa: true,
+      },
+    ],
     misiones: [
+      {
+        id: "reportar-ingreso-quincena",
+        titulo: "Reportar ingreso neto de la quincena",
+        subtitulo: "Tarea asignada · Se fija en tu presupuesto (no editable)",
+        accionDirecta: "reportar-ingreso-quincena",
+        prompt:
+          "Ayúdame a revisar mi ingreso neto de la quincena actual y verificar cómo queda mi presupuesto.",
+      },
       {
         id: "semana",
         titulo: "Resumen de mi semana",
@@ -247,8 +266,9 @@ export function obtenerAgenteDeNotificacion(notificacion) {
     return EMPLEADOS_AGENTES.compras;
   }
 
-  // 2. Asistente Personal (Sofía): días de cobro, calendario, vencimientos de fechas, citas de salud, hábitos y briefing diario
+  // 2. Asistente Personal (Sofía): días de cobro, reporte de ingreso neto, calendario, vencimientos de fechas, citas de salud, hábitos y briefing diario
   if (
+    id.startsWith("reportar-ingreso-quincena-") ||
     id.startsWith("cobro-") ||
     id.startsWith("evt-") ||
     id.startsWith("m-") ||
@@ -364,8 +384,9 @@ export function obtenerBadgeDeNotificacion(notificacion) {
     return { Icon, bgColor: "#0284C7" };
   }
 
-  // 9. Cobro / Ingresos / Inversión / Presupuesto / Inflación
+  // 9. Cobro / Reporte de ingreso neto / Ingresos / Inversión / Presupuesto / Inflación
   if (
+    id.startsWith("reportar-ingreso-quincena-") ||
     id.startsWith("cobro-") ||
     id.startsWith("ingreso-puntual-") ||
     id.startsWith("sugerencia-inversion-") ||

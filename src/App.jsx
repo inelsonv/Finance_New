@@ -9,7 +9,7 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados } from "./lib/db";
 import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
 import {
   capturarApplePayDesdeUrl,
@@ -26,7 +26,8 @@ import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
 import { cicloVencidoParaTarjeta } from "./lib/tarjetaCiclos";
-import { periodoActualConfigurado, periodoAdyacenteConfigurado, evaluarEnvioUnDiaAntes } from "./lib/quincenaConfig";
+import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, evaluarEnvioUnDiaAntes } from "./lib/quincenaConfig";
+import { calcularPresupuestoIngresosAnual } from "./lib/presupuestoIngreso";
 import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuincena } from "./lib/presupuestoQuincenaReporte";
 import { generarHtmlDashboardEmail } from "./lib/emailReporteQuincena";
 import { periodoKey } from "./lib/racha";
@@ -73,6 +74,7 @@ import Configuracion from "./components/Configuracion.jsx";
 import EscanearFactura from "./components/EscanearFactura.jsx";
 import NotificationBell from "./components/NotificationBell.jsx";
 import ModalResumenGastosNoPresupuestados from "./components/ModalResumenGastosNoPresupuestados.jsx";
+import ModalReportarIngresoQuincena from "./components/ModalReportarIngresoQuincena.jsx";
 import Puntos from "./components/Puntos.jsx";
 import HabitTracker from "./components/HabitTracker.jsx";
 import Salud from "./components/Salud.jsx";
@@ -297,6 +299,8 @@ export default function App() {
   const [showVersiculoModal, setShowVersiculoModal] = useState(false);
   const [showConsejoModal, setShowConsejoModal] = useState(false);
   const [showModalGastosNoPresupuestados, setShowModalGastosNoPresupuestados] = useState(false);
+  const [ingresosReportados, setIngresosReportados] = useState([]);
+  const [showModalReportarIngresoDeepLink, setShowModalReportarIngresoDeepLink] = useState(false);
   const [checklistPeriodoInicial, setChecklistPeriodoInicial] = useState(() => leerParamsURL()?.periodo || null);
   const [autoOpenOrdenId, setAutoOpenOrdenId] = useState(null);
   const [ordenParaFacturaId, setOrdenParaFacturaId] = useState(null);
@@ -512,6 +516,7 @@ export default function App() {
     setSeguros([]);
     setRenovaciones([]);
     setIngresosPuntuales([]);
+    setIngresosReportados([]);
     setAsignacionesExtraordinarias([]);
     setHistorialCompras([]);
     setOrdenesCompra([]);
@@ -788,6 +793,7 @@ export default function App() {
     const unsubSeguros = watchSeguros(setSeguros, handleError);
     const unsubRenovaciones = watchRenovaciones(setRenovaciones, handleError);
     const unsubIngresosPuntuales = watchIngresosPuntuales(setIngresosPuntuales, handleError);
+    const unsubIngresosReportados = watchIngresosQuincenaReportados(setIngresosReportados, handleError);
     const unsubAsignacionesExtraordinarias = watchAsignacionesExtraordinarias(setAsignacionesExtraordinarias, handleError);
     const unsubHistorialCompras = watchHistorialCompras(setHistorialCompras, handleError);
     const unsubOrdenesCompra = watchOrdenesCompra(setOrdenesCompra, handleError);
@@ -896,6 +902,7 @@ export default function App() {
       unsubSeguros();
       unsubRenovaciones();
       unsubIngresosPuntuales();
+      unsubIngresosReportados();
       unsubAsignacionesExtraordinarias();
       unsubHistorialCompras();
       unsubOrdenesCompra();
@@ -1457,6 +1464,8 @@ export default function App() {
           membresias,
           contratos,
           seguros,
+          diasCobro,
+          ingresosReportados,
         });
       } catch {}
     }, 1500);
@@ -1464,7 +1473,22 @@ export default function App() {
       cancelado = true;
       clearTimeout(timer);
     };
-  }, [authorized, loading, pushNotifConfig, eventos, tarjetas, prestamos, membresias, contratos, seguros]);
+  }, [authorized, loading, pushNotifConfig, eventos, tarjetas, prestamos, membresias, contratos, seguros, diasCobro, ingresosReportados]);
+
+  // Deep link desde notificación push de Sofía (?reportarIngreso=1)
+  useEffect(() => {
+    if (!authorized || loading || typeof window === "undefined") return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("reportarIngreso") === "1") {
+        setShowModalReportarIngresoDeepLink(true);
+        params.delete("reportarIngreso");
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash || ""}`;
+        window.history.replaceState({}, "", nextUrl);
+      }
+    } catch {}
+  }, [authorized, loading]);
 
   // Al abrir la app, revisa si la quincena que acaba de cerrar cumplió el
   // presupuesto (sin excederse), y en ese caso otorga puntos. Protegido
@@ -1778,6 +1802,7 @@ export default function App() {
         isOwner={esPropietario}
         categoriasGasto={categoriasGasto}
         ingresosPuntuales={ingresosPuntuales}
+        ingresosReportados={ingresosReportados}
         ajustesPresupuesto={ajustesPresupuesto}
         sugerenciasInversion={sugerenciasInversion}
         diasCobro={diasCobro}
@@ -1893,6 +1918,7 @@ export default function App() {
                   onNavigate={handleNavigate}
                   categoriasGasto={categoriasGasto}
                   ingresosPuntuales={ingresosPuntuales}
+                  ingresosReportados={ingresosReportados}
                   ajustesPresupuesto={ajustesPresupuesto}
                   sugerenciasInversion={sugerenciasInversion}
                   diasCobro={diasCobro}
@@ -2079,6 +2105,7 @@ export default function App() {
             onNavigate={handleNavigate}
             categoriasGasto={categoriasGasto}
             ingresosPuntuales={ingresosPuntuales}
+            ingresosReportados={ingresosReportados}
             ajustesPresupuesto={ajustesPresupuesto}
             sugerenciasInversion={sugerenciasInversion}
             diasCobro={diasCobro}
@@ -2156,6 +2183,8 @@ export default function App() {
             eventos={eventos}
             diasCobro={diasCobro}
             fuentesIngreso={fuentesIngreso}
+            ingresosPuntuales={ingresosPuntuales}
+            ingresosReportados={ingresosReportados}
             prestamos={prestamos}
             tarjetas={tarjetas}
             membresias={membresias}
@@ -2305,6 +2334,7 @@ export default function App() {
             metasAhorro={metasAhorro}
             fuentesIngreso={fuentesIngreso}
             ingresosPuntuales={ingresosPuntuales}
+            ingresosReportados={ingresosReportados}
             asignacionesExtraordinarias={asignacionesExtraordinarias}
             cuentas={cuentas}
             movimientos={movimientos}
@@ -2893,6 +2923,48 @@ export default function App() {
           </button>
         </div>
       )}
+
+      {showModalReportarIngresoDeepLink && (() => {
+        const periodoHoy = periodoActualConfigurado(diasCobro);
+        const pKey = `${periodoHoy.year}-${periodoHoy.month}-${periodoHoy.quincena}`;
+        const rango = rangoFechasQuincenaConfigurado(
+          periodoHoy.year,
+          periodoHoy.month,
+          periodoHoy.quincena,
+          diasCobro
+        );
+        const repExistente =
+          (ingresosReportados || []).find(
+            (r) =>
+              r?.periodoKey === pKey ||
+              r?.id === pKey ||
+              (Number(r?.year) === periodoHoy.year &&
+                Number(r?.month) === periodoHoy.month &&
+                r?.quincena === periodoHoy.quincena)
+          ) || null;
+        let montoEstimado = 0;
+        try {
+          const resumen = calcularPresupuestoIngresosAnual({
+            fuentesIngreso,
+            ingresosPuntuales,
+            vacaciones,
+            year: periodoHoy.year,
+            diasCobro,
+          });
+          montoEstimado =
+            Number(resumen?.ingresosPorQuincena?.[`${periodoHoy.month}-${periodoHoy.quincena}`]?.total) || 0;
+        } catch {}
+        return (
+          <ModalReportarIngresoQuincena
+            isOpen={showModalReportarIngresoDeepLink}
+            onClose={() => setShowModalReportarIngresoDeepLink(false)}
+            periodo={periodoHoy}
+            fechaCobro={rango?.fechaInicio || null}
+            montoEstimado={montoEstimado}
+            reporteExistente={repExistente}
+          />
+        );
+      })()}
 
     </div>
   );

@@ -23,6 +23,7 @@ import {
   Stethoscope,
   Wallet,
   Clock,
+  Lock,
   X,
 } from "lucide-react";
 import {
@@ -45,7 +46,17 @@ import {
   updateProductPrice,
   addEvento,
 } from "../lib/db";
+import {
+  periodoActualConfigurado,
+  rangoFechasQuincenaConfigurado,
+  normalizarDiasCobro,
+} from "../lib/quincenaConfig";
+import {
+  calcularPresupuestoIngresosAnual,
+  MESES_NOMBRES_INGRESO,
+} from "../lib/presupuestoIngreso";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
+import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
 
 const MESES_ES = [
   "Enero",
@@ -286,6 +297,8 @@ export default function AgentesEspecializados({
   eventos = [],
   diasCobro = [15, 30],
   fuentesIngreso = [],
+  ingresosPuntuales = [],
+  ingresosReportados = [],
   prestamos = [],
   tarjetas = [],
   membresias = [],
@@ -327,8 +340,68 @@ export default function AgentesEspecializados({
   const [accionesAplicadas, setAccionesAplicadas] = useState({});
   const [avisoAccion, setAvisoAccion] = useState(null);
   const [agregandoReabId, setAgregandoReabId] = useState(null);
+  const [modalIngresoAbierto, setModalIngresoAbierto] = useState(false);
+  const [reporteInspeccion, setReporteInspeccion] = useState(null);
 
   const chatEndRef = useRef(null);
+
+  const infoIngresoQuincenaActual = useMemo(() => {
+    const dias = normalizarDiasCobro(diasCobro);
+    const periodo = periodoActualConfigurado(dias);
+    const pKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+    const rango = rangoFechasQuincenaConfigurado(periodo.year, periodo.month, periodo.quincena, dias);
+    const reporteActual =
+      (ingresosReportados || []).find(
+        (r) =>
+          r?.periodoKey === pKey ||
+          r?.id === pKey ||
+          (Number(r?.year) === periodo.year &&
+            Number(r?.month) === periodo.month &&
+            r?.quincena === periodo.quincena)
+      ) || null;
+    let montoEstimado = 0;
+    try {
+      const resumenIng = calcularPresupuestoIngresosAnual({
+        fuentesIngreso,
+        ingresosPuntuales,
+        vacaciones: [],
+        year: periodo.year,
+        diasCobro: dias,
+      });
+      montoEstimado =
+        Number(resumenIng?.ingresosPorQuincena?.[`${periodo.month}-${periodo.quincena}`]?.total) || 0;
+    } catch {
+      montoEstimado = 0;
+    }
+    const mesNombre = MESES_NOMBRES_INGRESO[(Number(periodo.month) || 1) - 1] || "";
+    const etiqueta = `${mesNombre} ${periodo.year} · ${periodo.quincena}`;
+    const recientes = [...(ingresosReportados || [])]
+      .sort((a, b) => {
+        if ((Number(b?.year) || 0) !== (Number(a?.year) || 0)) {
+          return (Number(b?.year) || 0) - (Number(a?.year) || 0);
+        }
+        if ((Number(b?.month) || 0) !== (Number(a?.month) || 0)) {
+          return (Number(b?.month) || 0) - (Number(a?.month) || 0);
+        }
+        return (b?.quincena === "Q2" ? 2 : 1) - (a?.quincena === "Q2" ? 2 : 1);
+      })
+      .slice(0, 3);
+    return {
+      dias,
+      periodo,
+      periodoKey: pKey,
+      fechaCobro: rango?.fechaInicio || null,
+      montoEstimado,
+      reporteActual,
+      etiqueta,
+      recientes,
+    };
+  }, [diasCobro, ingresosReportados, fuentesIngreso, ingresosPuntuales]);
+
+  const abrirModalReporteIngreso = (reporteExistenteObj = null) => {
+    setReporteInspeccion(reporteExistenteObj);
+    setModalIngresoAbierto(true);
+  };
 
   useEffect(() => {
     if (initialAgentId === "compras" && isOwner) {
@@ -1673,6 +1746,47 @@ export default function AgentesEspecializados({
             <div className="border-b border-[var(--line-soft)] bg-[var(--paper)] p-4 lg:hidden">
               {esSofia ? (
                 <div className="grid grid-cols-1 gap-3 text-xs">
+                  <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                        <Bell size={12} className="text-emerald-600" />
+                        Tarea: Reporte de ingreso neto
+                      </span>
+                      <span className="despensa-mono text-[10.5px] text-[var(--ink-soft)]">
+                        Días {infoIngresoQuincenaActual.dias.join(" y ")}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-[var(--ink-soft)]">
+                      {infoIngresoQuincenaActual.etiqueta}
+                    </div>
+                    {infoIngresoQuincenaActual.reporteActual ? (
+                      <button
+                        type="button"
+                        onClick={() => abrirModalReporteIngreso(infoIngresoQuincenaActual.reporteActual)}
+                        className="mt-2 flex w-full items-center justify-between gap-2 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-2 text-left text-[11.5px] font-semibold text-emerald-700 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lock size={12} />
+                          Bloqueado · RD${" "}
+                          {(Number(infoIngresoQuincenaActual.reporteActual.montoNeto) || 0).toLocaleString("es-DO", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                        <span className="text-[10.5px] underline">Ver</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => abrirModalReporteIngreso(null)}
+                        className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border-0 bg-emerald-600 px-3 py-2 text-[11.5px] font-semibold text-white cursor-pointer"
+                      >
+                        <Wallet size={12} />
+                        Reportar ingreso de esta quincena
+                      </button>
+                    )}
+                  </div>
+
                   <div>
                     <div className="font-semibold text-[var(--ink)]">
                       Próximas fechas y vencimientos
@@ -1767,11 +1881,17 @@ export default function AgentesEspecializados({
                       key={m.id}
                       type="button"
                       disabled={enviandoActivo}
-                      onClick={() =>
-                        esSofia
-                          ? enviarConsultaSofia(m.prompt)
-                          : enviarConsultaMateo(m.prompt)
-                      }
+                      onClick={() => {
+                        if (m.accionDirecta === "reportar-ingreso-quincena") {
+                          abrirModalReporteIngreso(null);
+                          return;
+                        }
+                        if (esSofia) {
+                          enviarConsultaSofia(m.prompt);
+                        } else {
+                          enviarConsultaMateo(m.prompt);
+                        }
+                      }}
                       className="flex min-h-[56px] flex-col items-start justify-center rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3.5 py-2.5 text-left transition-colors hover:border-[var(--ink-soft)] cursor-pointer disabled:opacity-60"
                     >
                       <span className="text-[13px] font-semibold text-[var(--ink)]">
@@ -2154,11 +2274,17 @@ export default function AgentesEspecializados({
                     key={m.id}
                     type="button"
                     disabled={enviandoActivo}
-                    onClick={() =>
-                      esSofia
-                        ? enviarConsultaSofia(m.prompt)
-                        : enviarConsultaMateo(m.prompt)
-                    }
+                    onClick={() => {
+                      if (m.accionDirecta === "reportar-ingreso-quincena") {
+                        abrirModalReporteIngreso(null);
+                        return;
+                      }
+                      if (esSofia) {
+                        enviarConsultaSofia(m.prompt);
+                      } else {
+                        enviarConsultaMateo(m.prompt);
+                      }
+                    }}
                     className="min-h-[32px] shrink-0 rounded-md border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     {m.titulo}
@@ -2208,6 +2334,101 @@ export default function AgentesEspecializados({
         <aside className="hidden flex-col gap-4 lg:flex">
           {esSofia ? (
             <>
+              {/* Tarea asignada a Sofía: Notificación en días de cobro para reportar ingreso neto */}
+              <div className="rounded-xl border border-emerald-500/35 bg-[var(--card)] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="m-0 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
+                    <Bell size={13} className="text-emerald-600" />
+                    <span>Tarea asignada</span>
+                  </h3>
+                  <span className="despensa-mono text-[10.5px] font-semibold text-emerald-600">
+                    Días {infoIngresoQuincenaActual.dias.join(" y ")}
+                  </span>
+                </div>
+
+                <p className="m-0 mt-1.5 text-[11.5px] leading-relaxed text-[var(--ink-soft)]">
+                  Sofía te avisa cada día de cobro para reportar tu ingreso neto de la quincena. Se
+                  aplica al presupuesto y queda bloqueado de forma definitiva.
+                </p>
+
+                <div className="mt-3 rounded-lg border border-[var(--line-soft)] bg-[var(--paper)] p-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-[var(--ink)]">
+                      {infoIngresoQuincenaActual.etiqueta}
+                    </span>
+                    {infoIngresoQuincenaActual.reporteActual ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-600">
+                        <Lock size={11} />
+                        Bloqueado
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-amber-600">Pendiente</span>
+                    )}
+                  </div>
+
+                  {infoIngresoQuincenaActual.reporteActual ? (
+                    <button
+                      type="button"
+                      onClick={() => abrirModalReporteIngreso(infoIngresoQuincenaActual.reporteActual)}
+                      className="mt-2 flex w-full items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-left text-xs font-bold text-emerald-700 cursor-pointer"
+                    >
+                      <span className="despensa-mono">
+                        RD${" "}
+                        {(Number(infoIngresoQuincenaActual.reporteActual.montoNeto) || 0).toLocaleString(
+                          "es-DO",
+                          { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                        )}
+                      </span>
+                      <span className="text-[11px] font-semibold underline">Ver detalle</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => abrirModalReporteIngreso(null)}
+                      className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border-0 bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:opacity-95 cursor-pointer"
+                    >
+                      <Wallet size={13} />
+                      <span>Reportar ingreso neto</span>
+                    </button>
+                  )}
+                </div>
+
+                {infoIngresoQuincenaActual.recientes.length > 0 && (
+                  <div className="mt-3 border-t border-[var(--line-soft)] pt-2.5">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+                      Quincenas reportadas
+                    </div>
+                    <div className="mt-1.5 flex flex-col divide-y divide-[var(--line-soft)]">
+                      {infoIngresoQuincenaActual.recientes.map((rep) => {
+                        const mesNom = MESES_NOMBRES_INGRESO[(Number(rep.month) || 1) - 1] || "";
+                        return (
+                          <button
+                            key={rep.id || rep.periodoKey}
+                            type="button"
+                            onClick={() => abrirModalReporteIngreso(rep)}
+                            className="flex items-center justify-between gap-2 border-0 bg-transparent py-1.5 text-left text-[11.5px] cursor-pointer hover:opacity-80"
+                          >
+                            <span className="inline-flex items-center gap-1 text-[var(--ink)]">
+                              <Lock size={10.5} className="text-emerald-600 shrink-0" />
+                              <span>
+                                {mesNom.slice(0, 3)} {rep.year} · {rep.quincena}
+                              </span>
+                            </span>
+                            <span className="despensa-mono font-semibold text-emerald-700 tabular-nums">
+                              RD${" "}
+                              {(Number(rep.montoNeto) || 0).toLocaleString("es-DO", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Próximos días de cobro */}
               <div className="rounded-xl border border-[var(--line)] bg-[var(--card)] p-4">
                 <div className="flex items-center justify-between gap-2">
@@ -2567,6 +2788,36 @@ export default function AgentesEspecializados({
           )}
         </aside>
       </div>
+
+      <ModalReportarIngresoQuincena
+        isOpen={modalIngresoAbierto}
+        onClose={() => {
+          setModalIngresoAbierto(false);
+          setReporteInspeccion(null);
+        }}
+        periodo={
+          reporteInspeccion
+            ? {
+                year: Number(reporteInspeccion.year),
+                month: Number(reporteInspeccion.month),
+                quincena: reporteInspeccion.quincena,
+              }
+            : infoIngresoQuincenaActual.periodo
+        }
+        fechaCobro={
+          reporteInspeccion
+            ? reporteInspeccion.fechaCobro || null
+            : infoIngresoQuincenaActual.fechaCobro
+        }
+        montoEstimado={
+          reporteInspeccion
+            ? Number(reporteInspeccion.montoEstimadoPrevio) || 0
+            : infoIngresoQuincenaActual.montoEstimado
+        }
+        reporteExistente={
+          reporteInspeccion || infoIngresoQuincenaActual.reporteActual || null
+        }
+      />
     </div>
   );
 }

@@ -583,6 +583,7 @@ export default function PresupuestoAnual({
   metasAhorro = [],
   fuentesIngreso = [],
   ingresosPuntuales = [],
+  ingresosReportados = [],
   asignacionesExtraordinarias = [],
   cuentas = [],
   movimientos = [],
@@ -733,11 +734,12 @@ export default function PresupuestoAnual({
     return calcularPresupuestoIngresosAnual({
       fuentesIngreso,
       ingresosPuntuales,
+      ingresosReportados,
       vacaciones,
       year,
       diasCobro,
     });
-  }, [fuentesIngreso, ingresosPuntuales, vacaciones, year, diasCobro]);
+  }, [fuentesIngreso, ingresosPuntuales, ingresosReportados, vacaciones, year, diasCobro]);
 
   const resumenNoPresupuestadosQuincena = useMemo(() => {
     return obtenerGastosNoPresupuestados({
@@ -2359,6 +2361,17 @@ export default function PresupuestoAnual({
     return getIngresoEsperadoQuincena(mes, alcance) || 0;
   };
 
+  const getIngresoReportadoMovil = (mes, alcance) => {
+    if (alcance === "MES") {
+      const q1 = presupuestoIngresosAnual.ingresosPorQuincena[`${mes}-Q1`];
+      const q2 = presupuestoIngresosAnual.ingresosPorQuincena[`${mes}-Q2`];
+      const count = (q1?.reportado ? 1 : 0) + (q2?.reportado ? 1 : 0);
+      return { reportado: count > 0, parcial: count === 1 };
+    }
+    const info = presupuestoIngresosAnual.ingresosPorQuincena[`${mes}-${alcance}`];
+    return { reportado: Boolean(info?.reportado), parcial: false };
+  };
+
   // Desglose por entidad para la hoja de detalle móvil: muestra exactamente
   // cuánto corresponde pagar a cada banco/entidad/servicio que conforma el total.
   const getDesgloseEntidadesMovil = (itemId, mes, alcance) => {
@@ -2727,6 +2740,7 @@ export default function PresupuestoAnual({
           getCeldaDiezmoMes={getCeldaDiezmoMes}
           getCeldaAhorroMes={getCeldaAhorroMes}
           getIngresoMes={getIngresoMesMovil}
+          getIngresoReportado={getIngresoReportadoMovil}
           getDesgloseEntidades={getDesgloseEntidadesMovil}
           onSaveCelda={handleBlur}
           onChangeYear={onChangeYear}
@@ -6615,7 +6629,12 @@ export default function PresupuestoAnual({
                   const infoQ = presupuestoIngresosAnual.ingresosPorQuincena[key] || { total: 0 };
                   const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                   const tieneExtra = (infoQ.detallesPuntuales && infoQ.detallesPuntuales.length > 0);
-                  const tooltipText = tieneExtra
+                  const esReportado = Boolean(infoQ.reportado);
+                  const tooltipText = esReportado
+                    ? `Ingreso neto reportado y bloqueado (definitivo · no editable): ${formatMoney(infoQ.total)}${
+                        tieneExtra ? ` (incluye extraordinarios)` : ""
+                      } — Clic para distribuir recursos de esta quincena`
+                    : tieneExtra
                     ? `Ingreso quincenal: ${formatMoney(infoQ.total)} (incluye: ${infoQ.detallesPuntuales.map((d) => `${d.tipo} ${formatMoney(d.monto)}`).join(", ")}) — Clic para distribuir recursos de esta quincena`
                     : `Sueldo neto regular: ${formatMoney(infoQ.total)} — Clic para distribuir recursos de esta quincena`;
 
@@ -6633,16 +6652,23 @@ export default function PresupuestoAnual({
                           ? "1px solid var(--line-soft)"
                           : "none",
                         textAlign: "right",
-                        fontWeight: tieneExtra ? 700 : 500,
+                        fontWeight: esReportado || tieneExtra ? 700 : 500,
                         fontSize: 10.5,
-                        background: tieneExtra ? "rgba(16, 185, 129, 0.16)" : "transparent",
+                        background: esReportado
+                          ? "rgba(5, 150, 105, 0.14)"
+                          : tieneExtra
+                          ? "rgba(16, 185, 129, 0.16)"
+                          : "transparent",
                         color: "var(--sage)",
                         cursor: "pointer",
                         textDecoration: tieneExtra ? "underline" : "none",
                         textDecorationStyle: tieneExtra ? "dotted" : undefined,
                       }}
                     >
-                      {formatMoney(infoQ.total) || "0"}
+                      <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", gap: 3 }}>
+                        {esReportado && <Lock size={9.5} style={{ flexShrink: 0, opacity: 0.9 }} />}
+                        <span>{formatMoney(infoQ.total) || "0"}</span>
+                      </span>
                     </td>
                   );
                 });

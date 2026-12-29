@@ -1,4 +1,9 @@
 import { auth } from "../firebase";
+import {
+  fechaStrEnZona,
+  periodoActualConfigurado,
+  rangoFechasQuincenaConfigurado,
+} from "./quincenaConfig";
 
 function buildApiUrl(path) {
   const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
@@ -378,17 +383,56 @@ export function construirResumenRecordatoriosPush({
   membresias = [],
   contratos = [],
   seguros = [],
+  diasCobro = [15, 30],
+  ingresosReportados = [],
 }) {
   const items = [];
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
   const hoyStr = fechaLocalStr(hoy);
+  const hoyZonaStr = fechaStrEnZona(new Date());
   const manana = new Date(hoy);
   manana.setDate(manana.getDate() + 1);
   const mananaStr = fechaLocalStr(manana);
 
   const pagosActivos = config?.pagos !== false;
   const superActivo = config?.supermercado !== false;
+
+  // Tarea asignada a Sofía (Asistente Personal): en días de cobro notificar para reportar el ingreso neto de la quincena
+  try {
+    const periodoAct = periodoActualConfigurado(diasCobro);
+    if (periodoAct) {
+      const rango = rangoFechasQuincenaConfigurado(
+        periodoAct.year,
+        periodoAct.month,
+        periodoAct.quincena,
+        diasCobro
+      );
+      const pKey = `${periodoAct.year}-${periodoAct.month}-${periodoAct.quincena}`;
+      const yaReportado = (Array.isArray(ingresosReportados) ? ingresosReportados : []).some(
+        (r) =>
+          r &&
+          (r.periodoKey === pKey ||
+            (Number(r.year) === periodoAct.year &&
+              Number(r.month) === periodoAct.month &&
+              String(r.quincena || "").toUpperCase() === periodoAct.quincena))
+      );
+      if (rango?.fechaInicio === hoyZonaStr && !yaReportado) {
+        const MESES = [
+          "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+          "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+        ];
+        const mesNombre = MESES[(periodoAct.month || 1) - 1] || "";
+        items.push({
+          id: `reportar-ingreso-${pKey}`,
+          tipo: "pago",
+          titulo: `Sofía · Día de cobro: reporta tu ingreso neto (${mesNombre} ${periodoAct.quincena})`,
+          cuando: "hoy",
+          url: "./?tab=notificaciones&reportarIngreso=1",
+        });
+      }
+    }
+  } catch {}
 
   if (pagosActivos) {
     for (const t of tarjetas || []) {

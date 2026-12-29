@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { MessageCircle, Check, MoreHorizontal, Pill, Plus } from "lucide-react";
+import { MessageCircle, Check, MoreHorizontal, Pill, Plus, Wallet } from "lucide-react";
 import {
   useNotificaciones,
   tiempoRelativoNotificacion,
@@ -18,8 +18,9 @@ import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
+import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
 
-function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPresupuestar, onAprobarPedido, onOpenAgentProfile }) {
+function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPresupuestar, onAprobarPedido, onReportarIngreso, onOpenAgentProfile }) {
   const agente = obtenerAgenteDeNotificacion(n);
   const badge = obtenerBadgeDeNotificacion(n);
   const rowBg = yaAbierta ? "transparent" : "var(--notif-unread-bg)";
@@ -130,6 +131,30 @@ function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPres
               <span style={{ color: agente.colorAcento, fontWeight: 500 }}>{agente.nombreCorto}</span>
             )}
           </span>
+          {n.esReportarIngresoQuincena && n.reporteIngresoData && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onReportarIngreso?.(n.reporteIngresoData);
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "2px 8px",
+                fontSize: 11,
+                fontWeight: 700,
+                background: "var(--sage)",
+                color: "#fff",
+                border: "none",
+                borderRadius: 6,
+                cursor: "pointer",
+              }}
+              title="Reportar ingreso neto definitivo para el presupuesto"
+            >
+              <Wallet size={11} /> Reportar ingreso
+            </button>
+          )}
           {n.noPresupuestado && n.contrato && (
             <button
               onClick={(e) => {
@@ -245,6 +270,7 @@ export default function NotificacionesPage({
   onNavigate,
   categoriasGasto,
   ingresosPuntuales,
+  ingresosReportados = [],
   ajustesPresupuesto,
   sugerenciasInversion,
   diasCobro,
@@ -262,6 +288,7 @@ export default function NotificacionesPage({
 }) {
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
+  const [reporteIngresoModal, setReporteIngresoModal] = useState(null);
   const [leidas, setLeidas] = useState(() => leerNotifLeidas());
   const [abiertas, setAbiertas] = useState(() => leerNotifAbiertas());
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -286,6 +313,7 @@ export default function NotificacionesPage({
     seguros,
     categoriasGasto,
     ingresosPuntuales,
+    ingresosReportados,
     ajustesPresupuesto,
     sugerenciasInversion,
     diasCobro,
@@ -359,6 +387,10 @@ export default function NotificacionesPage({
   const abrir = (n) => {
     const nextAbiertas = marcarNotifComoAbierta(n);
     setAbiertas(nextAbiertas);
+    if (n.esReportarIngresoQuincena && n.reporteIngresoData) {
+      setReporteIngresoModal(n.reporteIngresoData);
+      return;
+    }
     onNavigate(n.tab, n.periodoObjetivo, n.productId);
   };
 
@@ -427,6 +459,10 @@ export default function NotificacionesPage({
                 setAbiertas(marcarNotifComoAbierta(n));
                 setPedidoAprobar(pedido);
               }}
+              onReportarIngreso={(data) => {
+                setAbiertas(marcarNotifComoAbierta(n));
+                setReporteIngresoModal(data);
+              }}
               onOpenAgentProfile={onOpenAgentProfile}
             />
           ))}
@@ -448,6 +484,18 @@ export default function NotificacionesPage({
           categoriasGasto={categoriasGasto}
           comprasProrateadas={comprasProrateadas}
           onClose={() => setPedidoAprobar(null)}
+        />
+      )}
+      {reporteIngresoModal && (
+        <ModalReportarIngresoQuincena
+          isOpen={!!reporteIngresoModal}
+          onClose={() => setReporteIngresoModal(null)}
+          periodo={reporteIngresoModal.periodo}
+          fechaCobro={reporteIngresoModal.fechaCobro}
+          montoEstimado={reporteIngresoModal.montoEstimado}
+          reporteExistente={(ingresosReportados || []).find(
+            (r) => r && r.periodoKey === reporteIngresoModal.periodoKey
+          )}
         />
       )}
     </div>

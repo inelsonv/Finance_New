@@ -3,12 +3,14 @@ import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, P
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuestados.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
+import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
 import { obtenerGastosNoPresupuestados } from "../lib/gastosNoPresupuestados";
 import { watchNotifConfig, saveNotifConfig } from "../lib/db";
 import { periodoDeFecha } from "../lib/rachaHabito";
 import { consumoPresupuesto, quincenaDeFecha } from "../lib/presupuestoConsumo";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
-import { periodoActualConfigurado, rangoFechasQuincenaConfigurado, sumarDiasAFechaStr } from "../lib/quincenaConfig";
+import { fechaStrEnZona, periodoActualConfigurado, rangoFechasQuincenaConfigurado, sumarDiasAFechaStr } from "../lib/quincenaConfig";
+import { calcularPresupuestoIngresosAnual, MESES_NOMBRES_INGRESO } from "../lib/presupuestoIngreso";
 import { esCategoriaConsumoGradual } from "../lib/generadorChecklistItems";
 import { obtenerConsejoDelDia } from "../lib/consejosFinancieros";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
@@ -187,7 +189,7 @@ function yaPagadoEsteMes(movimientos, category, idField, id, today) {
   return movimientos.some((m) => m.category === category && m[idField] === id && (m.date || "").startsWith(prefix));
 }
 
-export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [] }) {
+export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [] }) {
   const [inflacionRD, setInflacionRD] = useState(null);
   useEffect(() => {
     let cancelado = false;
@@ -634,6 +636,75 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         });
       }
     }
+
+    // Tarea asignada a Sofía (Asistente Personal): en días de cobro notificar para reportar
+    // el ingreso neto real de la quincena correspondiente y fijarlo en el presupuesto (no editable).
+    try {
+      const periodoCobroAct = periodoActualConfigurado(diasCobro);
+      if (periodoCobroAct) {
+        const pKey = `${periodoCobroAct.year}-${periodoCobroAct.month}-${periodoCobroAct.quincena}`;
+        const yaReportado = (Array.isArray(ingresosReportados) ? ingresosReportados : []).some(
+          (r) =>
+            r &&
+            (r.periodoKey === pKey ||
+              (Number(r.year) === periodoCobroAct.year &&
+                Number(r.month) === periodoCobroAct.month &&
+                String(r.quincena || "").toUpperCase() === periodoCobroAct.quincena))
+        );
+        if (!yaReportado) {
+          const rangoCobro = rangoFechasQuincenaConfigurado(
+            periodoCobroAct.year,
+            periodoCobroAct.month,
+            periodoCobroAct.quincena,
+            diasCobro
+          );
+          const hoyZonaStr = fechaStrEnZona(new Date());
+          const fechaCobro = rangoCobro?.fechaInicio || hoyZonaStr;
+          const esHoyDiaCobro = fechaCobro === hoyZonaStr;
+          const mesNombre = MESES_NOMBRES_INGRESO[(periodoCobroAct.month || 1) - 1] || "";
+
+          let montoEstimado = 0;
+          try {
+            const resumenIng = calcularPresupuestoIngresosAnual({
+              fuentesIngreso: fuentesIngreso || [],
+              ingresosPuntuales: ingresosPuntuales || [],
+              year: periodoCobroAct.year,
+              diasCobro,
+              ingresosReportados,
+            });
+            montoEstimado =
+              Number(resumenIng?.ingresosPorQuincena?.[`${periodoCobroAct.month}-${periodoCobroAct.quincena}`]?.total) || 0;
+          } catch {}
+
+          const fechaCobroMs = new Date(`${fechaCobro}T08:00:00`).getTime();
+          list.push({
+            id: `reportar-ingreso-quincena-${pKey}`,
+            icon: Wallet,
+            tipoNotif: esHoyDiaCobro ? "alerta" : "advertencia",
+            titulo: esHoyDiaCobro
+              ? `Día de cobro: reporta tu ingreso neto (${mesNombre} ${periodoCobroAct.quincena})`
+              : `Reporta tu ingreso neto de ${mesNombre} ${periodoCobroAct.quincena}`,
+            subtitulo:
+              "Ingresa el monto neto recibido para aplicarlo al presupuesto de esta quincena. Una vez reportado no podrá modificarse.",
+            dias: 0,
+            creadaEnMs: esHoyDiaCobro
+              ? ahoraMs
+              : Number.isFinite(fechaCobroMs)
+              ? Math.min(ahoraMs, fechaCobroMs)
+              : hoyBaseMs,
+            tab: "presupuesto-mensual",
+            periodoObjetivo: periodoCobroAct,
+            esReportarIngresoQuincena: true,
+            reporteIngresoData: {
+              periodo: periodoCobroAct,
+              periodoKey: pKey,
+              fechaCobro,
+              montoEstimado,
+            },
+          });
+        }
+      }
+    } catch {}
 
     for (const sug of sugerenciasInversion || []) {
       if (!sug.superaUmbral) continue;
@@ -1106,7 +1177,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       if (diff !== 0) return diff;
       return String(a.id || "").localeCompare(String(b.id || ""));
     });
-  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles]);
+  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles]);
 }
 
 export function etiquetaDias(dias, tipoNotif) {
@@ -1224,7 +1295,7 @@ export function marcarTodasNotifComoAbiertas(notificaciones = []) {
   return { leidas, abiertas };
 }
 
-export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [] }) {
+export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [] }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [emailConfig, setEmailConfig] = useState(undefined);
@@ -1237,7 +1308,8 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
-  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles });
+  const [reporteIngresoModal, setReporteIngresoModal] = useState(null);
+  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles });
 
   const firma = firmaNotificacion;
   const noLeidas = notificaciones.filter((n) => !leidas.has(firma(n)));
@@ -1504,6 +1576,11 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                   tabIndex={0}
                   onClick={() => {
                     marcarLeida(n);
+                    if (n.esReportarIngresoQuincena && n.reporteIngresoData) {
+                      setReporteIngresoModal(n.reporteIngresoData);
+                      setOpen(false);
+                      return;
+                    }
                     if (n.esGastosNoPresupuestados) {
                       setShowModalNoPresupuestados(true);
                       setOpen(false);
@@ -1515,6 +1592,11 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       marcarLeida(n);
+                      if (n.esReportarIngresoQuincena && n.reporteIngresoData) {
+                        setReporteIngresoModal(n.reporteIngresoData);
+                        setOpen(false);
+                        return;
+                      }
                       if (n.esGastosNoPresupuestados) {
                         setShowModalNoPresupuestados(true);
                         setOpen(false);
@@ -1601,6 +1683,32 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
                       <span style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
                         · <span style={{ color: agente.colorAcento, fontWeight: 500 }}>{agente.nombreCorto}</span>
                       </span>
+                      {n.esReportarIngresoQuincena && n.reporteIngresoData && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            marcarLeida(n);
+                            setReporteIngresoModal(n.reporteIngresoData);
+                            setOpen(false);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 3,
+                            padding: "2px 8px",
+                            fontSize: 10,
+                            fontWeight: 700,
+                            borderRadius: 5,
+                            background: "var(--sage)",
+                            color: "#fff",
+                            border: "none",
+                            cursor: "pointer",
+                          }}
+                          title="Reportar ingreso neto definitivo para el presupuesto"
+                        >
+                          <Wallet size={10} /> Reportar ingreso
+                        </button>
+                      )}
                       {n.esGastosNoPresupuestados && (
                         <button
                           onClick={(e) => {
@@ -1736,6 +1844,18 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
           categoriasGasto={categoriasGasto}
           comprasProrateadas={comprasProrateadas}
           onClose={() => setPedidoAprobar(null)}
+        />
+      )}
+      {reporteIngresoModal && (
+        <ModalReportarIngresoQuincena
+          isOpen={!!reporteIngresoModal}
+          onClose={() => setReporteIngresoModal(null)}
+          periodo={reporteIngresoModal.periodo}
+          fechaCobro={reporteIngresoModal.fechaCobro}
+          montoEstimado={reporteIngresoModal.montoEstimado}
+          reporteExistente={(ingresosReportados || []).find(
+            (r) => r && r.periodoKey === reporteIngresoModal.periodoKey
+          )}
         />
       )}
     </div>

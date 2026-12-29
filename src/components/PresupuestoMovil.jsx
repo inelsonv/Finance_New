@@ -172,6 +172,7 @@ export default function PresupuestoMovil({
   getCeldaDiezmoMes,
   getCeldaAhorroMes,
   getIngresoMes,
+  getIngresoReportado,
   getDesgloseEntidades,
   onSaveCelda,
   onChangeYear,
@@ -451,6 +452,11 @@ export default function PresupuestoMovil({
     esVistaCompartida,
   ]);
 
+  const ingresoReportadoInfo = useMemo(() => {
+    if (!getIngresoReportado) return { reportado: false, parcial: false };
+    return getIngresoReportado(mesSel, alcance) || { reportado: false, parcial: false };
+  }, [getIngresoReportado, mesSel, alcance]);
+
   const restante = totalLimite - totalGastado;
   const pctGlobal = totalLimite > 0 ? Math.round((totalGastado / totalLimite) * 100) : 0;
   const pctRing = totalLimite > 0 ? Math.min(100, Math.max(0, (totalGastado / totalLimite) * 100)) : 0;
@@ -677,11 +683,34 @@ export default function PresupuestoMovil({
         {(ingresoEsperado > 0 || onOpenChecklist) && (
           <div className="despensa-pm-hero-footer">
             {ingresoEsperado > 0 ? (
-              <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>
-                Ingreso esperado:{" "}
-                <strong className="despensa-mono" style={{ color: "var(--ink)" }}>
-                  {formatMoney(ingresoEsperado)}
-                </strong>
+              <span
+                title={
+                  ingresoReportadoInfo.reportado
+                    ? "Ingreso neto reportado y bloqueado (definitivo · no editable)"
+                    : undefined
+                }
+                style={{
+                  fontSize: 12,
+                  color: ingresoReportadoInfo.reportado ? "var(--sage)" : "var(--ink-soft)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                {ingresoReportadoInfo.reportado && <Lock size={11.5} style={{ flexShrink: 0 }} />}
+                <span>
+                  {ingresoReportadoInfo.reportado
+                    ? ingresoReportadoInfo.parcial
+                      ? "Ingreso (1 quincena reportada):"
+                      : "Ingreso reportado:"
+                    : "Ingreso esperado:"}{" "}
+                  <strong
+                    className="despensa-mono"
+                    style={{ color: ingresoReportadoInfo.reportado ? "var(--sage)" : "var(--ink)" }}
+                  >
+                    {formatMoney(ingresoEsperado)}
+                  </strong>
+                </span>
               </span>
             ) : (
               <span />

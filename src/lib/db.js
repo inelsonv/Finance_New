@@ -1950,6 +1950,91 @@ export async function saveDiasCobroConfig(dias) {
   await setDoc(doc(db, "config", "diasCobro"), { dias: limpio });
 }
 
+// Reportes inmutables de ingreso neto por quincena (tarea asignada a Sofía · Asistente Personal).
+// Una vez reportado el ingreso neto de una quincena, se guarda en Firestore mediante transacción
+// y no puede sobrescribirse ni modificarse.
+export function watchIngresosQuincenaReportados(onChange, onError) {
+  return onSnapshot(
+    getCol("ingresosQuincenaReportados"),
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => {
+          const ya = Number(a.year) || 0;
+          const yb = Number(b.year) || 0;
+          if (yb !== ya) return yb - ya;
+          const ma = Number(a.month) || 0;
+          const mb = Number(b.month) || 0;
+          if (mb !== ma) return mb - ma;
+          return String(b.quincena || "").localeCompare(String(a.quincena || ""));
+        });
+      onChange(items);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function reportarIngresoNetoQuincena({
+  year,
+  month,
+  quincena,
+  montoNeto,
+  fechaCobro = null,
+  notas = "",
+  montoEstimadoPrevio = null,
+}) {
+  const y = Number(year);
+  const m = Number(month);
+  const q = String(quincena || "").trim().toUpperCase();
+  const monto = Math.round(Number(montoNeto) * 100) / 100;
+
+  if (!Number.isInteger(y) || y < 2020 || y > 2100) {
+    throw new Error("Año de quincena inválido.");
+  }
+  if (!Number.isInteger(m) || m < 1 || m > 12) {
+    throw new Error("Mes de quincena inválido.");
+  }
+  if (!/^Q\d+$/.test(q)) {
+    throw new Error("Quincena inválida.");
+  }
+  if (!Number.isFinite(monto) || monto <= 0 || monto > 100_000_000) {
+    throw new Error("Ingresa un monto neto válido mayor a 0.");
+  }
+
+  const periodoKey = `${y}-${m}-${q}`;
+  const docRef = getDocRef("ingresosQuincenaReportados", periodoKey);
+  const notasLimpias = String(notas || "").trim().slice(0, 240);
+
+  await runTransaction(db, async (tx) => {
+    const existing = await tx.get(docRef);
+    if (existing.exists()) {
+      throw new Error(
+        "El ingreso neto de esta quincena ya fue reportado y quedó bloqueado. No puede modificarse."
+      );
+    }
+    tx.set(docRef, {
+      periodoKey,
+      year: y,
+      month: m,
+      quincena: q,
+      montoNeto: monto,
+      montoEstimadoPrevio:
+        Number.isFinite(Number(montoEstimadoPrevio)) && Number(montoEstimadoPrevio) > 0
+          ? Math.round(Number(montoEstimadoPrevio) * 100) / 100
+          : null,
+      fechaCobro: typeof fechaCobro === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fechaCobro) ? fechaCobro : null,
+      notas: notasLimpias,
+      bloqueado: true,
+      inmutable: true,
+      reportadoPorAgente: "asistente-personal",
+      reportadoEn: serverTimestamp(),
+      reportadoEnIso: new Date().toISOString(),
+    });
+  });
+
+  return { periodoKey, year: y, month: m, quincena: q, montoNeto: monto, bloqueado: true };
+}
+
 // Actualización automática de precios de productos importados por URL — la
 // Cloud Function programada (actualizarPreciosAutomatico) corre todos los
 // días, pero solo hace el trabajo real según esta frecuencia configurada

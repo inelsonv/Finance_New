@@ -179,6 +179,7 @@ export function calcularPresupuestoIngresosAnual({
   vacaciones = [],
   year = new Date().getFullYear(),
   diasCobro = [15, 30],
+  ingresosReportados = [],
 }) {
   const targetYear = Number(year) || new Date().getFullYear();
 
@@ -511,12 +512,50 @@ export function calcularPresupuestoIngresosAnual({
     }
   }
 
-  const totalIngresoAnual =
-    regularNetoAnual +
-    regaliaPascualMonto +
-    bonificacionMonto +
-    bonoVacacionalMonto +
-    otrosPuntualesMonto;
+  // E) INGRESOS NETOS REPORTADOS POR QUINCENA (inmutables · tarea de Sofía en días de cobro)
+  // Cuando el usuario reporta el ingreso neto real de una quincena, ese monto sustituye
+  // al estimado en el presupuesto correspondiente y queda marcado como bloqueado.
+  const reportadosPorKey = new Map();
+  for (const rep of Array.isArray(ingresosReportados) ? ingresosReportados : []) {
+    if (!rep || Number(rep.year) !== targetYear) continue;
+    const mRep = Number(rep.month);
+    const qRep = String(rep.quincena || "").trim().toUpperCase();
+    const montoRep = Number(rep.montoNeto);
+    if (!Number.isInteger(mRep) || mRep < 1 || mRep > 12 || !qRep || !Number.isFinite(montoRep) || montoRep <= 0) {
+      continue;
+    }
+    reportadosPorKey.set(`${mRep}-${qRep}`, rep);
+  }
+
+  for (const [key, rep] of reportadosPorKey.entries()) {
+    const montoRep = Math.round(Number(rep.montoNeto) * 100) / 100;
+    const prev = ingresosPorQuincena[key] || {
+      regularNeto: regularNetoQuincenal,
+      regalia: 0,
+      bonificacion: 0,
+      bonoVacacional: 0,
+      otrosPuntuales: 0,
+      total: regularNetoQuincenal,
+      detallesPuntuales: [],
+    };
+    ingresosPorQuincena[key] = {
+      ...prev,
+      montoEstimadoOriginal: prev.total,
+      regularNeto: montoRep,
+      total: montoRep,
+      reportado: true,
+      bloqueado: true,
+      montoReportado: montoRep,
+      reportadoEn: rep.reportadoEn || rep.reportadoEnIso || null,
+      fechaCobroReportada: rep.fechaCobro || null,
+      notasReporte: rep.notas || "",
+    };
+  }
+
+  const totalIngresoAnual = Object.values(ingresosPorQuincena).reduce(
+    (sum, item) => sum + (Number(item?.total) || 0),
+    0
+  );
 
   const regaliaTotalQuincena = ingresosPorQuincena[regaliaPascualQuincena]?.total ?? (regularNetoQuincenal + regaliaPascualMonto);
   const bonificacionTotalQuincena = ingresosPorQuincena[bonificacionQuincena]?.total ?? (regularNetoQuincenal + bonificacionMonto);
@@ -597,6 +636,7 @@ export function construirEventosExtraordinariosAnual({
   vacaciones = [],
   year = new Date().getFullYear(),
   diasCobro = [15, 30],
+  ingresosReportados = [],
 }) {
   const targetYear = Number(year) || new Date().getFullYear();
   const resumen = calcularPresupuestoIngresosAnual({
@@ -605,6 +645,7 @@ export function construirEventosExtraordinariosAnual({
     vacaciones,
     year: targetYear,
     diasCobro,
+    ingresosReportados,
   });
 
   const eventos = [];
