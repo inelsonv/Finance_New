@@ -6,14 +6,62 @@ import { calcularFechaPagoTarjeta, categoriaPermitidaEnTarjeta } from "./tarjeta
 
 const PREFS_KEY = "smart-finance-apple-pay-prefs-v1";
 const IMPORTED_IDS_KEY = "smart-finance-apple-pay-imported-ids-v1";
+const PENDING_LOCAL_KEY = "smart-finance-apple-pay-local-pending-v1";
+const CUSTOM_API_BASE_KEY = "smart-finance-apple-pay-api-base-v1";
+
+function normalizarBaseApiUrl(raw) {
+  const trimmed = String(raw || "").trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    const isHttps = parsed.protocol === "https:";
+    const isLocalHttp =
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+    if (!isHttps && !isLocalHttp) return "";
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return "";
+  }
+}
+
+export function leerBaseApiCustomApplePay() {
+  try {
+    return normalizarBaseApiUrl(localStorage.getItem(CUSTOM_API_BASE_KEY) || "");
+  } catch {
+    return "";
+  }
+}
+
+export function guardarBaseApiCustomApplePay(url) {
+  const trimmed = String(url || "").trim();
+  if (!trimmed) {
+    try {
+      localStorage.removeItem(CUSTOM_API_BASE_KEY);
+    } catch {}
+    return "";
+  }
+  const clean = normalizarBaseApiUrl(trimmed);
+  if (!clean) {
+    throw new Error("Ingresa una URL válida que empiece por https://");
+  }
+  try {
+    localStorage.setItem(CUSTOM_API_BASE_KEY, clean);
+  } catch {}
+  return clean;
+}
 
 function buildApiUrl(path) {
-  const base = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
-  return base ? `${base}${path}` : path;
+  const customBase = leerBaseApiCustomApplePay();
+  if (customBase) return `${customBase}${path}`;
+  const envBase = normalizarBaseApiUrl(import.meta?.env?.VITE_API_BASE_URL || "");
+  return envBase ? `${envBase}${path}` : path;
 }
 
 export function obtenerBaseApiPublica() {
-  const envBase = (import.meta?.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  const customBase = leerBaseApiCustomApplePay();
+  if (customBase) return customBase;
+  const envBase = normalizarBaseApiUrl(import.meta?.env?.VITE_API_BASE_URL || "");
   if (envBase) return envBase;
   if (typeof window !== "undefined" && window.location?.origin) {
     return window.location.origin.replace(/\/+$/, "");
@@ -78,7 +126,67 @@ export function marcarIdsImportadosApplePay(ids = []) {
   } catch {}
 }
 
+export function leerPendientesLocalesApplePay() {
+  try {
+    const raw = localStorage.getItem(PENDING_LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((item) => item && item.id) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function encolarPagoLocalApplePay(tx) {
+  if (!tx || !tx.id) return tx;
+  try {
+    const prev = leerPendientesLocalesApplePay();
+    const filtered = prev.filter((item) => item.id !== tx.id);
+    localStorage.setItem(PENDING_LOCAL_KEY, JSON.stringify([tx, ...filtered].slice(0, 50)));
+  } catch {}
+  return tx;
+}
+
+export function eliminarPendientesLocalesApplePay(ids = []) {
+  const idSet = new Set((Array.isArray(ids) ? ids : []).filter(Boolean).map(String));
+  if (idSet.size === 0) return;
+  try {
+    const prev = leerPendientesLocalesApplePay();
+    const next = prev.filter((item) => !idSet.has(String(item.id)));
+    localStorage.setItem(PENDING_LOCAL_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+export function simularPagoLocalApplePay({
+  monto = 1500,
+  moneda = "DOP",
+  comercio = "Texaco (Prueba Apple Pay)",
+  tarjeta = "",
+  categoria = "",
+} = {}) {
+  const parsedAmount = parseMontoApplePayCliente(monto, moneda) || { amount: 1500, currency: "DOP" };
+  const comercioClean = String(comercio || "Texaco (Prueba Apple Pay)").trim().slice(0, 120);
+  const tarjetaClean = String(tarjeta || "").trim().slice(0, 80);
+  const tx = {
+    id: `ap-local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    monto: parsedAmount.amount,
+    moneda: parsedAmount.currency,
+    comercio: comercioClean,
+    tarjeta: tarjetaClean,
+    categoriaSugerida: inferirCategoriaComercioCliente(comercioClean, categoria),
+    fecha: fechaStrEnZona(new Date()),
+    notas: "Simulación desde Configuración",
+    origen: "apple-pay-url",
+    createdAt: new Date().toISOString(),
+  };
+  return encolarPagoLocalApplePay(tx);
+}
+
 async function getAuthHeaders() {
+  if (!auth.currentUser && typeof auth.authStateReady === "function") {
+    try {
+      await auth.authStateReady();
+    } catch {}
+  }
   const user = auth.currentUser;
   if (!user) {
     throw new Error("Inicia sesión para gestionar el atajo de Apple Pay.");
@@ -91,9 +199,9 @@ async function getAuthHeaders() {
 }
 
 async function fetchShortcutJson(path, options = {}) {
+  const headers = await getAuthHeaders();
   let res;
   try {
-    const headers = await getAuthHeaders();
     res = await fetch(buildApiUrl(path), {
       cache: "no-store",
       ...options,
@@ -108,7 +216,7 @@ async function fetchShortcutJson(path, options = {}) {
   const contentType = (res.headers.get("content-type") || "").toLowerCase();
   if (!contentType.includes("application/json")) {
     const err = new Error(
-      "Este enlace estático no tiene el servidor de atajos activo. Usa el enlace publicado de la app o el modo de enlace directo."
+      "Este enlace estático no tiene el servidor de atajos activo. Usa el modo Directo (Abrir URL) o conecta tu servidor."
     );
     err.code = "SHORTCUT_BACKEND_UNAVAILABLE";
     throw err;
@@ -167,8 +275,9 @@ export function parseMontoApplePayCliente(rawMonto, rawMoneda = "") {
   if (mHint === "USD" || mHint === "US$") currency = "USD";
 
   if (typeof rawMonto === "number") {
-    if (!Number.isFinite(rawMonto) || rawMonto <= 0 || rawMonto > 10_000_000) return null;
-    return { amount: Math.round(rawMonto * 100) / 100, currency };
+    const abs = Math.abs(rawMonto);
+    if (!Number.isFinite(abs) || abs <= 0 || abs > 10_000_000) return null;
+    return { amount: Math.round(abs * 100) / 100, currency };
   }
 
   const str = String(rawMonto || "").trim();
@@ -177,7 +286,7 @@ export function parseMontoApplePayCliente(rawMonto, rawMoneda = "") {
     currency = "USD";
   }
 
-  let cleaned = str.replace(/[^0-9.,-]/g, "");
+  let cleaned = str.replace(/[^0-9.,]/g, "");
   if (!cleaned) return null;
 
   const lastComma = cleaned.lastIndexOf(",");
@@ -288,8 +397,8 @@ export function capturarApplePayDesdeUrl() {
 
     if (!parsedAmount) return null;
 
-    return {
-      id: `ap-url-${Date.now()}`,
+    const capturedTx = {
+      id: `ap-url-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       monto: parsedAmount.amount,
       moneda: parsedAmount.currency,
       comercio: comercio || "Pago con Apple Pay",
@@ -300,6 +409,7 @@ export function capturarApplePayDesdeUrl() {
       origen: "apple-pay-url",
       createdAt: new Date().toISOString(),
     };
+    return encolarPagoLocalApplePay(capturedTx);
   } catch {
     return null;
   }

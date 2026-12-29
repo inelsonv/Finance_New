@@ -2485,7 +2485,11 @@ function sanitizeSafeRelativeUrl(raw: any): string {
   return './';
 }
 
-const ALLOWED_PUSH_ORIGINS = new Set(['https://inelsonv.github.io']);
+const ALLOWED_PUSH_ORIGINS = new Set([
+  'https://inelsonv.github.io',
+  'https://finance-6e127.web.app',
+  'https://finance-6e127.firebaseapp.com',
+]);
 
 function restrictPushCors(req: express.Request, res: express.Response, next: express.NextFunction) {
   const origin = req.headers.origin;
@@ -4374,8 +4378,9 @@ function parseApplePayAmount(rawMonto: unknown, rawMoneda?: unknown): { amount: 
   }
 
   if (typeof rawMonto === 'number') {
-    if (!Number.isFinite(rawMonto) || rawMonto <= 0 || rawMonto > 10_000_000) return null;
-    return { amount: Math.round(rawMonto * 100) / 100, currency };
+    const abs = Math.abs(rawMonto);
+    if (!Number.isFinite(abs) || abs <= 0 || abs > 10_000_000) return null;
+    return { amount: Math.round(abs * 100) / 100, currency };
   }
 
   const str = String(rawMonto || '').trim();
@@ -4387,7 +4392,7 @@ function parseApplePayAmount(rawMonto: unknown, rawMoneda?: unknown): { amount: 
     currency = 'DOP';
   }
 
-  let cleaned = str.replace(/[^0-9.,-]/g, '');
+  let cleaned = str.replace(/[^0-9.,]/g, '');
   if (!cleaned) return null;
 
   const lastComma = cleaned.lastIndexOf(',');

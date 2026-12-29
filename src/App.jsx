@@ -15,7 +15,9 @@ import {
   capturarApplePayDesdeUrl,
   confirmarPendientesApplePayShortcut,
   construirPayloadMovimientoApplePay,
+  eliminarPendientesLocalesApplePay,
   leerIdsImportadosApplePay,
+  leerPendientesLocalesApplePay,
   leerPreferenciasApplePay,
   marcarIdsImportadosApplePay,
   obtenerPendientesApplePayShortcut,
@@ -941,15 +943,26 @@ export default function App() {
       const importadosLocal = leerIdsImportadosApplePay();
       const listaEntrante = [];
 
+      const pendientesLocal = leerPendientesLocalesApplePay();
+      if (pendientesLocal.length > 0) {
+        listaEntrante.push(...pendientesLocal);
+      }
+
       if (applePayUrlTxRef.current) {
-        listaEntrante.push(applePayUrlTxRef.current);
+        if (!listaEntrante.some((item) => item.id === applePayUrlTxRef.current.id)) {
+          listaEntrante.push(applePayUrlTxRef.current);
+        }
         applePayUrlTxRef.current = null;
       }
 
       try {
         const res = await obtenerPendientesApplePayShortcut();
         if (Array.isArray(res?.pendientes)) {
-          listaEntrante.push(...res.pendientes);
+          for (const item of res.pendientes) {
+            if (item?.id && !listaEntrante.some((x) => x.id === item.id)) {
+              listaEntrante.push(item);
+            }
+          }
         }
       } catch {
         // En hosting estático o sin conexión al backend se omite silenciosamente
@@ -966,6 +979,7 @@ export default function App() {
       const prefs = leerPreferenciasApplePay();
       const autoImportados = [];
       const idsParaConfirmarServidor = [];
+      const idsLocalesProcesados = [];
       const pendientesManual = [];
 
       for (const tx of nuevos) {
@@ -981,7 +995,9 @@ export default function App() {
           });
           await addMovimiento(payload);
           autoImportados.push({ tx, payload });
-          if (tx.origen !== "apple-pay-url") {
+          if (tx.origen === "apple-pay-url") {
+            idsLocalesProcesados.push(tx.id);
+          } else {
             idsParaConfirmarServidor.push(tx.id);
           }
         } catch (err) {
@@ -994,6 +1010,9 @@ export default function App() {
 
       if (autoImportados.length > 0) {
         marcarIdsImportadosApplePay(autoImportados.map((a) => a.tx.id));
+        if (idsLocalesProcesados.length > 0) {
+          eliminarPendientesLocalesApplePay(idsLocalesProcesados);
+        }
         if (idsParaConfirmarServidor.length > 0) {
           confirmarPendientesApplePayShortcut(idsParaConfirmarServidor).catch(() => {});
         }
@@ -1037,7 +1056,9 @@ export default function App() {
     });
     await addMovimiento(payload);
     marcarIdsImportadosApplePay([tx.id]);
-    if (tx.origen !== "apple-pay-url") {
+    if (tx.origen === "apple-pay-url") {
+      eliminarPendientesLocalesApplePay([tx.id]);
+    } else {
       confirmarPendientesApplePayShortcut([tx.id]).catch(() => {});
     }
     setApplePayPendientes((prev) => prev.filter((item) => item.id !== tx.id));
@@ -1045,7 +1066,9 @@ export default function App() {
 
   const handleDismissApplePayItem = async (tx) => {
     marcarIdsImportadosApplePay([tx.id]);
-    if (tx.origen !== "apple-pay-url") {
+    if (tx.origen === "apple-pay-url") {
+      eliminarPendientesLocalesApplePay([tx.id]);
+    } else {
       confirmarPendientesApplePayShortcut([tx.id]).catch(() => {});
     }
     setApplePayPendientes((prev) => prev.filter((item) => item.id !== tx.id));
