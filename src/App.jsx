@@ -41,7 +41,7 @@ import GlobalSearch from "./components/GlobalSearch.jsx";
 import MobileMenu from "./components/MobileMenu.jsx";
 import PullToRefresh from "./components/PullToRefresh.jsx";
 import { Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { SmartFinanceMark } from "./components/SmartFinanceLogo.jsx";
+import { SmartFinanceMark, SmartFinanceWordmark } from "./components/SmartFinanceLogo.jsx";
 import Catalogo from "./components/Catalogo.jsx";
 import Compras from "./components/Compras.jsx";
 import { precargarImagenesProductos } from "./components/ProductoImagen.jsx";
@@ -1839,15 +1839,21 @@ export default function App() {
             >
               <Menu size={22} />
             </button>
-            <h1 className="despensa-tab-font" style={{ fontSize: "clamp(15px, 4.2vw, 22px)", fontWeight: 700, margin: 0, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {tab === "perfil-agente"
-                ? INFLUENCERS_PERFILES[perfilAgenteId]?.nombre ||
-                  EMPLEADOS_AGENTES[perfilAgenteId]?.nombreCorto ||
-                  TITLES[tab]
-                : tab === "perfil-negocio"
-                  ? NEGOCIOS_PERFILES[perfilNegocioId]?.nombre || TITLES[tab]
-                  : TITLES[tab]}
-            </h1>
+            {tab === "inicio" ? (
+              <h1 style={{ margin: 0, display: "flex", alignItems: "center", minWidth: 0, overflow: "hidden" }}>
+                <SmartFinanceWordmark onClick={scrollToTop} />
+              </h1>
+            ) : (
+              <h1 className="despensa-tab-font" style={{ fontSize: "clamp(15px, 4.2vw, 22px)", fontWeight: 700, margin: 0, letterSpacing: "-0.01em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {tab === "perfil-agente"
+                  ? INFLUENCERS_PERFILES[perfilAgenteId]?.nombre ||
+                    EMPLEADOS_AGENTES[perfilAgenteId]?.nombreCorto ||
+                    TITLES[tab]
+                  : tab === "perfil-negocio"
+                    ? NEGOCIOS_PERFILES[perfilNegocioId]?.nombre || TITLES[tab]
+                    : TITLES[tab]}
+              </h1>
+            )}
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", flexShrink: 0 }}>

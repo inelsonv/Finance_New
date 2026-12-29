@@ -138,3 +138,37 @@ export default function SmartFinanceLogo({
     </div>
   );
 }
+
+/**
+ * SmartFinanceWordmark - Logotipo tipográfico bicolor en negrita (blanco/tinta + verde)
+ * con combinación de mayúsculas y minúsculas ("Smart Finance") para la barra superior de Inicio.
+ */
+export function SmartFinanceWordmark({ className = "", style = {}, onClick }) {
+  return (
+    <span
+      onClick={onClick}
+      aria-label="Smart Finance"
+      className={className}
+      style={{
+        display: "inline-flex",
+        alignItems: "baseline",
+        gap: "0.2em",
+        fontFamily: "'Plus Jakarta Sans', 'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+        fontSize: "clamp(20px, 5.4vw, 26px)",
+        fontWeight: 800,
+        letterSpacing: "-0.04em",
+        lineHeight: 1.05,
+        userSelect: "none",
+        WebkitFontSmoothing: "antialiased",
+        MozOsxFontSmoothing: "grayscale",
+        cursor: onClick ? "pointer" : "default",
+        whiteSpace: "nowrap",
+        ...style,
+      }}
+    >
+      <span className="text-[#1c1e21] dark:text-white">Smart</span>
+      <span style={{ color: "var(--sage)" }}>Finance</span>
+    </span>
+  );
+}
+
