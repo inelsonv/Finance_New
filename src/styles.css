@@ -658,6 +658,13 @@ button:active {
   padding: 1.5rem 2rem 3rem;
 }
 
+.despensa-notif-list {
+  margin-left: -2rem;
+  margin-right: -2rem;
+  border-radius: 0;
+  overflow: hidden;
+}
+
 @media (min-width: 641px) {
   .despensa-main {
     height: 100%;
@@ -1042,6 +1049,10 @@ button:active {
   }
   .despensa-main {
     padding: 1.25rem 1rem calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+  .despensa-notif-list {
+    margin-left: -1rem;
+    margin-right: -1rem;
   }
   .despensa-main--assistant {
     position: fixed;

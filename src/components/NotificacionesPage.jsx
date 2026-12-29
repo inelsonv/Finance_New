@@ -37,7 +37,7 @@ function Fila({ n, yaAbierta, nowMs, onOpen, onToggleAbierta, onWhatsapp, onPres
         gap: 11,
         width: "100%",
         minHeight: 88,
-        padding: "10px 8px 10px 12px",
+        padding: "10px 14px 10px 16px",
         background: rowBg,
         border: "none",
         borderBottom: "1px solid var(--line-soft)",
@@ -441,7 +441,7 @@ export default function NotificacionesPage({
           No tienes alertas próximas por ahora.
         </div>
       ) : (
-        <div style={{ margin: "0 -10px", borderRadius: 8, overflow: "hidden" }}>
+        <div className="despensa-notif-list">
           {notificaciones.map((n) => (
             <Fila
               key={n.id}
