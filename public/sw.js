@@ -1,5 +1,5 @@
 const CACHE_NAME = "smart-finance-__SW_BUILD_VERSION__";
-const APP_SHELL = ["./icon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./manifest.json"];
+const APP_SHELL = ["./icon.svg?v=2", "./favicon.ico?v=2", "./apple-touch-icon.png?v=2", "./icon-192.png?v=2", "./icon-512.png?v=2", "./manifest.json?v=2"];
 
 function sanitizeNotificationUrl(raw) {
   if (typeof raw !== "string") return "./";
@@ -98,8 +98,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      icon: "./icon-192.png",
-      badge: "./icon-192.png",
+      icon: "./icon-192.png?v=2",
+      badge: "./icon-192.png?v=2",
       tag,
       renotify: Boolean(payload.renotify),
       data: { url: targetUrl },
