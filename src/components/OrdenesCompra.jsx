@@ -33,6 +33,7 @@ import {
   watchMapaSupermercado,
   guardarMapaSupermercado,
   registrarUbicacionProductoMapa,
+  updateEntidad,
 } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
@@ -42,7 +43,13 @@ import {
   normalizarMapa,
   calcularRutaCompra,
 } from "../lib/mapaSupermercado";
-import { resolverEntidadOrden, tieneTarjetaAfiliado } from "../lib/tarjetaAfiliado";
+import {
+  calcularEquivalenciaPesos,
+  calcularPuntosCompra,
+  normalizarEstadoPuntos,
+  resolverEntidadOrden,
+  tieneTarjetaAfiliado,
+} from "../lib/tarjetaAfiliado";
 import ProductoImagen from "./ProductoImagen.jsx";
 import EntidadLogoBadge, { resolverEntidadProducto } from "./EntidadLogoBadge.jsx";
 import MapaSupermercado from "./MapaSupermercado.jsx";
@@ -465,9 +472,52 @@ export default function OrdenesCompra({
         movimientoId = ref?.id || null;
       }
       await updateOrdenCompra(orden.id, { estado: "Completada", historialIds, movimientoId });
+
+      // Acumular puntos automáticamente si el comercio tiene tarjeta con reglas activas
+      let puntosAfiliado = null;
+      try {
+        const entidadCompra = resolverEntidadOrden(orden, entidades, products);
+        const tarjeta = entidadCompra?.tarjetaAfiliado;
+        if (entidadCompra?.docId && total > 0 && tarjeta?.reglasPuntos?.habilitado) {
+          const ganados = calcularPuntosCompra(total, tarjeta.reglasPuntos);
+          if (ganados > 0) {
+            const actual = normalizarEstadoPuntos(tarjeta.puntos);
+            const nuevoSaldo = Math.round((actual.saldo + ganados) * 100) / 100;
+            const ahora = new Date().toISOString();
+            const entrada = {
+              id: `${Date.now()}`,
+              fecha: ahora,
+              tipo: "acumulacion",
+              puntos: ganados,
+              montoCompra: total,
+              equivalentePesos: calcularEquivalenciaPesos(ganados, tarjeta.reglasPuntos),
+              nota: `Compra presencial ${orden.folio || ""}`.trim(),
+            };
+            await updateEntidad(entidadCompra.docId, {
+              tarjetaAfiliado: {
+                ...tarjeta,
+                puntos: {
+                  saldo: nuevoSaldo,
+                  historial: [entrada, ...actual.historial].slice(0, 60),
+                },
+                updatedAt: ahora,
+              },
+            });
+            puntosAfiliado = {
+              puntos: ganados,
+              saldo: nuevoSaldo,
+              nombreTarjeta: tarjeta.nombre || entidadCompra.name || "tarjeta de afiliado",
+            };
+          }
+        }
+      } catch {
+        // No bloquear el cierre de la compra si falla el registro de puntos
+      }
+
       setCompraFinalizadaInfo({
         orden: { ...orden, estado: "Completada", historialIds, movimientoId },
         total,
+        puntosAfiliado,
       });
     } finally {
       setBusy(null);
@@ -664,6 +714,28 @@ export default function OrdenesCompra({
           <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 6 }}>
             Compra finalizada
           </div>
+          {compraFinalizadaInfo.puntosAfiliado && (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "5px 11px",
+                borderRadius: 99,
+                background: "var(--amber-bg)",
+                color: "var(--amber)",
+                fontSize: 12,
+                fontWeight: 700,
+                marginBottom: 10,
+              }}
+            >
+              <span>
+                +{compraFinalizadaInfo.puntosAfiliado.puntos} pts acumulados en{" "}
+                {compraFinalizadaInfo.puntosAfiliado.nombreTarjeta} (total:{" "}
+                {compraFinalizadaInfo.puntosAfiliado.saldo} pts)
+              </span>
+            </div>
+          )}
           <div style={{ fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 18 }}>
             {orden?.folio ? `${orden.folio}` : "Tu orden"} quedó completada
             {Number(total) > 0 ? ` (${formatMoney(total)})` : ""}. Escanea la factura para registrar el gasto exacto y actualizar los precios en tu catálogo.
