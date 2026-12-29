@@ -1323,6 +1323,97 @@ button:active {
   pointer-events: none;
 }
 
+/* Alerta de consumo de presupuesto en el ícono de Inicio (móvil):
+   - 80% a 89%: amarillo cálido
+   - >= 90%: sutil rojo */
+.despensa-bottomnav-item--home.is-budget-warn .despensa-bottomnav-home-circle {
+  color: #eab308;
+  background: rgba(234, 179, 8, 0.14);
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-warn .despensa-bottomnav-home-circle {
+  color: #ca8a04;
+  background: rgba(234, 179, 8, 0.16);
+}
+
+.despensa-bottomnav-item--home.is-budget-warn:hover {
+  color: #eab308 !important;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-warn:hover {
+  color: #ca8a04 !important;
+}
+
+.despensa-bottomnav-item--home.is-active.is-budget-warn {
+  color: #eab308 !important;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-warn {
+  color: #b45309 !important;
+}
+
+.despensa-bottomnav-item--home.is-active.is-budget-warn .despensa-bottomnav-home-circle {
+  background: #eab308;
+  color: #1c1405;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-warn .despensa-bottomnav-home-circle {
+  background: #e5a50a;
+  color: #ffffff;
+}
+
+.despensa-bottomnav-item--home.is-active.is-budget-warn .despensa-bottomnav-home-cue {
+  color: #eab308;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-warn .despensa-bottomnav-home-cue {
+  color: #ca8a04;
+}
+
+.despensa-bottomnav-item--home.is-budget-danger .despensa-bottomnav-home-circle {
+  color: #df6464;
+  background: rgba(223, 100, 100, 0.14);
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-danger .despensa-bottomnav-home-circle {
+  color: #cf5353;
+  background: rgba(207, 83, 83, 0.12);
+}
+
+.despensa-bottomnav-item--home.is-budget-danger:hover {
+  color: #df6464 !important;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-danger:hover {
+  color: #cf5353 !important;
+}
+
+.despensa-bottomnav-item--home.is-active.is-budget-danger {
+  color: #df6464 !important;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-danger {
+  color: #c84b4b !important;
+}
+
+.despensa-bottomnav-item--home.is-active.is-budget-danger .despensa-bottomnav-home-circle {
+  background: #d45757;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-danger .despensa-bottomnav-home-circle {
+  background: #cf5353;
+  color: #ffffff;
+}
+
+.despensa-bottomnav-item--home.is-active.is-budget-danger .despensa-bottomnav-home-cue {
+  color: #df6464;
+}
+
+:root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-danger .despensa-bottomnav-home-cue {
+  color: #c84b4b;
+}
+
 /* ── Menú Abanico (accesos rápidos radiales desde Inicio) ── */
 @keyframes despensaAbanicoFadeIn {
   from {
@@ -1436,6 +1527,7 @@ button:active {
 }
 
 .despensa-abanico-circle {
+  position: relative;
   width: 50px;
   height: 50px;
   border-radius: 50%;
@@ -1522,6 +1614,108 @@ button:active {
 
 .despensa-abanico-item.is-hovered .despensa-abanico-label {
   transform: translateY(3px) scale(1.06);
+}
+
+/* Marca visual en el abanico para la opción que genera la alerta (Presupuesto):
+   fondo del color de la alerta sin mostrar el porcentaje */
+.despensa-abanico-item.is-alert-warn .despensa-abanico-circle {
+  background: #eab308;
+  border-color: #eab308;
+  color: #1c1405;
+  --nav-icon-cutout: #eab308;
+  box-shadow: 0 0 0 4px rgba(234, 179, 8, 0.24), 0 10px 24px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="light"] .despensa-abanico-item.is-alert-warn .despensa-abanico-circle {
+  background: #e5a50a;
+  border-color: #e5a50a;
+  color: #ffffff;
+  --nav-icon-cutout: #e5a50a;
+  box-shadow: 0 0 0 4px rgba(234, 179, 8, 0.26), 0 10px 22px rgba(15, 23, 42, 0.18);
+}
+
+.despensa-abanico-item.is-alert-warn .despensa-abanico-label {
+  color: #fde047;
+  font-weight: 700;
+}
+
+.despensa-abanico-item.is-alert-warn.is-hovered .despensa-abanico-circle {
+  background: #eab308;
+  border-color: #eab308;
+  color: #1c1405;
+  --nav-icon-cutout: #eab308;
+  box-shadow: 0 0 0 6px rgba(234, 179, 8, 0.32), 0 12px 26px rgba(0, 0, 0, 0.46);
+}
+
+:root[data-theme="light"] .despensa-abanico-item.is-alert-warn.is-hovered .despensa-abanico-circle {
+  background: #e5a50a;
+  border-color: #e5a50a;
+  color: #ffffff;
+  --nav-icon-cutout: #e5a50a;
+}
+
+.despensa-abanico-item.is-alert-danger .despensa-abanico-circle {
+  background: #d45757;
+  border-color: #d45757;
+  color: #ffffff;
+  --nav-icon-cutout: #d45757;
+  box-shadow: 0 0 0 4px rgba(212, 87, 87, 0.24), 0 10px 24px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="light"] .despensa-abanico-item.is-alert-danger .despensa-abanico-circle {
+  background: #cf5353;
+  border-color: #cf5353;
+  color: #ffffff;
+  --nav-icon-cutout: #cf5353;
+  box-shadow: 0 0 0 4px rgba(207, 83, 83, 0.22), 0 10px 22px rgba(15, 23, 42, 0.18);
+}
+
+.despensa-abanico-item.is-alert-danger .despensa-abanico-label {
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+.despensa-abanico-item.is-alert-danger.is-hovered .despensa-abanico-circle {
+  background: #d45757;
+  border-color: #d45757;
+  color: #ffffff;
+  --nav-icon-cutout: #d45757;
+  box-shadow: 0 0 0 6px rgba(212, 87, 87, 0.32), 0 12px 26px rgba(0, 0, 0, 0.46);
+}
+
+:root[data-theme="light"] .despensa-abanico-item.is-alert-danger.is-hovered .despensa-abanico-circle {
+  background: #cf5353;
+  border-color: #cf5353;
+  color: #ffffff;
+  --nav-icon-cutout: #cf5353;
+}
+
+.despensa-abanico-backdrop.is-scrubbing .despensa-abanico-item.is-alert-warn.is-active:not(.is-hovered) .despensa-abanico-circle {
+  background: #eab308;
+  border-color: #eab308;
+  color: #1c1405;
+  --nav-icon-cutout: #eab308;
+}
+
+:root[data-theme="light"] .despensa-abanico-backdrop.is-scrubbing .despensa-abanico-item.is-alert-warn.is-active:not(.is-hovered) .despensa-abanico-circle {
+  background: #e5a50a;
+  border-color: #e5a50a;
+  color: #ffffff;
+  --nav-icon-cutout: #e5a50a;
+}
+
+.despensa-abanico-backdrop.is-scrubbing .despensa-abanico-item.is-alert-danger.is-active:not(.is-hovered) .despensa-abanico-circle {
+  background: #d45757;
+  border-color: #d45757;
+  color: #ffffff;
+  --nav-icon-cutout: #d45757;
+}
+
+:root[data-theme="light"] .despensa-abanico-backdrop.is-scrubbing .despensa-abanico-item.is-alert-danger.is-active:not(.is-hovered) .despensa-abanico-circle {
+  background: #cf5353;
+  border-color: #cf5353;
+  color: #ffffff;
+  --nav-icon-cutout: #cf5353;
 }
 
 .despensa-abanico-close {

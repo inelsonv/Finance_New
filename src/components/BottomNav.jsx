@@ -14,6 +14,8 @@ import {
   leerNotifLeidas,
   marcarTodasNotifComoLeidas,
 } from "./NotificationBell.jsx";
+import { calcularResumenQuincena } from "../lib/quincenaResumen";
+import { periodoActualConfigurado } from "../lib/quincenaConfig";
 
 import {
   IconoCalendario,
@@ -124,6 +126,44 @@ export default function BottomNav({
       setHoveredAbanicoId(null);
     }
   }, [showAbanico]);
+
+  const alertaPresupuesto = useMemo(() => {
+    if (!presupuesto) return { nivel: null, pct: 0 };
+    const { year, month, quincena } = periodoActualConfigurado(diasCobro);
+    if (presupuestoYear && year !== presupuestoYear) {
+      return { nivel: null, pct: 0 };
+    }
+    const resumen = calcularResumenQuincena({
+      year,
+      month,
+      quincena,
+      presupuesto,
+      categoriasGasto,
+      prestamos,
+      contratos,
+      movimientos,
+      diasCobro,
+      eventos,
+      tarjetas,
+    });
+    if (!resumen || resumen.presupuestado <= 0) {
+      return { nivel: null, pct: 0 };
+    }
+    const rawPct = (resumen.gastado / resumen.presupuestado) * 100;
+    const pct = Math.round(rawPct);
+    const nivel = rawPct >= 90 ? "danger" : rawPct >= 80 ? "warn" : null;
+    return { nivel, pct };
+  }, [
+    presupuesto,
+    presupuestoYear,
+    diasCobro,
+    categoriasGasto,
+    prestamos,
+    contratos,
+    movimientos,
+    eventos,
+    tarjetas,
+  ]);
 
   const abanicoItems = useMemo(() => {
     const primerAcceso = isOwner
@@ -532,14 +572,27 @@ export default function BottomNav({
 
         {(() => {
           const act = tab === "inicio";
+          const budgetClass =
+            alertaPresupuesto.nivel === "danger"
+              ? " is-budget-danger"
+              : alertaPresupuesto.nivel === "warn"
+                ? " is-budget-warn"
+                : "";
+          const baseTitle = act
+            ? "Toca, o mantén presionado y desliza para elegir"
+            : "Inicio (mantén presionado y desliza para accesos rápidos)";
+          const homeTitle = alertaPresupuesto.nivel
+            ? `Inicio · Presupuesto al ${alertaPresupuesto.pct}% (${act ? "toca para abrir accesos rápidos" : "mantén presionado para abrir accesos rápidos"})`
+            : baseTitle;
           return (
             <button
               type="button"
               onPointerDown={handleHomePointerDown}
               onContextMenu={(e) => e.preventDefault()}
               onClick={handleHomeClick}
-              className={`despensa-bottomnav-item despensa-bottomnav-item--home${act ? " is-active" : ""}${showAbanico ? " is-fan-open" : ""}`}
-              title={act ? "Toca, o mantén presionado y desliza para elegir" : "Inicio (mantén presionado y desliza para accesos rápidos)"}
+              className={`despensa-bottomnav-item despensa-bottomnav-item--home${act ? " is-active" : ""}${showAbanico ? " is-fan-open" : ""}${budgetClass}`}
+              title={homeTitle}
+              aria-label={alertaPresupuesto.nivel ? `Inicio, presupuesto al ${alertaPresupuesto.pct}%` : "Inicio"}
               aria-current={act ? "page" : undefined}
               aria-expanded={showAbanico}
               aria-haspopup="menu"
@@ -659,11 +712,24 @@ export default function BottomNav({
               const fy = Number((-Math.cos(rad)).toFixed(4));
               const activo = activoEnGrupo(tab, item.id);
               const hovered = hoveredAbanicoId === item.id;
+              const alertNivel =
+                item.id === "presupuesto-mensual" ? alertaPresupuesto.nivel : null;
+              const alertClass =
+                alertNivel === "danger"
+                  ? " is-alert-danger"
+                  : alertNivel === "warn"
+                    ? " is-alert-warn"
+                    : "";
               return (
                 <button
                   key={item.id}
                   type="button"
                   role="menuitem"
+                  aria-label={
+                    alertNivel
+                      ? `${item.label} (${alertaPresupuesto.pct}% del presupuesto consumido)`
+                      : item.label
+                  }
                   onPointerEnter={(e) => {
                     if (e.pointerType === "mouse" && !dragRef.current.active) {
                       actualizarHovered(item.id);
@@ -681,7 +747,7 @@ export default function BottomNav({
                     }
                     navegarDesdeAbanico(item.id);
                   }}
-                  className={`despensa-abanico-item${activo ? " is-active" : ""}${hovered ? " is-hovered" : ""}${item.featured ? " is-featured" : ""}`}
+                  className={`despensa-abanico-item${activo ? " is-active" : ""}${hovered ? " is-hovered" : ""}${item.featured ? " is-featured" : ""}${alertClass}`}
                   style={{
                     "--fan-x": fx,
                     "--fan-y": fy,
