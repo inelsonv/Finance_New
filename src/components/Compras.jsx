@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu, MapPin, UtensilsCrossed, Pill, Wrench, Truck, Coffee, ShoppingBag, X, CreditCard } from "lucide-react";
+import { Package, ClipboardList, Sparkles, ArrowLeft, ShoppingCart, Check, Plus, Minus, ChevronDown, ChevronUp, Store, Pause, CalendarDays, Cpu, MapPin, UtensilsCrossed, Pill, Wrench, Truck, Coffee, ShoppingBag, X, CreditCard, Trash2 } from "lucide-react";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import {
   updateOrdenCompra,
@@ -499,6 +499,32 @@ function ChecklistPresencialConMapa({
                     {formatMoney(precioUnit * qty)}
                   </span>
                 )}
+                {onEliminarItem && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEliminarItem(orden, idx, it);
+                    }}
+                    title={`Borrar ${it.productName} de la orden`}
+                    aria-label={`Borrar ${it.productName} de la orden`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 30,
+                      height: 30,
+                      borderRadius: 8,
+                      flexShrink: 0,
+                      border: "1px solid var(--line)",
+                      background: "var(--card)",
+                      color: "var(--stamp)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
                 </div>
               </SwipeableRow>
             );
@@ -777,8 +803,8 @@ export default function Compras({
         </div>
       )}
 
-      {/* Franja de sugerencias y filtros estilo Google Imágenes (dinámica según tus Entidades) */}
-      {(tiposSugeridos.length > 0 || entidadesSugeridas.length > 0) && (
+      {/* Franja de sugerencias y filtros estilo Google Imágenes (solo visible en catálogo, oculta en carrito/orden) */}
+      {vista === "catalogo" && (tiposSugeridos.length > 0 || entidadesSugeridas.length > 0) && (
         <div className="despensa-store-suggest-wrap" aria-label="Filtros y sugerencias de negocios">
           <div className="despensa-store-chips-scroll">
             {/* Chip: Todos */}
@@ -1284,6 +1310,30 @@ export default function Compras({
                                   {formatMoney(precioUnit * qty)}
                                 </span>
                               )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  confirmarEliminarItemOrden(o, idx, it);
+                                }}
+                                title={`Borrar ${it.productName} de la orden`}
+                                aria-label={`Borrar ${it.productName} de la orden`}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: 8,
+                                  flexShrink: 0,
+                                  border: "1px solid var(--line)",
+                                  background: "var(--card)",
+                                  color: "var(--stamp)",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
                               </div>
                             </SwipeableRow>
                           );
