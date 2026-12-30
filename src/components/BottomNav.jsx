@@ -20,7 +20,6 @@ import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import {
   IconoCalendario,
   IconoGastos,
-  IconoInicio,
   IconoCompras,
   IconoMovimientos,
   IconoCampana,
@@ -599,12 +598,39 @@ export default function BottomNav({
               aria-expanded={showAbanico}
               aria-haspopup="menu"
             >
-              <span className="despensa-bottomnav-home-bump" aria-hidden="true" />
               <span className="despensa-bottomnav-home-circle">
-                <IconoInicio active={false} size={22} strokeWidth={act ? 2.2 : 2} />
+                <svg
+                  className="despensa-bottomnav-home-emblem"
+                  width="32"
+                  height="32"
+                  viewBox="8 8 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="sf-bottomnav-grad" x1="10" y1="10" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="var(--home-mark-top, #4ade80)" />
+                      <stop offset="100%" stopColor="var(--home-mark-bottom, #22c55e)" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M11 13.5C11 11.567 12.567 10 14.5 10H25.5C27.433 10 29 11.567 29 13.5V14.5H16.5C14.567 14.5 13 16.067 13 18V18H11V13.5Z"
+                    fill="url(#sf-bottomnav-grad)"
+                  />
+                  <path
+                    d="M13 18.5C13 17.119 14.119 16 15.5 16H25C26.105 16 27 16.895 27 18V19.5C27 20.881 25.881 22 24.5 22H15.5C14.119 22 13 20.881 13 19.5V18.5Z"
+                    fill="var(--home-mark-mid, #ffffff)"
+                  />
+                  <path
+                    d="M11 26.5C11 24.567 12.567 23 14.5 23H27V26.5C27 28.433 25.433 30 23.5 30H14.5C12.567 30 11 28.433 11 26.5Z"
+                    fill="url(#sf-bottomnav-grad)"
+                  />
+                  <circle cx="27.5" cy="12.5" r="2.1" fill="var(--home-mark-dot, #fbbf24)" />
+                </svg>
                 {act && !showAbanico && (
                   <span className="despensa-bottomnav-home-cue" aria-hidden="true">
-                    <ChevronUp size={10} strokeWidth={3} />
+                    <ChevronUp size={9} strokeWidth={2.75} />
                   </span>
                 )}
               </span>
