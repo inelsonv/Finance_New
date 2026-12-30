@@ -178,7 +178,7 @@ function CodigoDigitalPreview({ codigo, formato = "CODE128", compacto = false })
  * Modal interactivo para ajustar manualmente (o re-detectar automáticamente)
  * los bordes de recorte de una imagen de tarjeta.
  */
-function CardCropModal({ imageUrl, initialRect, ladoLabel, onApply, onClose }) {
+export function CardCropModal({ imageUrl, initialRect, ladoLabel, onApply, onClose }) {
   const stageRef = useRef(null);
   const imgRef = useRef(null);
   const dragStateRef = useRef(null);
@@ -496,7 +496,7 @@ function CardCropModal({ imageUrl, initialRect, ladoLabel, onApply, onClose }) {
   );
 }
 
-function CardPhotoSlot({
+export function CardPhotoSlot({
   label,
   sublabel,
   value,

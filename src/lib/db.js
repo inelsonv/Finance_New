@@ -3763,6 +3763,7 @@ export async function addTarjeta({
   diasGracia,
   fechaVencimientoPlastico,
   categoriasHabilitadas,
+  imagenFrente,
 }) {
   const newDocRef = await addDoc(collection(db, "tarjetas"), {
     nombre,
@@ -3789,6 +3790,7 @@ export async function addTarjeta({
     diasGracia: diasGracia ?? 22,
     fechaVencimientoPlastico: fechaVencimientoPlastico ?? null,
     categoriasHabilitadas: categoriasHabilitadas ?? null,
+    imagenFrente: imagenFrente || "",
     createdAt: serverTimestamp(),
   });
   syncTarjetaToBankBalances({
@@ -3799,6 +3801,13 @@ export async function addTarjeta({
     tieneMonedaSecundaria: !!tieneMonedaSecundaria,
     saldoActualUSD: saldoActualUSD ?? null,
   }).catch((err) => console.warn("No se pudo enlazar nueva tarjeta con Balances Banco Popular:", err));
+}
+
+export async function uploadTarjetaImagen(tarjetaId, blob) {
+  const safeId = String(tarjetaId || `nueva_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const imgRef = ref(storage, `tarjetas/${safeId}/frente_${Date.now()}.jpg`);
+  await uploadBytes(imgRef, blob, { contentType: "image/jpeg" });
+  return await getDownloadURL(imgRef);
 }
 
 export async function updateTarjeta(id, fields) {

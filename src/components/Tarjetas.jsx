@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, X, Landmark, Pencil, Check, Layers, List, ShieldCheck, Settings } from "lucide-react";
-import { addTarjeta, deleteTarjeta, updateTarjetaEstado, updateTarjeta, watchBankBalances } from "../lib/db";
+import { createPortal } from "react-dom";
+import { Plus, Trash2, X, Landmark, Pencil, Check, Layers, List, ShieldCheck, Settings, Camera } from "lucide-react";
+import { addTarjeta, deleteTarjeta, updateTarjetaEstado, updateTarjeta, uploadTarjetaImagen, watchBankBalances } from "../lib/db";
 import { auth } from "../firebase";
 import { findBankItemsForTarjeta } from "../lib/bankBalanceLink";
 import { confirm } from "../lib/confirm";
@@ -10,6 +11,8 @@ import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
+import { comprimirImagenTarjeta } from "../lib/tarjetaAfiliado";
+import { CardCropModal, CardPhotoSlot } from "./TarjetaAfiliadoModal.jsx";
 import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 const ESTADOS = ["Activa", "Bloqueada", "Cancelada"];
@@ -25,8 +28,119 @@ const COLORES = {
   verde: { label: "Verde", bg: "linear-gradient(135deg, #7a9d6f 0%, #3e5a35 100%)", text: "#f2f7ef" },
 };
 
+async function resolverUrlImagenFrenteTarjeta(valor, tarjetaId) {
+  const clean = String(valor || "").trim();
+  if (!clean) return "";
+  if (!clean.startsWith("data:image/")) return clean;
+  try {
+    const resp = await fetch(clean);
+    const blob = await resp.blob();
+    const url = await uploadTarjetaImagen(tarjetaId, blob);
+    return url || clean;
+  } catch {
+    return clean;
+  }
+}
+
 export function CardVisual({ tarjeta }) {
   const c = COLORES[tarjeta.color] || COLORES.azul;
+  const imagenFrente = String(tarjeta.imagenFrente || "").trim();
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [imagenFrente]);
+
+  if (imagenFrente && !imgError) {
+    const tieneSaldoRD = tarjeta.saldoActual != null;
+    const tieneSaldoUSD = Boolean(tarjeta.tieneMonedaSecundaria && tarjeta.saldoActualUSD != null);
+    const mostrarPie = tieneSaldoRD || tieneSaldoUSD || Boolean(tarjeta.ultimos4);
+
+    return (
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 300,
+          aspectRatio: "1.586 / 1",
+          borderRadius: 14,
+          background: c.bg,
+          color: "#ffffff",
+          position: "relative",
+          overflow: "hidden",
+          boxShadow: "0 6px 16px rgba(0,0,0,0.18)",
+          flexShrink: 0,
+        }}
+      >
+        <img
+          src={imagenFrente}
+          alt={tarjeta.nombre || "Tarjeta"}
+          draggable={false}
+          onError={() => setImgError(true)}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+            pointerEvents: "none",
+            userSelect: "none",
+          }}
+        />
+        {mostrarPie && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              padding: "18px 14px 10px",
+              background: "linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.72) 55%, rgba(15, 23, 42, 0.88) 100%)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-end",
+              gap: 8,
+              pointerEvents: "none",
+            }}
+          >
+            <div style={{ fontSize: 10.5, lineHeight: 1.35, color: "#ffffff", textShadow: "0 1px 2px rgba(0,0,0,0.5)" }}>
+              {tieneSaldoRD && (
+                <div className="despensa-mono" style={{ fontWeight: 700 }}>
+                  RD$ {Number(tarjeta.saldoActual).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <AumentoPctInline actual={tarjeta.saldoActual} anterior={tarjeta.saldoAnterior} prefijo="RD$" color="#ffffff" />
+                </div>
+              )}
+              {tieneSaldoUSD && (
+                <div className="despensa-mono" style={{ fontWeight: 700 }}>
+                  US$ {Number(tarjeta.saldoActualUSD).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <AumentoPctInline actual={tarjeta.saldoActualUSD} anterior={tarjeta.saldoAnteriorUSD} prefijo="US$" color="#ffffff" />
+                </div>
+              )}
+            </div>
+            {tarjeta.ultimos4 && (
+              <span
+                className="despensa-mono"
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
+                  padding: "2px 7px",
+                  borderRadius: 6,
+                  background: "rgba(15, 23, 42, 0.62)",
+                  color: "#ffffff",
+                  border: "1px solid rgba(255, 255, 255, 0.2)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                •••• {tarjeta.ultimos4}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
@@ -76,6 +190,240 @@ export function CardVisual({ tarjeta }) {
         <MarcaLogo marca={tarjeta.marca} />
       </div>
     </div>
+  );
+}
+
+function TarjetaFrenteImagenField({ value, onChange }) {
+  const [originalUrl, setOriginalUrl] = useState("");
+  const [cropRect, setCropRect] = useState(null);
+  const [autoRecortado, setAutoRecortado] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!value) {
+      setOriginalUrl("");
+      setCropRect(null);
+      setAutoRecortado(false);
+      setAviso("");
+    }
+  }, [value]);
+
+  const manejarArchivo = async (file) => {
+    setError("");
+    setAviso("");
+    setProcessing(true);
+    try {
+      const { dataUrl, originalUrl: orig, cropRect: rect, autoRecortado: auto } = await comprimirImagenTarjeta(file, {
+        autoRecortar: true,
+      });
+      onChange(dataUrl);
+      setOriginalUrl(orig);
+      setCropRect(rect);
+      setAutoRecortado(auto);
+      if (auto) {
+        setAviso("Bordes detectados y sobrante recortado automáticamente.");
+      }
+    } catch (err) {
+      setError(err?.message || "No se pudo procesar la imagen.");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <CardPhotoSlot
+        label="Imagen de la tarjeta (solo frente)"
+        sublabel="Opcional · Toma una foto o sube una imagen; no es necesario agregar la parte de atrás."
+        value={value}
+        autoRecortado={autoRecortado}
+        processing={processing}
+        onSelectFile={manejarArchivo}
+        onAdjustCrop={() => setCropOpen(true)}
+        onClear={() => {
+          onChange("");
+          setOriginalUrl("");
+          setCropRect(null);
+          setAutoRecortado(false);
+          setAviso("");
+          setError("");
+        }}
+      />
+      {aviso && (
+        <div style={{ fontSize: 11, color: "var(--sage)", marginTop: 4 }}>
+          {aviso}
+        </div>
+      )}
+      {error && (
+        <div style={{ fontSize: 11, color: "var(--stamp)", marginTop: 4 }}>
+          {error}
+        </div>
+      )}
+      {cropOpen && (originalUrl || value) && (
+        <CardCropModal
+          imageUrl={originalUrl || value}
+          initialRect={cropRect}
+          ladoLabel="Frente"
+          onApply={(croppedUrl, newRect) => {
+            onChange(croppedUrl);
+            setCropRect(newRect);
+            setAutoRecortado(false);
+            setAviso("Recorte aplicado al frente de la tarjeta.");
+            setCropOpen(false);
+          }}
+          onClose={() => setCropOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function TarjetaImagenModal({ tarjeta, onClose }) {
+  const [imagenFrente, setImagenFrente] = useState(tarjeta?.imagenFrente || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  if (!tarjeta || typeof document === "undefined") return null;
+
+  const guardar = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const urlFinal = await resolverUrlImagenFrenteTarjeta(imagenFrente, tarjeta.id);
+      await updateTarjeta(tarjeta.id, { imagenFrente: urlFinal });
+      onClose?.();
+    } catch (err) {
+      setError(err?.message || "No se pudo guardar la imagen de la tarjeta.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1200,
+        background: "rgba(10, 14, 22, 0.72)",
+        backdropFilter: "blur(4px)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: "100%",
+          maxWidth: 420,
+          maxHeight: "90dvh",
+          overflowY: "auto",
+          background: "var(--card)",
+          border: "1px solid var(--line)",
+          borderRadius: 16,
+          padding: 16,
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              Imagen de la tarjeta
+            </div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {tarjeta.nombre}{tarjeta.ultimos4 ? ` •••• ${tarjeta.ultimos4}` : ""}{tarjeta.entidadName ? ` · ${tarjeta.entidadName}` : ""}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              border: "1px solid var(--line)",
+              background: "var(--paper)",
+              color: "var(--ink-soft)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "center" }}>
+          <CardVisual tarjeta={{ ...tarjeta, imagenFrente }} />
+        </div>
+
+        <TarjetaFrenteImagenField value={imagenFrente} onChange={setImagenFrente} />
+
+        {error && (
+          <div style={{ fontSize: 12, color: "var(--stamp)" }}>{error}</div>
+        )}
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            onClick={guardar}
+            disabled={saving}
+            style={{
+              flex: 1,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              padding: "9px 14px",
+              fontSize: 13,
+              fontWeight: 700,
+              background: "var(--sage)",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: 9,
+              cursor: saving ? "wait" : "pointer",
+            }}
+          >
+            <Check size={15} /> {saving ? "Guardando…" : "Guardar imagen"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              padding: "9px 14px",
+              fontSize: 13,
+              fontWeight: 500,
+              background: "var(--paper)",
+              color: "var(--ink-soft)",
+              border: "1px solid var(--line)",
+              borderRadius: 9,
+              cursor: "pointer",
+            }}
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -184,6 +532,7 @@ const emptyForm = () => ({
   fechaVencimientoPlastico: "2029-01",
   restringirCategorias: false,
   categoriasHabilitadas: [],
+  imagenFrente: "",
 });
 
 function toEditForm(t) {
@@ -212,6 +561,7 @@ function toEditForm(t) {
     fechaVencimientoPlastico: t.fechaVencimientoPlastico || "",
     restringirCategorias: Array.isArray(t.categoriasHabilitadas),
     categoriasHabilitadas: Array.isArray(t.categoriasHabilitadas) ? t.categoriasHabilitadas : [],
+    imagenFrente: t.imagenFrente || "",
   };
 }
 
@@ -261,6 +611,7 @@ export default function Tarjetas({
   const [editError, setEditError] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
   const [bankBalances, setBankBalances] = useState(null);
+  const [tarjetaImagenModal, setTarjetaImagenModal] = useState(null);
 
   useEffect(() => {
     const uid = auth.currentUser?.uid;
@@ -389,6 +740,7 @@ export default function Tarjetas({
     setFormError(null);
     try {
       const entidad = entidades.find((e) => e.docId === form.entidadId);
+      const urlImagenFrente = await resolverUrlImagenFrenteTarjeta(form.imagenFrente, `nueva_${Date.now()}`);
       await addTarjeta({
         nombre,
         tipoTarjeta: form.tipoTarjeta,
@@ -414,6 +766,7 @@ export default function Tarjetas({
         diasGracia: parseInt(form.diasGracia, 10) || 22,
         fechaVencimientoPlastico: form.fechaVencimientoPlastico || null,
         categoriasHabilitadas: form.restringirCategorias ? form.categoriasHabilitadas : null,
+        imagenFrente: urlImagenFrente,
       });
       setForm(emptyForm());
       setShowForm(false);
@@ -441,6 +794,7 @@ export default function Tarjetas({
       const cambioRD = nuevoSaldoRD != null && prevSaldoRD != null && Math.abs(nuevoSaldoRD - prevSaldoRD) >= 0.01;
       const cambioUSD = nuevoSaldoUSD != null && prevSaldoUSD != null && Math.abs(nuevoSaldoUSD - prevSaldoUSD) >= 0.01;
 
+      const urlImagenFrente = await resolverUrlImagenFrenteTarjeta(editForm.imagenFrente, editingId);
       await updateTarjeta(editingId, {
         tipoTarjeta: editForm.tipoTarjeta,
         entidadId: editForm.entidadId,
@@ -467,6 +821,7 @@ export default function Tarjetas({
         diasGracia: parseInt(editForm.diasGracia, 10) || 22,
         fechaVencimientoPlastico: editForm.fechaVencimientoPlastico || null,
         categoriasHabilitadas: editForm.restringirCategorias ? editForm.categoriasHabilitadas : null,
+        imagenFrente: urlImagenFrente,
       });
       cancelEdit();
     } catch (err) {
@@ -538,6 +893,10 @@ export default function Tarjetas({
           ))}
         </select>
       </div>
+      <TarjetaFrenteImagenField
+        value={editForm.imagenFrente || ""}
+        onChange={(url) => setEditForm((prev) => ({ ...prev, imagenFrente: url }))}
+      />
       {editForm.tipoTarjeta === "Crédito" && (
         <>
           <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
@@ -1021,6 +1380,11 @@ export default function Tarjetas({
             </select>
           </div>
 
+          <TarjetaFrenteImagenField
+            value={form.imagenFrente || ""}
+            onChange={(url) => setForm((prev) => ({ ...prev, imagenFrente: url }))}
+          />
+
           {form.tipoTarjeta === "Crédito" && (
             <>
               <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
@@ -1249,7 +1613,39 @@ export default function Tarjetas({
                 const c = COLORES[t.color] || COLORES.azul;
                 return (
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ width: 12, height: 12, borderRadius: 3, background: c.bg, flexShrink: 0, border: "1px solid rgba(0,0,0,0.12)" }} />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTarjetaImagenModal(t);
+                      }}
+                      title={t.imagenFrente ? "Cambiar imagen de la tarjeta" : "Asignar imagen a la tarjeta"}
+                      style={{
+                        width: 34,
+                        height: 22,
+                        borderRadius: 4,
+                        background: c.bg,
+                        flexShrink: 0,
+                        border: "1px solid rgba(0,0,0,0.16)",
+                        padding: 0,
+                        overflow: "hidden",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        color: c.text,
+                      }}
+                    >
+                      {t.imagenFrente ? (
+                        <img
+                          src={t.imagenFrente}
+                          alt={t.nombre}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                      ) : (
+                        <Camera size={11} style={{ opacity: 0.85 }} />
+                      )}
+                    </button>
                     <div>
                       <div style={{ fontWeight: 600, color: "var(--ink)" }}>
                         {t.nombre}{t.ultimos4 ? <span className="despensa-mono" style={{ fontSize: 11.5, color: "var(--ink-soft)", fontWeight: 500 }}> ·•••{t.ultimos4}</span> : ""}
@@ -1389,6 +1785,28 @@ export default function Tarjetas({
                         {t.entidadName || "Entidad no especificada"}
                       </div>
                       <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => setTarjetaImagenModal(t)}
+                          title={t.imagenFrente ? "Cambiar imagen de la tarjeta" : "Asignar imagen a la tarjeta"}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 9px",
+                            background: t.imagenFrente ? "var(--sage-bg)" : "var(--paper)",
+                            color: t.imagenFrente ? "var(--sage)" : "var(--ink-soft)",
+                            border: `1px solid ${t.imagenFrente ? "rgba(16, 185, 129, 0.35)" : "var(--line)"}`,
+                            borderRadius: 6,
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Camera size={13} /> {t.imagenFrente ? "Cambiar foto" : "Asignar foto"}
+                        </button>
                         <button
                           onClick={() => startEdit(t)}
                           title="Editar tarjeta"
@@ -1584,6 +2002,13 @@ export default function Tarjetas({
             </div>
           ))}
         </div>
+      )}
+
+      {tarjetaImagenModal && (
+        <TarjetaImagenModal
+          tarjeta={tarjetaImagenModal}
+          onClose={() => setTarjetaImagenModal(null)}
+        />
       )}
     </div>
   );

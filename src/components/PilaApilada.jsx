@@ -22,8 +22,8 @@ export default function PilaApilada({ items, renderItem, onChangeFrente, onTapFr
 
   useEffect(() => {
     setOrden((prev) => {
-      const idsNuevos = new Set((items || []).map((t) => t.id));
-      const conservadas = prev.filter((t) => idsNuevos.has(t.id));
+      const porId = new Map((items || []).map((t) => [t.id, t]));
+      const conservadas = prev.filter((t) => porId.has(t.id)).map((t) => porId.get(t.id));
       const idsConservados = new Set(conservadas.map((t) => t.id));
       const nuevas = (items || []).filter((t) => !idsConservados.has(t.id));
       return [...conservadas, ...nuevas];
