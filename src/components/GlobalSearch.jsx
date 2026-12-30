@@ -266,9 +266,10 @@ export default function GlobalSearch({
       });
     }
 
-    // 3. Asistentes privados (Sofía, Lucas, Mateo)
+    // 3. Asistentes privados (Sofía, Lic. Ricardo, Lucas, Mateo)
     const listaAsistentes = [
       EMPLEADOS_AGENTES["asistente-personal"],
+      EMPLEADOS_AGENTES.abogado,
       EMPLEADOS_AGENTES.financiero,
     ];
     if (isOwner) listaAsistentes.push(EMPLEADOS_AGENTES.compras);

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope } from "lucide-react";
+import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope, Scale } from "lucide-react";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuestados.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
@@ -13,6 +13,7 @@ import { fechaStrEnZona, periodoActualConfigurado, rangoFechasQuincenaConfigurad
 import { calcularPresupuestoIngresosAnual, MESES_NOMBRES_INGRESO } from "../lib/presupuestoIngreso";
 import { esCategoriaConsumoGradual } from "../lib/generadorChecklistItems";
 import { obtenerConsejoDelDia } from "../lib/consejosFinancieros";
+import { obtenerAvisoLegalDelDiaRD } from "../lib/feedAgentesData";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
 import { fetchInflacionRD } from "../lib/inflacionRD";
 import { diasRestantesProducto, unidadesRestantesProducto, formatWhatsappUrl, construirMensajePedidoFarmacia } from "../lib/inventario";
@@ -189,7 +190,7 @@ function yaPagadoEsteMes(movimientos, category, idField, id, today) {
   return movimientos.some((m) => m.category === category && m[idField] === id && (m.date || "").startsWith(prefix));
 }
 
-export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [] }) {
+export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], renovaciones = [] }) {
   const [inflacionRD, setInflacionRD] = useState(null);
   useEffect(() => {
     let cancelado = false;
@@ -1148,6 +1149,89 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       });
     }
 
+    // ── Notificaciones personales del Abogado IA (Lic. Ricardo · RD) ──────
+    // 1) Renovaciones y trámites legales próximos (marbete DGII, licencias, pasaportes, pólizas)
+    for (const r of renovaciones || []) {
+      if (!r || r.estado === "Completado" || r.estado === "Cancelado") continue;
+      const fechaObj = r.fechaVencimiento || r.fechaInicio;
+      if (!fechaObj) continue;
+      const d = diasHastaFecha(fechaObj);
+      if (d === null || d > 30 || d < -15) continue;
+      const textoBusqueda = `${r.titulo || ""} ${r.categoria || ""} ${r.entidadNombre || ""} ${r.notas || ""}`.toLowerCase();
+      const esTransitoDgii = /marbete|dgii|veh[ií]culo|placa|licencia|tr[aá]nsito|intrant|digesett/.test(textoBusqueda);
+      const avisoTiempo =
+        d < 0
+          ? `Vencido hace ${Math.abs(d)} día${Math.abs(d) === 1 ? "" : "s"}`
+          : d === 0
+          ? "Vence hoy"
+          : d === 1
+          ? "Vence mañana"
+          : `Vence en ${d} días`;
+
+      list.push({
+        id: `renovacion-${r.id}`,
+        agenteId: "abogado",
+        tipo: d <= 5 ? "alerta" : "info",
+        icono: Scale,
+        titulo: `Lic. Ricardo: ${r.titulo || "Renovación próxima"}`,
+        subtitulo: esTransitoDgii
+          ? `${avisoTiempo} (${fechaObj}) · Evita recargos de la DGII y fiscalización bajo la Ley 63-17.`
+          : `${avisoTiempo} (${fechaObj}) · Revisa documentos y gestiona tu renovación a tiempo.`,
+        dias: d,
+        creadaEnMs: estimarInicioVentanaMs(d, 30, hoyBaseMs, r.createdAt),
+        tab: "renovaciones",
+        recordId: r.id,
+      });
+    }
+
+    // 2) Contratos activos próximos a vencer (revisión legal de preaviso y renovación)
+    for (const c of contratos || []) {
+      if (!c || c.estado !== "Activo" || !c.fechaFin) continue;
+      const d = diasHastaFecha(c.fechaFin);
+      if (d === null || d > 30 || d < -7) continue;
+      const avisoTiempo =
+        d < 0
+          ? `Venció hace ${Math.abs(d)}d`
+          : d === 0
+          ? "Vence hoy"
+          : `Vence en ${d} días`;
+
+      list.push({
+        id: `legal-contrato-${c.id}`,
+        agenteId: "abogado",
+        tipo: d <= 7 ? "alerta" : "info",
+        icono: Scale,
+        titulo: `Lic. Ricardo: Revisar contrato ${c.nombre || "activo"}`,
+        subtitulo: `${avisoTiempo} (${c.fechaFin}) · Verifica cláusulas de preaviso, depósito o renovación automática.`,
+        dias: d,
+        creadaEnMs: estimarInicioVentanaMs(d, 30, hoyBaseMs, c.createdAt),
+        tab: "contratos",
+        recordId: c.id,
+      });
+    }
+
+    // 3) Aviso legal personal diario de República Dominicana enviado por Lic. Ricardo
+    const fechaHoyClaveLegal = `${today.year}-${String(today.month).padStart(2, "0")}-${String(today.day).padStart(2, "0")}`;
+    const avisoLegalHoy = obtenerAvisoLegalDelDiaRD(fechaHoyClaveLegal);
+    if (avisoLegalHoy) {
+      const horaAvisoLegalMs = Math.min(
+        ahoraMs,
+        new Date(today.year, today.month - 1, today.day, 8, 15, 0).getTime()
+      );
+      list.push({
+        id: `legal-tip-${fechaHoyClaveLegal}`,
+        agenteId: "abogado",
+        tipo: "info",
+        icono: Scale,
+        titulo: `Lic. Ricardo · ${avisoLegalHoy.tema}`,
+        subtitulo: `${avisoLegalHoy.titulo} — Toca para consultarme sobre tu caso.`,
+        dias: 0,
+        creadaEnMs: horaAvisoLegalMs,
+        tab: "agentes",
+        periodoObjetivo: { agenteId: "abogado" },
+      });
+    }
+
     const tiemposGuardados = leerTiemposNotif();
     let huboCambioTiempos = false;
 
@@ -1177,7 +1261,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       if (diff !== 0) return diff;
       return String(a.id || "").localeCompare(String(b.id || ""));
     });
-  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles]);
+  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, renovaciones]);
 }
 
 export function etiquetaDias(dias, tipoNotif) {
@@ -1295,7 +1379,7 @@ export function marcarTodasNotifComoAbiertas(notificaciones = []) {
   return { leidas, abiertas };
 }
 
-export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [] }) {
+export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [], renovaciones = [] }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [emailConfig, setEmailConfig] = useState(undefined);
@@ -1309,7 +1393,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const [reporteIngresoModal, setReporteIngresoModal] = useState(null);
-  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles });
+  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles, renovaciones });
 
   const firma = firmaNotificacion;
   const noLeidas = notificaciones.filter((n) => !leidas.has(firma(n)));

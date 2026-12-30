@@ -114,6 +114,7 @@ export default function PerfilAgente({
     }
     const lista = [
       EMPLEADOS_AGENTES["asistente-personal"],
+      EMPLEADOS_AGENTES.abogado,
       EMPLEADOS_AGENTES.financiero,
     ];
     if (isOwner) lista.push(EMPLEADOS_AGENTES.compras);

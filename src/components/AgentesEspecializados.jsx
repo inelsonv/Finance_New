@@ -25,11 +25,16 @@ import {
   Clock,
   Lock,
   X,
+  Scale,
+  FileText,
+  Shield,
+  ExternalLink,
 } from "lucide-react";
 import {
   EMPLEADOS_AGENTES,
   consultarAgenteCompras,
   consultarAsistentePersonal,
+  consultarAbogadoLegal,
   leerHistorialAgenteCompras,
   guardarHistorialAgenteCompras,
   leerPrefsAgenteCompras,
@@ -38,7 +43,12 @@ import {
   guardarHistorialAsistentePersonal,
   leerPrefsAsistentePersonal,
   guardarPrefsAsistentePersonal,
+  leerHistorialAbogado,
+  guardarHistorialAbogado,
+  leerPrefsAbogado,
+  guardarPrefsAbogado,
 } from "../lib/agentesConfig";
+import { normalizarUrlExterna, etiquetaDominioUrl } from "../lib/urlUtils";
 import { calcularSugerenciasRecompra } from "../lib/recomendaciones";
 import {
   agregarItemsABorrador,
@@ -224,6 +234,12 @@ function etiquetaTipoAccion(tipo) {
       return "Ir a Salud y Chequeos";
     case "abrir_pagos_fijos":
       return "Revisar contratos";
+    case "abrir_renovaciones":
+      return "Abrir renovaciones";
+    case "abrir_contratos":
+      return "Revisar contratos";
+    case "abrir_seguros":
+      return "Ver seguros y pólizas";
     default:
       return "Aplicar acción";
   }
@@ -236,6 +252,7 @@ function IconoAccion({ tipo }) {
     case "abrir_orden":
       return <ShoppingCart size={15} />;
     case "actualizar_precios":
+    case "abrir_renovaciones":
       return <RefreshCw size={15} />;
     case "agendar_supermercado":
     case "agendar_evento":
@@ -250,6 +267,10 @@ function IconoAccion({ tipo }) {
       return <Stethoscope size={15} />;
     case "abrir_pagos_fijos":
       return <Wallet size={15} />;
+    case "abrir_contratos":
+      return <FileText size={15} />;
+    case "abrir_seguros":
+      return <Shield size={15} />;
     case "abrir_escaner_factura":
       return <Receipt size={15} />;
     default:
@@ -304,6 +325,8 @@ export default function AgentesEspecializados({
   membresias = [],
   contratos = [],
   seguros = [],
+  renovaciones = [],
+  activos = [],
   saludControles = [],
   onNavigate,
   onOpenOrdenChecklist,
@@ -312,6 +335,7 @@ export default function AgentesEspecializados({
 }) {
   const uid = user?.uid || "";
   const agenteSofia = EMPLEADOS_AGENTES["asistente-personal"];
+  const agenteAbogado = EMPLEADOS_AGENTES.abogado;
   const agenteMateo = EMPLEADOS_AGENTES.compras;
   const agenteLucas = EMPLEADOS_AGENTES.financiero;
 
@@ -323,6 +347,13 @@ export default function AgentesEspecializados({
   const [prefsApDraft, setPrefsApDraft] = useState(() => leerPrefsAsistentePersonal(uid));
   const [inputAp, setInputAp] = useState("");
   const [enviandoAp, setEnviandoAp] = useState(false);
+
+  // Estado Lic. Ricardo (Abogado IA · RD)
+  const [mensajesAbogado, setMensajesAbogado] = useState(() => leerHistorialAbogado(uid));
+  const [prefsAbogado, setPrefsAbogado] = useState(() => leerPrefsAbogado(uid));
+  const [prefsAbogadoDraft, setPrefsAbogadoDraft] = useState(() => leerPrefsAbogado(uid));
+  const [inputAbogado, setInputAbogado] = useState("");
+  const [enviandoAbogado, setEnviandoAbogado] = useState(false);
 
   // Estado Mateo (Agente de Compras)
   const [mensajesCompras, setMensajesCompras] = useState(() => leerHistorialAgenteCompras(uid));
@@ -406,6 +437,8 @@ export default function AgentesEspecializados({
   useEffect(() => {
     if (initialAgentId === "compras" && isOwner) {
       setAgenteActivo("compras");
+    } else if (initialAgentId === "abogado") {
+      setAgenteActivo("abogado");
     } else if (initialAgentId === "asistente-personal") {
       setAgenteActivo("asistente-personal");
     }
@@ -423,6 +456,11 @@ export default function AgentesEspecializados({
     setPrefsAp(pAp);
     setPrefsApDraft(pAp);
 
+    setMensajesAbogado(leerHistorialAbogado(uid));
+    const pAb = leerPrefsAbogado(uid);
+    setPrefsAbogado(pAb);
+    setPrefsAbogadoDraft(pAb);
+
     setMensajesCompras(leerHistorialAgenteCompras(uid));
     const pCo = leerPrefsAgenteCompras(uid);
     setPrefsCompras(pCo);
@@ -434,19 +472,95 @@ export default function AgentesEspecializados({
   }, [uid, mensajesAp]);
 
   useEffect(() => {
+    guardarHistorialAbogado(uid, mensajesAbogado);
+  }, [uid, mensajesAbogado]);
+
+  useEffect(() => {
     guardarHistorialAgenteCompras(uid, mensajesCompras);
   }, [uid, mensajesCompras]);
 
   const mensajesActivos =
-    agenteActivo === "asistente-personal" ? mensajesAp : mensajesCompras;
+    agenteActivo === "asistente-personal"
+      ? mensajesAp
+      : agenteActivo === "abogado"
+      ? mensajesAbogado
+      : mensajesCompras;
   const enviandoActivo =
-    agenteActivo === "asistente-personal" ? enviandoAp : enviandoCompras;
+    agenteActivo === "asistente-personal"
+      ? enviandoAp
+      : agenteActivo === "abogado"
+      ? enviandoAbogado
+      : enviandoCompras;
 
   useEffect(() => {
     if (mensajesActivos.length > 0) {
       chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     }
   }, [mensajesActivos, enviandoActivo, agenteActivo]);
+
+  // =========================================================================
+  // DATOS VIVOS PARA LIC. RICARDO (ABOGADO IA · RD)
+  // =========================================================================
+  const renovacionesLegales = useMemo(() => {
+    return (renovaciones || [])
+      .filter((r) => r && r.estado !== "Cancelado" && r.estado !== "Completado")
+      .map((r) => {
+        const fechaRef = r.fechaVencimiento || r.fechaInicio || "";
+        return {
+          ...r,
+          fechaRef,
+          dias: fechaRef ? diasHastaFechaISO(fechaRef) : null,
+        };
+      })
+      .sort((a, b) => {
+        if (a.dias == null && b.dias == null) return 0;
+        if (a.dias == null) return 1;
+        if (b.dias == null) return -1;
+        return a.dias - b.dias;
+      });
+  }, [renovaciones]);
+
+  const contratosActivosLegales = useMemo(
+    () => (contratos || []).filter((c) => c && c.estado === "Activo"),
+    [contratos]
+  );
+
+  const segurosActivosLegales = useMemo(
+    () => (seguros || []).filter((s) => s && s.estado === "Activo"),
+    [seguros]
+  );
+
+  const construirContextoAbogado = () => ({
+    renovaciones: renovacionesLegales.slice(0, 25).map((r) => ({
+      nombre: r.nombre || "",
+      tipo: r.tipo || "",
+      entidad: r.entidadName || "",
+      fechaInicio: r.fechaInicio || "",
+      fechaVencimiento: r.fechaVencimiento || "",
+      estado: r.estado || "Pendiente",
+      monto: Number(r.monto) || null,
+      referencia: r.numeroReferencia || "",
+    })),
+    contratos: contratosActivosLegales.slice(0, 25).map((c) => ({
+      nombre: c.nombre || "",
+      proveedor: c.entidadName || c.proveedor || "",
+      estado: c.estado || "Activo",
+      fechaFin: c.fechaFin || "",
+      diaPago: c.diaPago ?? null,
+      monto: Number(c.monto) || null,
+    })),
+    seguros: segurosActivosLegales.slice(0, 20).map((s) => ({
+      nombre: s.nombre || "",
+      tipo: s.tipo || "",
+      entidad: s.entidadName || "",
+      fechaVencimiento: s.fechaVencimiento || "",
+      estado: s.estado || "Activo",
+    })),
+    activos: (activos || []).slice(0, 15).map((a) => ({
+      nombre: a.nombre || "",
+      tipo: a.tipo || a.categoria || "",
+    })),
+  });
 
   // =========================================================================
   // DATOS VIVOS PARA SOFÍA (ASISTENTE PERSONAL)
@@ -871,8 +985,58 @@ export default function AgentesEspecializados({
     }
   };
 
+  const enviarConsultaAbogado = async (textoManual) => {
+    const pregunta = (typeof textoManual === "string" ? textoManual : inputAbogado).trim();
+    if (!pregunta || enviandoAbogado) return;
+
+    setErrorMsg("");
+    setAvisoAccion(null);
+    if (typeof textoManual !== "string") setInputAbogado("");
+
+    const msgUsuario = {
+      id: `u-leg-${Date.now()}`,
+      role: "user",
+      texto: pregunta,
+      creadoEn: Date.now(),
+    };
+
+    const historialPrevio = mensajesAbogado.slice(-8).map((m) => ({
+      role: m.role,
+      texto: m.texto,
+    }));
+
+    setMensajesAbogado((prev) => [...prev, msgUsuario]);
+    setEnviandoAbogado(true);
+
+    try {
+      const data = await consultarAbogadoLegal({
+        mensaje: pregunta,
+        historial: historialPrevio,
+        preferencias: prefsAbogado,
+        contexto: construirContextoAbogado(),
+      });
+
+      const msgAgente = {
+        id: `a-leg-${Date.now()}`,
+        role: "assistant",
+        texto: data.respuesta || "",
+        referenciasLegales: data.referenciasLegales || [],
+        fuentesWeb: data.fuentesWeb || [],
+        alertas: data.alertas || [],
+        acciones: data.acciones || [],
+        notaLegal: data.notaLegal || "",
+        creadoEn: Date.now(),
+      };
+      setMensajesAbogado((prev) => [...prev, msgAgente]);
+    } catch (err) {
+      setErrorMsg(err?.message || "No se pudo consultar al Lic. Ricardo (Abogado IA).");
+    } finally {
+      setEnviandoAbogado(false);
+    }
+  };
+
   // =========================================================================
-  // EJECUCIÓN DE ACCIONES EN UN CLIC (SOFÍA + MATEO)
+  // EJECUCIÓN DE ACCIONES EN UN CLIC (SOFÍA + LIC. RICARDO + MATEO)
   // =========================================================================
   const ejecutarAccion = async (accion) => {
     if (!accion || accionEjecutandoId) return;
@@ -902,7 +1066,17 @@ export default function AgentesEspecializados({
         setAccionesAplicadas((prev) => ({ ...prev, [accion.id]: "Salud abierta" }));
         return;
       }
-      if (accion.tipo === "abrir_pagos_fijos") {
+      if (accion.tipo === "abrir_renovaciones") {
+        onNavigate && onNavigate("renovaciones");
+        setAccionesAplicadas((prev) => ({ ...prev, [accion.id]: "Renovaciones abiertas" }));
+        return;
+      }
+      if (accion.tipo === "abrir_seguros") {
+        onNavigate && onNavigate("seguros");
+        setAccionesAplicadas((prev) => ({ ...prev, [accion.id]: "Seguros abiertos" }));
+        return;
+      }
+      if (accion.tipo === "abrir_pagos_fijos" || accion.tipo === "abrir_contratos") {
         onNavigate && onNavigate("contratos");
         setAccionesAplicadas((prev) => ({ ...prev, [accion.id]: "Contratos abiertos" }));
         return;
@@ -1139,9 +1313,22 @@ export default function AgentesEspecializados({
     }, 800);
   };
 
+  const guardarReglasAbogado = (e) => {
+    e.preventDefault();
+    guardarPrefsAbogado(uid, prefsAbogadoDraft);
+    setPrefsAbogado(prefsAbogadoDraft);
+    setReglasGuardadas(true);
+    setTimeout(() => {
+      setReglasGuardadas(false);
+      setMostrarReglas(false);
+    }, 800);
+  };
+
   const limpiarConversacionActiva = () => {
     if (agenteActivo === "asistente-personal") {
       setMensajesAp([]);
+    } else if (agenteActivo === "abogado") {
+      setMensajesAbogado([]);
     } else {
       setMensajesCompras([]);
     }
@@ -1151,14 +1338,19 @@ export default function AgentesEspecializados({
   };
 
   const esSofia = agenteActivo === "asistente-personal";
-  const empleadoActual = esSofia ? agenteSofia : agenteMateo;
+  const esAbogado = agenteActivo === "abogado";
+  const empleadoActual = esSofia
+    ? agenteSofia
+    : esAbogado
+    ? agenteAbogado
+    : agenteMateo;
   const acentoActual = empleadoActual.colorAcento;
 
   const empleadosVisibles = useMemo(() => {
-    const arr = [agenteSofia];
+    const arr = [agenteSofia, agenteAbogado];
     if (isOwner) arr.push(agenteMateo);
     return arr;
-  }, [isOwner, agenteSofia, agenteMateo]);
+  }, [isOwner, agenteSofia, agenteAbogado, agenteMateo]);
 
   return (
     <div className="mx-auto flex w-full max-w-[1220px] flex-col gap-5 pb-6">
@@ -1217,6 +1409,8 @@ export default function AgentesEspecializados({
             onClick={() => {
               if (esSofia) {
                 setPrefsApDraft(prefsAp);
+              } else if (esAbogado) {
+                setPrefsAbogadoDraft(prefsAbogado);
               } else {
                 setPrefsComprasDraft(prefsCompras);
               }
@@ -1373,8 +1567,134 @@ export default function AgentesEspecializados({
         </form>
       )}
 
+      {/* Panel plegable de reglas: LIC. RICARDO (ABOGADO IA) */}
+      {mostrarReglas && esAbogado && (
+        <form
+          onSubmit={guardarReglasAbogado}
+          className="rounded-xl border border-[var(--line)] bg-[var(--card)] p-4 sm:p-5"
+        >
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <EmpleadoAvatar agente={agenteAbogado} size={32} ringColor={agenteAbogado.colorAcento} />
+              <div>
+                <h3 className="m-0 text-sm font-semibold text-[var(--ink)]">
+                  Preferencias de Lic. Ricardo · Abogado Personal (RD)
+                </h3>
+                <p className="m-0 mt-0.5 text-xs text-[var(--ink-soft)]">
+                  Ajusta sus áreas legales prioritarias y el nivel de detalle para República Dominicana.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMostrarReglas(false)}
+              aria-label="Cerrar preferencias"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-transparent text-[var(--ink-soft)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--ink-soft)]">
+                Áreas legales prioritarias
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={prefsAbogadoDraft.areasPrioritarias}
+                onChange={(e) =>
+                  setPrefsAbogadoDraft((p) => ({ ...p, areasPrioritarias: e.target.value }))
+                }
+                placeholder="Ej. Ley 63-17, DGII, Bancos, Contratos"
+                className="min-h-[40px] w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 text-xs text-[var(--ink)]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--ink-soft)]">
+                Anticipación de avisos legales (días)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={prefsAbogadoDraft.diasAnticipacionLegal}
+                onChange={(e) =>
+                  setPrefsAbogadoDraft((p) => ({ ...p, diasAnticipacionLegal: e.target.value }))
+                }
+                className="despensa-mono min-h-[40px] w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 text-xs text-[var(--ink)]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--ink-soft)]">
+                Nivel de respuesta
+              </label>
+              <select
+                value={prefsAbogadoDraft.nivelDetalle}
+                onChange={(e) =>
+                  setPrefsAbogadoDraft((p) => ({ ...p, nivelDetalle: e.target.value }))
+                }
+                className="min-h-[40px] w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 text-xs text-[var(--ink)]"
+              >
+                <option value="Práctico con base legal (artículos y leyes)">
+                  Práctico con base legal (artículos y leyes)
+                </option>
+                <option value="Directo y breve en pasos concretos">
+                  Directo y breve en pasos concretos
+                </option>
+                <option value="Detallado con referencias completas">
+                  Detallado con referencias completas
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-3">
+            <label className="mb-1 block text-xs font-medium text-[var(--ink-soft)]">
+              Contexto o instrucciones permanentes (opcional)
+            </label>
+            <input
+              type="text"
+              maxLength={300}
+              placeholder="Ej. Tengo vehículo propio en Santo Domingo, avísame siempre antes de la fecha límite del marbete…"
+              value={prefsAbogadoDraft.notas}
+              onChange={(e) =>
+                setPrefsAbogadoDraft((p) => ({ ...p, notas: e.target.value }))
+              }
+              className="min-h-[40px] w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 text-xs text-[var(--ink)]"
+            />
+          </div>
+
+          <div className="mt-4 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setMostrarReglas(false)}
+              className="min-h-[38px] rounded-lg border border-[var(--line)] bg-transparent px-4 py-1.5 text-xs font-medium text-[var(--ink-soft)] cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border-0 px-4 py-1.5 text-xs font-semibold text-white cursor-pointer"
+              style={{ background: agenteAbogado.colorAcento }}
+            >
+              {reglasGuardadas ? (
+                <>
+                  <Check size={14} /> Guardado
+                </>
+              ) : (
+                "Guardar reglas"
+              )}
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Panel plegable de reglas: MATEO */}
-      {mostrarReglas && !esSofia && (
+      {mostrarReglas && !esSofia && !esAbogado && (
         <form
           onSubmit={guardarReglasMateo}
           className="rounded-xl border border-[var(--line)] bg-[var(--card)] p-4 sm:p-5"
@@ -1583,6 +1903,58 @@ export default function AgentesEspecializados({
             </div>
           </div>
         </div>
+      ) : esAbogado ? (
+        <div className="grid grid-cols-2 divide-y divide-[var(--line-soft)] rounded-xl border border-[var(--line)] bg-[var(--card)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          <div className="p-3.5 sm:px-4">
+            <div className="text-[11px] font-medium text-[var(--ink-soft)]">
+              Jurisdicción activa
+            </div>
+            <div className="mt-1 text-base font-bold text-[var(--ink)]">
+              Rep. Dominicana
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-[var(--ink-soft)]">
+              Ley 63-17 · DGII · Consumo
+            </div>
+          </div>
+
+          <div className="p-3.5 sm:px-4">
+            <div className="text-[11px] font-medium text-[var(--ink-soft)]">
+              Renovaciones y trámites
+            </div>
+            <div className="despensa-mono mt-1 text-base font-bold text-[var(--ink)] tabular-nums">
+              {renovacionesLegales.length}
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-[var(--ink-soft)]">
+              {renovacionesLegales[0]
+                ? `${renovacionesLegales[0].dias != null ? textoCuentaRegresiva(renovacionesLegales[0].dias) : "Pendiente"} · ${renovacionesLegales[0].nombre}`
+                : "Sin trámites pendientes"}
+            </div>
+          </div>
+
+          <div className="p-3.5 sm:px-4">
+            <div className="text-[11px] font-medium text-[var(--ink-soft)]">
+              Contratos activos
+            </div>
+            <div className="despensa-mono mt-1 text-base font-bold text-[var(--ink)] tabular-nums">
+              {contratosActivosLegales.length}
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-[var(--ink-soft)]">
+              {contratosActivosLegales[0]?.nombre || "Sin contratos registrados"}
+            </div>
+          </div>
+
+          <div className="p-3.5 sm:px-4">
+            <div className="text-[11px] font-medium text-[var(--ink-soft)]">
+              Seguros vigentes
+            </div>
+            <div className="despensa-mono mt-1 text-base font-bold text-[var(--ink)] tabular-nums">
+              {segurosActivosLegales.length}
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-[var(--ink-soft)]">
+              {segurosActivosLegales[0]?.nombre || "Sin pólizas registradas"}
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="grid grid-cols-2 divide-y divide-[var(--line-soft)] rounded-xl border border-[var(--line)] bg-[var(--card)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
           <div className="p-3.5 sm:px-4">
@@ -1712,6 +2084,12 @@ export default function AgentesEspecializados({
                       <span aria-hidden="true">·</span>
                       <span className="truncate">{prefsAp.enfoqueCobro}</span>
                     </>
+                  ) : esAbogado ? (
+                    <>
+                      <span>República Dominicana</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{prefsAbogado.areasPrioritarias}</span>
+                    </>
                   ) : (
                     <>
                       <span>{prefsCompras.supermercadoPreferido}</span>
@@ -1736,7 +2114,7 @@ export default function AgentesEspecializados({
               onClick={() => setContextoMovilAbierto((v) => !v)}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] lg:hidden cursor-pointer"
             >
-              <span>{esSofia ? "Agenda" : "Contexto"}</span>
+              <span>{esSofia ? "Agenda" : esAbogado ? "Expediente" : "Contexto"}</span>
               {contextoMovilAbierto ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </button>
           </div>
@@ -1825,6 +2203,62 @@ export default function AgentesEspecializados({
                     )}
                   </div>
                 </div>
+              ) : esAbogado ? (
+                <div className="grid grid-cols-1 gap-3 text-xs">
+                  <div>
+                    <div className="font-semibold text-[var(--ink)]">
+                      Renovaciones y trámites ({renovacionesLegales.length})
+                    </div>
+                    {renovacionesLegales.length === 0 ? (
+                      <div className="mt-1 text-[var(--ink-soft)]">
+                        Sin trámites o renovaciones activas registradas.
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 flex flex-col gap-1.5">
+                        {renovacionesLegales.slice(0, 4).map((r) => (
+                          <div
+                            key={r.id}
+                            className="flex items-center justify-between gap-2 py-0.5"
+                          >
+                            <span className="truncate font-medium text-[var(--ink)]">
+                              {r.titulo}
+                            </span>
+                            <span
+                              className="despensa-mono shrink-0 text-[11px]"
+                              style={{
+                                color:
+                                  r.dias != null && r.dias <= 7
+                                    ? "var(--stamp)"
+                                    : "#7C3AED",
+                              }}
+                            >
+                              {r.dias != null
+                                ? textoCuentaRegresiva(r.dias)
+                                : r.fechaLimite
+                                ? formatearFechaCorta(r.fechaLimite)
+                                : r.estado}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] p-2.5">
+                      <div className="text-[11px] text-[var(--ink-soft)]">Contratos activos</div>
+                      <div className="despensa-mono mt-0.5 text-sm font-bold text-[var(--ink)]">
+                        {contratosActivosLegales.length}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] p-2.5">
+                      <div className="text-[11px] text-[var(--ink-soft)]">Seguros vigentes</div>
+                      <div className="despensa-mono mt-0.5 text-sm font-bold text-[var(--ink)]">
+                        {segurosActivosLegales.length}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 text-xs">
                   <div>
@@ -1866,11 +2300,15 @@ export default function AgentesEspecializados({
                   <h3 className="m-0 text-sm font-semibold text-[var(--ink)]">
                     {esSofia
                       ? "Pídele a Sofía que organice tu agenda, tus días de cobro o tus recordatorios"
+                      : esAbogado
+                      ? "Consulta al Lic. Ricardo sobre leyes, derechos y trámites en República Dominicana"
                       : "Elige una misión rápida o dile a Mateo qué necesitas comprar"}
                   </h3>
                   <p className="m-0 mt-1 text-xs leading-relaxed text-[var(--ink-soft)]">
                     {esSofia
                       ? `Sofía revisa tus días de cobro, ${eventosCalendarioProximos.length} evento(s) del calendario, ${vencimientosProximos.length} vencimiento(s) próximos y ${controlesSaludProximos.length} control(es) de salud para darte claridad y agendar recordatorios en un clic.`
+                      : esAbogado
+                      ? `El Lic. Ricardo revisa tus ${renovacionesLegales.length} renovación(es), ${contratosActivosLegales.length} contrato(s) y ${segurosActivosLegales.length} póliza(s) junto con la legislación vigente de República Dominicana (Ley 63-17, DGII, ProUsuario, Ley 358-05 y Código de Trabajo). Orientación informativa en la app.`
                       : `Mateo revisa tu catálogo (${products.length} productos), tu orden activa, tu presupuesto del mes y los precios vigentes de Supermercados Bravo antes de proponer acciones aplicables con un clic.`}
                   </p>
                 </div>
@@ -1888,6 +2326,8 @@ export default function AgentesEspecializados({
                         }
                         if (esSofia) {
                           enviarConsultaSofia(m.prompt);
+                        } else if (esAbogado) {
+                          enviarConsultaAbogado(m.prompt);
                         } else {
                           enviarConsultaMateo(m.prompt);
                         }
@@ -2055,6 +2495,58 @@ export default function AgentesEspecializados({
                           </div>
                         )}
 
+                      {/* Base legal citada por Lic. Ricardo */}
+                      {Array.isArray(m.referenciasLegales) && m.referenciasLegales.length > 0 && (
+                        <div className="flex flex-col gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] p-3">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-soft)]">
+                            <Scale size={12} style={{ color: agenteAbogado.colorAcento }} />
+                            <span>Base legal y normativa en República Dominicana</span>
+                          </div>
+                          <div className="flex flex-col divide-y divide-[var(--line-soft)]">
+                            {m.referenciasLegales.map((ref, idx) => (
+                              <div key={idx} className="py-1.5 first:pt-0.5 last:pb-0 text-xs">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-[var(--ink)]">{ref.norma}</span>
+                                  {ref.institucion && (
+                                    <span className="text-[11px] text-[var(--ink-soft)]">
+                                      · {ref.institucion}
+                                    </span>
+                                  )}
+                                </div>
+                                {ref.resumen && (
+                                  <div className="mt-0.5 text-[11.5px] text-[var(--ink-soft)]">
+                                    {ref.resumen}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Fuentes web verificadas (Google Search) */}
+                      {Array.isArray(m.fuentesWeb) && m.fuentesWeb.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {m.fuentesWeb.map((f, idx) => {
+                            const safeHref = normalizarUrlExterna(f?.url);
+                            if (!safeHref) return null;
+                            const dom = etiquetaDominioUrl(safeHref);
+                            return (
+                              <a
+                                key={`${safeHref}-${idx}`}
+                                href={safeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-soft)] no-underline hover:text-[var(--ink)]"
+                              >
+                                <ExternalLink size={11} />
+                                <span className="max-w-[200px] truncate">{f.titulo || dom}</span>
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       {/* Acciones ejecutables */}
                       {Array.isArray(m.acciones) && m.acciones.length > 0 && (
                         <div className="flex flex-col gap-2.5 pt-1">
@@ -2209,6 +2701,11 @@ export default function AgentesEspecializados({
                           })}
                         </div>
                       )}
+                      {m.notaLegal && (
+                        <div className="text-[11px] leading-relaxed text-[var(--ink-soft)]">
+                          {m.notaLegal}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -2228,6 +2725,8 @@ export default function AgentesEspecializados({
                     <span>
                       {esSofia
                         ? "Sofía está revisando tu calendario, días de cobro y vencimientos…"
+                        : esAbogado
+                        ? "Lic. Ricardo está consultando la legislación dominicana vigente y tus trámites…"
                         : "Mateo está analizando tu catálogo, presupuesto y precios actuales de Bravo…"}
                     </span>
                   </div>
@@ -2261,6 +2760,8 @@ export default function AgentesEspecializados({
               e.preventDefault();
               if (esSofia) {
                 enviarConsultaSofia();
+              } else if (esAbogado) {
+                enviarConsultaAbogado();
               } else {
                 enviarConsultaMateo();
               }
@@ -2281,6 +2782,8 @@ export default function AgentesEspecializados({
                       }
                       if (esSofia) {
                         enviarConsultaSofia(m.prompt);
+                      } else if (esAbogado) {
+                        enviarConsultaAbogado(m.prompt);
                       } else {
                         enviarConsultaMateo(m.prompt);
                       }
@@ -2296,16 +2799,20 @@ export default function AgentesEspecializados({
             <div className="flex items-center gap-2">
               <input
                 type="text"
-                value={esSofia ? inputAp : inputCompras}
+                value={esSofia ? inputAp : esAbogado ? inputAbogado : inputCompras}
                 disabled={enviandoActivo}
                 onChange={(e) =>
                   esSofia
                     ? setInputAp(e.target.value)
+                    : esAbogado
+                    ? setInputAbogado(e.target.value)
                     : setInputCompras(e.target.value)
                 }
                 placeholder={
                   esSofia
                     ? "Ej. Recuérdame pagar la tarjeta 2 días antes del cobro o dime qué vence esta semana…"
+                    : esAbogado
+                    ? "Ej. ¿Qué dice la Ley 63-17 sobre el marbete en la DGII o cómo reclamo ante ProUsuario?…"
                     : "Ej. Ármame una orden de RD$ 6,500 con lo urgente o compara precios en Bravo…"
                 }
                 className="min-h-[44px] flex-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-soft)] focus:outline-none"
@@ -2313,7 +2820,12 @@ export default function AgentesEspecializados({
               <button
                 type="submit"
                 disabled={
-                  enviandoActivo || !(esSofia ? inputAp.trim() : inputCompras.trim())
+                  enviandoActivo ||
+                  !(esSofia
+                    ? inputAp.trim()
+                    : esAbogado
+                    ? inputAbogado.trim()
+                    : inputCompras.trim())
                 }
                 aria-label={`Enviar mensaje a ${empleadoActual.nombreCorto}`}
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border-0 px-4 text-sm font-semibold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -2584,6 +3096,118 @@ export default function AgentesEspecializados({
                   <span className="flex items-center gap-2">
                     <Bell size={14} className="text-[var(--blue)]" />
                     Ver avisos y alertas
+                  </span>
+                  <ArrowUpRight size={13} className="text-[var(--ink-soft)]" />
+                </button>
+              </div>
+            </>
+          ) : esAbogado ? (
+            <>
+              {/* Expediente de renovaciones y trámites (Lic. Ricardo) */}
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--card)] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="m-0 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
+                    <Scale size={13} style={{ color: agenteAbogado.colorAcento }} />
+                    <span>Trámites y renovaciones ({renovacionesLegales.length})</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate && onNavigate("renovaciones")}
+                    className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer whitespace-nowrap"
+                    style={{ color: agenteAbogado.colorAcento }}
+                  >
+                    <span>Abrir</span>
+                    <ArrowUpRight size={13} />
+                  </button>
+                </div>
+
+                {renovacionesLegales.length === 0 ? (
+                  <p className="m-0 mt-2 text-xs text-[var(--ink-soft)]">
+                    No tienes renovaciones pendientes. Registra tu marbete, licencia o póliza en Renovaciones para recibir avisos legales a tiempo.
+                  </p>
+                ) : (
+                  <div className="mt-2.5 flex flex-col divide-y divide-[var(--line-soft)]">
+                    {renovacionesLegales.slice(0, 6).map((r) => (
+                      <div key={r.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[var(--ink)]">{r.nombre}</div>
+                          <div className="truncate text-[11px] text-[var(--ink-soft)]">
+                            {[r.entidadName || r.tipo, r.fechaRef ? formatearFechaCorta(r.fechaRef) : ""].filter(Boolean).join(" · ")}
+                          </div>
+                        </div>
+                        {r.dias != null && (
+                          <span
+                            className="despensa-mono shrink-0 text-[11px] font-semibold"
+                            style={{ color: r.dias <= 7 ? "var(--stamp)" : r.dias <= 20 ? "var(--amber)" : "var(--ink-soft)" }}
+                          >
+                            {textoCuentaRegresiva(r.dias)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Notificaciones personales asignadas al Lic. Ricardo */}
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--card)] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="m-0 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
+                    <Bell size={13} style={{ color: agenteAbogado.colorAcento }} />
+                    <span>Notificaciones personales</span>
+                  </h3>
+                  <span className="text-[10.5px] font-semibold" style={{ color: agenteAbogado.colorAcento }}>
+                    Activas
+                  </span>
+                </div>
+                <p className="m-0 mt-1.5 text-[11.5px] leading-relaxed text-[var(--ink-soft)]">
+                  El Lic. Ricardo vigila tus renovaciones (marbete, DGII, licencias), contratos por vencer y te envía un aviso legal dominicano diario en tu bandeja de notificaciones.
+                </p>
+              </div>
+
+              {/* Accesos directos legales */}
+              <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] p-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigate && onNavigate("renovaciones")}
+                  className="flex min-h-[38px] items-center justify-between rounded-lg border-0 bg-transparent px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <RefreshCw size={14} style={{ color: agenteAbogado.colorAcento }} />
+                    Renovaciones y trámites
+                  </span>
+                  <ArrowUpRight size={13} className="text-[var(--ink-soft)]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate && onNavigate("contratos")}
+                  className="flex min-h-[38px] items-center justify-between rounded-lg border-0 bg-transparent px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <FileText size={14} style={{ color: agenteAbogado.colorAcento }} />
+                    Contratos activos ({contratosActivosLegales.length})
+                  </span>
+                  <ArrowUpRight size={13} className="text-[var(--ink-soft)]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate && onNavigate("seguros")}
+                  className="flex min-h-[38px] items-center justify-between rounded-lg border-0 bg-transparent px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Shield size={14} style={{ color: agenteAbogado.colorAcento }} />
+                    Seguros y pólizas ({segurosActivosLegales.length})
+                  </span>
+                  <ArrowUpRight size={13} className="text-[var(--ink-soft)]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate && onNavigate("notificaciones")}
+                  className="flex min-h-[38px] items-center justify-between rounded-lg border-0 bg-transparent px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Bell size={14} style={{ color: agenteAbogado.colorAcento }} />
+                    Ver mis notificaciones
                   </span>
                   <ArrowUpRight size={13} className="text-[var(--ink-soft)]" />
                 </button>

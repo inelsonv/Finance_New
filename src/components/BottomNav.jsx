@@ -95,6 +95,7 @@ export default function BottomNav({
   puntosHistorial = [],
   checklistTodos,
   saludControles = [],
+  renovaciones = [],
 }) {
   const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
@@ -513,6 +514,7 @@ export default function BottomNav({
     isOwner,
     checklistTodos,
     saludControles,
+    renovaciones,
   });
   const noLeidas = notificaciones.filter((n) => !leidas.has(firmaNotificacion(n))).length;
 

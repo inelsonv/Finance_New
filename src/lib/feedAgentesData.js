@@ -4,6 +4,8 @@ import imgCredito from "../assets/images/feed_lucas_credito_editorial_1798290070
 import imgAgenda from "../assets/images/feed_sofia_agenda_editorial_1798290071119.jpg";
 import imgHabitos from "../assets/images/feed_sofia_habitos_editorial_1798290071327.jpg";
 import imgCompras from "../assets/images/feed_mateo_compras_editorial_1798290071078.jpg";
+import imgLegal from "../assets/images/feed_abogado_legal_editorial_1798627910448.jpg";
+import imgTransito from "../assets/images/feed_abogado_transito_editorial_1798627912175.jpg";
 import { NEGOCIOS_LISTA } from "./negociosConfig";
 import { fechaStrEnZona, sumarDiasAFechaStr } from "./quincenaConfig";
 
@@ -27,7 +29,12 @@ const MESES_CORTOS = [
   "dic",
 ];
 
-const HORAS_PUBLICACION_DIARIA = ["8:00 a. m.", "9:30 a. m.", "11:00 a. m."];
+const HORAS_PUBLICACION_DIARIA = [
+  "8:00 a. m.",
+  "9:30 a. m.",
+  "11:00 a. m.",
+  "12:30 p. m.",
+];
 
 const ORDEN_INFLUENCERS = ["valeria-cruz", "andres-morales", "camila-reyes"];
 
@@ -1039,9 +1046,295 @@ const BANCO_DIARIO_INFLUENCERS = {
 };
 
 /**
+ * Banco diario de orientación legal dominicana publicado por Lic. Ricardo
+ * (jurisdicción de República Dominicana: Ley 63-17, DGII, ProUsuario,
+ * Pro Consumidor, Código de Trabajo, contratos, seguros y consumidor).
+ */
+const BANCO_DIARIO_ABOGADO = [
+  {
+    slug: "marbete-dgii-ley-63-17",
+    tema: "Ley 63-17 · DGII",
+    imagen: imgTransito,
+    imagenAlt: "Carpeta de documentos vehiculares, llave de auto y bolígrafo sobre mesa travertino",
+    titulo: "Marbete DGII y Ley 63-17: por qué conviene renovar antes del cierre en línea",
+    cuerpo:
+      "La renovación anual del Impuesto de Circulación de Vehículos (marbete) se habilita primero en línea en el portal oficial de la DGII y en entidades autorizadas. Dejar vencer el plazo oficial genera recargo automático y expone el vehículo a fiscalización y retención por parte de la DIGESETT conforme a la Ley 63-17.",
+    lista: [
+      { texto: "Entidad recaudadora", detalle: "DGII (dgii.gov.do)" },
+      { texto: "Base legal", detalle: "Ley 63-17 de Tránsito" },
+      { texto: "Recomendación", detalle: "Pagar en línea antes del cierre" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "prousuario-cargos-no-reconocidos",
+    tema: "Derecho Bancario · RD",
+    imagen: imgLegal,
+    imagenAlt: "Balanza de latón, libreta jurídica y pluma estilográfica sobre mesa de piedra",
+    titulo: "Cargos no reconocidos en tu tarjeta en RD: pasos ante el banco y ProUsuario",
+    cuerpo:
+      "Si detectas un consumo que no realizaste, repórtalo de inmediato a tu banco y exige tu número de reclamación por escrito. Conforme al Reglamento de Protección al Usuario de Productos y Servicios Financieros de la Superintendencia de Bancos, si la entidad no responde en plazo o rechaza sin sustento, puedes elevar tu caso gratuitamente ante ProUsuario.",
+    lista: [
+      { texto: "Primer paso", detalle: "Reclamación formal en tu banco" },
+      { texto: "Respaldo clave", detalle: "Número de caso y fecha" },
+      { texto: "Segunda instancia", detalle: "ProUsuario (SB)" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "seguro-obligatorio-ley-146-02",
+    tema: "Seguros · Ley 146-02",
+    imagen: imgTransito,
+    imagenAlt: "Llave de vehículo, libreta de trámites y documentos de póliza sobre escritorio limpio",
+    titulo: "Seguro obligatorio de vehículos en RD: qué exige la Ley 146-02 al circular",
+    cuerpo:
+      "En República Dominicana todo vehículo de motor debe circular con una póliza vigente de responsabilidad civil frente a terceros (seguro de ley). Circular con el marbete al día pero con el seguro vencido constituye una infracción sancionada por la Ley 63-17 y te deja sin cobertura mínima ante un accidente.",
+    lista: [
+      { texto: "Marco legal", detalle: "Ley 146-02 y Ley 63-17" },
+      { texto: "Documento a portar", detalle: "Marbete de seguro vigente" },
+      { texto: "Consejo práctico", detalle: "Verifica fecha de vencimiento hoy" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "pro-consumidor-garantias-ley-358-05",
+    tema: "Consumidor · Ley 358-05",
+    imagen: imgLegal,
+    imagenAlt: "Escritorio editorial jurídico con balanza minimalista y cuaderno legal",
+    titulo: "Garantía y devoluciones en comercios de RD: qué protege la Ley 358-05",
+    cuerpo:
+      "La Ley General de Protección de los Derechos del Consumidor (Ley 358-05) prohíbe cláusulas abusivas como 'no se aceptan devoluciones' cuando un producto presenta defectos de fábrica o no corresponde a lo ofertado. Conserva siempre tu factura fiscal y el comprobante de garantía por escrito.",
+    lista: [
+      { texto: "Ley aplicable", detalle: "Ley 358-05 (Pro Consumidor)" },
+      { texto: "Prueba esencial", detalle: "Factura y garantía escrita" },
+      { texto: "Canal de reclamo", detalle: "proconsumidor.gob.do" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "documentos-digesett-ley-63-17",
+    tema: "Tránsito · DIGESETT",
+    imagen: imgTransito,
+    imagenAlt: "Documentación vehicular ordenada con llave de auto sobre superficie clara",
+    titulo: "Los cuatro documentos que exige la Ley 63-17 en un retén de la DIGESETT",
+    cuerpo:
+      "Al conducir en República Dominicana debes portar licencia de conducir vigente, matrícula del vehículo (o copia legible según el caso), póliza de seguro vigente y marbete al día adherido al cristal delantero. Además, tienes derecho a recibir una explicación clara del motivo de la fiscalización y tu copia del acta de infracción.",
+    lista: [
+      { texto: "Obligatorios", detalle: "Licencia, matrícula y seguro" },
+      { texto: "En el parabrisas", detalle: "Marbete DGII vigente" },
+      { texto: "Tu derecho", detalle: "Recibir acta detallada" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "gastos-educativos-ley-179-09-dgii",
+    tema: "Impuestos · DGII",
+    imagen: imgLegal,
+    imagenAlt: "Libreta jurídica con bolígrafo de latón y balanza minimalista",
+    titulo: "Asalariados en RD: aprovecha la deducción de gastos educativos (Ley 179-09)",
+    cuerpo:
+      "Si pagas Impuesto Sobre la Renta como asalariado y cubres estudios propios o de tus hijos, la Ley 179-09 te permite reportar comprobantes fiscales válidos para crédito fiscal (NCF B01) ante la DGII dentro del calendario anual y obtener un saldo a favor o reembolso.",
+    lista: [
+      { texto: "Base legal", detalle: "Ley 179-09 (DGII)" },
+      { texto: "Requisito clave", detalle: "Facturas con NCF B01" },
+      { texto: "Plataforma", detalle: "Oficina Virtual DGII" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "alquiler-vivienda-contrato-rd",
+    tema: "Contratos · RD",
+    imagen: imgLegal,
+    imagenAlt: "Cuaderno legal oscuro, pluma de latón y balanza de justicia sobre piedra clara",
+    titulo: "Antes de firmar o renovar un contrato de alquiler en República Dominicana",
+    cuerpo:
+      "Revisa con detalle el monto del depósito de garantía, el plazo de preaviso para no renovar, el porcentaje de ajuste anual y quién asume reparaciones mayores frente al mantenimiento cotidiano. Todo acuerdo verbal debe quedar por escrito y, de preferencia, legalizado ante notario.",
+    lista: [
+      { texto: "Cláusula crítica", detalle: "Plazo de preaviso y renovación" },
+      { texto: "Depósito", detalle: "Condiciones de devolución" },
+      { texto: "Respaldo", detalle: "Inventario de entrega firmado" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "ley-172-13-historial-crediticio",
+    tema: "Datos y Crédito · Ley 172-13",
+    imagen: imgLegal,
+    imagenAlt: "Balanza de justicia y carpeta legal minimalista sobre escritorio",
+    titulo: "Ley 172-13 en RD: tu derecho a revisar y corregir errores en tu historial crediticio",
+    cuerpo:
+      "La Ley 172-13 de Protección de Datos Personales te otorga el derecho gratuito de consultar tu reporte de crédito periódicamente y exigir la rectificación de deudas ya saldadas o información inexacta ante el buró de crédito y la entidad aportante.",
+    lista: [
+      { texto: "Ley aplicable", detalle: "Ley 172-13 (Hábeas Data)" },
+      { texto: "Derecho clave", detalle: "Rectificar deudas saldadas" },
+      { texto: "Respaldo útil", detalle: "Carta de saldo original" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "regalia-pascual-codigo-trabajo",
+    tema: "Laboral · Ley 16-92",
+    imagen: imgLegal,
+    imagenAlt: "Escritorio jurídico minimalista con balanza y cuaderno de derecho laboral",
+    titulo: "Salario de Navidad en RD: fecha límite legal y exención de ISR (Ley 16-92)",
+    cuerpo:
+      "El artículo 219 del Código de Trabajo establece que el salario de Navidad equivale a la duodécima parte del salario ordinario devengado durante el año calendario, debe pagarse a más tardar el 20 de diciembre y está exento del Impuesto Sobre la Renta hasta el tope legal de cinco salarios mínimos.",
+    lista: [
+      { texto: "Fecha límite", detalle: "20 de diciembre" },
+      { texto: "Base legal", detalle: "Arts. 219–222 Ley 16-92" },
+      { texto: "Beneficio fiscal", detalle: "Exento hasta tope de ley" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "retencion-vehiculo-ley-63-17",
+    tema: "Tránsito · Ley 63-17",
+    imagen: imgTransito,
+    imagenAlt: "Llave de automóvil y documentos legales sobre mesa minimalista",
+    titulo: "Cuándo puede la DIGESETT retener un vehículo según la Ley 63-17",
+    cuerpo:
+      "La retención del vehículo procede en supuestos específicos previstos por la Ley 63-17, como circular sin seguro vigente, sin placa, sin marbete una vez vencido el plazo o en estado de embriaguez. Si ocurre, solicita siempre el inventario oficial del vehículo antes de su traslado al centro de retención.",
+    lista: [
+      { texto: "Causas típicas", detalle: "Sin seguro, placa o marbete" },
+      { texto: "Precaución", detalle: "Exigir inventario del vehículo" },
+      { texto: "Normativa", detalle: "Ley 63-17 y reglamento" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "indotel-cancelacion-servicios-rd",
+    tema: "Telecomunicaciones · INDOTEL",
+    imagen: imgLegal,
+    imagenAlt: "Libreta jurídica y pluma estilográfica sobre superficie de piedra",
+    titulo: "Cancelar internet o telefonía en RD: tus derechos ante el proveedor e INDOTEL",
+    cuerpo:
+      "Una vez vencido el plazo mínimo de permanencia de tu contrato de telecomunicaciones, la prestadora no puede imponerte penalidades por cancelación ni seguir facturando tras tu solicitud formal. Pide constancia escrita o número de caso y, ante negativa, reclama ante el centro de atención al usuario de INDOTEL.",
+    lista: [
+      { texto: "Sin permanencia", detalle: "Cero penalidad al cancelar" },
+      { texto: "Respaldo clave", detalle: "Constancia de solicitud" },
+      { texto: "Ente regulador", detalle: "INDOTEL (indotel.gob.do)" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "accidente-transito-acta-policial-rd",
+    tema: "Tránsito · Seguros RD",
+    imagen: imgTransito,
+    imagenAlt: "Documentación de seguro y llave de vehículo sobre mesa limpia",
+    titulo: "Accidente leve de tránsito en RD: qué hacer para no perder cobertura del seguro",
+    cuerpo:
+      "Documenta la escena con fotos claras de los vehículos y matrículas, intercambia datos de cédula y póliza, y realiza el acta de tránsito correspondiente en la Casa del Conductor o destacamento de la DIGESETT dentro del plazo exigido por tu aseguradora para que la reclamación sea admitida sin objeciones.",
+    lista: [
+      { texto: "En el lugar", detalle: "Fotos, placa y póliza" },
+      { texto: "Trámite formal", detalle: "Acta policial / Casa del Conductor" },
+      { texto: "Plazo clave", detalle: "Notificar rápido a tu seguro" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "traspaso-vehiculo-dgii-rd",
+    tema: "Vehículos · DGII",
+    imagen: imgTransito,
+    imagenAlt: "Carpeta de contratos y llave de carro sobre mesa de travertino",
+    titulo: "Si vendes o compras un vehículo en RD, no descuides el descargo y traspaso en la DGII",
+    cuerpo:
+      "Mientras el vehículo siga figurando a tu nombre en la DGII, sigues expuesto a responsabilidad civil solidaria frente a terceros en caso de accidente. Al vender, formaliza el acto de venta legalizado y realiza el descargo en la DGII de inmediato.",
+    lista: [
+      { texto: "Para el vendedor", detalle: "Descargo en DGII al vender" },
+      { texto: "Para el comprador", detalle: "Verificar oposiciones y multas" },
+      { texto: "Riesgo evitado", detalle: "Responsabilidad civil solidaria" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+  {
+    slug: "licencia-conducir-intrant-rd",
+    tema: "INTRANT · Ley 63-17",
+    imagen: imgTransito,
+    imagenAlt: "Documentos de tránsito y bolígrafo elegante sobre escritorio",
+    titulo: "Renovación de licencia de conducir en RD: revisa tus multas antes de la cita en INTRANT",
+    cuerpo:
+      "Antes de acudir a renovar tu licencia de conducir en el INTRANT, verifica en línea si existen multas de tránsito pendientes en la Procuraduría/DIGESETT, ya que las infracciones sin saldar bloquean la emisión. Renovar antes del vencimiento evita sanciones al circular.",
+    lista: [
+      { texto: "Entidad emisora", detalle: "INTRANT (intrant.gob.do)" },
+      { texto: "Chequeo previo", detalle: "Multas pendientes de pago" },
+      { texto: "Recomendación", detalle: "Renovar con 15 días de margen" },
+    ],
+    accion: {
+      label: "Consultar con Lic. Ricardo",
+      tab: "agentes",
+      opts: { agenteId: "abogado" },
+    },
+  },
+];
+
+/**
+ * Devuelve el aviso legal diario de República Dominicana para notificaciones
+ * personales enviadas por Lic. Ricardo.
+ */
+export function obtenerAvisoLegalDelDiaRD(fechaReferencia) {
+  const fechaStr = fechaReferencia || obtenerFechaHoyClave();
+  const numDia = numeroDiaDesdeFechaStr(fechaStr);
+  const idx = ((numDia % BANCO_DIARIO_ABOGADO.length) + BANCO_DIARIO_ABOGADO.length) % BANCO_DIARIO_ABOGADO.length;
+  return BANCO_DIARIO_ABOGADO[idx];
+}
+
+/**
  * Devuelve las publicaciones diarias de los creadores/influencers públicos
- * (al menos 1 publicación nueva cada día por cada influencer) junto con las
- * publicaciones de los negocios verificados, sin datos privados del usuario.
+ * (al menos 1 publicación nueva cada día por cada influencer), las cápsulas
+ * legales diarias de Lic. Ricardo (RD) y las publicaciones de los negocios
+ * verificados, sin datos privados del usuario.
  */
 export function generarPublicacionesAgentes({
   isOwner = false,
@@ -1057,6 +1350,34 @@ export function generarPublicacionesAgentes({
     const numDia = numeroDiaDesdeFechaStr(fechaStr);
     const prioridadBaseDia = 1000 - offset * 10;
 
+    // Publicación diaria de derecho dominicano por Lic. Ricardo (abogado IA personal)
+    const idxAbogado =
+      ((numDia % BANCO_DIARIO_ABOGADO.length) + BANCO_DIARIO_ABOGADO.length) %
+      BANCO_DIARIO_ABOGADO.length;
+    const postLegal = BANCO_DIARIO_ABOGADO[idxAbogado];
+    if (postLegal) {
+      postsInfluencers.push({
+        id: `daily-abogado-${fechaStr}-${postLegal.slug}`,
+        agenteId: "abogado",
+        autorTipo: "agente",
+        fechaPublicacion: fechaStr,
+        tema: postLegal.tema,
+        cadencia: formatearCadenciaDiaria(
+          fechaStr,
+          offset,
+          HORAS_PUBLICACION_DIARIA[0]
+        ),
+        // Prioridad alta para que aparezca visible en la parte superior del Feed del día
+        prioridad: prioridadBaseDia + 1,
+        imagen: postLegal.imagen,
+        imagenAlt: postLegal.imagenAlt,
+        titulo: postLegal.titulo,
+        cuerpo: postLegal.cuerpo,
+        lista: postLegal.lista,
+        accion: postLegal.accion,
+      });
+    }
+
     ORDEN_INFLUENCERS.forEach((influencerId, idx) => {
       const banco = BANCO_DIARIO_INFLUENCERS[influencerId] || [];
       if (banco.length === 0) return;
@@ -1068,7 +1389,7 @@ export function generarPublicacionesAgentes({
       // Rota el orden matutino entre los 3 creadores cada día
       const slotDelDia = (numDia + idx) % ORDEN_INFLUENCERS.length;
       const horaPublicacion =
-        HORAS_PUBLICACION_DIARIA[slotDelDia] || HORAS_PUBLICACION_DIARIA[0];
+        HORAS_PUBLICACION_DIARIA[slotDelDia + 1] || HORAS_PUBLICACION_DIARIA[1];
 
       const accionResuelta =
         isOwner && plantilla.ownerAccion ? plantilla.ownerAccion : plantilla.accion;

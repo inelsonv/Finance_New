@@ -5,8 +5,10 @@ import avatarMateo from "../assets/images/mateo_soft_idle_1798203874547.webp?inl
 import avatarMateoGesto from "../assets/images/mateo_soft_gesto_1798203875064.webp?inline";
 import avatarLucas from "../assets/images/lucas_soft_idle_1798203874168.webp?inline";
 import avatarLucasGesto from "../assets/images/lucas_soft_gesto_1798203878907.webp?inline";
+import avatarAbogado from "../assets/images/abogado_soft_idle_1798627908737.jpg?inline";
+import avatarAbogadoGesto from "../assets/images/abogado_soft_gesto_1798627909466.jpg?inline";
 
-// Mantiene las 6 imágenes ya decodificadas en memoria desde el arranque para
+// Mantiene las imágenes ya decodificadas en memoria desde el arranque para
 // que los avatares aparezcan al instante al abrir las notificaciones.
 const AVATAR_PRECACHE_REFS = [];
 if (typeof window !== "undefined" && typeof Image !== "undefined") {
@@ -14,9 +16,11 @@ if (typeof window !== "undefined" && typeof Image !== "undefined") {
     avatarSofia,
     avatarMateo,
     avatarLucas,
+    avatarAbogado,
     avatarSofiaGesto,
     avatarMateoGesto,
     avatarLucasGesto,
+    avatarAbogadoGesto,
   ];
   for (const src of fuentes) {
     const img = new Image();
@@ -237,10 +241,109 @@ export const EMPLEADOS_AGENTES = {
       },
     ],
   },
+  abogado: {
+    id: "abogado",
+    nombreCorto: "Lic. Ricardo",
+    handle: "@licricardo",
+    nombre: "Lic. Ricardo · Abogado Personal (RD)",
+    cargo: "Abogado IA · República Dominicana",
+    rol: "Ley 63-17, DGII, contratos, Pro Consumidor y derechos en RD",
+    descripcion:
+      "Funge como tu asistente legal personal en la app bajo la legislación de la República Dominicana. Te orienta sobre Ley 63-17 (tránsito y marbete), DGII, ProUsuario, Pro Consumidor (Ley 358-05), Código de Trabajo y contratos, te envía alertas legales personales y publica cápsulas legales diarias en el Feed. Su orientación es informativa y no sustituye a un abogado colegiado.",
+    frecuenciaPublicacion:
+      "Publica todos los días en el Feed una cápsula práctica de leyes de República Dominicana y te envía notificaciones personales sobre plazos legales, renovaciones y contratos.",
+    tieneChat: true,
+    modulosAcceso: [
+      { label: "Renovaciones y trámites", detalle: "Marbete, licencias y fechas límite", tab: "renovaciones" },
+      { label: "Contratos y servicios", detalle: "Plazos y cláusulas activas", tab: "contratos" },
+      { label: "Seguros y pólizas", detalle: "Coberturas y vencimientos", tab: "seguros" },
+      { label: "Checklist de pagos", detalle: "Pagos con entidades oficiales", tab: "checklist-pagos" },
+      { label: "Calendario", detalle: "Recordatorios legales programados", tab: "calendario" },
+    ],
+    avatar: avatarAbogado,
+    avatarGesto: avatarAbogadoGesto,
+    gestoPosition: "center 48%",
+    iniciales: "LR",
+    colorAcento: "#7C3AED",
+    colorFondo: "rgba(124, 58, 237, 0.12)",
+    colorAvatarBg: "#5B21B6",
+    soloPropietario: false,
+    tareasNotificacion: [
+      {
+        id: "alertas-renovaciones-legales",
+        titulo: "Alertas de renovaciones y plazos (Ley 63-17 / DGII)",
+        descripcion:
+          "Te avisa de forma personal cuando se acerca la fecha límite de tu marbete, licencia, póliza o trámites registrados para evitar recargos y multas.",
+        frecuencia: "Según tus vencimientos",
+        activa: true,
+      },
+      {
+        id: "revision-contratos-polizas",
+        titulo: "Revisión preventiva de contratos próximos a vencer",
+        descripcion:
+          "Te notifica con anticipación antes del vencimiento de contratos para que verifiques preavisos o renovaciones automáticas.",
+        frecuencia: "Hasta 30 días antes",
+        activa: true,
+      },
+      {
+        id: "capsula-legal-diaria-rd",
+        titulo: "Aviso legal dominicano del día",
+        descripcion:
+          "Te envía una cápsula diaria breve con derechos y obligaciones clave en República Dominicana con acceso directo al chat legal.",
+        frecuencia: "Todos los días",
+        activa: true,
+      },
+    ],
+    misiones: [
+      {
+        id: "ley-63-17-marbete",
+        titulo: "Ley 63-17 y Marbete (DGII)",
+        subtitulo: "Plazos, pago en línea, recargos y multas",
+        prompt:
+          "Explícame mis obligaciones, plazos de pago en línea, recargos en la DGII y sanciones por circular sin marbete según la Ley 63-17 en República Dominicana, revisando mis renovaciones actuales.",
+      },
+      {
+        id: "derechos-digesett",
+        titulo: "Derechos en retén de DIGESETT",
+        subtitulo: "Qué documentos portar y qué dice la Ley 63-17",
+        prompt:
+          "¿Cuáles son mis derechos y deberes como conductor ante un retén o fiscalización de DIGESETT según la Ley 63-17 en República Dominicana, y en qué casos pueden o no retener mi vehículo?",
+      },
+      {
+        id: "revisar-tramites-contratos",
+        titulo: "Revisar mis trámites y contratos",
+        subtitulo: "Plazos legales y riesgos en tus registros",
+        prompt:
+          "Revisa mis renovaciones, contratos y seguros registrados en la app y dime qué fechas límite legales, preavisos o renovaciones debo atender primero en República Dominicana.",
+      },
+      {
+        id: "reclamacion-prousuario",
+        titulo: "Reclamo bancario (ProUsuario)",
+        subtitulo: "Cargos no reconocidos y tarjetas en RD",
+        prompt:
+          "Explícame paso a paso cómo presentar una reclamación formal por un cargo no reconocido o inconveniente con tarjeta de crédito ante el banco y ProUsuario (Superintendencia de Bancos) en República Dominicana.",
+      },
+      {
+        id: "pro-consumidor-358-05",
+        titulo: "Derechos del consumidor (Ley 358-05)",
+        subtitulo: "Garantías, devoluciones y facturas en RD",
+        prompt:
+          "¿Qué derechos me protege la Ley 358-05 de Pro Consumidor en República Dominicana ante garantías, productos defectuosos, cobros indebidos o publicidad engañosa?",
+      },
+      {
+        id: "agendar-recordatorio-legal",
+        titulo: "Agendar recordatorio legal",
+        subtitulo: "Crea un aviso en tu calendario sin recargos",
+        prompt:
+          "Revisa mi próxima renovación o trámite legal más urgente y prepárame un recordatorio en el calendario con suficiente anticipación para pagarlo a tiempo sin recargos.",
+      },
+    ],
+  },
 };
 
 export const AGENTES_ESPECIALIZADOS = [
   EMPLEADOS_AGENTES["asistente-personal"],
+  EMPLEADOS_AGENTES.abogado,
   EMPLEADOS_AGENTES.compras,
   EMPLEADOS_AGENTES.financiero,
 ];
@@ -254,6 +357,16 @@ export function obtenerAgenteDeNotificacion(notificacion) {
   const id = String(notificacion.id || "").toLowerCase();
   const tab = String(notificacion.tab || "").toLowerCase();
   const texto = `${notificacion.titulo || ""} ${notificacion.subtitulo || ""}`.toLowerCase();
+
+  // 0. Abogado Personal RD (Lic. Ricardo): avisos legales, renovaciones (marbete/DGII/licencias) y revisiones legales de contratos
+  if (
+    notificacion.agenteId === "abogado" ||
+    id.startsWith("legal-") ||
+    id.startsWith("renovacion-") ||
+    tab === "renovaciones"
+  ) {
+    return EMPLEADOS_AGENTES.abogado;
+  }
 
   // 1. Agente de Compras (Mateo): catálogo, reabastecimiento, pedidos y compras de supermercado
   if (
@@ -324,6 +437,16 @@ export function obtenerBadgeDeNotificacion(notificacion) {
   const id = String(notificacion.id || "").toLowerCase();
   const tab = String(notificacion.tab || "").toLowerCase();
   const Icon = notificacion.icon || null;
+
+  // 0. Avisos legales y renovaciones (Lic. Ricardo · Abogado RD)
+  if (
+    notificacion.agenteId === "abogado" ||
+    id.startsWith("legal-") ||
+    id.startsWith("renovacion-") ||
+    tab === "renovaciones"
+  ) {
+    return { Icon, bgColor: "#6D28D9" };
+  }
 
   // 1. Éxito / Completado / Pedido automático solicitado
   if (notificacion.tipoNotif === "exito" || id.startsWith("prod-auto-")) {
@@ -424,10 +547,20 @@ export const DEFAULT_PREFS_ASISTENTE_PERSONAL = {
   notas: "",
 };
 
+export const DEFAULT_PREFS_ABOGADO = {
+  jurisdiccion: "República Dominicana",
+  areasPrioritarias: "Tránsito (Ley 63-17), DGII, Bancos y Consumo",
+  diasAnticipacionLegal: "15",
+  nivelDetalle: "Práctico con base legal (artículos y leyes)",
+  notas: "",
+};
+
 const PREFS_KEY_PREFIX = "smart-finance-agente-compras-prefs-v1";
 const CHAT_KEY_PREFIX = "smart-finance-agente-compras-chat-v1";
 const PREFS_AP_KEY_PREFIX = "smart-finance-agente-personal-prefs-v1";
 const CHAT_AP_KEY_PREFIX = "smart-finance-agente-personal-chat-v1";
+const PREFS_ABOGADO_KEY_PREFIX = "smart-finance-agente-abogado-prefs-v1";
+const CHAT_ABOGADO_KEY_PREFIX = "smart-finance-agente-abogado-chat-v1";
 
 export function leerPrefsAgenteCompras(uid) {
   try {
@@ -544,8 +677,57 @@ export async function consultarAgenteCompras({ mensaje, historial = [], preferen
   });
 }
 
+export function leerPrefsAbogado(uid) {
+  try {
+    const key = uid ? `${PREFS_ABOGADO_KEY_PREFIX}:${uid}` : PREFS_ABOGADO_KEY_PREFIX;
+    const raw = localStorage.getItem(key);
+    if (!raw) return { ...DEFAULT_PREFS_ABOGADO };
+    return { ...DEFAULT_PREFS_ABOGADO, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_PREFS_ABOGADO };
+  }
+}
+
+export function guardarPrefsAbogado(uid, prefs) {
+  try {
+    const key = uid ? `${PREFS_ABOGADO_KEY_PREFIX}:${uid}` : PREFS_ABOGADO_KEY_PREFIX;
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...DEFAULT_PREFS_ABOGADO, ...prefs })
+    );
+  } catch {}
+}
+
+export function leerHistorialAbogado(uid) {
+  try {
+    const key = uid ? `${CHAT_ABOGADO_KEY_PREFIX}:${uid}` : CHAT_ABOGADO_KEY_PREFIX;
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-24) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function guardarHistorialAbogado(uid, mensajes) {
+  try {
+    const key = uid ? `${CHAT_ABOGADO_KEY_PREFIX}:${uid}` : CHAT_ABOGADO_KEY_PREFIX;
+    localStorage.setItem(key, JSON.stringify((mensajes || []).slice(-24)));
+  } catch {}
+}
+
 export async function consultarAsistentePersonal({ mensaje, historial = [], preferencias = {}, contexto = {} }) {
   return postAgenteAutenticado("/api/agentes/asistente-personal", {
+    mensaje,
+    historial,
+    preferencias,
+    contexto,
+  });
+}
+
+export async function consultarAbogadoLegal({ mensaje, historial = [], preferencias = {}, contexto = {} }) {
+  return postAgenteAutenticado("/api/agentes/abogado", {
     mensaje,
     historial,
     preferencias,

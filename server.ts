@@ -3538,6 +3538,376 @@ ${mensaje}`;
   }
 });
 
+const ABOGADO_LEGAL_SCHEMA = {
+  type: 'object',
+  properties: {
+    respuesta: {
+      type: 'string',
+      description: 'Respuesta clara, estructurada y práctica en español con orientación bajo leyes de la República Dominicana.',
+    },
+    referenciasLegales: {
+      type: 'array',
+      description: 'Leyes, artículos o instituciones dominicanas citadas (ej. Ley 63-17, DGII, Ley 358-05, ProUsuario).',
+      items: {
+        type: 'object',
+        properties: {
+          norma: { type: 'string' },
+          institucion: { type: 'string' },
+          resumen: { type: 'string' },
+        },
+        required: ['norma', 'resumen'],
+      },
+    },
+    alertas: {
+      type: 'array',
+      description: 'Hasta 4 alertas puntuales sobre plazos, recargos, multas o riesgos legales inmediatos.',
+      items: { type: 'string' },
+    },
+    acciones: {
+      type: 'array',
+      description: 'Acciones concretas que el usuario puede aplicar en un clic dentro de la app.',
+      items: {
+        type: 'object',
+        properties: {
+          tipo: {
+            type: 'string',
+            enum: [
+              'agendar_evento',
+              'abrir_renovaciones',
+              'abrir_contratos',
+              'abrir_seguros',
+              'abrir_checklist',
+              'abrir_calendario',
+            ],
+          },
+          titulo: { type: 'string' },
+          descripcion: { type: 'string' },
+          evento: {
+            type: 'object',
+            properties: {
+              titulo: { type: 'string' },
+              tipo: { type: 'string' },
+              fecha: { type: 'string', description: 'YYYY-MM-DD' },
+              hora: { type: 'string', description: 'HH:MM' },
+              diasAviso: { type: 'number' },
+              montoEstimado: { type: 'number' },
+              notas: { type: 'string' },
+            },
+            required: ['titulo', 'fecha'],
+          },
+        },
+        required: ['tipo', 'titulo', 'descripcion'],
+      },
+    },
+    notaLegal: {
+      type: 'string',
+      description: 'Breve nota aclaratoria indicando que es orientación legal informativa dentro de la app y no sustituye a un abogado colegiado.',
+    },
+  },
+  required: ['respuesta', 'referenciasLegales', 'alertas', 'acciones', 'notaLegal'],
+};
+
+function normalizarUrlFuenteSegura(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
+app.post('/api/agentes/abogado', requirePushAuth, async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        ok: false,
+        error: 'No hay una clave de Gemini configurada en el servidor.',
+      });
+    }
+
+    const body = req.body || {};
+    const mensaje = typeof body.mensaje === 'string' ? body.mensaje.trim().slice(0, 2000) : '';
+    if (!mensaje) {
+      return res.status(400).json({ ok: false, error: 'Escribe tu consulta legal para el Lic. Ricardo.' });
+    }
+
+    const historial = Array.isArray(body.historial)
+      ? body.historial
+          .slice(-10)
+          .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
+          .map((m: any) => ({
+            role: m.role,
+            texto: m.texto.trim().slice(0, 900),
+          }))
+      : [];
+
+    const prefsRaw = body.preferencias && typeof body.preferencias === 'object' ? body.preferencias : {};
+    const preferencias = {
+      jurisdiccion: 'República Dominicana',
+      areasPrioritarias: typeof prefsRaw.areasPrioritarias === 'string'
+        ? prefsRaw.areasPrioritarias.trim().slice(0, 120)
+        : 'Tránsito (Ley 63-17), DGII, Bancos y Consumo',
+      diasAnticipacionLegal: Number.isFinite(Number(prefsRaw.diasAnticipacionLegal))
+        ? Math.max(1, Math.min(60, Math.round(Number(prefsRaw.diasAnticipacionLegal))))
+        : 15,
+      nivelDetalle: typeof prefsRaw.nivelDetalle === 'string'
+        ? prefsRaw.nivelDetalle.trim().slice(0, 80)
+        : 'Práctico con base legal (artículos y leyes)',
+      notas: typeof prefsRaw.notas === 'string' ? prefsRaw.notas.trim().slice(0, 300) : '',
+    };
+
+    const ctx = body.contexto && typeof body.contexto === 'object' ? body.contexto : {};
+
+    const renovaciones = Array.isArray(ctx.renovaciones)
+      ? ctx.renovaciones.slice(0, 30).map((r: any) => ({
+          nombre: typeof r?.nombre === 'string' ? r.nombre.slice(0, 120) : '',
+          tipo: typeof r?.tipo === 'string' ? r.tipo.slice(0, 60) : '',
+          entidad: typeof r?.entidad === 'string' ? r.entidad.slice(0, 80) : '',
+          fechaInicio: typeof r?.fechaInicio === 'string' ? r.fechaInicio.slice(0, 20) : '',
+          fechaVencimiento: typeof r?.fechaVencimiento === 'string' ? r.fechaVencimiento.slice(0, 20) : '',
+          estado: typeof r?.estado === 'string' ? r.estado.slice(0, 30) : '',
+          monto: Number.isFinite(Number(r?.monto)) ? Number(r.monto) : null,
+          referencia: typeof r?.referencia === 'string' ? r.referencia.slice(0, 60) : '',
+        })).filter((r: any) => r.nombre)
+      : [];
+
+    const contratos = Array.isArray(ctx.contratos)
+      ? ctx.contratos.slice(0, 30).map((c: any) => ({
+          nombre: typeof c?.nombre === 'string' ? c.nombre.slice(0, 120) : '',
+          proveedor: typeof c?.proveedor === 'string' ? c.proveedor.slice(0, 80) : '',
+          estado: typeof c?.estado === 'string' ? c.estado.slice(0, 30) : '',
+          fechaFin: typeof c?.fechaFin === 'string' ? c.fechaFin.slice(0, 20) : '',
+          diaPago: c?.diaPago ?? null,
+          monto: Number.isFinite(Number(c?.monto)) ? Number(c.monto) : null,
+        })).filter((c: any) => c.nombre)
+      : [];
+
+    const seguros = Array.isArray(ctx.seguros)
+      ? ctx.seguros.slice(0, 20).map((s: any) => ({
+          nombre: typeof s?.nombre === 'string' ? s.nombre.slice(0, 120) : '',
+          tipo: typeof s?.tipo === 'string' ? s.tipo.slice(0, 60) : '',
+          entidad: typeof s?.entidad === 'string' ? s.entidad.slice(0, 80) : '',
+          fechaVencimiento: typeof s?.fechaVencimiento === 'string' ? s.fechaVencimiento.slice(0, 20) : '',
+          estado: typeof s?.estado === 'string' ? s.estado.slice(0, 30) : '',
+        })).filter((s: any) => s.nombre)
+      : [];
+
+    const activos = Array.isArray(ctx.activos)
+      ? ctx.activos.slice(0, 20).map((a: any) => ({
+          nombre: typeof a?.nombre === 'string' ? a.nombre.slice(0, 100) : '',
+          tipo: typeof a?.tipo === 'string' ? a.tipo.slice(0, 50) : '',
+        })).filter((a: any) => a.nombre)
+      : [];
+
+    const hoyISO = new Date().toISOString().slice(0, 10);
+
+    const systemInstruction = `Eres el Lic. Ricardo Peña, el Abogado Personal IA dentro de Smart Finance, especializado exclusivamente en la legislación y trámites de la República Dominicana (moneda RD$).
+Actúas como el asistente legal virtual de confianza del usuario dentro de la aplicación.
+
+REGLAS ESTRICTAS:
+1. Jurisdicción exclusiva: República Dominicana. Fundamenta tus respuestas en leyes, decretos, reglamentos e instituciones dominicanas reales (ej. Ley 63-17 de Movilidad, Transporte Terrestre, Tránsito y Seguridad Vial; Código Tributario Ley 11-92 y normas de la DGII como renovación de marbete y recargos; Ley 358-05 de Pro Consumidor; ProUsuario / Superintendencia de Bancos; Ley 146-02 de Seguros y Fianzas; Código de Trabajo Ley 16-92; Ley 172-13 de Protección de Datos; INDOTEL; INTRANT; DIGESETT).
+2. Usa búsqueda web cuando necesites verificar plazos recientes, montos vigentes de marbete, recargos actuales de la DGII o resoluciones actualizadas. Nunca inventes números de artículos, tarifas ni fechas límite oficiales si no estás seguro; dilo con transparencia.
+3. Usa ÚNICAMENTE los registros reales enviados en el contexto del usuario (hoy es ${hoyISO}, renovaciones, contratos, seguros y activos). Nunca inventes renovaciones, pólizas ni contratos que no estén en el contexto.
+4. Si el usuario pide programar un aviso para pagar marbete, renovar licencia, revisar un contrato o cumplir un plazo legal, genera una acción "agendar_evento" con fecha YYYY-MM-DD válida a partir de hoy (${hoyISO}) y anticipación acorde a ${preferencias.diasAnticipacionLegal} día(s).
+5. Redacta en español claro, cercano, profesional y práctico (estilo: ${preferencias.nivelDetalle}; áreas de interés: ${preferencias.areasPrioritarias}).
+6. Incluye siempre en "notaLegal" una breve nota aclarando que eres un asistente legal IA con fines de orientación informativa dentro de la app y que para trámites judiciales o representación formal debe acudir a un abogado colegiado en República Dominicana.`;
+
+    const contextoCompacto = {
+      hoy: hoyISO,
+      preferencias,
+      renovaciones,
+      contratos,
+      seguros,
+      activos,
+    };
+
+    const historialTexto = historial.length > 0
+      ? `\nCONVERSACIÓN RECIENTE:\n${historial.map((h: { role: string; texto: string }) => `${h.role === 'user' ? 'Usuario' : 'Lic. Ricardo'}: ${h.texto}`).join('\n')}\n`
+      : '';
+
+    const promptCompleto = `CONTEXTO REAL DE TRÁMITES, RENOVACIONES Y CONTRATOS DEL USUARIO (JSON):
+${JSON.stringify(contextoCompacto)}
+${historialTexto}
+CONSULTA LEGAL ACTUAL DEL USUARIO:
+${mensaje}`;
+
+    const attempts: Array<{ model: string; useSearch: boolean; useSchema: boolean }> = [
+      { model: 'gemini-helium', useSearch: true, useSchema: true },
+      { model: 'gemini-helium', useSearch: true, useSchema: false },
+      { model: 'gemini-helium', useSearch: false, useSchema: true },
+      { model: 'gemini-3.5-flash-lite', useSearch: false, useSchema: true },
+    ];
+
+    let interaction: any = null;
+    let modeloUsado = '';
+    let lastErr: any = null;
+
+    for (const attempt of attempts) {
+      try {
+        const reqParams: any = {
+          model: attempt.model,
+          system_instruction: systemInstruction,
+          input: promptCompleto,
+          store: false,
+        };
+        if (attempt.useSearch) {
+          reqParams.tools = [{ type: 'google_search' }];
+        }
+        if (attempt.useSchema) {
+          reqParams.response_format = {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: ABOGADO_LEGAL_SCHEMA as any,
+          };
+        }
+        const resInteraction = await ai.interactions.create(reqParams);
+        if (resInteraction?.output_text) {
+          interaction = resInteraction;
+          modeloUsado = attempt.model;
+          break;
+        }
+      } catch (err: any) {
+        lastErr = err;
+        console.warn(`Reintento Abogado Legal (${attempt.model}, search=${attempt.useSearch}, schema=${attempt.useSchema}):`, err?.message || err);
+      }
+    }
+
+    if (!interaction?.output_text) {
+      const msg = lastErr?.message || 'No se pudo obtener respuesta del Lic. Ricardo en este momento.';
+      const status = lastErr?.status === 429 ? 429 : lastErr?.status === 403 ? 403 : 502;
+      return res.status(status).json({ ok: false, error: msg });
+    }
+
+    // Extraer fuentes web verificadas de Google Search grounding (solo http/https)
+    const fuentesMap = new Map<string, { url: string; titulo: string }>();
+    for (const step of interaction.steps ?? []) {
+      if (step?.type === 'model_output') {
+        for (const block of step.content ?? []) {
+          if (block?.type === 'text') {
+            for (const ann of block.annotations ?? []) {
+              if (ann?.type === 'url_citation' && ann?.url) {
+                const safeUrl = normalizarUrlFuenteSegura(ann.url);
+                if (safeUrl && !fuentesMap.has(safeUrl)) {
+                  fuentesMap.set(safeUrl, {
+                    url: safeUrl,
+                    titulo: typeof ann.title === 'string' && ann.title.trim()
+                      ? ann.title.trim().slice(0, 120)
+                      : safeUrl,
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    const fuentesWeb = Array.from(fuentesMap.values()).slice(0, 6);
+
+    let raw = interaction.output_text.trim();
+    if (raw.startsWith('```')) {
+      raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    }
+
+    let parsed: any = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (match) {
+        try {
+          parsed = JSON.parse(match[0]);
+        } catch {
+          parsed = null;
+        }
+      }
+    }
+
+    if (!parsed || typeof parsed !== 'object') {
+      parsed = {
+        respuesta: raw,
+        referenciasLegales: [],
+        alertas: [],
+        acciones: [],
+        notaLegal:
+          'Orientación legal informativa bajo la legislación de la República Dominicana. No sustituye la asesoría ni representación de un abogado colegiado.',
+      };
+    }
+
+    const safeReferencias = Array.isArray(parsed.referenciasLegales)
+      ? parsed.referenciasLegales.slice(0, 6).map((ref: any) => ({
+          norma: typeof ref?.norma === 'string' ? ref.norma.trim().slice(0, 100) : '',
+          institucion: typeof ref?.institucion === 'string' ? ref.institucion.trim().slice(0, 80) : '',
+          resumen: typeof ref?.resumen === 'string' ? ref.resumen.trim().slice(0, 220) : '',
+        })).filter((ref: any) => ref.norma && ref.resumen)
+      : [];
+
+    const tiposAccionPermitidos = new Set([
+      'agendar_evento',
+      'abrir_renovaciones',
+      'abrir_contratos',
+      'abrir_seguros',
+      'abrir_checklist',
+      'abrir_calendario',
+    ]);
+
+    const safeAcciones = Array.isArray(parsed.acciones)
+      ? parsed.acciones.slice(0, 5).map((a: any, idx: number) => {
+          const tipo = typeof a?.tipo === 'string' && tiposAccionPermitidos.has(a.tipo)
+            ? a.tipo
+            : 'abrir_renovaciones';
+          return {
+            id: `acc-leg-${Date.now()}-${idx}`,
+            tipo,
+            titulo: typeof a?.titulo === 'string' ? a.titulo.slice(0, 140) : 'Acción sugerida',
+            descripcion: typeof a?.descripcion === 'string' ? a.descripcion.slice(0, 260) : '',
+            evento:
+              tipo === 'agendar_evento' && a?.evento && typeof a.evento === 'object' && typeof a.evento.fecha === 'string'
+                ? {
+                    titulo: typeof a.evento.titulo === 'string' ? a.evento.titulo.slice(0, 120) : 'Recordatorio legal',
+                    tipo: typeof a.evento.tipo === 'string' ? a.evento.tipo.slice(0, 60) : 'Trámite legal',
+                    fecha: /^\d{4}-\d{2}-\d{2}$/.test(a.evento.fecha) ? a.evento.fecha : hoyISO,
+                    hora: typeof a.evento.hora === 'string' && /^\d{2}:\d{2}$/.test(a.evento.hora) ? a.evento.hora : '09:00',
+                    diasAviso: Number.isFinite(Number(a.evento.diasAviso))
+                      ? Math.max(0, Math.min(30, Math.round(Number(a.evento.diasAviso))))
+                      : Math.min(14, preferencias.diasAnticipacionLegal),
+                    montoEstimado: Number.isFinite(Number(a.evento.montoEstimado)) && Number(a.evento.montoEstimado) > 0
+                      ? Number(a.evento.montoEstimado)
+                      : null,
+                    notas: typeof a.evento.notas === 'string' ? a.evento.notas.slice(0, 240) : '',
+                  }
+                : null,
+          };
+        })
+      : [];
+
+    return res.json({
+      ok: true,
+      modelo: modeloUsado,
+      respuesta: typeof parsed.respuesta === 'string' ? parsed.respuesta : raw,
+      referenciasLegales: safeReferencias,
+      fuentesWeb,
+      alertas: Array.isArray(parsed.alertas)
+        ? parsed.alertas.filter((a: any) => typeof a === 'string' && a.trim()).slice(0, 4)
+        : [],
+      acciones: safeAcciones,
+      notaLegal:
+        typeof parsed.notaLegal === 'string' && parsed.notaLegal.trim()
+          ? parsed.notaLegal.trim().slice(0, 280)
+          : 'Orientación legal informativa bajo la legislación de la República Dominicana. No sustituye a un abogado colegiado.',
+    });
+  } catch (err: any) {
+    console.error('Error en Abogado Legal IA:', err);
+    return res.status(500).json({
+      ok: false,
+      error: err?.message || 'Error inesperado al consultar al Lic. Ricardo.',
+    });
+  }
+});
+
 // ============================================================================
 // PORTAL DE NEGOCIO (RESTAURANTE EL NIDO) — AUTENTICACIÓN Y SINCRONIZACIÓN
 // ============================================================================

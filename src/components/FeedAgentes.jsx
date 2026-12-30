@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { INFLUENCERS_LISTA, INFLUENCERS_PERFILES } from "../lib/influencersConfig";
+import { EMPLEADOS_AGENTES } from "../lib/agentesConfig";
 import { NEGOCIOS_LISTA, NEGOCIOS_PERFILES } from "../lib/negociosConfig";
 import {
   FEED_DISMISSED_KEY,
@@ -663,8 +664,10 @@ export default function FeedAgentes({
                 ? NEGOCIOS_PERFILES[post.negocioId] || NEGOCIOS_PERFILES["el-nido"]
                 : null;
               const agente = !esNegocio
-                ? INFLUENCERS_PERFILES[post.influencerId || post.agenteId] ||
-                  INFLUENCERS_PERFILES["valeria-cruz"]
+                ? post.autorTipo === "agente"
+                  ? EMPLEADOS_AGENTES[post.agenteId] || EMPLEADOS_AGENTES.abogado
+                  : INFLUENCERS_PERFILES[post.influencerId || post.agenteId] ||
+                    INFLUENCERS_PERFILES["valeria-cruz"]
                 : null;
               return (
                 <FeedPostCard
@@ -731,6 +734,43 @@ export default function FeedAgentes({
             ))}
           </div>
         </div>
+
+        {EMPLEADOS_AGENTES.abogado && (
+          <div className="despensa-feed-rail-card">
+            <div className="despensa-tab-font despensa-feed-rail-title">Tu Abogado IA (RD)</div>
+            <div className="despensa-feed-rail-list">
+              <button
+                type="button"
+                className="despensa-feed-rail-agent"
+                onClick={() => abrirPerfil("abogado")}
+                title="Ver perfil de Lic. Ricardo"
+              >
+                <AuthorAvatar autor={EMPLEADOS_AGENTES.abogado} size={36} />
+                <div className="despensa-feed-rail-agent-info">
+                  <span className="despensa-feed-rail-agent-name">
+                    {EMPLEADOS_AGENTES.abogado.nombreCorto}
+                  </span>
+                  <span className="despensa-feed-rail-agent-role">
+                    Leyes RD · DGII · Tránsito
+                  </span>
+                </div>
+                <span className="despensa-mono despensa-feed-rail-count">
+                  {conteoPorAgente.abogado || 0}
+                </span>
+              </button>
+              {onNavigate && (
+                <button
+                  type="button"
+                  className="despensa-feed-rail-link"
+                  onClick={() => onNavigate("agentes", { agenteId: "abogado" })}
+                >
+                  <span>Consultar con Lic. Ricardo</span>
+                  <ArrowRight size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="despensa-feed-rail-card">
           <div className="despensa-tab-font despensa-feed-rail-title">Creadores</div>

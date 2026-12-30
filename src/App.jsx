@@ -484,6 +484,11 @@ export default function App() {
       }
       return;
     }
+    if (tabId === "agentes" && periodoObjetivo?.agenteId) {
+      setAgenteChatInicial(periodoObjetivo.agenteId);
+      seleccionarTab("agentes");
+      return;
+    }
     seleccionarTab(tabId);
     if (periodoObjetivo) setChecklistPeriodoInicial(periodoObjetivo);
     if (productId) setFocusProductId(productId);
@@ -1827,6 +1832,7 @@ export default function App() {
         puntosHistorial={puntosHistorial}
         checklistTodos={checklistTodos}
         saludControles={saludControles}
+        renovaciones={renovaciones}
       />
       <PullToRefresh />
       <main ref={mainRef} className="despensa-main">
@@ -1938,6 +1944,7 @@ export default function App() {
                   checklistTodos={checklistTodos}
                   saludControles={saludControles}
                   comprasProrateadas={comprasProrateadas}
+                  renovaciones={renovaciones}
                 />
               </div>
               <AccountMenu
@@ -2015,6 +2022,12 @@ export default function App() {
             saludIndicadores={saludIndicadores}
             saludMedicos={saludMedicos}
             onNavigate={(targetTab, opts) => {
+              if (targetTab === "agentes" && opts?.agenteId) {
+                setAgenteChatInicial(opts.agenteId);
+                setTab("agentes");
+                scrollToTop();
+                return;
+              }
               if (targetTab === "prestamos" && opts?.soloCuotasEndeudamiento) {
                 setPrestamosFiltroEndeudamiento(true);
                 setHighlightId(null);
@@ -2125,6 +2138,7 @@ export default function App() {
             checklistTodos={checklistTodos}
             saludControles={saludControles}
             comprasProrateadas={comprasProrateadas}
+            renovaciones={renovaciones}
             onOpenAgentProfile={abrirPerfilAgente}
           />
         )}
@@ -2197,6 +2211,8 @@ export default function App() {
             contratos={contratos}
             seguros={seguros}
             saludControles={saludControles}
+            renovaciones={renovaciones}
+            activos={activos}
             onNavigate={seleccionarTab}
             onOpenOrdenChecklist={(ordenId) => {
               setAutoOpenOrdenId(ordenId);
