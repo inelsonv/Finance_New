@@ -339,7 +339,7 @@ export default function PresupuestoMovil({
       },
       {
         id: "sys:tarjetas",
-        nombre: "Tarjetas de crédito",
+        nombre: "Pago de tarjeta",
         catMatch: /tarjeta/i,
         limite: quincenas.reduce((s, q) => s + (getCeldaTarjetasMinimoTodos ? getCeldaTarjetasMinimoTodos(mesSel, q) : 0), 0),
         Icono: CreditCard,
@@ -417,8 +417,11 @@ export default function PresupuestoMovil({
       });
     }
 
-    // Ordenar: primero los de mayor gasto o presupuesto activo
+    // Ordenar: Pago de tarjeta en la primera parte cuando tiene monto presupuestado; luego por gasto y límite
     activos.sort((a, b) => {
+      const aTar = a.id === "sys:tarjetas" && a.limite > 0 ? 1 : 0;
+      const bTar = b.id === "sys:tarjetas" && b.limite > 0 ? 1 : 0;
+      if (aTar !== bTar) return bTar - aTar;
       if (b.gastado !== a.gastado) return b.gastado - a.gastado;
       return b.limite - a.limite;
     });

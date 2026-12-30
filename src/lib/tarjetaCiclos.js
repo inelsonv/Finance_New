@@ -1,3 +1,5 @@
+import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
+
 // Detecta si el ciclo de facturación más reciente de una tarjeta (según su
 // día de corte) ya superó el plazo de gracia sin haberse pagado, y en ese
 // caso devuelve la clave de ese ciclo para poder aplicar interés/mora.
@@ -40,41 +42,130 @@ function toDateStr(d) {
 }
 
 // Calcula cuándo toca pagar un consumo hecho en una fecha específica, según
-// el día de corte y los días de gracia de la tarjeta. Si el consumo cae
-// antes (o el mismo día) del corte de ese mes, pertenece al ciclo que cierra
-// ESE mes; si cae después, pertenece al ciclo que cierra el mes siguiente.
+// el día de corte (fechaCorte) y la fecha límite de pago (fechaPago) de la
+// tarjeta (o días de gracia si fechaPago no está configurada).
+//
+// Ejemplo: tarjeta con corte día 25 y pago día 20:
+//   - Consumo el 20 de enero (<= 25) -> corta el 25 de enero -> paga el 20 de febrero (Q2 feb).
+//   - Consumo el 30 de enero (> 25)  -> corta el 25 de febrero -> paga el 20 de marzo (Q2 mar, quincena del 15/03).
+//
 // fechaConsumo puede ser un string "YYYY-MM-DD" o un objeto Date.
 export function calcularFechaPagoTarjeta(tarjeta, fechaConsumo) {
-  if (!tarjeta.fechaCorte) return null;
-  const diasGracia = tarjeta.diasGracia || 22;
+  const diaCorteConfig = Number(tarjeta?.fechaCorte);
+  if (!Number.isFinite(diaCorteConfig) || diaCorteConfig < 1 || diaCorteConfig > 31) return null;
 
-  const consumo = typeof fechaConsumo === "string" ? new Date(fechaConsumo + "T00:00:00") : fechaConsumo;
-  let year = consumo.getFullYear();
-  let month = consumo.getMonth() + 1;
+  const consumo =
+    typeof fechaConsumo === "string"
+      ? new Date(fechaConsumo.slice(0, 10) + "T00:00:00")
+      : fechaConsumo instanceof Date
+        ? fechaConsumo
+        : new Date();
+  if (Number.isNaN(consumo.getTime())) return null;
+
+  const year = consumo.getFullYear();
+  const month = consumo.getMonth() + 1;
 
   const diasEnMesConsumo = new Date(year, month, 0).getDate();
-  const diaCorteEsteMes = Math.min(tarjeta.fechaCorte, diasEnMesConsumo);
+  const diaCorteEsteMes = Math.min(diaCorteConfig, diasEnMesConsumo);
   const corteEsteMes = new Date(year, month - 1, diaCorteEsteMes);
 
+  let cierreYear = year;
+  let cierreMonth = month;
   let cicloCierre;
   if (consumo <= corteEsteMes) {
     cicloCierre = corteEsteMes;
   } else {
-    let nextMonth = month + 1;
-    let nextYear = year;
-    if (nextMonth > 12) {
-      nextMonth = 1;
-      nextYear += 1;
+    cierreMonth = month + 1;
+    if (cierreMonth > 12) {
+      cierreMonth = 1;
+      cierreYear += 1;
     }
-    const diasEnMesSiguiente = new Date(nextYear, nextMonth, 0).getDate();
-    const diaCorteSiguiente = Math.min(tarjeta.fechaCorte, diasEnMesSiguiente);
-    cicloCierre = new Date(nextYear, nextMonth - 1, diaCorteSiguiente);
+    const diasEnMesSiguiente = new Date(cierreYear, cierreMonth, 0).getDate();
+    const diaCorteSiguiente = Math.min(diaCorteConfig, diasEnMesSiguiente);
+    cicloCierre = new Date(cierreYear, cierreMonth - 1, diaCorteSiguiente);
   }
 
-  const fechaPago = new Date(cicloCierre);
-  fechaPago.setDate(fechaPago.getDate() + diasGracia);
+  let fechaPago;
+  const diaPagoConfig = Number(tarjeta?.fechaPago);
+  if (Number.isFinite(diaPagoConfig) && diaPagoConfig >= 1 && diaPagoConfig <= 31) {
+    // Si el día de pago es mayor que el día de corte (ej. corte 5, pago 25),
+    // cae en el mismo mes del corte; si es menor o igual (ej. corte 25, pago 20),
+    // cae en el mes siguiente al corte.
+    let pagoYear = cierreYear;
+    let pagoMonth = cierreMonth;
+    if (diaPagoConfig <= diaCorteConfig) {
+      pagoMonth += 1;
+      if (pagoMonth > 12) {
+        pagoMonth = 1;
+        pagoYear += 1;
+      }
+    }
+    const diasEnMesPago = new Date(pagoYear, pagoMonth, 0).getDate();
+    const diaPagoReal = Math.min(diaPagoConfig, diasEnMesPago);
+    fechaPago = new Date(pagoYear, pagoMonth - 1, diaPagoReal);
+  } else {
+    const diasGracia = Number(tarjeta?.diasGracia) || 22;
+    fechaPago = new Date(cicloCierre);
+    fechaPago.setDate(fechaPago.getDate() + diasGracia);
+  }
 
-  return { fechaCierreStr: toDateStr(cicloCierre), fechaPagoStr: toDateStr(fechaPago) };
+  return {
+    fechaCierreStr: toDateStr(cicloCierre),
+    fechaPagoStr: toDateStr(fechaPago),
+    diaCorte: diaCorteConfig,
+    diaPago: Number.isFinite(diaPagoConfig) && diaPagoConfig >= 1 ? diaPagoConfig : fechaPago.getDate(),
+  };
+}
+
+// Devuelve la información completa del ciclo de facturación y la quincena de
+// presupuesto/checklist a la que corresponde pagar un consumo con tarjeta.
+export function calcularPeriodoPagoTarjeta(tarjeta, fechaConsumo, diasCobro) {
+  const ciclo = calcularFechaPagoTarjeta(tarjeta, fechaConsumo);
+  if (!ciclo) return null;
+  const periodoPago = clasificarFecha(ciclo.fechaPagoStr, diasCobro);
+  if (!periodoPago) return { ...ciclo, periodoPago: null, rangoQuincena: null };
+  const rangoQuincena = rangoFechasQuincenaConfigurado(
+    periodoPago.year,
+    periodoPago.month,
+    periodoPago.quincena,
+    diasCobro
+  );
+  return {
+    ...ciclo,
+    periodoPago,
+    rangoQuincena,
+  };
+}
+
+export function esMovimientoConsumoTarjeta(m) {
+  if (!m) return false;
+  const esTipoConsumo =
+    m.type === "Gasto" ||
+    m.type === "Pago de servicio" ||
+    m.type === "Pago de membresía";
+  return esTipoConsumo && m.metodoPago === "Tarjeta de crédito";
+}
+
+// Obtiene la fecha de pago efectiva ("YYYY-MM-DD") de un consumo hecho con
+// tarjeta de crédito. Si el movimiento ya trae fechaPagoTarjeta la usa; de lo
+// contrario intenta calcularla con los datos de la tarjeta y la fecha del consumo.
+export function fechaPagoEfectivaMovimientoTarjeta(m, tarjetas = []) {
+  if (!esMovimientoConsumoTarjeta(m)) return null;
+  if (typeof m.fechaPagoTarjeta === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.fechaPagoTarjeta)) {
+    return m.fechaPagoTarjeta;
+  }
+  if (!m.date || !Array.isArray(tarjetas) || tarjetas.length === 0) return null;
+  const tRef =
+    (m.tarjetaId && tarjetas.find((t) => t.id === m.tarjetaId)) ||
+    (m.tarjetaNombre &&
+      tarjetas.find(
+        (t) =>
+          String(t.nombre || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase() ||
+          String(t.alias || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase()
+      )) ||
+    null;
+  if (!tRef) return null;
+  return calcularFechaPagoTarjeta(tRef, m.date)?.fechaPagoStr || null;
 }
 
 // Si la tarjeta tiene una lista de categorías habilitadas configurada
@@ -86,4 +177,3 @@ export function categoriaPermitidaEnTarjeta(tarjeta, categoria) {
   if (!Array.isArray(tarjeta?.categoriasHabilitadas)) return true;
   return tarjeta.categoriasHabilitadas.includes(categoria);
 }
-

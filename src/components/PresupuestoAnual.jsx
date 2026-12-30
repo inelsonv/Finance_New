@@ -33,6 +33,7 @@ import ModalDesgloseIngresosAnual from "./ModalDesgloseIngresosAnual.jsx";
 import SegmentadorExtraordinario from "./SegmentadorExtraordinario.jsx";
 import { esCuotaDivididaEnMes, describirEscenarioDivision } from "../lib/prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
+import { esMovimientoConsumoTarjeta, fechaPagoEfectivaMovimientoTarjeta } from "../lib/tarjetaCiclos";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { IconoSuperior } from "./CategoriaGasto.jsx";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
@@ -1368,16 +1369,31 @@ export default function PresupuestoAnual({
   const getCeldaDiezmo = () => (diezmoMensual > 0 ? diezmoMensual / 2 : 0);
 
   // Consumos de tarjeta de crédito cuya fecha de pago calculada (corte +
-  // días de gracia de cada tarjeta) cae dentro de esta quincena específica
-  // — mismo criterio que la tarjeta "Próximos pagos" en Presupuesto, pero
-  // aquí extendido a cualquier mes/quincena de la tabla anual.
+  // fecha límite de pago de cada tarjeta) cae dentro de esta quincena específica
+  // — se asignan al rubro "Pago de tarjeta" en la primera parte del presupuesto.
   const getCeldaTarjetaPendiente = (mes, quincena) => {
     const { fechaInicio, fechaFin } = rangoFechasQuincenaConfigurado(year, mes, quincena, diasCobro);
     return (movimientos || []).reduce((s, m) => {
-      if (m.type !== "Gasto" || m.metodoPago !== "Tarjeta de crédito" || !m.fechaPagoTarjeta) return s;
-      if (m.fechaPagoTarjeta < fechaInicio || m.fechaPagoTarjeta > fechaFin) return s;
+      if (!esMovimientoConsumoTarjeta(m)) return s;
+      const fechaPago = fechaPagoEfectivaMovimientoTarjeta(m, tarjetas);
+      if (!fechaPago || fechaPago < fechaInicio || fechaPago > fechaFin) return s;
       return s + (Number(m.amount) || 0);
     }, 0);
+  };
+  const getDetalleTarjetaPendiente = (mes, quincena) => {
+    const { fechaInicio, fechaFin } = rangoFechasQuincenaConfigurado(year, mes, quincena, diasCobro);
+    const detalles = [];
+    for (const m of movimientos || []) {
+      if (!esMovimientoConsumoTarjeta(m)) continue;
+      const fechaPago = fechaPagoEfectivaMovimientoTarjeta(m, tarjetas);
+      if (!fechaPago || fechaPago < fechaInicio || fechaPago > fechaFin) continue;
+      const amt = Number(m.amount) || 0;
+      if (amt <= 0) continue;
+      const tRef = (tarjetas || []).find((t) => t.id === m.tarjetaId);
+      const tNom = tRef ? `${tRef.alias || tRef.nombre}${tRef.ultimos4 ? ` •••• ${tRef.ultimos4}` : ""}` : (m.tarjetaNombre || "Tarjeta");
+      detalles.push(`${tNom}: ${m.description || m.category || "Consumo"} (${formatMoney(amt)})`);
+    }
+    return detalles.join(" · ");
   };
   const totalMesTarjetaPendiente = (mes) => getCeldaTarjetaPendiente(mes, "Q1") + getCeldaTarjetaPendiente(mes, "Q2");
   const tarjetaPendienteAnual = MESES.reduce((s, _, i) => s + totalMesTarjetaPendiente(i + 1), 0);
@@ -2543,29 +2559,45 @@ export default function PresupuestoAnual({
         for (const q of quincenas) {
           const { fechaInicio, fechaFin } = rangoFechasQuincenaConfigurado(year, mes, q, diasCobro);
           for (const m of movimientos || []) {
-            if (m.type !== "Gasto" || m.metodoPago !== "Tarjeta de crédito" || !m.fechaPagoTarjeta) continue;
-            if (m.fechaPagoTarjeta < fechaInicio || m.fechaPagoTarjeta > fechaFin) continue;
+            if (!esMovimientoConsumoTarjeta(m)) continue;
+            const fechaPago = fechaPagoEfectivaMovimientoTarjeta(m, tarjetas);
+            if (!fechaPago || fechaPago < fechaInicio || fechaPago > fechaFin) continue;
             const amt = Number(m.amount) || 0;
             if (amt <= 0) continue;
-            const tRef = (tarjetas || []).find((x) => x.id === m.tarjetaId);
-            const k = m.tarjetaId || m.tarjetaNombre || "sin-tarjeta";
+            const tRef =
+              (m.tarjetaId && (tarjetas || []).find((x) => x.id === m.tarjetaId)) ||
+              (m.tarjetaNombre &&
+                (tarjetas || []).find(
+                  (x) =>
+                    String(x.nombre || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase() ||
+                    String(x.alias || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase()
+                )) ||
+              null;
+            const k = tRef?.id || m.tarjetaId || m.tarjetaNombre || "sin-tarjeta";
             if (!mapTarjetas.has(k)) {
               const entidadObj = buscarEntidad(tRef?.entidadId, tRef?.entidadName || tRef?.banco || m.tarjetaNombre || "Tarjeta");
               const entidadNombre = entidadObj?.name || tRef?.entidadName || tRef?.banco || m.tarjetaNombre || "Tarjeta";
+              const tituloBase = tRef?.alias || tRef?.nombre || m.tarjetaNombre || "Tarjeta de crédito";
               mapTarjetas.set(k, {
                 id: `tarjeta:${k}`,
                 tarjeta: tRef || null,
                 entidad: entidadObj || { name: entidadNombre },
                 entidadNombre,
-                titulo: tRef?.alias || tRef?.nombre || m.tarjetaNombre || "Tarjeta de crédito",
+                titulo: tRef?.ultimos4 ? `${tituloBase} •••• ${tRef.ultimos4}` : tituloBase,
                 q1: 0,
                 q2: 0,
                 usaRD: false,
                 usaUSD: false,
                 consumosPendientes: 0,
+                conceptos: [],
               });
             }
             const entry = mapTarjetas.get(k);
+            if (!entry.conceptos) entry.conceptos = [];
+            const concepto = String(m.description || m.category || "Consumo").trim();
+            if (concepto && !entry.conceptos.includes(concepto)) {
+              entry.conceptos.push(concepto);
+            }
             if (q === "Q1") entry.q1 += amt;
             else entry.q2 += amt;
             entry.consumosPendientes += amt;
@@ -2584,12 +2616,16 @@ export default function PresupuestoAnual({
           )
           .reduce((s, m) => s + (Number(m.amount) || 0), 0);
         const monedas = [entry.usaRD ? "RD$" : null, entry.usaUSD ? "USD" : null].filter(Boolean).join(" + ");
+        const conceptosTexto =
+          entry.conceptos && entry.conceptos.length > 0
+            ? `Incluye: ${entry.conceptos.slice(0, 2).join(", ")}${entry.conceptos.length > 2 ? ` (+${entry.conceptos.length - 2})` : ""}`
+            : null;
         const subPartes = [
           entry.entidadNombre && entry.entidadNombre.toLowerCase() !== entry.titulo.toLowerCase()
             ? entry.entidadNombre
             : null,
-          entry.tarjeta?.fechaPago ? `Vence día ${entry.tarjeta.fechaPago}` : null,
-          monedas || (entry.consumosPendientes > 0 ? "Consumos del ciclo" : null),
+          entry.tarjeta?.fechaPago ? `Pago día ${entry.tarjeta.fechaPago}` : null,
+          conceptosTexto || monedas || (entry.consumosPendientes > 0 ? "Consumos del ciclo" : null),
           etiquetaQuincena(entry.q1, entry.q2),
         ].filter(Boolean);
 
@@ -4005,6 +4041,114 @@ export default function PresupuestoAnual({
             </tr>
           </thead>
           <tbody>
+            {tarjetaPendienteAnual > 0 && (() => {
+              const desactivadaTarjeta = desactivadasEmulacion.has("tarjeta-pendiente");
+              return (
+                <tr
+                  style={{
+                    background: "var(--card)",
+                    borderTop: "2px solid var(--line)",
+                    opacity: desactivadaTarjeta ? 0.45 : 1,
+                  }}
+                >
+                  <td
+                    className="presupuesto-col-sticky"
+                    style={{
+                      position: "sticky",
+                      left: 0,
+                      background: "var(--card)",
+                      padding: "6px 8px",
+                      borderRight: "1px solid var(--line)",
+                      borderBottom: "1.5px solid var(--line)",
+                      fontFamily: "Inter, sans-serif",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: "var(--amber)",
+                      minWidth: COL_CATEGORIA_WIDTH,
+                      width: COL_CATEGORIA_WIDTH,
+                      maxWidth: COL_CATEGORIA_WIDTH,
+                      boxSizing: "border-box",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                    title="Pago de tarjeta calculado automáticamente según la fecha de corte y fecha de pago de cada tarjeta"
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <MiniSwitch
+                        checked={!desactivadaTarjeta}
+                        onChange={() => toggleEmulacion("tarjeta-pendiente")}
+                        title={desactivadaTarjeta ? "Activar en presupuesto" : "Desactivar de presupuesto (simulación)"}
+                      />
+                      <CreditCard size={12} style={{ flexShrink: 0 }} />
+                      <span
+                        style={{
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          textDecoration: desactivadaTarjeta ? "line-through" : "none",
+                        }}
+                        title="Pago de tarjeta (consumos por fecha de corte y pago)"
+                      >
+                        Pago de tarjeta
+                      </span>
+                      {desactivadaTarjeta && (
+                        <span style={{ fontSize: 9.5, opacity: 0.65, fontWeight: 700, color: "var(--stamp)", flexShrink: 0 }}>
+                          (Off)
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  {MESES.map((_, i) => {
+                    const mes = i + 1;
+                    const trimestre = obtenerTrimestreMes(i);
+                    return QUINCENAS.map((q) => {
+                      const val = getCeldaTarjetaPendiente(mes, q);
+                      const detalle = val > 0 ? getDetalleTarjetaPendiente(mes, q) : "";
+                      const esInicioTrimestre = i % 3 === 0 && q === "Q1";
+                      return (
+                        <td
+                          key={`tarjeta-pendiente-${mes}-${q}`}
+                          title={detalle || undefined}
+                          style={{
+                            borderBottom: "1.5px solid var(--line)",
+                            borderLeft: esInicioTrimestre
+                              ? `2.5px solid ${trimestre.bordeColor}55`
+                              : q === "Q1"
+                              ? "1px solid var(--line-soft)"
+                              : "none",
+                            padding: "6px 4px",
+                            textAlign: "right",
+                            fontWeight: val > 0 ? 700 : 400,
+                            color: "var(--amber)",
+                            opacity: desactivadaTarjeta ? 0.3 : val ? 1 : 0.35,
+                            textDecoration: desactivadaTarjeta ? "line-through" : "none",
+                          }}
+                        >
+                          {formatMoney(val) || "—"}
+                        </td>
+                      );
+                    });
+                  })}
+                  <td
+                    style={{
+                      borderLeft: "1px solid var(--line)",
+                      borderBottom: "1.5px solid var(--line)",
+                      padding: "7px 10px",
+                      textAlign: "right",
+                      fontWeight: 700,
+                      background: "var(--amber-bg)",
+                      color: "var(--amber)",
+                      opacity: desactivadaTarjeta ? 0.45 : 1,
+                      textDecoration: desactivadaTarjeta ? "line-through" : "none",
+                    }}
+                    title={desactivadaTarjeta ? "Excluido del presupuesto (simulación en $0)" : undefined}
+                  >
+                    {formatMoney(tarjetaPendienteAnual)}
+                  </td>
+                </tr>
+              );
+            })()}
             {gruposSuperiores.grupos.map((grupo) => {
               const expandido = gruposExpandidos.has(grupo.nombre);
               const algunActivo = grupo.categorias.some((c) => !desactivadasEmulacion.has(`cat:${c.nombre}`));
@@ -6317,106 +6461,6 @@ export default function PresupuestoAnual({
                   title={desactivadasEmulacion["diezmo"] ? "Excluido del presupuesto (simulación en $0)" : undefined}
                 >
                   {formatMoney(diezmoMensual * 12)}
-                </td>
-              </tr>
-            )}
-            {tarjetaPendienteAnual > 0 && (
-              <tr
-                style={{
-                  background: "transparent",
-                  opacity: desactivadasEmulacion["tarjeta-pendiente"] ? 0.45 : 1,
-                }}
-              >
-                <td
-                  className="presupuesto-col-sticky"
-                  style={{
-                    position: "sticky",
-                    left: 0,
-                    background: "var(--card)",
-                    padding: "6px 8px",
-                    borderRight: "1px solid var(--line)",
-                    borderBottom: "1px solid var(--line-soft)",
-                    fontFamily: "Inter, sans-serif",
-                    fontSize: 12.5,
-                    color: "var(--amber)",
-                    minWidth: COL_CATEGORIA_WIDTH,
-                    width: COL_CATEGORIA_WIDTH,
-                    maxWidth: COL_CATEGORIA_WIDTH,
-                    boxSizing: "border-box",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                  title="Calculado automáticamente desde los consumos registrados con tarjeta de crédito, según el corte y días de gracia de cada tarjeta"
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    <MiniSwitch
-                      checked={!desactivadasEmulacion["tarjeta-pendiente"]}
-                      onChange={() => toggleEmulacion("tarjeta-pendiente")}
-                      title={desactivadasEmulacion["tarjeta-pendiente"] ? "Activar en presupuesto" : "Desactivar de presupuesto (simulación)"}
-                    />
-                    <CreditCard size={11} style={{ flexShrink: 0 }} />
-                    <span
-                      style={{
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        textDecoration: desactivadasEmulacion["tarjeta-pendiente"] ? "line-through" : "none",
-                      }}
-                      title="Pago de tarjeta pendiente"
-                    >
-                      {abreviarNombreCategoria("Pago de tarjeta pendiente")}
-                    </span>
-                    {desactivadasEmulacion["tarjeta-pendiente"] && (
-                      <span style={{ fontSize: 9.5, opacity: 0.65, fontWeight: 700, color: "var(--stamp)", flexShrink: 0 }}>
-                        (Off)
-                      </span>
-                    )}
-                  </div>
-                </td>
-                {MESES.map((_, i) => {
-                  const mes = i + 1;
-                  const trimestre = obtenerTrimestreMes(i);
-                  return QUINCENAS.map((q) => {
-                    const val = getCeldaTarjetaPendiente(mes, q);
-                    const esInicioTrimestre = i % 3 === 0 && q === "Q1";
-                    return (
-                      <td
-                        key={`tarjeta-pendiente-${mes}-${q}`}
-                        style={{
-                          borderBottom: "1px solid var(--line-soft)",
-                          borderLeft: esInicioTrimestre
-                            ? `2.5px solid ${trimestre.bordeColor}55`
-                            : q === "Q1"
-                            ? "1px solid var(--line-soft)"
-                            : "none",
-                          padding: "6px 4px",
-                          textAlign: "right",
-                          color: "var(--amber)",
-                          opacity: desactivadasEmulacion["tarjeta-pendiente"] ? 0.3 : val ? 1 : 0.35,
-                          textDecoration: desactivadasEmulacion["tarjeta-pendiente"] ? "line-through" : "none",
-                        }}
-                      >
-                        {formatMoney(val) || "—"}
-                      </td>
-                    );
-                  });
-                })}
-                <td
-                  style={{
-                    borderLeft: "1px solid var(--line)",
-                    borderBottom: "1px solid var(--line-soft)",
-                    padding: "7px 10px",
-                    textAlign: "right",
-                    fontWeight: 600,
-                    background: "var(--amber-bg)",
-                    color: "var(--amber)",
-                    opacity: desactivadasEmulacion["tarjeta-pendiente"] ? 0.45 : 1,
-                    textDecoration: desactivadasEmulacion["tarjeta-pendiente"] ? "line-through" : "none",
-                  }}
-                  title={desactivadasEmulacion["tarjeta-pendiente"] ? "Excluido del presupuesto (simulación en $0)" : undefined}
-                >
-                  {formatMoney(tarjetaPendienteAnual)}
                 </td>
               </tr>
             )}

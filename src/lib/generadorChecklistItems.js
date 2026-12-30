@@ -1,7 +1,8 @@
 import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark, PiggyBank, Heart, RefreshCw } from "lucide-react";
 import { consumoPresupuesto } from "./presupuestoConsumo";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
-import { clasificarFecha } from "./quincenaConfig";
+import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
+import { esMovimientoConsumoTarjeta, fechaPagoEfectivaMovimientoTarjeta } from "./tarjetaCiclos";
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
@@ -567,6 +568,93 @@ export function generarPlanChecklistPeriodo({
           entidadName: t.entidadName || "",
         });
       }
+    }
+  }
+
+  // Consumos hechos con tarjeta de crédito cuya fecha límite de pago (corte + fecha de pago)
+  // cae dentro de esta quincena → se agregan automáticamente como "Pago de tarjeta" en el checklist.
+  const rangoQuincenaActual = rangoFechasQuincenaConfigurado(
+    periodo.year,
+    periodo.month,
+    periodo.quincena,
+    diasCobro
+  );
+  if (rangoQuincenaActual?.fechaInicio && rangoQuincenaActual?.fechaFin) {
+    const consumosPorTarjeta = new Map();
+    for (const m of movimientos || []) {
+      if (!esMovimientoConsumoTarjeta(m)) continue;
+      const fechaPago = fechaPagoEfectivaMovimientoTarjeta(m, tarjetas);
+      if (!fechaPago) continue;
+      if (fechaPago < rangoQuincenaActual.fechaInicio || fechaPago > rangoQuincenaActual.fechaFin) {
+        continue;
+      }
+      const amt = Number(m.amount) || 0;
+      if (amt <= 0) continue;
+
+      const tRef =
+        (m.tarjetaId && (tarjetas || []).find((t) => t.id === m.tarjetaId)) ||
+        (m.tarjetaNombre &&
+          (tarjetas || []).find(
+            (t) =>
+              String(t.nombre || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase() ||
+              String(t.alias || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase()
+          )) ||
+        null;
+
+      const cardKey = tRef?.id || m.tarjetaId || m.tarjetaNombre || "sin-tarjeta";
+      if (!consumosPorTarjeta.has(cardKey)) {
+        const nombreBase = tRef?.alias || tRef?.nombre || m.tarjetaNombre || "Tarjeta de crédito";
+        const ult4 = tRef?.ultimos4 ? ` •••• ${tRef.ultimos4}` : "";
+        consumosPorTarjeta.set(cardKey, {
+          cardKey,
+          tRef,
+          nombreTarjeta: `${nombreBase}${ult4}`,
+          total: 0,
+          fechaPagoMin: fechaPago,
+          detalles: [],
+        });
+      }
+      const bucket = consumosPorTarjeta.get(cardKey);
+      bucket.total += amt;
+      if (fechaPago < bucket.fechaPagoMin) bucket.fechaPagoMin = fechaPago;
+      bucket.detalles.push({
+        descripcion: String(m.description || m.category || "Consumo").trim(),
+        monto: amt,
+        fecha: m.date || "",
+        fechaPago,
+      });
+    }
+
+    for (const bucket of consumosPorTarjeta.values()) {
+      const itemKey = `tarjeta-consumos-${bucket.cardKey}-${periodo.year}-${periodo.month}-${periodo.quincena}`;
+      if (checklist?.items?.[itemKey]?.eliminado === true) continue;
+      const conceptosUnicos = [];
+      for (const d of bucket.detalles) {
+        if (d.descripcion && !conceptosUnicos.includes(d.descripcion)) {
+          conceptosUnicos.push(d.descripcion);
+        }
+      }
+      const consumosResumen =
+        conceptosUnicos.length <= 2
+          ? conceptosUnicos.join(", ")
+          : `${conceptosUnicos.slice(0, 2).join(", ")} (+${conceptosUnicos.length - 2})`;
+
+      list.push({
+        key: itemKey,
+        nombre: `Pago de tarjeta · ${bucket.nombreTarjeta}`,
+        monto: Math.round(bucket.total * 100) / 100,
+        icon: CreditCard,
+        metodoDefault: bucket.tRef?.metodoPago || "Transferencia",
+        esTarjeta: true,
+        esConsumoCicloTarjeta: true,
+        tarjetaId: bucket.tRef?.id || null,
+        tarjetaNombre: bucket.nombreTarjeta,
+        entidadId: bucket.tRef?.entidadId || null,
+        entidadName: bucket.tRef?.entidadName || bucket.tRef?.banco || "",
+        fechaVencimientoTarjeta: bucket.fechaPagoMin,
+        consumosDetalle: bucket.detalles,
+        consumosResumen,
+      });
     }
   }
 

@@ -700,14 +700,28 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         cuentaNombre: isCuentaTipo || (form.tipo === "Ingreso" && form.cuentaId) ? cuenta?.nombre || "" : "",
         cuentaOrigenId: cuentaOrigenIdReal || null,
         cuentaOrigenNombre: cuentaOrigenIdReal ? cuentaOrigen?.nombre || "" : "",
-        tarjetaId: form.tipo === "Pago de tarjeta" || (form.tipo === "Gasto" && form.metodoPago === "Tarjeta de crédito") ? form.tarjetaId : null,
-        tarjetaNombre: form.tipo === "Pago de tarjeta" || (form.tipo === "Gasto" && form.metodoPago === "Tarjeta de crédito") ? tarjeta?.nombre || "" : "",
+        tarjetaId:
+          form.tipo === "Pago de tarjeta" ||
+          ((form.tipo === "Gasto" || form.tipo === "Pago de servicio" || form.tipo === "Pago de membresía") &&
+            form.metodoPago === "Tarjeta de crédito")
+            ? form.tarjetaId
+            : null,
+        tarjetaNombre:
+          form.tipo === "Pago de tarjeta" ||
+          ((form.tipo === "Gasto" || form.tipo === "Pago de servicio" || form.tipo === "Pago de membresía") &&
+            form.metodoPago === "Tarjeta de crédito")
+            ? tarjeta?.nombre || ""
+            : "",
         monedaTarjeta:
-          form.tipo === "Pago de tarjeta" || (form.tipo === "Gasto" && form.metodoPago === "Tarjeta de crédito")
+          form.tipo === "Pago de tarjeta" ||
+          ((form.tipo === "Gasto" || form.tipo === "Pago de servicio" || form.tipo === "Pago de membresía") &&
+            form.metodoPago === "Tarjeta de crédito")
             ? form.monedaTarjeta || "RDS"
             : null,
         fechaPagoTarjeta:
-          form.tipo === "Gasto" && form.metodoPago === "Tarjeta de crédito" && tarjeta
+          (form.tipo === "Gasto" || form.tipo === "Pago de servicio" || form.tipo === "Pago de membresía") &&
+          form.metodoPago === "Tarjeta de crédito" &&
+          tarjeta
             ? calcularFechaPagoTarjeta(tarjeta, form.date)?.fechaPagoStr || null
             : null,
         membresiaId: form.tipo === "Pago de membresía" ? form.membresiaId : null,
