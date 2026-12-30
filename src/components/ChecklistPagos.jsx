@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank, ShoppingCart, ArrowRight, ExternalLink } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank, ShoppingCart, ArrowRight, ExternalLink, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Droplets, Shield, User, RefreshCw } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
 import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
+import { iconoParaCategoria } from "../lib/categoriaIconos";
+import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { generarItemsPeriodo, generarPlanChecklistPeriodo, agruparItemsChecklist } from "../lib/generadorChecklistItems";
 import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
@@ -52,8 +54,104 @@ function hashTextoSimple(str) {
   return Math.abs(h);
 }
 
+const ICONOS_CATEGORIA_CHECKLIST = {
+  fuel: Fuel,
+  parking: SquareParking,
+  utensils: UtensilsCrossed,
+  coffee: Coffee,
+  dumbbell: Dumbbell,
+  church: Church,
+  wrench: Wrench,
+  car: Car,
+  landmark: Landmark,
+  scissors: Scissors,
+  heartpulse: HeartPulse,
+  stethoscope: Stethoscope,
+  pill: Pill,
+  repeat: Repeat,
+  creditcard: CreditCard,
+  wifi: Wifi,
+  home: Home,
+  shoppingbag: ShoppingBag,
+  shirt: Shirt,
+  graduationcap: GraduationCap,
+  baby: Baby,
+  dog: Dog,
+  gift: Gift,
+  plane: Plane,
+  bus: Bus,
+  music: Music,
+  film: Film,
+  gamepad: Gamepad2,
+  book: BookOpen,
+  receipt: Receipt,
+  washingmachine: WashingMachine,
+  refrigerator: Refrigerator,
+  tv: Tv,
+  fan: Fan,
+  flame: Flame,
+  zap: Zap,
+};
+
+const ICONOS_SUPERIOR_CHECKLIST = {
+  car: Car,
+  home: Home,
+  utensils: UtensilsCrossed,
+  wifi: Wifi,
+  heartpulse: HeartPulse,
+  user: User,
+  film: Film,
+  landmark: Landmark,
+};
+
+function resolverIconoCategoriaChecklist(it, categoriasGasto = []) {
+  if (!it) return Wallet;
+  if (it.esOrdenCompra) return ShoppingCart;
+  if (it.esTarjeta) return CreditCard;
+  if (it.esPrestamo) return Landmark;
+  if (it.esMetaAhorro || esItemAhorro(it)) return PiggyBank;
+  if (it.esDiezmo) return Church;
+  if (it.esRenovacion) return RefreshCw;
+
+  const nombreCat = String(
+    it.categoria || it.categoriaPresupuestoKey || it.categoriaGasto || it.nombre || ""
+  ).trim();
+
+  if (nombreCat) {
+    const iconKey = iconoParaCategoria(nombreCat);
+    if (iconKey && iconKey !== "receipt" && ICONOS_CATEGORIA_CHECKLIST[iconKey]) {
+      return ICONOS_CATEGORIA_CHECKLIST[iconKey];
+    }
+
+    const lower = nombreCat.toLowerCase();
+    if (/supermercado|despensa|mercado|v[ií]veres/i.test(lower)) return ShoppingCart;
+    if (/luz|electricidad|energ[ií]a|edenorte|edesur|edeeste/i.test(lower)) return Zap;
+    if (/agua|coraasan|caasd|inapa|basura/i.test(lower)) return Droplets;
+    if (/seguro|p[oó]liza/i.test(lower)) return Shield;
+    if (/ahorro|emergencia|inversi|meta/i.test(lower)) return PiggyBank;
+
+    if (it.esEvento && it.icon) return it.icon;
+
+    const catMatch = Array.isArray(categoriasGasto)
+      ? categoriasGasto.find((c) => {
+          const n = String(c?.nombre || c?.name || "").trim().toLowerCase();
+          return n && n === lower;
+        })
+      : null;
+    const superior = inferirCategoriaSuperior(nombreCat, catMatch?.categoriaSuperior);
+    const supIconKey = iconoParaCategoriaSuperior(superior);
+    if (ICONOS_SUPERIOR_CHECKLIST[supIconKey]) {
+      return ICONOS_SUPERIOR_CHECKLIST[supIconKey];
+    }
+  }
+
+  return it.icon || Wallet;
+}
+
 function resolverColorCategoriaChecklist(it, categoriasGasto = []) {
-  const nombreCat = String(it?.categoria || it?.nombre || "").trim();
+  const nombreCat = String(
+    it?.categoria || it?.categoriaPresupuestoKey || it?.categoriaGasto || it?.nombre || ""
+  ).trim();
   const lower = nombreCat.toLowerCase();
   if (Array.isArray(categoriasGasto) && lower) {
     const match = categoriasGasto.find((c) => {
@@ -75,6 +173,73 @@ function resolverColorCategoriaChecklist(it, categoriasGasto = []) {
   if (/diezmo|ofrenda|donaci/i.test(lower)) return "#a16207";
   if (/evento|cumple|regalo|vacaci|viaje/i.test(lower)) return "#0369a1";
   return CAT_ICON_PALETTE[hashTextoSimple(lower || "pago") % CAT_ICON_PALETTE.length];
+}
+
+function ChecklistItemAvatar({
+  it,
+  entidad = null,
+  categoriasGasto = [],
+  size = 34,
+  pagado = false,
+  badgeBorderColor = "var(--card)",
+}) {
+  const IconComp = resolverIconoCategoriaChecklist(it, categoriasGasto);
+  const bg = resolverColorCategoriaChecklist(it, categoriasGasto);
+  const entidadConNombre =
+    entidad && (entidad.name || entidad.nombre)
+      ? entidad.name
+        ? entidad
+        : { ...entidad, name: entidad.nombre }
+      : null;
+  const badgeSize = Math.max(15, Math.round(size * 0.48));
+
+  return (
+    <span
+      className="despensa-clm-avatar-wrap"
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: size,
+        height: size,
+        flexShrink: 0,
+        opacity: pagado ? 0.72 : 1,
+      }}
+    >
+      <span
+        className="despensa-clm-cat-circle"
+        style={{
+          width: size,
+          height: size,
+          background: bg,
+        }}
+        aria-hidden="true"
+      >
+        <IconComp size={Math.round(size * 0.48)} strokeWidth={2.1} color="#ffffff" />
+      </span>
+      {entidadConNombre && (
+        <span
+          className="despensa-clm-entidad-mini"
+          style={{
+            position: "absolute",
+            right: -3,
+            bottom: -3,
+            display: "inline-flex",
+            lineHeight: 0,
+            borderRadius: "50%",
+            boxShadow: "0 1px 2.5px rgba(0, 0, 0, 0.24)",
+          }}
+        >
+          <EntidadLogoBadge
+            entidad={entidadConNombre}
+            size={badgeSize}
+            borderColor={badgeBorderColor}
+          />
+        </span>
+      )}
+    </span>
+  );
 }
 
 function resolverEntidadChecklistItem(it, entidades = [], prestamos = [], tarjetas = [], contratos = []) {
@@ -2268,31 +2433,14 @@ export default function ChecklistPagos({
       ) : (() => {
         const renderAvatarItem = (it, size = 34, pagado = false) => {
           const entidad = resolverEntidadChecklistItem(it, entidades, prestamos, tarjetas, contratos);
-          if (entidad) {
-            return (
-              <EntidadLogoBadge
-                entidad={entidad}
-                size={size}
-                borderColor="var(--line-soft)"
-                style={pagado ? { opacity: 0.72 } : undefined}
-              />
-            );
-          }
-          const IconComp = it.icon || Wallet;
-          const bg = resolverColorCategoriaChecklist(it, categoriasGasto);
           return (
-            <span
-              className="despensa-clm-cat-circle"
-              style={{
-                width: size,
-                height: size,
-                background: bg,
-                opacity: pagado ? 0.72 : 1,
-              }}
-              aria-hidden="true"
-            >
-              <IconComp size={Math.round(size * 0.5)} strokeWidth={2.1} color="#ffffff" />
-            </span>
+            <ChecklistItemAvatar
+              it={it}
+              entidad={entidad}
+              categoriasGasto={categoriasGasto}
+              size={size}
+              pagado={pagado}
+            />
           );
         };
 
@@ -4355,7 +4503,15 @@ export default function ChecklistPagos({
               {/* Encabezado compacto */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                  {entidadModal ? (
+                  {!esLote && it ? (
+                    <ChecklistItemAvatar
+                      it={it}
+                      entidad={entidadModal}
+                      categoriasGasto={categoriasGasto}
+                      size={32}
+                      pagado={false}
+                    />
+                  ) : entidadModal ? (
                     <EntidadLogoBadge entidad={entidadModal} size={32} borderColor="var(--line-soft)" />
                   ) : (
                     <div style={{ width: 30, height: 30, borderRadius: 8, background: "rgba(59, 130, 246, 0.12)", color: "#2563eb", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
