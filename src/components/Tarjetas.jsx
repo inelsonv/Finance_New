@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Landmark, Pencil, Check, Layers, List, ShieldCheck, Settings, Camera } from "lucide-react";
+import { Plus, Trash2, X, Landmark, Pencil, Check, Layers, List, ShieldCheck, Settings, Camera, Sparkles } from "lucide-react";
 import { addTarjeta, deleteTarjeta, updateTarjetaEstado, updateTarjeta, uploadTarjetaImagen, watchBankBalances } from "../lib/db";
 import { auth } from "../firebase";
 import { findBankItemsForTarjeta } from "../lib/bankBalanceLink";
@@ -11,7 +11,7 @@ import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
-import { comprimirImagenTarjeta } from "../lib/tarjetaAfiliado";
+import { digitalizarImagenTarjeta } from "../lib/tarjetaAfiliado";
 import { CardCropModal, CardPhotoSlot } from "./TarjetaAfiliadoModal.jsx";
 import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
@@ -63,11 +63,11 @@ export function CardVisual({ tarjeta }) {
           maxWidth: 300,
           aspectRatio: "1.586 / 1",
           borderRadius: 14,
-          background: c.bg,
+          background: "#0f172a",
           color: "#ffffff",
           position: "relative",
           overflow: "hidden",
-          boxShadow: "0 6px 16px rgba(0,0,0,0.18)",
+          boxShadow: "0 8px 20px rgba(0,0,0,0.22)",
           flexShrink: 0,
         }}
       >
@@ -83,8 +83,19 @@ export function CardVisual({ tarjeta }) {
             height: "100%",
             objectFit: "cover",
             display: "block",
+            transform: "scale(1.018)",
             pointerEvents: "none",
             userSelect: "none",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: 14,
+            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.18), inset 0 1px 0 rgba(255,255,255,0.24)",
+            pointerEvents: "none",
+            zIndex: 2,
           }}
         />
         {mostrarPie && (
@@ -197,6 +208,7 @@ function TarjetaFrenteImagenField({ value, onChange }) {
   const [originalUrl, setOriginalUrl] = useState("");
   const [cropRect, setCropRect] = useState(null);
   const [autoRecortado, setAutoRecortado] = useState(false);
+  const [acabadoDigital, setAcabadoDigital] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -211,35 +223,54 @@ function TarjetaFrenteImagenField({ value, onChange }) {
     }
   }, [value]);
 
-  const manejarArchivo = async (file) => {
+  const ejecutarDigitalizacion = async (source, { usarAcabado = acabadoDigital, rect = null } = {}) => {
     setError("");
     setAviso("");
     setProcessing(true);
     try {
-      const { dataUrl, originalUrl: orig, cropRect: rect, autoRecortado: auto } = await comprimirImagenTarjeta(file, {
-        autoRecortar: true,
+      const res = await digitalizarImagenTarjeta(source, {
+        cropRect: rect,
+        autoRecortar: !rect,
+        acabadoDigital: usarAcabado,
       });
-      onChange(dataUrl);
-      setOriginalUrl(orig);
-      setCropRect(rect);
-      setAutoRecortado(auto);
-      if (auto) {
-        setAviso("Bordes detectados y sobrante recortado automáticamente.");
+      onChange(res.dataUrl);
+      if (res.originalUrl) setOriginalUrl(res.originalUrl);
+      setCropRect(res.cropRect || rect || null);
+      setAutoRecortado(Boolean(res.autoRecortado || res.esquinasLimpias));
+      if (res.perspectivaCorregida) {
+        setAviso("Tarjeta enderezada y digitalizada sin fondo blanco ni bordes sobrantes.");
+      } else if (res.esquinasLimpias || res.autoRecortado) {
+        setAviso("Tarjeta digitalizada: fondo blanco eliminado y esquinas ajustadas al borde.");
+      } else {
+        setAviso("Tarjeta digitalizada lista para guardar.");
       }
     } catch (err) {
-      setError(err?.message || "No se pudo procesar la imagen.");
+      setError(err?.message || "No se pudo digitalizar la imagen.");
     } finally {
       setProcessing(false);
     }
+  };
+
+  const manejarArchivo = async (file) => {
+    await ejecutarDigitalizacion(file, { usarAcabado: acabadoDigital, rect: null });
+  };
+
+  const cambiarAcabado = async (nuevoAcabado) => {
+    setAcabadoDigital(nuevoAcabado);
+    const fuente = originalUrl || value;
+    if (!fuente) return;
+    await ejecutarDigitalizacion(fuente, { usarAcabado: nuevoAcabado, rect: cropRect });
   };
 
   return (
     <div style={{ marginBottom: 8 }}>
       <CardPhotoSlot
         label="Imagen de la tarjeta (solo frente)"
-        sublabel="Opcional · Toma una foto o sube una imagen; no es necesario agregar la parte de atrás."
+        sublabel="Se digitaliza automáticamente al subir: elimina fondo blanco y deja los bordes limpios."
         value={value}
         autoRecortado={autoRecortado}
+        badgeLabel={acabadoDigital ? "Digitalizada · Sin fondo" : "Sin fondo · Color original"}
+        processingLabel="Digitalizando tarjeta…"
         processing={processing}
         onSelectFile={manejarArchivo}
         onAdjustCrop={() => setCropOpen(true)}
@@ -252,6 +283,71 @@ function TarjetaFrenteImagenField({ value, onChange }) {
           setError("");
         }}
       />
+
+      {value && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+          <div style={{ display: "inline-flex", background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: 2, gap: 2 }}>
+            <button
+              type="button"
+              disabled={processing}
+              onClick={() => cambiarAcabado(true)}
+              style={{
+                padding: "4px 8px",
+                borderRadius: 6,
+                border: "none",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: processing ? "wait" : "pointer",
+                background: acabadoDigital ? "var(--ink)" : "transparent",
+                color: acabadoDigital ? "var(--card)" : "var(--ink-soft)",
+              }}
+            >
+              Acabado digital
+            </button>
+            <button
+              type="button"
+              disabled={processing}
+              onClick={() => cambiarAcabado(false)}
+              style={{
+                padding: "4px 8px",
+                borderRadius: 6,
+                border: "none",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: processing ? "wait" : "pointer",
+                background: !acabadoDigital ? "var(--ink)" : "transparent",
+                color: !acabadoDigital ? "var(--card)" : "var(--ink-soft)",
+              }}
+            >
+              Color original
+            </button>
+          </div>
+
+          {!originalUrl && (
+            <button
+              type="button"
+              disabled={processing}
+              onClick={() => ejecutarDigitalizacion(value, { usarAcabado: acabadoDigital, rect: null })}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "4px 9px",
+                borderRadius: 7,
+                border: "1px solid var(--line)",
+                background: "var(--paper)",
+                color: "var(--ink)",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: processing ? "wait" : "pointer",
+              }}
+            >
+              <Sparkles size={11} /> {processing ? "Digitalizando…" : "Limpiar bordes"}
+            </button>
+          )}
+        </div>
+      )}
+
       {aviso && (
         <div style={{ fontSize: 11, color: "var(--sage)", marginTop: 4 }}>
           {aviso}
@@ -267,11 +363,12 @@ function TarjetaFrenteImagenField({ value, onChange }) {
           imageUrl={originalUrl || value}
           initialRect={cropRect}
           ladoLabel="Frente"
+          acabadoDigital={acabadoDigital}
           onApply={(croppedUrl, newRect) => {
             onChange(croppedUrl);
             setCropRect(newRect);
-            setAutoRecortado(false);
-            setAviso("Recorte aplicado al frente de la tarjeta.");
+            setAutoRecortado(true);
+            setAviso("Recorte aplicado y bordes limpiados sin fondo blanco.");
             setCropOpen(false);
           }}
           onClose={() => setCropOpen(false)}

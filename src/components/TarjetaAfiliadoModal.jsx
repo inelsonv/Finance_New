@@ -178,10 +178,14 @@ function CodigoDigitalPreview({ codigo, formato = "CODE128", compacto = false })
  * Modal interactivo para ajustar manualmente (o re-detectar automáticamente)
  * los bordes de recorte de una imagen de tarjeta.
  */
-export function CardCropModal({ imageUrl, initialRect, ladoLabel, onApply, onClose }) {
+export function CardCropModal({ imageUrl, initialRect, ladoLabel, acabadoDigital = false, onApply, onClose }) {
   const stageRef = useRef(null);
   const imgRef = useRef(null);
   const dragStateRef = useRef(null);
+  const previewSrc =
+    imageUrl && !String(imageUrl).startsWith("data:") && !String(imageUrl).startsWith("blob:") && !String(imageUrl).startsWith("/")
+      ? `/api/imagen-proxy?url=${encodeURIComponent(imageUrl)}`
+      : imageUrl;
   const [rect, setRect] = useState(
     initialRect && initialRect.w > 0.08 && initialRect.h > 0.08
       ? initialRect
@@ -267,7 +271,10 @@ export function CardCropModal({ imageUrl, initialRect, ladoLabel, onApply, onClo
   const handleConfirm = async () => {
     setApplying(true);
     try {
-      const croppedUrl = await aplicarRecorteImagenTarjeta(imageUrl, rect);
+      const croppedUrl = await aplicarRecorteImagenTarjeta(imageUrl, rect, {
+        limpiarBordes: true,
+        acabadoDigital,
+      });
       onApply(croppedUrl, rect);
     } finally {
       setApplying(false);
@@ -363,7 +370,7 @@ export function CardCropModal({ imageUrl, initialRect, ladoLabel, onApply, onClo
           >
             <img
               ref={imgRef}
-              src={imageUrl}
+              src={previewSrc}
               alt="Recortar tarjeta"
               draggable={false}
               style={{
@@ -384,7 +391,7 @@ export function CardCropModal({ imageUrl, initialRect, ladoLabel, onApply, onClo
                 width: `${rect.w * 100}%`,
                 height: `${rect.h * 100}%`,
                 border: "2px solid #22c55e",
-                borderRadius: 8,
+                borderRadius: 12,
                 boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.56)",
                 cursor: "move",
                 boxSizing: "border-box",
@@ -501,6 +508,8 @@ export function CardPhotoSlot({
   sublabel,
   value,
   autoRecortado,
+  badgeLabel = "Bordes recortados",
+  processingLabel = "Detectando bordes…",
   processing,
   onSelectFile,
   onAdjustCrop,
@@ -582,9 +591,9 @@ export function CardPhotoSlot({
         style={{
           aspectRatio: "1.586 / 1",
           width: "100%",
-          borderRadius: 10,
-          border: value ? "1px solid var(--line)" : "1.5px dashed var(--line)",
-          background: value ? "#ffffff" : "var(--card)",
+          borderRadius: 12,
+          border: value ? "1px solid rgba(15, 23, 42, 0.14)" : "1.5px dashed var(--line)",
+          background: value ? "#0f172a" : "var(--card)",
           overflow: "hidden",
           display: "flex",
           alignItems: "center",
@@ -597,7 +606,22 @@ export function CardPhotoSlot({
             <img
               src={value}
               alt={label}
-              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                display: "block",
+                transform: "scale(1.015)",
+              }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                borderRadius: 12,
+                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.16)",
+                pointerEvents: "none",
+              }}
             />
             {autoRecortado && (
               <span
@@ -610,20 +634,20 @@ export function CardPhotoSlot({
                   gap: 4,
                   padding: "2px 7px",
                   borderRadius: 99,
-                  background: "rgba(15, 23, 42, 0.76)",
+                  background: "rgba(15, 23, 42, 0.78)",
                   color: "#ffffff",
                   fontSize: 10,
                   fontWeight: 600,
                 }}
               >
-                <Sparkles size={10} /> Bordes recortados
+                <Sparkles size={10} /> {badgeLabel}
               </span>
             )}
           </>
         ) : (
           <div style={{ textAlign: "center", padding: 10, color: "var(--ink-soft)", fontSize: 11.5 }}>
             <CreditCard size={22} style={{ opacity: 0.45, marginBottom: 4 }} />
-            <div>{processing ? "Detectando bordes…" : "Sin foto cargada"}</div>
+            <div>{processing ? processingLabel : "Sin foto cargada"}</div>
           </div>
         )}
       </div>
