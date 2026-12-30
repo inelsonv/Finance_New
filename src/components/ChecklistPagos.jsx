@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
+import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 import { generarItemsPeriodo, generarPlanChecklistPeriodo, agruparItemsChecklist } from "../lib/generadorChecklistItems";
 import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
@@ -20,6 +21,110 @@ import { evaluarReglaAhorroObligatorio, esItemAhorro, esItemDeuda } from "../lib
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const METODOS = ["Efectivo", "Transferencia", "Tarjeta", "Descuento Nómina", "Otro"];
 const METODO_ICONS = { Efectivo: Banknote, Transferencia: ArrowLeftRight, Tarjeta: CreditCard, "Descuento Nómina": Briefcase, Otro: HelpCircle, "Sin definir": HelpCircle };
+
+const CAT_ICON_PALETTE = [
+  "#2d6a4f",
+  "#2b6f73",
+  "#2b5f8a",
+  "#5c4b8a",
+  "#9a6b24",
+  "#8c4a32",
+];
+
+function hashTextoSimple(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = (h * 31 + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function resolverColorCategoriaChecklist(it, categoriasGasto = []) {
+  const nombreCat = String(it?.categoria || it?.nombre || "").trim();
+  const lower = nombreCat.toLowerCase();
+  if (Array.isArray(categoriasGasto) && lower) {
+    const match = categoriasGasto.find((c) => {
+      const n = String(c?.nombre || c?.name || "").trim().toLowerCase();
+      return n && n === lower;
+    });
+    if (match?.color && /^#[0-9a-f]{3,8}$/i.test(String(match.color).trim())) {
+      return String(match.color).trim();
+    }
+  }
+  if (it?.esTarjeta) return "#6d28d9";
+  if (it?.esPrestamo) return "#b45309";
+  if (it?.esAhorro || /ahorro|emergencia|inversi|meta/i.test(lower)) return "#15803d";
+  if (/super|despensa|mercado|aliment/i.test(lower)) return "#0f766e";
+  if (/comida|almuerzo|restaur|cena|caf/i.test(lower)) return "#c2410c";
+  if (/combustible|gasolina|transport|uber|peaje|vehic|carro/i.test(lower)) return "#1d4ed8";
+  if (/salud|farmacia|medic|seguro|clinic/i.test(lower)) return "#047857";
+  if (/luz|agua|internet|tel[eé]fono|cel|streaming|netflix|spotif|servicio|alquiler|casa|hogar/i.test(lower)) return "#4338ca";
+  if (/diezmo|ofrenda|donaci/i.test(lower)) return "#a16207";
+  if (/evento|cumple|regalo|vacaci|viaje/i.test(lower)) return "#0369a1";
+  return CAT_ICON_PALETTE[hashTextoSimple(lower || "pago") % CAT_ICON_PALETTE.length];
+}
+
+function resolverEntidadChecklistItem(it, entidades = [], prestamos = [], tarjetas = [], contratos = []) {
+  if (!it) return null;
+  const listaEntidades = Array.isArray(entidades) ? entidades : [];
+  const listaPrestamos = Array.isArray(prestamos) ? prestamos : [];
+  const listaTarjetas = Array.isArray(tarjetas) ? tarjetas : [];
+  const listaContratos = Array.isArray(contratos) ? contratos : [];
+
+  const prestamoMatch = it.prestamoId ? listaPrestamos.find((p) => p.id === it.prestamoId) : null;
+  const tarjetaMatch = it.tarjetaId ? listaTarjetas.find((t) => t.id === it.tarjetaId) : null;
+  const contratoMatch = it.contratoId ? listaContratos.find((c) => c.id === it.contratoId) : null;
+
+  const entidadId = it.entidadId || prestamoMatch?.entidadId || tarjetaMatch?.entidadId || contratoMatch?.entidadId || null;
+  if (entidadId) {
+    const porId = listaEntidades.find((e) => e.docId === entidadId || e.id === entidadId);
+    if (porId) return porId;
+  }
+
+  const entidadName = String(
+    it.entidadName ||
+      prestamoMatch?.entidad ||
+      prestamoMatch?.banco ||
+      tarjetaMatch?.entidadName ||
+      tarjetaMatch?.banco ||
+      contratoMatch?.entidadName ||
+      contratoMatch?.proveedor ||
+      ""
+  ).trim();
+
+  if (entidadName) {
+    const lower = entidadName.toLowerCase();
+    const porNombre = listaEntidades.find((e) => {
+      const n = String(e.name || e.nombre || "").trim().toLowerCase();
+      return n && (n === lower || n.includes(lower) || lower.includes(n));
+    });
+    if (porNombre) return porNombre;
+  }
+
+  const tituloLower = String(it.nombre || "").trim().toLowerCase();
+  if (tituloLower && listaEntidades.length > 0) {
+    const porTituloExacto = listaEntidades.find((e) => {
+      const n = String(e.name || e.nombre || "").trim().toLowerCase();
+      return n && n === tituloLower;
+    });
+    if (porTituloExacto) return porTituloExacto;
+
+    const porTituloConLogo = listaEntidades.find((e) => {
+      const n = String(e.name || e.nombre || "").trim().toLowerCase();
+      if (!n || n.length < 3) return false;
+      const tieneLogo = Boolean(e.logoUrl) || /bravo/i.test(n);
+      if (!tieneLogo) return false;
+      return tituloLower.includes(n);
+    });
+    if (porTituloConLogo) return porTituloConLogo;
+  }
+
+  if (entidadName && (it.entidadId || it.esPrestamo || it.esTarjeta || it.contratoId || it.esEvento || it.esRenovacion)) {
+    return { name: entidadName };
+  }
+
+  return null;
+}
 
 function formatMoney(n) {
   const v = Number.isFinite(n) ? n : 0;
@@ -1945,10 +2050,39 @@ export default function ChecklistPagos({
           montos de cada categoría.
         </div>
       ) : (() => {
+        const renderAvatarItem = (it, size = 34, pagado = false) => {
+          const entidad = resolverEntidadChecklistItem(it, entidades, prestamos, tarjetas, contratos);
+          if (entidad) {
+            return (
+              <EntidadLogoBadge
+                entidad={entidad}
+                size={size}
+                borderColor="var(--line-soft)"
+                style={pagado ? { opacity: 0.72 } : undefined}
+              />
+            );
+          }
+          const IconComp = it.icon || Wallet;
+          const bg = resolverColorCategoriaChecklist(it, categoriasGasto);
+          return (
+            <span
+              className="despensa-clm-cat-circle"
+              style={{
+                width: size,
+                height: size,
+                background: bg,
+                opacity: pagado ? 0.72 : 1,
+              }}
+              aria-hidden="true"
+            >
+              <IconComp size={Math.round(size * 0.5)} strokeWidth={2.1} color="#ffffff" />
+            </span>
+          );
+        };
+
         const renderChecklistItem = (it) => {
           const estadoBase = checklist?.items?.[it.key] || {};
           const estado = { ...estadoBase, pagado: esItemPagado(it) };
-          const Icon = it.icon;
 
             if (it.esConsumoGradual) {
               const pct = it.monto > 0 ? Math.min((it.gastadoReal / it.monto) * 100, 100) : 0;
@@ -1969,10 +2103,10 @@ export default function ChecklistPagos({
                     boxSizing: "border-box",
                   }}
                 >
-                  {/* Fila superior: Icono y Nombre a la izquierda, Monto a la derecha */}
+                  {/* Fila superior: Icono de entidad/categoría y Nombre a la izquierda, Monto a la derecha */}
                   <div className="checklist-variable-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 7 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-                      <Icon size={15} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
+                    <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, flex: 1 }}>
+                      {renderAvatarItem(it, 30, false)}
                       <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {it.nombre}
                       </span>
@@ -2077,130 +2211,9 @@ export default function ChecklistPagos({
                   boxSizing: "border-box",
                 }}
               >
-                {/* Fila superior: Checkbox + Icono + Nombre/Badges (flex: 1) + Monto a la derecha */}
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, width: "100%", minWidth: 0 }}>
-                  {(() => {
-                    const bloqueadoPorPeriodo = !estado.pagado && esPeriodoFuturo;
-                    const bloqueadoPorAhorro = !estado.pagado && !bloqueadoPorPeriodo && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
-                    const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorAhorro;
-                    const disabledCheck =
-                      confirmandoKey === it.key ||
-                      it.bloqueadoPagado ||
-                      bloqueadoCheck ||
-                      confirmandoLote ||
-                      (modoSeleccion && estado.pagado);
-                    return (
-                  <button
-                    onClick={() => {
-                      if (it.bloqueadoPagado) return;
-                      if (bloqueadoPorPeriodo) {
-                        mostrarAvisoPeriodoFuturo();
-                        return;
-                      }
-                      if (bloqueadoPorAhorro) {
-                        setAhorroRapidoToast(
-                          `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear este gasto.`
-                        );
-                        setTimeout(() => setAhorroRapidoToast(null), 5000);
-                        return;
-                      }
-                      if (modoSeleccion) {
-                        if (!estado.pagado) toggleSeleccion(it.key);
-                        return;
-                      }
-                      toggleItem(it);
-                    }}
-                    disabled={disabledCheck}
-                    title={
-                      bloqueadoPorPeriodo
-                        ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
-                        : bloqueadoPorAhorro
-                        ? `Ahorro obligatorio activo: ahorra ${formatMoney(reglaAhorro.faltanteAhorro)} primero para desbloquear`
-                        : it.bloqueadoPagado
-                          ? it.esAbonadoPrestamo
-                            ? "Abono registrado en Movimientos / Préstamos"
-                            : "Préstamo saldado — pago completado"
-                          : modoSeleccion
-                            ? seleccionados.has(it.key)
-                              ? "Quitar de la selección"
-                              : "Seleccionar para pagar"
-                            : estado.pagado
-                              ? "Marcar como pendiente"
-                              : "Marcar como pagado"
-                    }
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 26,
-                      height: 26,
-                      borderRadius: 7,
-                      border: bloqueadoCheck
-                        ? "2px solid var(--amber)"
-                        : modoSeleccion
-                          ? seleccionados.has(it.key)
-                            ? "2px solid var(--sage)"
-                            : it.esTarjeta
-                              ? "2px solid var(--cal-super-color)"
-                              : it.esPrestamo
-                                ? "2px solid var(--amber)"
-                                : "2px solid var(--ink-soft)"
-                          : estado.pagado
-                            ? "2px solid var(--sage)"
-                            : it.esTarjeta
-                              ? "2px solid var(--cal-super-color)"
-                              : it.esPrestamo
-                                ? "2px solid var(--amber)"
-                                : "2px solid var(--ink-soft)",
-                      background: bloqueadoCheck
-                        ? "var(--amber-bg)"
-                        : modoSeleccion
-                          ? seleccionados.has(it.key)
-                            ? "var(--sage)"
-                            : it.esTarjeta
-                              ? "var(--cal-super-bg)"
-                              : it.esPrestamo
-                                ? "var(--amber-bg)"
-                                : "var(--paper)"
-                          : estado.pagado
-                            ? "var(--sage)"
-                            : it.esTarjeta
-                              ? "var(--cal-super-bg)"
-                              : it.esPrestamo
-                                ? "var(--amber-bg)"
-                                : "var(--paper)",
-                      color: bloqueadoCheck ? "var(--amber)" : "#ffffff",
-                      boxShadow: "none",
-                      cursor: it.bloqueadoPagado || bloqueadoCheck || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
-                      flexShrink: 0,
-                      opacity: bloqueadoCheck ? 0.75 : modoSeleccion && estado.pagado ? 0.4 : 1,
-                      transition: "background 0.15s ease, border-color 0.15s ease",
-                      marginTop: 1,
-                    }}
-                  >
-                    {bloqueadoCheck ? (
-                      <Lock size={13} />
-                    ) : (modoSeleccion ? seleccionados.has(it.key) : estado.pagado) ? (
-                      <Check size={16} strokeWidth={3.5} style={{ color: "#ffffff" }} />
-                    ) : null}
-                  </button>
-                    );
-                  })()}
-
-                  <Icon
-                    size={16}
-                    style={{
-                      color: estado.pagado
-                        ? "#10b981"
-                        : it.esTarjeta
-                          ? "#a855f7"
-                          : it.esPrestamo
-                            ? "var(--amber)"
-                            : "var(--ink-soft)",
-                      flexShrink: 0,
-                      marginTop: 4,
-                    }}
-                  />
+                {/* Fila superior: Icono entidad/categoría + Nombre/Badges (flex: 1) + Monto + Círculo de check a la derecha */}
+                <div style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", minWidth: 0 }}>
+                  {renderAvatarItem(it, 32, estado.pagado)}
 
                   {/* Título y Badges con ancho completo */}
                   <div
@@ -2486,11 +2499,119 @@ export default function ChecklistPagos({
                       </button>
                     )}
                   </div>
+
+                  {(() => {
+                    const bloqueadoPorPeriodo = !estado.pagado && esPeriodoFuturo;
+                    const bloqueadoPorAhorro = !estado.pagado && !bloqueadoPorPeriodo && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+                    const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorAhorro;
+                    const disabledCheck =
+                      confirmandoKey === it.key ||
+                      it.bloqueadoPagado ||
+                      bloqueadoCheck ||
+                      confirmandoLote ||
+                      (modoSeleccion && estado.pagado);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (it.bloqueadoPagado) return;
+                          if (bloqueadoPorPeriodo) {
+                            mostrarAvisoPeriodoFuturo();
+                            return;
+                          }
+                          if (bloqueadoPorAhorro) {
+                            setAhorroRapidoToast(
+                              `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear este gasto.`
+                            );
+                            setTimeout(() => setAhorroRapidoToast(null), 5000);
+                            return;
+                          }
+                          if (modoSeleccion) {
+                            if (!estado.pagado) toggleSeleccion(it.key);
+                            return;
+                          }
+                          toggleItem(it);
+                        }}
+                        disabled={disabledCheck}
+                        title={
+                          bloqueadoPorPeriodo
+                            ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
+                            : bloqueadoPorAhorro
+                            ? `Ahorro obligatorio activo: ahorra ${formatMoney(reglaAhorro.faltanteAhorro)} primero para desbloquear`
+                            : it.bloqueadoPagado
+                              ? it.esAbonadoPrestamo
+                                ? "Abono registrado en Movimientos / Préstamos"
+                                : "Préstamo saldado — pago completado"
+                              : modoSeleccion
+                                ? seleccionados.has(it.key)
+                                  ? "Quitar de la selección"
+                                  : "Seleccionar para pagar"
+                                : estado.pagado
+                                  ? "Marcar como pendiente"
+                                  : "Marcar como pagado"
+                        }
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: 26,
+                          height: 26,
+                          borderRadius: "50%",
+                          border: bloqueadoCheck
+                            ? "2px solid var(--amber)"
+                            : modoSeleccion
+                              ? seleccionados.has(it.key)
+                                ? "2px solid var(--sage)"
+                                : it.esTarjeta
+                                  ? "2px solid var(--cal-super-color)"
+                                  : it.esPrestamo
+                                    ? "2px solid var(--amber)"
+                                    : "2px solid var(--ink-soft)"
+                              : estado.pagado
+                                ? "2px solid var(--sage)"
+                                : it.esTarjeta
+                                  ? "2px solid var(--cal-super-color)"
+                                  : it.esPrestamo
+                                    ? "2px solid var(--amber)"
+                                    : "2px solid var(--ink-soft)",
+                          background: bloqueadoCheck
+                            ? "var(--amber-bg)"
+                            : modoSeleccion
+                              ? seleccionados.has(it.key)
+                                ? "var(--sage)"
+                                : it.esTarjeta
+                                  ? "var(--cal-super-bg)"
+                                  : it.esPrestamo
+                                    ? "var(--amber-bg)"
+                                    : "var(--paper)"
+                              : estado.pagado
+                                ? "var(--sage)"
+                                : it.esTarjeta
+                                  ? "var(--cal-super-bg)"
+                                  : it.esPrestamo
+                                    ? "var(--amber-bg)"
+                                    : "var(--paper)",
+                          color: bloqueadoCheck ? "var(--amber)" : "#ffffff",
+                          boxShadow: "none",
+                          cursor: it.bloqueadoPagado || bloqueadoCheck || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
+                          flexShrink: 0,
+                          opacity: bloqueadoCheck ? 0.75 : modoSeleccion && estado.pagado ? 0.4 : 1,
+                          transition: "background 0.15s ease, border-color 0.15s ease",
+                        }}
+                      >
+                        {bloqueadoCheck ? (
+                          <Lock size={13} />
+                        ) : (modoSeleccion ? seleccionados.has(it.key) : estado.pagado) ? (
+                          <Check size={15} strokeWidth={3.2} style={{ color: "#ffffff" }} />
+                        ) : null}
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 {/* Fila de detalles: Vencimiento, Evento, Entidad, Datos bancarios, Monto USD */}
                 {(it.esPrestamo || it.esTarjeta || it.esEvento || it.esVariable || it.esPagoRapido || (estado.metodoPago === "Descuento Nómina" && estado.fuenteIngresoNombre)) && (
-                  <div style={{ paddingLeft: 36, display: "flex", flexDirection: "column", gap: 3.5, width: "100%", boxSizing: "border-box" }}>
+                  <div style={{ paddingLeft: 42, display: "flex", flexDirection: "column", gap: 3.5, width: "100%", boxSizing: "border-box" }}>
                     {it.esVariable && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.bloqueadoPagado && (
                       <div>
                         <button
@@ -2893,21 +3014,11 @@ export default function ChecklistPagos({
                 <div key={`${periodoKey}:${it.key}`} className={`despensa-clm-row${idx > 0 ? " has-divider" : ""}`}>
                   <button
                     type="button"
-                    className="despensa-clm-check-hit"
+                    className="despensa-clm-icon-hit"
                     onClick={() => setItemMovilDetalleKey(it.key)}
-                    aria-label={`Ver consumo gradual de ${it.nombre}`}
+                    aria-label={`Ver detalles de ${it.nombre}`}
                   >
-                    <svg width="24" height="24" viewBox="0 0 24 24" className="despensa-clm-mini-ring">
-                      <circle cx="12" cy="12" r={r} className="despensa-clm-mini-track" />
-                      <circle
-                        cx="12"
-                        cy="12"
-                        r={r}
-                        className={`despensa-clm-mini-fill${excedido ? " is-over" : ""}`}
-                        strokeDasharray={c}
-                        strokeDashoffset={off}
-                      />
-                    </svg>
+                    {renderAvatarItem(it, 36, false)}
                   </button>
                   <button
                     type="button"
@@ -2936,6 +3047,24 @@ export default function ChecklistPagos({
                       {formatMoney(it.monto)}
                     </span>
                     <span className={`despensa-clm-tag is-${tag.tone}`}>{tag.label}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="despensa-clm-check-hit"
+                    onClick={() => setItemMovilDetalleKey(it.key)}
+                    aria-label={`Ver consumo gradual de ${it.nombre}`}
+                  >
+                    <svg width="24" height="24" viewBox="0 0 24 24" className="despensa-clm-mini-ring">
+                      <circle cx="12" cy="12" r={r} className="despensa-clm-mini-track" />
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r={r}
+                        className={`despensa-clm-mini-fill${excedido ? " is-over" : ""}`}
+                        strokeDasharray={c}
+                        strokeDashoffset={off}
+                      />
+                    </svg>
                   </button>
                 </div>
               );
@@ -2966,6 +3095,14 @@ export default function ChecklistPagos({
               toggleItem(it);
             };
 
+            const handleAbrirFila = () => {
+              if (modoSeleccion && !pagado && !bloqueadoCheck && !it.bloqueadoPagado) {
+                toggleSeleccion(it.key);
+              } else {
+                setItemMovilDetalleKey(it.key);
+              }
+            };
+
             const disabledCheck =
               confirmandoKey === it.key ||
               it.bloqueadoPagado ||
@@ -2978,6 +3115,41 @@ export default function ChecklistPagos({
                 key={`${periodoKey}:${it.key}`}
                 className={`despensa-clm-row${idx > 0 ? " has-divider" : ""}${pagado ? " is-paid" : ""}${seleccionado ? " is-selected" : ""}`}
               >
+                <button
+                  type="button"
+                  className="despensa-clm-icon-hit"
+                  onClick={handleAbrirFila}
+                  aria-label={`Ver detalles de ${it.nombre}`}
+                >
+                  {renderAvatarItem(it, 36, pagado)}
+                </button>
+
+                <button
+                  type="button"
+                  className="despensa-clm-row-main"
+                  onClick={handleAbrirFila}
+                >
+                  <div className={`despensa-clm-row-title${pagado ? " is-paid" : ""}`}>
+                    {it.nombre}
+                  </div>
+                  <div className="despensa-clm-row-sub">
+                    {detallesSub.join(" · ")}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="despensa-clm-row-right"
+                  onClick={handleAbrirFila}
+                >
+                  <span className={`despensa-mono despensa-clm-amount${pagado ? " is-paid" : ""}`}>
+                    {formatMoney(it.monto)}
+                  </span>
+                  <span className={`despensa-clm-tag is-${tag.tone}`}>
+                    {it.bloqueadoPagado ? (it.esAbonadoPrestamo ? "Abonado" : "Saldado") : tag.label}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   className="despensa-clm-check-hit"
@@ -3014,44 +3186,6 @@ export default function ChecklistPagos({
                     ) : (modoSeleccion ? seleccionado : pagado) ? (
                       <Check size={14} strokeWidth={3} />
                     ) : null}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="despensa-clm-row-main"
-                  onClick={() => {
-                    if (modoSeleccion && !pagado && !bloqueadoCheck && !it.bloqueadoPagado) {
-                      toggleSeleccion(it.key);
-                    } else {
-                      setItemMovilDetalleKey(it.key);
-                    }
-                  }}
-                >
-                  <div className={`despensa-clm-row-title${pagado ? " is-paid" : ""}`}>
-                    {it.nombre}
-                  </div>
-                  <div className="despensa-clm-row-sub">
-                    {detallesSub.join(" · ")}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  className="despensa-clm-row-right"
-                  onClick={() => {
-                    if (modoSeleccion && !pagado && !bloqueadoCheck && !it.bloqueadoPagado) {
-                      toggleSeleccion(it.key);
-                    } else {
-                      setItemMovilDetalleKey(it.key);
-                    }
-                  }}
-                >
-                  <span className={`despensa-mono despensa-clm-amount${pagado ? " is-paid" : ""}`}>
-                    {formatMoney(it.monto)}
-                  </span>
-                  <span className={`despensa-clm-tag is-${tag.tone}`}>
-                    {it.bloqueadoPagado ? (it.esAbonadoPrestamo ? "Abonado" : "Saldado") : tag.label}
                   </span>
                 </button>
               </div>
