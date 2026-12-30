@@ -3764,6 +3764,7 @@ export async function addTarjeta({
   fechaVencimientoPlastico,
   categoriasHabilitadas,
   imagenFrente,
+  disenoBanco,
 }) {
   const newDocRef = await addDoc(collection(db, "tarjetas"), {
     nombre,
@@ -3791,6 +3792,7 @@ export async function addTarjeta({
     fechaVencimientoPlastico: fechaVencimientoPlastico ?? null,
     categoriasHabilitadas: categoriasHabilitadas ?? null,
     imagenFrente: imagenFrente || "",
+    disenoBanco: disenoBanco || "auto",
     createdAt: serverTimestamp(),
   });
   syncTarjetaToBankBalances({
