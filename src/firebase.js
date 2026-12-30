@@ -2,9 +2,7 @@ import { initializeApp, getApps } from "firebase/app";
 import {
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  persistentSingleTabManager,
+  memoryLocalCache,
 } from "firebase/firestore";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
@@ -24,23 +22,14 @@ const firebaseConfig = {
 export const app = getApps().find((a) => a.name === "[DEFAULT]") || initializeApp(firebaseConfig);
 let firestoreInstance;
 try {
+  // Usar caché en memoria evita fallos asíncronos de IndexedDB ("createOrUpgrade" AbortError
+  // y FIRESTORE INTERNAL ASSERTION FAILED ID: b815) en iframes, pestañas múltiples o navegadores restringidos.
   firestoreInstance = initializeFirestore(app, {
     experimentalAutoDetectLongPolling: true,
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
+    localCache: memoryLocalCache(),
   });
 } catch {
-  try {
-    firestoreInstance = initializeFirestore(app, {
-      experimentalAutoDetectLongPolling: true,
-      localCache: persistentLocalCache({
-        tabManager: persistentSingleTabManager({ forceOwnership: false }),
-      }),
-    });
-  } catch {
-    firestoreInstance = getFirestore(app);
-  }
+  firestoreInstance = getFirestore(app);
 }
 export const db = firestoreInstance;
 export const auth = getAuth(app);
