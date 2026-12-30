@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, Search, X, MapPin, Phone, Pencil, Check, CreditCard } from "lucide-react";
+import { Plus, Trash2, Search, X, MapPin, Phone, Pencil, Check, CreditCard, ExternalLink, Globe } from "lucide-react";
 import { addEntidad, deleteEntidad, updateEntidad, addTipoEntidad } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { tieneTarjetaAfiliado } from "../lib/tarjetaAfiliado";
+import { normalizarUrlExterna, esUrlExternaValidaOpcional, etiquetaDominioUrl } from "../lib/urlUtils";
 import Pagination from "./Pagination.jsx";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
@@ -34,7 +35,7 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", logoUrl: "", notificarWhatsapp: true });
+  const [form, setForm] = useState({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", logoUrl: "", urlPago: "", notificarWhatsapp: true });
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -107,11 +108,16 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
   const handleAdd = async () => {
     const name = form.name.trim();
     if (!name) return;
+    if (!esUrlExternaValidaOpcional(form.urlPago)) {
+      setFormError("Ingresa una URL de pago válida (ej. https://dgii.gov.do/marbete)");
+      return;
+    }
+    const urlPago = normalizarUrlExterna(form.urlPago);
     setSaving(true);
     setFormError(null);
     try {
-      await addEntidad({ ...form, name });
-      setForm({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", logoUrl: "", notificarWhatsapp: true });
+      await addEntidad({ ...form, name, urlPago });
+      setForm({ name: "", type: TYPES_BASE[0], address: "", phone: "", notes: "", logoUrl: "", urlPago: "", notificarWhatsapp: true });
       setShowForm(false);
     } catch (err) {
       setFormError(err.message || String(err));
@@ -129,6 +135,7 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
       phone: e.phone || "",
       notes: e.notes || "",
       logoUrl: e.logoUrl || "",
+      urlPago: e.urlPago || "",
       notificarWhatsapp: e.notificarWhatsapp !== false,
     });
     setEditError(null);
@@ -146,10 +153,15 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
       setEditError("El nombre no puede estar vacío");
       return;
     }
+    if (!esUrlExternaValidaOpcional(editForm.urlPago)) {
+      setEditError("Ingresa una URL de pago válida (ej. https://dgii.gov.do/marbete)");
+      return;
+    }
+    const urlPago = normalizarUrlExterna(editForm.urlPago);
     setEditSaving(true);
     setEditError(null);
     try {
-      await updateEntidad(editingId, { ...editForm, name });
+      await updateEntidad(editingId, { ...editForm, name, urlPago });
       cancelEdit();
     } catch (err) {
       setEditError(err.message || String(err));
@@ -227,6 +239,16 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
         {editForm.name.trim() && (
           <EntidadLogoBadge entidad={editForm} size={30} borderColor="var(--line)" />
         )}
+      </div>
+      <div style={{ position: "relative", marginBottom: 8 }}>
+        <Globe size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--ink-soft)", pointerEvents: "none" }} />
+        <input
+          type="url"
+          placeholder="Página de pago en línea (opcional, ej. https://dgii.gov.do/...)"
+          value={editForm.urlPago || ""}
+          onChange={(ev) => setEditForm({ ...editForm, urlPago: ev.target.value })}
+          style={{ width: "100%", padding: "8px 10px 8px 30px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+        />
       </div>
       <input
         placeholder="Notas (opcional)"
@@ -414,6 +436,17 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
               <EntidadLogoBadge entidad={form} size={30} borderColor="var(--line)" />
             )}
           </div>
+          <div style={{ position: "relative", marginBottom: 8 }}>
+            <Globe size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--ink-soft)", pointerEvents: "none" }} />
+            <input
+              type="url"
+              placeholder="Página de pago en línea (opcional, ej. https://dgii.gov.do/...)"
+              value={form.urlPago}
+              onChange={(e) => setForm({ ...form, urlPago: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+              style={{ width: "100%", padding: "8px 10px 8px 30px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+          </div>
           <input
             placeholder="Notas (opcional)"
             value={form.notes}
@@ -486,15 +519,38 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
               key: "name",
               label: "Entidad",
               wrap: true,
-              render: (e) => (
-                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                  <EntidadLogoBadge entidad={e} size={26} borderColor="var(--line)" />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, color: "var(--ink)" }}>{e.name}</div>
-                    {e.notes && <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{e.notes}</div>}
+              render: (e) => {
+                const safeUrl = normalizarUrlExterna(e.urlPago);
+                return (
+                  <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                    <EntidadLogoBadge entidad={e} size={26} borderColor="var(--line)" />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, color: "var(--ink)" }}>{e.name}</div>
+                      {safeUrl && (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 11,
+                            color: "var(--blue)",
+                            textDecoration: "none",
+                            fontWeight: 500,
+                            marginTop: 1,
+                          }}
+                        >
+                          <ExternalLink size={10} />
+                          <span>{etiquetaDominioUrl(safeUrl)}</span>
+                        </a>
+                      )}
+                      {e.notes && <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{e.notes}</div>}
+                    </div>
                   </div>
-                </div>
-              ),
+                );
+              },
             },
             {
               key: "type",
@@ -656,6 +712,33 @@ export default function Entidades({ entidades, tiposPersonalizados }) {
                           <Phone size={11} /> {e.phone}
                         </span>
                       )}
+                      {(() => {
+                        const safeUrl = normalizarUrlExterna(e.urlPago);
+                        if (!safeUrl) return null;
+                        return (
+                          <a
+                            href={safeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "2px 8px",
+                              fontSize: 11,
+                              fontWeight: 600,
+                              background: "var(--blue-bg)",
+                              color: "var(--blue)",
+                              border: "1px solid var(--line)",
+                              borderRadius: 6,
+                              textDecoration: "none",
+                            }}
+                          >
+                            <ExternalLink size={11} />
+                            <span>{etiquetaDominioUrl(safeUrl)}</span>
+                          </a>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={async () => {

@@ -1,9 +1,11 @@
 import React, { useMemo, useState, useRef, useEffect } from "react";
-import { Plus, X, Trash2, Landmark, Lock, Unlock, Search, CreditCard, Banknote, ArrowRightLeft, HelpCircle, ChevronDown, Check, Car, Home, UtensilsCrossed, Wifi, HeartPulse, User, Film, Layers, Tag } from "lucide-react";
+import { Plus, X, Trash2, Landmark, Lock, Unlock, Search, CreditCard, Banknote, ArrowRightLeft, HelpCircle, ChevronDown, Check, Car, Home, UtensilsCrossed, Wifi, HeartPulse, User, Film, Layers, Tag, Globe, ExternalLink, Building2 } from "lucide-react";
 import { addCategoriaGasto, deleteCategoriaGasto, updateCategoriaGasto } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior, CATEGORIAS_SUPERIORES_PREDEFINIDAS } from "../lib/categoriaSuperior";
 import { esCategoriaNoEsencial, esNombreDeseoNoEsencial } from "../lib/noEsenciales";
+import { normalizarUrlExterna, esUrlExternaValidaOpcional, etiquetaDominioUrl } from "../lib/urlUtils";
+import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 
 const FLOW_COLORS = [
   "#a23e2e", "#b8892b", "#5b7a5b", "#4a6a8a", "#8a5b8a", "#6a8a5b", "#8a6a4a",
@@ -487,6 +489,7 @@ export default function CategoriaGasto({
   categoriasPersonalizadas = [],
   tarjetas = [],
   cuentas = [],
+  entidades = [],
 }) {
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
@@ -499,9 +502,27 @@ export default function CategoriaGasto({
   const [noEsencialModificadoManual, setNoEsencialModificadoManual] = useState(false);
   const [tipoGastoChecklist, setTipoGastoChecklist] = useState("pago_unico");
   const [metodoPagoDefault, setMetodoPagoDefault] = useState("Efectivo");
+  const [entidadId, setEntidadId] = useState("");
+  const [urlPago, setUrlPago] = useState("");
   const [color, setColor] = useState(FLOW_COLORS[0]);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [editandoVinculoKey, setEditandoVinculoKey] = useState(null);
+  const [editEntidadId, setEditEntidadId] = useState("");
+  const [editUrlPago, setEditUrlPago] = useState("");
+  const [editVinculoError, setEditVinculoError] = useState(null);
+  const [editVinculoSaving, setEditVinculoSaving] = useState(false);
+
+  const entidadesMap = useMemo(() => {
+    const map = new Map();
+    for (const e of entidades || []) {
+      const id = e.docId || e.id;
+      if (id) map.set(id, e);
+    }
+    return map;
+  }, [entidades]);
+
+  const entidadSeleccionadaForm = entidadId ? entidadesMap.get(entidadId) || null : null;
 
   // Tarjetas activas para ofrecer como método asignable específico
   const tarjetasActivas = useMemo(() => {
@@ -550,6 +571,9 @@ export default function CategoriaGasto({
         agruparConCompromisos: !!c.agruparConCompromisos,
         soloAsignablePorPuntos: noEsencialFlag,
         esNoEsencial: noEsencialFlag,
+        entidadId: c.entidadId || null,
+        entidadName: c.entidadName || "",
+        urlPago: c.urlPago || "",
         categoriaSuperior: c.categoriaSuperior ? c.categoriaSuperior.trim() : inferirCategoriaSuperior(nombreNorm, null),
         amount: spent,
         esPersonalizada: true,
@@ -571,6 +595,9 @@ export default function CategoriaGasto({
         agruparConCompromisos: false,
         soloAsignablePorPuntos: noEsencialInf,
         esNoEsencial: noEsencialInf,
+        entidadId: null,
+        entidadName: "",
+        urlPago: "",
         categoriaSuperior: inferirCategoriaSuperior(catName, null),
         amount: spent,
         esPersonalizada: false,
@@ -600,7 +627,8 @@ export default function CategoriaGasto({
         c.nombre.toLowerCase().includes(q) ||
         (c.categoriaSuperior && c.categoriaSuperior.toLowerCase().includes(q)) ||
         (c.metodoPagoDefault && c.metodoPagoDefault.toLowerCase().includes(q)) ||
-        (c.clasificacion && c.clasificacion.toLowerCase().includes(q))
+        (c.clasificacion && c.clasificacion.toLowerCase().includes(q)) ||
+        (c.entidadName && c.entidadName.toLowerCase().includes(q))
       );
     });
   }, [categoriasUnificadas, search, filtroSuperior]);
@@ -618,10 +646,15 @@ export default function CategoriaGasto({
       setError("Ya existe una categoría con ese nombre");
       return;
     }
+    if (!esUrlExternaValidaOpcional(urlPago)) {
+      setError("Ingresa una URL de pago válida (ej. https://dgii.gov.do/marbete)");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       const superiorFinal = (categoriaSuperior || "").trim() || inferirCategoriaSuperior(nombreTrim, "");
+      const entSel = entidadId ? entidadesMap.get(entidadId) || null : null;
       await addCategoriaGasto({
         nombre: nombreTrim,
         clasificacion: esNoEsencial ? "Deseo" : clasificacion,
@@ -631,6 +664,9 @@ export default function CategoriaGasto({
         categoriaSuperior: superiorFinal,
         soloAsignablePorPuntos: esNoEsencial,
         esNoEsencial,
+        entidadId: entSel ? (entSel.docId || entSel.id) : null,
+        entidadName: entSel ? entSel.name || "" : "",
+        urlPago: normalizarUrlExterna(urlPago),
       });
       setNombre("");
       setCategoriaSuperior("Vehículo");
@@ -640,12 +676,64 @@ export default function CategoriaGasto({
       setNoEsencialModificadoManual(false);
       setTipoGastoChecklist("pago_unico");
       setMetodoPagoDefault("Efectivo");
+      setEntidadId("");
+      setUrlPago("");
       setColor(FLOW_COLORS[0]);
       setShowForm(false);
     } catch (err) {
       setError(err.message || String(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const abrirEditorVinculo = (cat) => {
+    const k = cat.id || cat.nombre;
+    if (editandoVinculoKey === k) {
+      setEditandoVinculoKey(null);
+      setEditVinculoError(null);
+      return;
+    }
+    setEditandoVinculoKey(k);
+    setEditEntidadId(cat.entidadId || "");
+    setEditUrlPago(cat.urlPago || "");
+    setEditVinculoError(null);
+  };
+
+  const guardarVinculoCategoria = async (cat) => {
+    if (!esUrlExternaValidaOpcional(editUrlPago)) {
+      setEditVinculoError("Ingresa una URL de pago válida (ej. https://dgii.gov.do/marbete)");
+      return;
+    }
+    setEditVinculoSaving(true);
+    setEditVinculoError(null);
+    try {
+      const entSel = editEntidadId ? entidadesMap.get(editEntidadId) || null : null;
+      const patch = {
+        entidadId: entSel ? (entSel.docId || entSel.id) : null,
+        entidadName: entSel ? entSel.name || "" : "",
+        urlPago: normalizarUrlExterna(editUrlPago),
+      };
+      if (cat.id) {
+        await updateCategoriaGasto(cat.id, patch);
+      } else {
+        await addCategoriaGasto({
+          nombre: cat.nombre,
+          clasificacion: cat.clasificacion || "Variable",
+          metodoPagoDefault: cat.metodoPagoDefault || "Efectivo",
+          color: cat.color || FLOW_COLORS[0],
+          tipoGastoChecklist: cat.tipoGastoChecklist || "pago_unico",
+          categoriaSuperior: cat.categoriaSuperior || inferirCategoriaSuperior(cat.nombre, null),
+          soloAsignablePorPuntos: Boolean(cat.soloAsignablePorPuntos),
+          esNoEsencial: Boolean(cat.esNoEsencial),
+          ...patch,
+        });
+      }
+      setEditandoVinculoKey(null);
+    } catch (err) {
+      setEditVinculoError(err.message || String(err));
+    } finally {
+      setEditVinculoSaving(false);
     }
   };
 
@@ -1046,6 +1134,48 @@ export default function CategoriaGasto({
               fullWidth={true}
             />
           </div>
+
+          {/* Entidad asociada (ej. DGII) y URL de pago opcional */}
+          <div style={{ marginBottom: 10, background: "var(--paper)", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)" }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink)", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
+              <Building2 size={12} style={{ color: "var(--sage)" }} />
+              Entidad y página de pago en línea (opcional):
+            </div>
+            <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <select
+                  value={entidadId}
+                  onChange={(e) => setEntidadId(e.target.value)}
+                  style={{ flex: 1, minWidth: 0, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)", color: "var(--ink)" }}
+                >
+                  <option value="">Sin entidad asociada…</option>
+                  {(entidades || []).map((ent) => (
+                    <option key={ent.docId || ent.id} value={ent.docId || ent.id}>
+                      {ent.name}
+                    </option>
+                  ))}
+                </select>
+                {entidadSeleccionadaForm && (
+                  <EntidadLogoBadge entidad={entidadSeleccionadaForm} size={26} borderColor="var(--line)" />
+                )}
+              </div>
+              <div style={{ position: "relative" }}>
+                <Globe size={13} style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--ink-soft)", pointerEvents: "none" }} />
+                <input
+                  type="url"
+                  placeholder="URL de pago (opcional, ej. https://dgii.gov.do/...)"
+                  value={urlPago}
+                  onChange={(e) => setUrlPago(e.target.value)}
+                  style={{ width: "100%", padding: "7px 9px 7px 28px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)", color: "var(--ink)" }}
+                />
+              </div>
+            </div>
+            {entidadSeleccionadaForm && normalizarUrlExterna(entidadSeleccionadaForm.urlPago) && !urlPago.trim() && (
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 5 }}>
+                Si dejas la URL vacía, el Checklist usará la página de <strong>{entidadSeleccionadaForm.name}</strong> ({etiquetaDominioUrl(entidadSeleccionadaForm.urlPago)}).
+              </div>
+            )}
+          </div>
           <div style={{ marginBottom: 10 }}>
             <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 6 }}>
               Color representativo:
@@ -1165,9 +1295,17 @@ export default function CategoriaGasto({
               ? c.tipoGastoChecklist === "consumo_gradual"
               : (c.clasificacion === "Variable" && /^(combustible|gasolina|gasoil|diesel|supermercado|alimentos?|alimentaci[oó]n|despensa|comida|mercado|v[ií]veres)$/i.test(c.nombre));
 
+            const entidadVinculada = c.entidadId
+              ? entidadesMap.get(c.entidadId) || (c.entidadName ? { name: c.entidadName } : null)
+              : null;
+            const urlEfectiva = normalizarUrlExterna(c.urlPago) || normalizarUrlExterna(entidadVinculada?.urlPago);
+            const rowKey = c.id || c.nombre;
+            const editandoEsteVinculo = editandoVinculoKey === rowKey;
+            const entidadEditPreview = editEntidadId ? entidadesMap.get(editEntidadId) || null : null;
+
             return (
               <div
-                key={c.id || c.nombre}
+                key={rowKey}
                 className="despensa-row"
                 style={{
                   padding: "11px 14px",
@@ -1196,6 +1334,10 @@ export default function CategoriaGasto({
                       }}
                     />
 
+                    {entidadVinculada && (
+                      <EntidadLogoBadge entidad={entidadVinculada} size={22} borderColor="var(--line)" />
+                    )}
+
                     {/* Nombre de la categoría */}
                     <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--ink)" }}>
                       {c.nombre}
@@ -1207,6 +1349,62 @@ export default function CategoriaGasto({
                       onChange={(nueva) => handleCambiarCategoriaSuperior(c, nueva)}
                       fullWidth={false}
                     />
+
+                    {/* Botón para vincular/editar Entidad y URL de pago */}
+                    <button
+                      type="button"
+                      onClick={() => abrirEditorVinculo(c)}
+                      title={
+                        entidadVinculada || urlEfectiva
+                          ? `Entidad/URL vinculada${entidadVinculada?.name ? `: ${entidadVinculada.name}` : ""}. Clic para editar.`
+                          : "Asociar entidad (ej. DGII) y página de pago en línea"
+                      }
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        height: 22,
+                        padding: "0 7px",
+                        fontSize: 10,
+                        fontWeight: 600,
+                        whiteSpace: "nowrap",
+                        background: editandoEsteVinculo || entidadVinculada || urlEfectiva ? "var(--blue-bg)" : "transparent",
+                        color: editandoEsteVinculo || entidadVinculada || urlEfectiva ? "var(--blue)" : "var(--ink-soft)",
+                        border: `1px solid ${editandoEsteVinculo || entidadVinculada || urlEfectiva ? "var(--blue)" : "var(--line)"}`,
+                        borderRadius: 6,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Building2 size={10} />
+                      <span>{entidadVinculada?.name || (urlEfectiva ? "URL pago" : "Entidad / URL")}</span>
+                    </button>
+
+                    {urlEfectiva && (
+                      <a
+                        href={urlEfectiva}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Abrir página de pago: ${urlEfectiva}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 3,
+                          height: 22,
+                          padding: "0 6px",
+                          fontSize: 10,
+                          fontWeight: 600,
+                          color: "var(--blue)",
+                          background: "transparent",
+                          border: "1px solid var(--line)",
+                          borderRadius: 6,
+                          textDecoration: "none",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <ExternalLink size={10} />
+                        <span>{etiquetaDominioUrl(urlEfectiva)}</span>
+                      </a>
+                    )}
 
                     {/* Badge Fijo / Variable */}
                     <button
@@ -1358,6 +1556,100 @@ export default function CategoriaGasto({
                     )}
                   </div>
                 </div>
+
+                {editandoEsteVinculo && (
+                  <div
+                    style={{
+                      marginBottom: 8,
+                      padding: "9px 10px",
+                      borderRadius: 8,
+                      background: "var(--paper)",
+                      border: "1px solid var(--line)",
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink)", marginBottom: 6 }}>
+                      Asociar entidad y página de pago para “{c.nombre}”
+                    </div>
+                    <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <select
+                          value={editEntidadId}
+                          onChange={(e) => setEditEntidadId(e.target.value)}
+                          style={{ flex: 1, minWidth: 0, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)", color: "var(--ink)" }}
+                        >
+                          <option value="">Sin entidad asociada</option>
+                          {(entidades || []).map((ent) => (
+                            <option key={ent.docId || ent.id} value={ent.docId || ent.id}>
+                              {ent.name}
+                            </option>
+                          ))}
+                        </select>
+                        {entidadEditPreview && (
+                          <EntidadLogoBadge entidad={entidadEditPreview} size={26} borderColor="var(--line)" />
+                        )}
+                      </div>
+                      <div style={{ position: "relative" }}>
+                        <Globe size={13} style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--ink-soft)", pointerEvents: "none" }} />
+                        <input
+                          type="url"
+                          placeholder="URL de pago directa (opcional, ej. https://dgii.gov.do/...)"
+                          value={editUrlPago}
+                          onChange={(e) => setEditUrlPago(e.target.value)}
+                          style={{ width: "100%", padding: "7px 9px 7px 28px", border: "1px solid var(--line)", borderRadius: 7, fontSize: 12.5, background: "var(--card)", color: "var(--ink)" }}
+                        />
+                      </div>
+                    </div>
+                    {entidadEditPreview && normalizarUrlExterna(entidadEditPreview.urlPago) && !editUrlPago.trim() && (
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 7 }}>
+                        Usará automáticamente la página de pago de <strong>{entidadEditPreview.name}</strong> ({etiquetaDominioUrl(entidadEditPreview.urlPago)}).
+                      </div>
+                    )}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => guardarVinculoCategoria(c)}
+                        disabled={editVinculoSaving}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "5px 12px",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          background: "var(--sage)",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: 7,
+                          cursor: editVinculoSaving ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        <Check size={12} /> {editVinculoSaving ? "Guardando…" : "Guardar"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditandoVinculoKey(null);
+                          setEditVinculoError(null);
+                        }}
+                        style={{
+                          padding: "5px 10px",
+                          fontSize: 12,
+                          fontWeight: 500,
+                          background: "var(--card)",
+                          color: "var(--ink-soft)",
+                          border: "1px solid var(--line)",
+                          borderRadius: 7,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    {editVinculoError && (
+                      <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--stamp)" }}>{editVinculoError}</div>
+                    )}
+                  </div>
+                )}
 
                 {/* Barra de progreso de consumo para la categoría */}
                 <div style={{ height: 6, borderRadius: 4, background: "var(--line-soft)", overflow: "hidden" }}>

@@ -333,6 +333,9 @@ export function generarPlanChecklistPeriodo({
           metodoDefault: c.metodoPagoDefault || null,
           esPrestamo: false,
           categoriaId: c.id || null,
+          entidadId: c.entidadId || null,
+          entidadName: c.entidadName || "",
+          urlPago: c.urlPago || "",
           clasificacion: c.clasificacion || "Fijo",
           tipoGastoChecklist: c.tipoGastoChecklist || (esGradual ? "consumo_gradual" : "pago_unico"),
           esVariable,
@@ -1021,8 +1024,9 @@ export function generarPlanChecklistPeriodo({
 
   // Renovaciones y trámites programados con fecha y monto en esta quincena
   for (const r of renovaciones || []) {
-    if (!r || r.estado === "Cancelado" || !r.monto || !r.fechaInicio) continue;
-    const info = periodoDeFechaStr(r.fechaInicio);
+    const fechaRef = r?.fechaInicio || r?.fechaVencimiento || "";
+    if (!r || r.estado === "Cancelado" || !r.monto || !fechaRef) continue;
+    const info = periodoDeFechaStr(fechaRef);
     if (!info || info.year !== periodo.year || info.month !== periodo.month || info.quincena !== periodo.quincena) {
       continue;
     }
@@ -1030,19 +1034,26 @@ export function generarPlanChecklistPeriodo({
     if (checklist?.items?.[renKey]?.eliminado) continue;
     const montoRen = Number(r.monto) || 0;
     if (montoRen <= 0) continue;
+    const catRen = r.categoriaGasto
+      ? categoriasMap.get(String(r.categoriaGasto).trim().toLowerCase())
+      : null;
     list.push({
       key: renKey,
       nombre: `Renovación: ${r.nombre || r.tipo || "Trámite"}`,
       monto: Math.round(montoRen * 100) / 100,
       icon: RefreshCw,
-      metodoDefault: "Sin definir",
+      metodoDefault: catRen?.metodoPagoDefault || "Sin definir",
       esRenovacion: true,
       renovacionId: r.id,
+      tipoRenovacion: r.tipo || "",
+      numeroReferencia: r.numeroReferencia || "",
       categoriaGasto: r.categoriaGasto || "",
-      entidadId: r.entidadId || null,
-      entidadName: r.entidadName || "",
+      entidadId: r.entidadId || catRen?.entidadId || null,
+      entidadName: r.entidadName || catRen?.entidadName || "",
+      urlPago: r.urlPago || catRen?.urlPago || "",
       clasificacion: "Fijo",
-      fechaEvento: r.fechaInicio,
+      fechaEvento: fechaRef,
+      fechaVencimiento: r.fechaVencimiento || "",
     });
   }
 

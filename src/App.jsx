@@ -2327,6 +2327,7 @@ export default function App() {
             categoriasPersonalizadas={categoriasGasto}
             tarjetas={tarjetas}
             cuentas={cuentas}
+            entidades={entidades}
           />
         )}
         {(tab === "presupuesto-mensual" || tab === "presupuesto-metodologia" || tab === "presupuesto") && (

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank, ShoppingCart, ArrowRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank, ShoppingCart, ArrowRight, ExternalLink } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
 import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
@@ -20,6 +20,7 @@ import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { evaluarCuentasParaPago, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { evaluarReglaAhorroObligatorio, esItemAhorro, esItemDeuda } from "../lib/ahorroObligatorio";
+import { normalizarUrlExterna, etiquetaDominioUrl } from "../lib/urlUtils";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const METODOS = ["Efectivo", "Transferencia", "Tarjeta de crédito", "Débito", "Descuento Nómina", "Otro"];
@@ -140,6 +141,26 @@ function resolverEntidadChecklistItem(it, entidades = [], prestamos = [], tarjet
   }
 
   return null;
+}
+
+function resolverUrlPagoChecklistItem(it, entidad = null, categoriasGasto = []) {
+  const directa = normalizarUrlExterna(it?.urlPago);
+  if (directa) return directa;
+  const deEntidad = normalizarUrlExterna(entidad?.urlPago);
+  if (deEntidad) return deEntidad;
+  if (Array.isArray(categoriasGasto) && categoriasGasto.length > 0) {
+    const nombresBuscar = [it?.categoriaGasto, it?.nombre]
+      .map((v) => String(v || "").trim().toLowerCase())
+      .filter(Boolean);
+    for (const lower of nombresBuscar) {
+      const cat = categoriasGasto.find(
+        (c) => String(c?.nombre || c?.name || "").trim().toLowerCase() === lower
+      );
+      const deCat = normalizarUrlExterna(cat?.urlPago);
+      if (deCat) return deCat;
+    }
+  }
+  return "";
 }
 
 function formatMoney(n) {
@@ -2278,6 +2299,9 @@ export default function ChecklistPagos({
         const renderChecklistItem = (it) => {
           const estadoBase = checklist?.items?.[it.key] || {};
           const estado = { ...estadoBase, pagado: esItemPagado(it) };
+          const entidadItem = resolverEntidadChecklistItem(it, entidades, prestamos, tarjetas, contratos);
+          const urlPagoItem = resolverUrlPagoChecklistItem(it, entidadItem, categoriasGasto);
+          const dominioPagoItem = urlPagoItem ? etiquetaDominioUrl(urlPagoItem) : "";
 
             if (it.esConsumoGradual) {
               const pct = it.monto > 0 ? Math.min((it.gastadoReal / it.monto) * 100, 100) : 0;
@@ -2325,7 +2349,33 @@ export default function ChecklistPagos({
                     <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
                       Consumo gradual ({pct.toFixed(0)}%{excedido ? " — ¡Excedido!" : ""})
                     </span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      {urlPagoItem && (
+                        <a
+                          href={urlPagoItem}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title={`Abrir página de pago: ${urlPagoItem}`}
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            padding: "2px 8px",
+                            borderRadius: 6,
+                            border: "1px solid rgba(15, 157, 148, 0.35)",
+                            background: "rgba(15, 157, 148, 0.1)",
+                            color: "#0f9d94",
+                            textDecoration: "none",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <ExternalLink size={11} /> {dominioPagoItem || "Pagar en línea"}
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => toggleModoChecklist(it)}
@@ -2844,8 +2894,17 @@ export default function ChecklistPagos({
                   })()}
                 </div>
 
-                {/* Fila de detalles: Vencimiento, Evento, Entidad, Datos bancarios, Monto USD */}
-                {(it.esOrdenCompra || it.esPrestamo || it.esTarjeta || it.esEvento || it.esVariable || it.esPagoRapido || (estado.metodoPago === "Descuento Nómina" && estado.fuenteIngresoNombre)) && (
+                {/* Fila de detalles: Vencimiento, Evento, Renovación, Entidad, Página de pago, Datos bancarios, Monto USD */}
+                {(it.esOrdenCompra ||
+                  it.esPrestamo ||
+                  it.esTarjeta ||
+                  it.esEvento ||
+                  it.esRenovacion ||
+                  it.esVariable ||
+                  it.esPagoRapido ||
+                  Boolean(urlPagoItem) ||
+                  Boolean(entidadItem?.name && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esOrdenCompra) ||
+                  (estado.metodoPago === "Descuento Nómina" && estado.fuenteIngresoNombre)) && (
                   <div style={{ paddingLeft: 42, display: "flex", flexDirection: "column", gap: 3.5, width: "100%", boxSizing: "border-box" }}>
                     {it.esOrdenCompra && (
                       <div style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -2900,6 +2959,35 @@ export default function ChecklistPagos({
                         {it.categoriaGasto && (
                           <span>Categoría: <strong style={{ color: "var(--ink)" }}>{it.categoriaGasto}</strong></span>
                         )}
+                      </div>
+                    )}
+
+                    {it.esRenovacion && (
+                      <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        {(it.fechaVencimiento || it.fechaEvento) && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                            <Calendar size={11} /> {it.fechaVencimiento ? "Límite:" : "Fecha:"}{" "}
+                            <strong style={{ color: "var(--ink)" }}>{formatoFechaCuota(it.fechaVencimiento || it.fechaEvento)}</strong>
+                          </span>
+                        )}
+                        {(entidadItem?.name || it.entidadName) && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                            <Landmark size={11} /> <strong style={{ color: "var(--ink)" }}>{entidadItem?.name || it.entidadName}</strong>
+                          </span>
+                        )}
+                        {it.numeroReferencia && (
+                          <span>Ref: <strong className="despensa-mono" style={{ color: "var(--ink)" }}>{it.numeroReferencia}</strong></span>
+                        )}
+                        {it.categoriaGasto && (
+                          <span>Categoría: <strong style={{ color: "var(--ink)" }}>{it.categoriaGasto}</strong></span>
+                        )}
+                      </div>
+                    )}
+
+                    {!it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esOrdenCompra && !it.esRenovacion && entidadItem?.name && (
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 4 }}>
+                        <Landmark size={11} />
+                        <span>Entidad: <strong style={{ color: "var(--ink)" }}>{entidadItem.name}</strong></span>
                       </div>
                     )}
 
@@ -2963,6 +3051,38 @@ export default function ChecklistPagos({
                           <span className="despensa-mono" style={{ fontWeight: 600 }}>{it.cuentaDestinoNumero || (it.prestamoNumero === "PT01" ? "0002804611" : "")}</span>{" "}
                           <span style={{ color: "var(--ink-soft)" }}>({it.cuentaDestinoBeneficiario || (it.prestamoNumero === "PT01" ? "Julian Ochoa" : "")})</span>
                         </span>
+                      </div>
+                    )}
+
+                    {urlPagoItem && (
+                      <div style={{ marginTop: 2 }}>
+                        <a
+                          href={urlPagoItem}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title={`Abrir página de pago en línea: ${urlPagoItem}`}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: "#0f9d94",
+                            background: "rgba(15, 157, 148, 0.1)",
+                            border: "1px solid rgba(15, 157, 148, 0.3)",
+                            borderRadius: 7,
+                            padding: "4px 9px",
+                            textDecoration: "none",
+                            width: "fit-content",
+                            maxWidth: "100%",
+                          }}
+                        >
+                          <ExternalLink size={12} style={{ flexShrink: 0 }} />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            Pagar en línea{dominioPagoItem ? ` · ${dominioPagoItem}` : ""}
+                          </span>
+                        </a>
                       </div>
                     )}
 
@@ -3318,6 +3438,10 @@ export default function ChecklistPagos({
               );
             }
 
+            const entidadMovil = resolverEntidadChecklistItem(it, entidades, prestamos, tarjetas, contratos);
+            const urlPagoMovil = resolverUrlPagoChecklistItem(it, entidadMovil, categoriasGasto);
+            const dominioPagoMovil = urlPagoMovil ? etiquetaDominioUrl(urlPagoMovil) : "";
+
             const detallesSub = [];
             if (it.esOrdenCompra) {
               const cantTxt =
@@ -3336,12 +3460,19 @@ export default function ChecklistPagos({
               if (pagado && estadoBase.fechaPagoTarjeta && estadoBase.tarjetaNombre) {
                 const ult4Sub = estadoBase.tarjetaUltimos4 ? ` •••• ${estadoBase.tarjetaUltimos4}` : "";
                 detallesSub.push(`${estadoBase.tarjetaNombre}${ult4Sub} → ${formatoFechaCuota(estadoBase.fechaPagoTarjeta)}`);
+              } else if (it.esRenovacion && (it.fechaVencimiento || it.fechaEvento)) {
+                detallesSub.push(`Límite ${formatoFechaCuota(it.fechaVencimiento || it.fechaEvento)}`);
               } else if (it.esPrestamo && it.fechaCuota) {
                 detallesSub.push(`Vence ${formatoFechaCuota(it.fechaCuota)}`);
               } else if (it.esEvento && it.fechaEvento) {
                 detallesSub.push(formatoFechaCuota(it.fechaEvento));
               } else if (it.bloqueadoPagado) {
                 detallesSub.push(it.esAbonadoPrestamo ? "Abonado" : "Saldado");
+              } else if (
+                entidadMovil?.name &&
+                entidadMovil.name.trim().toLowerCase() !== String(it.nombre || "").trim().toLowerCase()
+              ) {
+                detallesSub.push(entidadMovil.name);
               }
             }
 
@@ -3444,6 +3575,32 @@ export default function ChecklistPagos({
                       : tag.label}
                   </span>
                 </button>
+
+                {urlPagoMovil && !pagado && !it.esOrdenCompra && (
+                  <a
+                    href={urlPagoMovil}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    title={`Pagar en línea${dominioPagoMovil ? ` (${dominioPagoMovil})` : ""}`}
+                    aria-label={`Abrir página de pago en línea para ${it.nombre}`}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: "50%",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      background: "rgba(15, 157, 148, 0.12)",
+                      border: "1px solid rgba(15, 157, 148, 0.35)",
+                      color: "#0f9d94",
+                      flexShrink: 0,
+                      textDecoration: "none",
+                    }}
+                  >
+                    <ExternalLink size={13} strokeWidth={2.2} />
+                  </a>
+                )}
 
                 {it.esOrdenCompra && !pagado ? (
                   <button
@@ -4127,6 +4284,14 @@ export default function ChecklistPagos({
         const confirmarDeshabilitado =
           confirmandoLote || sinMetodoElegido || sinCuentaElegida || saldoInsuficiente || sinTarjetaElegida;
 
+        const entidadModal = !esLote && it
+          ? resolverEntidadChecklistItem(it, entidades, prestamos, tarjetas, contratos)
+          : null;
+        const urlPagoModal = !esLote && it
+          ? resolverUrlPagoChecklistItem(it, entidadModal, categoriasGasto)
+          : "";
+        const dominioPagoModal = urlPagoModal ? etiquetaDominioUrl(urlPagoModal) : "";
+
         const subtituloModal = esLote
           ? `${itemsLote.length} pago${itemsLote.length !== 1 ? "s" : ""} seleccionado${itemsLote.length !== 1 ? "s" : ""}`
           : it?.nombre || "";
@@ -4190,9 +4355,13 @@ export default function ChecklistPagos({
               {/* Encabezado compacto */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                  <div style={{ width: 30, height: 30, borderRadius: 8, background: "rgba(59, 130, 246, 0.12)", color: "#2563eb", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    {usaTarjetaCredito ? <CreditCard size={15} /> : esPrestamo ? <ArrowLeftRight size={15} /> : <Wallet size={15} />}
-                  </div>
+                  {entidadModal ? (
+                    <EntidadLogoBadge entidad={entidadModal} size={32} borderColor="var(--line-soft)" />
+                  ) : (
+                    <div style={{ width: 30, height: 30, borderRadius: 8, background: "rgba(59, 130, 246, 0.12)", color: "#2563eb", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      {usaTarjetaCredito ? <CreditCard size={15} /> : esPrestamo ? <ArrowLeftRight size={15} /> : <Wallet size={15} />}
+                    </div>
+                  )}
                   <div style={{ minWidth: 0 }}>
                     <h3 style={{ fontSize: 14.5, fontWeight: 700, margin: 0, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {esPrestamo ? "Registrar pago de préstamo" : esLote ? "Aplicar pagos en lote" : "Registrar pago"}
@@ -4221,7 +4390,7 @@ export default function ChecklistPagos({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  marginBottom: 10,
+                  marginBottom: urlPagoModal ? 8 : 10,
                 }}
               >
                 <span style={{ fontSize: 11, color: "var(--ink-soft)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.03em" }}>
@@ -4231,6 +4400,34 @@ export default function ChecklistPagos({
                   {formatMoney(montoTotal)}
                 </span>
               </div>
+
+              {urlPagoModal && (
+                <a
+                  href={urlPagoModal}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "8px 11px",
+                    borderRadius: 8,
+                    background: "rgba(15, 157, 148, 0.1)",
+                    border: "1px solid rgba(15, 157, 148, 0.3)",
+                    color: "#0f9d94",
+                    textDecoration: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    marginBottom: 10,
+                  }}
+                >
+                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    Abrir página de pago · {entidadModal?.name || dominioPagoModal}
+                  </span>
+                  <ExternalLink size={14} style={{ flexShrink: 0 }} />
+                </a>
+              )}
 
               {/* Paso 1: Selección obligatoria del Método de pago */}
               <div style={{ marginBottom: 12 }}>

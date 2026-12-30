@@ -15,9 +15,13 @@ import {
   FileText,
   Calendar,
   Landmark,
+  Globe,
+  ExternalLink,
 } from "lucide-react";
 import { addRenovacion, deleteRenovacion, updateRenovacionEstado, updateRenovacion } from "../lib/db";
 import { confirm } from "../lib/confirm";
+import { normalizarUrlExterna, esUrlExternaValidaOpcional, etiquetaDominioUrl } from "../lib/urlUtils";
+import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 
 const TIPOS = [
   "Marbete",
@@ -79,6 +83,7 @@ const emptyForm = () => ({
   diasAviso: "15",
   estado: "Activo",
   categoriaGasto: "",
+  urlPago: "",
   notas: "",
 });
 
@@ -95,6 +100,7 @@ function toEditForm(r) {
     diasAviso: r.diasAviso != null ? String(r.diasAviso) : "15",
     estado: r.estado || "Activo",
     categoriaGasto: r.categoriaGasto || "",
+    urlPago: r.urlPago || "",
     notas: r.notas || "",
   };
 }
@@ -130,6 +136,10 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
       setFormError("Ingresa un nombre, ej. Marbete - Honda CR-V");
       return;
     }
+    if (!esUrlExternaValidaOpcional(form.urlPago)) {
+      setFormError("Ingresa una URL de pago válida (ej. https://dgii.gov.do/marbete)");
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -149,6 +159,7 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
         diasAviso: parseInt(form.diasAviso, 10) || 15,
         estado: form.estado,
         categoriaGasto: form.categoriaGasto || null,
+        urlPago: normalizarUrlExterna(form.urlPago),
         notas: form.notas.trim(),
       });
       setForm(emptyForm());
@@ -164,6 +175,10 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
     const nombre = editForm.nombre.trim();
     if (!nombre) {
       setEditError("Ingresa un nombre para este trámite");
+      return;
+    }
+    if (!esUrlExternaValidaOpcional(editForm.urlPago)) {
+      setEditError("Ingresa una URL de pago válida (ej. https://dgii.gov.do/marbete)");
       return;
     }
     setEditSaving(true);
@@ -185,6 +200,7 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
         diasAviso: parseInt(editForm.diasAviso, 10) || 15,
         estado: editForm.estado,
         categoriaGasto: editForm.categoriaGasto || null,
+        urlPago: normalizarUrlExterna(editForm.urlPago),
         notas: editForm.notas.trim(),
       });
       cancelEdit();
@@ -255,6 +271,30 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
           style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
         />
       </div>
+
+      {(() => {
+        const entidadSel = f.entidadId ? (entidades || []).find((e) => e.docId === f.entidadId) : null;
+        const urlEntidadSel = normalizarUrlExterna(entidadSel?.urlPago);
+        return (
+          <div style={{ marginBottom: 8 }}>
+            <div style={{ position: "relative" }}>
+              <Globe size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--ink-soft)", pointerEvents: "none" }} />
+              <input
+                type="url"
+                placeholder="Página de pago en línea (opcional, ej. https://dgii.gov.do/...)"
+                value={f.urlPago || ""}
+                onChange={(e) => setF({ ...f, urlPago: e.target.value })}
+                style={{ width: "100%", padding: "8px 10px 8px 30px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+              />
+            </div>
+            {urlEntidadSel && !(f.urlPago || "").trim() && (
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 4 }}>
+                Si lo dejas vacío, el Checklist usará la página de pago de <strong>{entidadSel.name}</strong> ({etiquetaDominioUrl(urlEntidadSel)}).
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
         <div>
@@ -398,13 +438,22 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
               else etiqueta = { text: `Vence en ${dias}d`, color: "var(--ink-soft)", bg: "var(--line-soft)" };
             }
 
+            const entidadObj = r.entidadId
+              ? (entidades || []).find((e) => e.docId === r.entidadId) || null
+              : null;
+            const urlPagoSegura = normalizarUrlExterna(r.urlPago) || normalizarUrlExterna(entidadObj?.urlPago);
+
             return (
               <div key={r.id} data-record-id={r.id} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px" }}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
-                    <div style={{ width: 30, height: 30, borderRadius: "50%", background: "var(--sage-bg)", color: "var(--sage)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                      <Icon size={14} />
-                    </div>
+                    {entidadObj ? (
+                      <EntidadLogoBadge entidad={entidadObj} size={32} borderColor="var(--line)" />
+                    ) : (
+                      <div style={{ width: 30, height: 30, borderRadius: "50%", background: "var(--sage-bg)", color: "var(--sage)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <Icon size={14} />
+                      </div>
+                    )}
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 14, fontWeight: 500 }}>{r.nombre}</span>
@@ -415,7 +464,7 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                         <span>{r.tipo}</span>
                         {r.entidadName && (
                           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
@@ -423,6 +472,29 @@ export default function Renovaciones({ renovaciones, entidades, activos, categor
                           </span>
                         )}
                         {r.activoNombre && <span>· {r.activoNombre}</span>}
+                        {urlPagoSegura && (
+                          <a
+                            href={urlPagoSegura}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "2px 8px",
+                              borderRadius: 6,
+                              background: "var(--blue-bg)",
+                              color: "var(--blue)",
+                              border: "1px solid var(--line)",
+                              fontSize: 11,
+                              fontWeight: 600,
+                              textDecoration: "none",
+                            }}
+                          >
+                            <ExternalLink size={11} />
+                            <span>Pagar en línea · {etiquetaDominioUrl(urlPagoSegura)}</span>
+                          </a>
+                        )}
                       </div>
                     </div>
                   </div>

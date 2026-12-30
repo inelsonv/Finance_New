@@ -741,7 +741,7 @@ export function watchEntidades(onChange, onError) {
   );
 }
 
-export async function addEntidad({ name, type, address, phone, notes, logoUrl, notificarWhatsapp, tarjetaAfiliado }) {
+export async function addEntidad({ name, type, address, phone, notes, logoUrl, urlPago, notificarWhatsapp, tarjetaAfiliado }) {
   const payload = {
     name,
     type,
@@ -749,6 +749,7 @@ export async function addEntidad({ name, type, address, phone, notes, logoUrl, n
     phone: phone || "",
     notes: notes || "",
     logoUrl: logoUrl || "",
+    urlPago: urlPago || "",
     notificarWhatsapp: notificarWhatsapp !== false,
     createdAt: serverTimestamp(),
   };
@@ -4912,7 +4913,19 @@ export function watchCategoriasGasto(onChange, onError) {
   );
 }
 
-export async function addCategoriaGasto({ nombre, clasificacion, metodoPagoDefault, color, tipoGastoChecklist, categoriaSuperior, soloAsignablePorPuntos, esNoEsencial }) {
+export async function addCategoriaGasto({
+  nombre,
+  clasificacion,
+  metodoPagoDefault,
+  color,
+  tipoGastoChecklist,
+  categoriaSuperior,
+  soloAsignablePorPuntos,
+  esNoEsencial,
+  entidadId,
+  entidadName,
+  urlPago,
+}) {
   const esNoEsencialFinal = esNoEsencial !== undefined ? Boolean(esNoEsencial) : Boolean(soloAsignablePorPuntos);
   await addDoc(collection(db, "categoriasGasto"), {
     nombre,
@@ -4923,6 +4936,9 @@ export async function addCategoriaGasto({ nombre, clasificacion, metodoPagoDefau
     categoriaSuperior: categoriaSuperior || null,
     soloAsignablePorPuntos: Boolean(soloAsignablePorPuntos ?? esNoEsencialFinal),
     esNoEsencial: esNoEsencialFinal,
+    entidadId: entidadId || null,
+    entidadName: entidadName || "",
+    urlPago: urlPago || "",
     createdAt: serverTimestamp(),
   });
 }
@@ -5915,6 +5931,7 @@ export async function addRenovacion({
   diasAviso,
   estado,
   categoriaGasto,
+  urlPago,
   notas,
 }) {
   await addDoc(collection(db, "renovaciones"), {
@@ -5931,6 +5948,7 @@ export async function addRenovacion({
     diasAviso: diasAviso ?? 15,
     estado: estado || "Activo",
     categoriaGasto: categoriaGasto || null,
+    urlPago: urlPago || "",
     notas: notas || "",
     createdAt: serverTimestamp(),
   });
