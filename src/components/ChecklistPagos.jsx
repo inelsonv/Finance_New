@@ -22,8 +22,17 @@ import { pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { evaluarReglaAhorroObligatorio, esItemAhorro, esItemDeuda } from "../lib/ahorroObligatorio";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-const METODOS = ["Efectivo", "Transferencia", "Tarjeta", "Descuento Nómina", "Otro"];
-const METODO_ICONS = { Efectivo: Banknote, Transferencia: ArrowLeftRight, Tarjeta: CreditCard, "Descuento Nómina": Briefcase, Otro: HelpCircle, "Sin definir": HelpCircle };
+const METODOS = ["Efectivo", "Transferencia", "Tarjeta de crédito", "Débito", "Descuento Nómina", "Otro"];
+const METODO_ICONS = {
+  Efectivo: Banknote,
+  Transferencia: ArrowLeftRight,
+  Tarjeta: CreditCard,
+  "Tarjeta de crédito": CreditCard,
+  Débito: Landmark,
+  "Descuento Nómina": Briefcase,
+  Otro: HelpCircle,
+  "Sin definir": HelpCircle,
+};
 
 const CAT_ICON_PALETTE = [
   "#2d6a4f",
@@ -541,6 +550,10 @@ export default function ChecklistPagos({
         itemsLote: null,
         montoLote: monto,
         cuentaOrigenId: null,
+        metodoPago: "Transferencia",
+        metodoSugerido: "Transferencia",
+        tarjetaCreditoId: null,
+        fechaPago: fechaStrEnZona(new Date()),
       });
       return;
     }
@@ -1298,7 +1311,13 @@ export default function ChecklistPagos({
   // Lógica central de registrar un pago ya confirmado: marca el ítem como
   // pagado y crea el movimiento correspondiente. La usan tanto el flujo de
   // un solo ítem como el de confirmación en lote (selección múltiple).
-  const confirmarPagoItem = async (it, cuentaOrigen = null, tarjetaCredito = null) => {
+  const confirmarPagoItem = async (
+    it,
+    cuentaOrigen = null,
+    tarjetaCredito = null,
+    metodoSeleccionado = null,
+    fechaPagoOverride = null
+  ) => {
     if (esPeriodoFuturo) {
       mostrarAvisoPeriodoFuturo();
       return;
@@ -1308,15 +1327,16 @@ export default function ChecklistPagos({
       return;
     }
     const actual = checklist?.items?.[it.key] || {};
-    const fechaPagoHoy = fechaStrEnZona(new Date());
+    const fechaPagoHoy = fechaPagoOverride || fechaStrEnZona(new Date());
     const usaTarjetaCredito = Boolean(tarjetaCredito && !it.esTarjeta);
     const infoCicloTarjeta = usaTarjetaCredito
       ? calcularPeriodoPagoTarjeta(tarjetaCredito, fechaPagoHoy, diasCobro)
       : null;
-    const metodoBase = actual.metodoPago || it.metodoDefault || (cuentaOrigen ? "Transferencia" : "Efectivo");
+    const metodoBase =
+      metodoSeleccionado || actual.metodoPago || it.metodoDefault || (cuentaOrigen ? "Transferencia" : "Efectivo");
     const metodoPago = usaTarjetaCredito
       ? "Tarjeta de crédito"
-      : cuentaOrigen && metodoBase === "Efectivo"
+      : !metodoSeleccionado && cuentaOrigen && metodoBase === "Efectivo"
         ? "Transferencia"
         : metodoBase;
     const tarjetaNombreLabel = usaTarjetaCredito
@@ -1340,6 +1360,9 @@ export default function ChecklistPagos({
         tarjetaUltimos4: usaTarjetaCredito ? (tarjetaCredito.ultimos4 || "") : (actual.tarjetaUltimos4 || ""),
         fechaPagoTarjeta: usaTarjetaCredito ? (infoCicloTarjeta?.fechaPagoStr || null) : null,
         periodoPagoTarjeta: usaTarjetaCredito ? periodoPagoTarjetaKey : null,
+        ...(metodoPago === "Descuento Nómina" && fuenteIngresoActiva
+          ? { fuenteIngresoId: fuenteIngresoActiva.id, fuenteIngresoNombre: fuenteIngresoActiva.nombre }
+          : {}),
       });
 
     if (it.esPrestamo) {
@@ -1529,37 +1552,22 @@ export default function ChecklistPagos({
       if (!seguir) return;
     }
 
-    const metodoActualItem = actual.metodoPago || it.metodoDefault || "";
-    const prefiereTarjeta =
-      !it.esTarjeta &&
-      tarjetasCreditoActivas.length > 0 &&
-      (metodoActualItem === "Tarjeta" || metodoActualItem === "Tarjeta de crédito" || !(cuentas && cuentas.length > 0));
+    const metodoActualRaw = actual.metodoPago || it.metodoDefault || "";
+    const metodoSugerido =
+      metodoActualRaw === "Tarjeta"
+        ? (it.esTarjeta ? "Transferencia" : "Tarjeta de crédito")
+        : metodoActualRaw;
 
-    if ((cuentas && cuentas.length > 0) || tarjetasCreditoActivas.length > 0 || it.esPrestamo) {
-      setModalTransferencia({
-        item: it,
-        itemsLote: null,
-        montoLote: Number(it.monto) || 0,
-        cuentaOrigenId: null,
-        medioPago: prefiereTarjeta ? "tarjeta" : "cuenta",
-        tarjetaCreditoId: tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null,
-      });
-      return;
-    }
-
-    setConfirmandoKey(it.key);
-    let confirmado;
-    try {
-      confirmado = await confirm(`¿Confirmar el pago de "${it.nombre}" por ${formatMoney(it.monto)}?`, {
-        confirmLabel: "Confirmar pago",
-        danger: false,
-      });
-    } finally {
-      setConfirmandoKey(null);
-    }
-    if (!confirmado) return;
-
-    await confirmarPagoItem(it);
+    setModalTransferencia({
+      item: it,
+      itemsLote: null,
+      montoLote: Number(it.monto) || 0,
+      cuentaOrigenId: null,
+      metodoPago: "",
+      metodoSugerido,
+      tarjetaCreditoId: tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null,
+      fechaPago: fechaStrEnZona(new Date()),
+    });
   };
 
   const fuenteIngresoActiva = useMemo(() => (fuentesIngreso || []).find((f) => f.estado === "Activo"), [fuentesIngreso]);
@@ -1616,33 +1624,16 @@ export default function ChecklistPagos({
     }
     const total = itemsSeleccionados.reduce((s, it) => s + (Number(it.monto) || 0), 0);
 
-    const loteTieneTarjeta = itemsSeleccionados.some((x) => x.esTarjeta);
-    if ((cuentas && cuentas.length > 0) || (!loteTieneTarjeta && tarjetasCreditoActivas.length > 0)) {
-      setModalTransferencia({
-        item: null,
-        itemsLote: itemsSeleccionados,
-        montoLote: total,
-        cuentaOrigenId: null,
-        medioPago: !(cuentas && cuentas.length > 0) && !loteTieneTarjeta ? "tarjeta" : "cuenta",
-        tarjetaCreditoId: tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null,
-      });
-      return;
-    }
-
-    const confirmado = await confirm(
-      `¿Confirmar el pago de ${itemsSeleccionados.length} ítem${itemsSeleccionados.length !== 1 ? "s" : ""} seleccionado${itemsSeleccionados.length !== 1 ? "s" : ""} por un total de ${formatMoney(total)}?`,
-      { confirmLabel: "Confirmar pagos", danger: false }
-    );
-    if (!confirmado) return;
-    setConfirmandoLote(true);
-    try {
-      for (const it of itemsSeleccionados) {
-        await confirmarPagoItem(it);
-      }
-    } finally {
-      setConfirmandoLote(false);
-      salirModoSeleccion();
-    }
+    setModalTransferencia({
+      item: null,
+      itemsLote: itemsSeleccionados,
+      montoLote: total,
+      cuentaOrigenId: null,
+      metodoPago: "",
+      metodoSugerido: "",
+      tarjetaCreditoId: tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null,
+      fechaPago: fechaStrEnZona(new Date()),
+    });
   };
 
   const setMetodo = (key, metodo) => {
@@ -3972,16 +3963,26 @@ export default function ChecklistPagos({
         const itemsLote = modalTransferencia.itemsLote;
         const esLote = Array.isArray(itemsLote) && itemsLote.length > 0;
         const esPrestamo = !esLote && Boolean(it?.esPrestamo);
-        const puedeUsarTarjetaCredito =
-          tarjetasCreditoActivas.length > 0 &&
-          (esLote ? !itemsLote.some((x) => x.esTarjeta) : !it?.esTarjeta);
-        const medioPago =
-          puedeUsarTarjetaCredito && modalTransferencia.medioPago === "tarjeta" ? "tarjeta" : "cuenta";
+        const esPagoDeTarjeta = esLote ? itemsLote.some((x) => x.esTarjeta) : Boolean(it?.esTarjeta);
+        const metodoSeleccionado = modalTransferencia.metodoPago || "";
+        const metodoSugerido = modalTransferencia.metodoSugerido || "";
+        const usaTarjetaCredito = !esPagoDeTarjeta && metodoSeleccionado === "Tarjeta de crédito";
+        const usaCuentaBancaria = metodoSeleccionado === "Transferencia" || metodoSeleccionado === "Débito";
+        const fechaConsumoModal = modalTransferencia.fechaPago || fechaStrEnZona(new Date());
+
+        const opcionesMetodo = [
+          { id: "Transferencia", label: "Transferencia", Icon: ArrowLeftRight },
+          ...(!esPagoDeTarjeta ? [{ id: "Tarjeta de crédito", label: "Tarjeta de crédito", Icon: CreditCard }] : []),
+          { id: "Débito", label: "Débito", Icon: Landmark },
+          { id: "Efectivo", label: "Efectivo", Icon: Banknote },
+          { id: "Descuento Nómina", label: "Nómina", Icon: Briefcase },
+          { id: "Otro", label: "Otro", Icon: HelpCircle },
+        ];
+
         const tarjetaCreditoSel =
-          medioPago === "tarjeta" && modalTransferencia.tarjetaCreditoId
+          usaTarjetaCredito && modalTransferencia.tarjetaCreditoId
             ? tarjetasCreditoActivas.find((t) => t.id === modalTransferencia.tarjetaCreditoId) || null
             : null;
-        const fechaConsumoModal = fechaStrEnZona(new Date());
         const infoCicloPreview = tarjetaCreditoSel
           ? calcularPeriodoPagoTarjeta(tarjetaCreditoSel, fechaConsumoModal, diasCobro)
           : null;
@@ -4008,13 +4009,15 @@ export default function ChecklistPagos({
         );
         const seleccionCuentaId = modalTransferencia.cuentaOrigenId;
         const cuentaOrigenSel =
-          medioPago === "cuenta" && seleccionCuentaId && seleccionCuentaId !== "__SIN_CUENTA__"
+          usaCuentaBancaria && seleccionCuentaId && seleccionCuentaId !== "__SIN_CUENTA__"
             ? evalCuentas.cuentas.find((c) => c.id === seleccionCuentaId) || null
             : null;
-        const sinCuentaElegida = medioPago === "cuenta" && evalCuentas.cuentas.length > 0 && seleccionCuentaId == null;
-        const saldoInsuficiente = medioPago === "cuenta" && !!(cuentaOrigenSel && !cuentaOrigenSel.suficiente);
-        const sinTarjetaElegida = medioPago === "tarjeta" && !tarjetaCreditoSel;
-        const confirmarDeshabilitado = confirmandoLote || sinCuentaElegida || saldoInsuficiente || sinTarjetaElegida;
+        const sinMetodoElegido = !metodoSeleccionado;
+        const sinCuentaElegida = usaCuentaBancaria && evalCuentas.cuentas.length > 0 && seleccionCuentaId == null;
+        const saldoInsuficiente = usaCuentaBancaria && !!(cuentaOrigenSel && !cuentaOrigenSel.suficiente);
+        const sinTarjetaElegida = usaTarjetaCredito && !tarjetaCreditoSel;
+        const confirmarDeshabilitado =
+          confirmandoLote || sinMetodoElegido || sinCuentaElegida || saldoInsuficiente || sinTarjetaElegida;
 
         const subtituloModal = esLote
           ? `${itemsLote.length} pago${itemsLote.length !== 1 ? "s" : ""} seleccionado${itemsLote.length !== 1 ? "s" : ""}`
@@ -4080,11 +4083,11 @@ export default function ChecklistPagos({
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                   <div style={{ width: 30, height: 30, borderRadius: 8, background: "rgba(59, 130, 246, 0.12)", color: "#2563eb", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    {esPrestamo ? <ArrowLeftRight size={15} /> : <Wallet size={15} />}
+                    {usaTarjetaCredito ? <CreditCard size={15} /> : esPrestamo ? <ArrowLeftRight size={15} /> : <Wallet size={15} />}
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <h3 style={{ fontSize: 14.5, fontWeight: 700, margin: 0, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {esPrestamo ? "Transferencia para pago" : esLote ? "Aplicar pagos en lote" : "Aplicar pago"}
+                      {esPrestamo ? "Registrar pago de préstamo" : esLote ? "Aplicar pagos en lote" : "Registrar pago"}
                     </h3>
                     <div style={{ fontSize: 11, color: "var(--ink-soft)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {subtituloModal}
@@ -4114,15 +4117,80 @@ export default function ChecklistPagos({
                 }}
               >
                 <span style={{ fontSize: 11, color: "var(--ink-soft)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                  {esPrestamo ? "Monto a transferir:" : "Monto a pagar:"}
+                  Monto a pagar:
                 </span>
                 <span className="despensa-mono" style={{ fontSize: 19, fontWeight: 800, color: "var(--ink)" }}>
                   {formatMoney(montoTotal)}
                 </span>
               </div>
 
-              {/* Tarjeta de datos bancarios para préstamos */}
-              {esPrestamo && (
+              {/* Paso 1: Selección obligatoria del Método de pago */}
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ fontSize: 11.5, color: "var(--ink)", fontWeight: 700, marginBottom: 6 }}>
+                  Selecciona el método de pago:
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: 6,
+                  }}
+                >
+                  {opcionesMetodo.map(({ id, label, Icon }) => {
+                    const activo = metodoSeleccionado === id;
+                    const esTarjetaOpc = id === "Tarjeta de crédito";
+                    const esHabitual = metodoSugerido && metodoSugerido === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() =>
+                          setModalTransferencia((prev) => ({
+                            ...prev,
+                            metodoPago: id,
+                            tarjetaCreditoId:
+                              id === "Tarjeta de crédito"
+                                ? (prev.tarjetaCreditoId || (tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null))
+                                : prev.tarjetaCreditoId,
+                          }))
+                        }
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                          padding: "8px 10px",
+                          borderRadius: 9,
+                          border: `1.5px solid ${activo ? (esTarjetaOpc ? "var(--amber)" : "var(--sage)") : "var(--line)"}`,
+                          background: activo
+                            ? (esTarjetaOpc ? "var(--amber-bg)" : "var(--sage-bg)")
+                            : "var(--paper)",
+                          color: activo
+                            ? (esTarjetaOpc ? "var(--amber)" : "var(--sage)")
+                            : "var(--ink)",
+                          fontSize: 12,
+                          fontWeight: activo ? 700 : 500,
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <Icon size={14} style={{ flexShrink: 0 }} />
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+                        </span>
+                        {esHabitual && !activo && (
+                          <span style={{ fontSize: 9.5, color: "var(--ink-soft)", fontWeight: 600, flexShrink: 0 }}>
+                            Habitual
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Tarjeta de datos bancarios para préstamos (solo si se paga por transferencia/débito o aún no elige) */}
+              {esPrestamo && !usaTarjetaCredito && (
                 <div
                   style={{
                     background: "rgba(59, 130, 246, 0.05)",
@@ -4211,8 +4279,8 @@ export default function ChecklistPagos({
                 </div>
               )}
 
-              {/* Resumen para pagos que no son préstamos */}
-              {!esPrestamo && (
+              {/* Resumen del ítem / lote cuando no es préstamo */}
+              {!esPrestamo && esLote && (
                 <div
                   style={{
                     background: "var(--paper)",
@@ -4224,223 +4292,178 @@ export default function ChecklistPagos({
                     color: "var(--ink-soft)",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 4,
+                    gap: 3,
+                    maxHeight: 100,
+                    overflowY: "auto",
                   }}
                 >
-                  {esLote ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 3, maxHeight: 110, overflowY: "auto" }}>
-                      {itemsLote.map((itemLote) => (
-                        <div key={itemLote.key} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                          <span style={{ color: "var(--ink)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            • {itemLote.nombre}
-                          </span>
-                          <span className="despensa-mono" style={{ fontWeight: 600, flexShrink: 0 }}>
-                            {formatMoney(itemLote.monto)}
-                          </span>
-                        </div>
-                      ))}
+                  {itemsLote.map((itemLote) => (
+                    <div key={itemLote.key} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ color: "var(--ink)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        • {itemLote.nombre}
+                      </span>
+                      <span className="despensa-mono" style={{ fontWeight: 600, flexShrink: 0 }}>
+                        {formatMoney(itemLote.monto)}
+                      </span>
                     </div>
-                  ) : (
-                    <>
-                      {it?.esEvento && it.fechaEvento && (
-                        <div>
-                          Fecha de cita/evento: <strong style={{ color: "var(--ink)" }}>{formatoFechaCuota(it.fechaEvento)}</strong>
-                          {it.horaEvento ? ` · ${it.horaEvento}` : ""}
-                        </div>
-                      )}
-                      {it?.entidadName && (
-                        <div>
-                          Entidad / Lugar: <strong style={{ color: "var(--ink)" }}>{it.entidadName}</strong>
-                        </div>
-                      )}
-                      <div>
-                        Concepto: <strong style={{ color: "var(--ink)" }}>{it?.esEvento ? (it.categoriaGasto || it.nombre) : it?.nombre}</strong>
-                      </div>
-                    </>
-                  )}
+                  ))}
                 </div>
               )}
 
-              {/* Selector de medio de pago: Cuenta bancaria vs Tarjeta de crédito */}
-              {puedeUsarTarjetaCredito && (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: 6,
-                    marginBottom: 11,
-                    padding: 4,
-                    borderRadius: 10,
-                    background: "var(--paper)",
-                    border: "1px solid var(--line)",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setModalTransferencia((prev) => ({ ...prev, medioPago: "cuenta" }))
-                    }
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 6,
-                      padding: "7px 8px",
-                      borderRadius: 7,
-                      border: "none",
-                      background: medioPago === "cuenta" ? "var(--card)" : "transparent",
-                      color: medioPago === "cuenta" ? "var(--ink)" : "var(--ink-soft)",
-                      fontSize: 12,
-                      fontWeight: medioPago === "cuenta" ? 700 : 500,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Landmark size={13} />
-                    <span>Cuenta bancaria</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setModalTransferencia((prev) => ({
-                        ...prev,
-                        medioPago: "tarjeta",
-                        tarjetaCreditoId:
-                          prev.tarjetaCreditoId ||
-                          (tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null),
-                      }))
-                    }
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 6,
-                      padding: "7px 8px",
-                      borderRadius: 7,
-                      border: "none",
-                      background: medioPago === "tarjeta" ? "var(--card)" : "transparent",
-                      color: medioPago === "tarjeta" ? "var(--amber)" : "var(--ink-soft)",
-                      fontSize: 12,
-                      fontWeight: medioPago === "tarjeta" ? 700 : 500,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <CreditCard size={13} />
-                    <span>Tarjeta de crédito</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Selector de tarjeta de crédito con vista previa del ciclo de corte y pago */}
-              {medioPago === "tarjeta" && puedeUsarTarjetaCredito && (
+              {/* Paso 2A: Selector de tarjeta de crédito + vista previa del ciclo de corte y pago */}
+              {usaTarjetaCredito && (
                 <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 11.5, color: "var(--ink)", fontWeight: 700, marginBottom: 6 }}>
-                    Selecciona la tarjeta de crédito con la que pagaste:
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 200, overflowY: "auto" }}>
-                    {tarjetasCreditoActivas.map((t) => {
-                      const seleccionada = modalTransferencia.tarjetaCreditoId === t.id;
-                      const nombreCard = t.alias || t.nombre || "Tarjeta de crédito";
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() =>
-                            setModalTransferencia((prev) => ({ ...prev, tarjetaCreditoId: t.id }))
-                          }
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                            padding: "8px 10px",
-                            borderRadius: 9,
-                            border: `1.5px solid ${seleccionada ? "var(--amber)" : "var(--line)"}`,
-                            background: seleccionada ? "var(--amber-bg)" : "var(--paper)",
-                            cursor: "pointer",
-                            textAlign: "left",
-                          }}
-                        >
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                              <span>{nombreCard}</span>
-                              {t.ultimos4 && (
-                                <span className="despensa-mono" style={{ fontSize: 11, color: "var(--ink-soft)", fontWeight: 600 }}>
-                                  •••• {t.ultimos4}
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
-                              {t.entidadName || t.banco || "Banco"}
-                              {t.fechaCorte ? ` · Corte día ${t.fechaCorte}` : ""}
-                              {t.fechaPago ? ` · Pago día ${t.fechaPago}` : t.diasGracia ? ` · +${t.diasGracia} días` : ""}
-                            </div>
-                          </div>
-                          <CreditCard size={15} style={{ color: seleccionada ? "var(--amber)" : "var(--ink-soft)", flexShrink: 0 }} />
-                        </button>
-                      );
-                    })}
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                    <label style={{ fontSize: 11.5, color: "var(--ink)", fontWeight: 700 }}>
+                      Fecha del pago:
+                    </label>
+                    <input
+                      type="date"
+                      value={fechaConsumoModal}
+                      onChange={(e) =>
+                        setModalTransferencia((prev) => ({
+                          ...prev,
+                          fechaPago: e.target.value || fechaStrEnZona(new Date()),
+                        }))
+                      }
+                      style={{
+                        fontSize: 12,
+                        padding: "4px 8px",
+                        borderRadius: 7,
+                        border: "1px solid var(--line)",
+                        background: "var(--paper)",
+                        color: "var(--ink)",
+                        fontWeight: 600,
+                      }}
+                    />
                   </div>
 
-                  {tarjetaCreditoSel && infoCicloPreview && (
+                  {tarjetasCreditoActivas.length === 0 ? (
                     <div
                       style={{
-                        marginTop: 9,
-                        padding: "9px 11px",
+                        padding: "10px 12px",
                         borderRadius: 9,
                         background: "var(--amber-bg)",
                         border: "1px solid var(--amber)",
                         fontSize: 11.5,
                         color: "var(--ink)",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 4,
                         lineHeight: 1.4,
                       }}
                     >
-                      <div style={{ fontWeight: 700, color: "var(--amber)" }}>
-                        Asignación automática a Pago de tarjeta
+                      No tienes tarjetas de crédito activas registradas. Agrégala en la sección <strong>Tarjetas</strong> con su día de corte y día de pago para seguir el ciclo automáticamente.
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 11.5, color: "var(--ink)", fontWeight: 700, marginBottom: 6 }}>
+                        Selecciona la tarjeta de crédito:
                       </div>
-                      <div>
-                        Corte: <strong className="despensa-mono">{formatoFechaCuota(infoCicloPreview.fechaCierreStr)}</strong>
-                        {" · "}
-                        Pago límite: <strong className="despensa-mono">{formatoFechaCuota(infoCicloPreview.fechaPagoStr)}</strong>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 190, overflowY: "auto" }}>
+                        {tarjetasCreditoActivas.map((t) => {
+                          const seleccionada = modalTransferencia.tarjetaCreditoId === t.id;
+                          const nombreCard = t.alias || t.nombre || "Tarjeta de crédito";
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() =>
+                                setModalTransferencia((prev) => ({ ...prev, tarjetaCreditoId: t.id }))
+                              }
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                padding: "8px 10px",
+                                borderRadius: 9,
+                                border: `1.5px solid ${seleccionada ? "var(--amber)" : "var(--line)"}`,
+                                background: seleccionada ? "var(--amber-bg)" : "var(--paper)",
+                                cursor: "pointer",
+                                textAlign: "left",
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <span>{nombreCard}</span>
+                                  {t.ultimos4 && (
+                                    <span className="despensa-mono" style={{ fontSize: 11, color: "var(--ink-soft)", fontWeight: 600 }}>
+                                      •••• {t.ultimos4}
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
+                                  {t.entidadName || t.banco || "Banco"}
+                                  {t.fechaCorte ? ` · Corte día ${t.fechaCorte}` : ""}
+                                  {t.fechaPago ? ` · Pago día ${t.fechaPago}` : t.diasGracia ? ` · +${t.diasGracia} días` : ""}
+                                </div>
+                              </div>
+                              <CreditCard size={15} style={{ color: seleccionada ? "var(--amber)" : "var(--ink-soft)", flexShrink: 0 }} />
+                            </button>
+                          );
+                        })}
                       </div>
-                      {infoCicloPreview.periodoPago && (
-                        <div>
-                          Se cargará al presupuesto y checklist de{" "}
-                          <strong>
-                            {MESES[infoCicloPreview.periodoPago.month - 1]} {infoCicloPreview.periodoPago.year} ·{" "}
-                            {infoCicloPreview.periodoPago.quincena === "Q1" ? "1ra quincena" : "2da quincena"} ({infoCicloPreview.periodoPago.quincena})
-                          </strong>
-                          {infoCicloPreview.rangoQuincena?.fechaInicio
-                            ? ` · desde el ${formatoFechaCuota(infoCicloPreview.rangoQuincena.fechaInicio)}`
-                            : ""}
-                          .
+
+                      {tarjetaCreditoSel && infoCicloPreview && (
+                        <div
+                          style={{
+                            marginTop: 9,
+                            padding: "9px 11px",
+                            borderRadius: 9,
+                            background: "var(--amber-bg)",
+                            border: "1px solid var(--amber)",
+                            fontSize: 11.5,
+                            color: "var(--ink)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4,
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          <div style={{ fontWeight: 700, color: "var(--amber)" }}>
+                            Ciclo automático → Pago de tarjeta
+                          </div>
+                          <div>
+                            Corte: <strong className="despensa-mono">{formatoFechaCuota(infoCicloPreview.fechaCierreStr)}</strong>
+                            {" · "}
+                            Pago límite: <strong className="despensa-mono">{formatoFechaCuota(infoCicloPreview.fechaPagoStr)}</strong>
+                          </div>
+                          {infoCicloPreview.periodoPago && (
+                            <div>
+                              Se asignará en la primera parte del presupuesto y checklist de{" "}
+                              <strong>
+                                {MESES[infoCicloPreview.periodoPago.month - 1]} {infoCicloPreview.periodoPago.year} ·{" "}
+                                {infoCicloPreview.periodoPago.quincena === "Q1" ? "1ra quincena" : "2da quincena"} ({infoCicloPreview.periodoPago.quincena})
+                              </strong>
+                              {infoCicloPreview.rangoQuincena?.fechaInicio
+                                ? ` · desde el ${formatoFechaCuota(infoCicloPreview.rangoQuincena.fechaInicio)}`
+                                : ""}
+                              .
+                            </div>
+                          )}
                         </div>
                       )}
-                    </div>
-                  )}
 
-                  {tarjetaCreditoSel && !infoCicloPreview && (
-                    <div style={{ fontSize: 11, marginTop: 6, color: "var(--amber)", fontWeight: 600 }}>
-                      Esta tarjeta no tiene día de corte configurado. Configúralo en Tarjetas para proyectar el pago automáticamente en el presupuesto.
-                    </div>
-                  )}
-                  {sinTarjetaElegida && (
-                    <div style={{ fontSize: 11, marginTop: 6, color: "var(--ink-soft)" }}>
-                      Elige la tarjeta de crédito para calcular en qué quincena corresponde pagarla.
-                    </div>
+                      {tarjetaCreditoSel && !infoCicloPreview && (
+                        <div style={{ fontSize: 11, marginTop: 6, color: "var(--amber)", fontWeight: 600 }}>
+                          Esta tarjeta no tiene día de corte configurado. Configúralo en Tarjetas para proyectar el pago automáticamente en el presupuesto.
+                        </div>
+                      )}
+                      {sinTarjetaElegida && (
+                        <div style={{ fontSize: 11, marginTop: 6, color: "var(--ink-soft)" }}>
+                          Elige la tarjeta de crédito para calcular en qué quincena corresponde pagarla.
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
 
-              {/* Selector obligatorio de cuenta origen según fondos disponibles */}
-              {medioPago === "cuenta" && evalCuentas.cuentas.length > 0 && (
+              {/* Paso 2B: Selector de cuenta bancaria cuando se elige Transferencia o Débito */}
+              {usaCuentaBancaria && evalCuentas.cuentas.length > 0 && (
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 11.5, color: "var(--ink)", fontWeight: 700, marginBottom: 6 }}>
-                    Selecciona la cuenta de donde vienen los fondos:
+                    Selecciona la cuenta de donde salen los fondos:
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 220, overflowY: "auto" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 200, overflowY: "auto" }}>
                     {evalCuentas.cuentas.map((c) => {
                       const seleccionada = seleccionCuentaId === c.id;
                       const alcanza = c.suficiente;
@@ -4522,18 +4545,18 @@ export default function ChecklistPagos({
                         cursor: "pointer",
                       }}
                     >
-                      Efectivo / Otra fuente externa (sin descontar de mis cuentas)
+                      Otra cuenta / Sin descontar de mis cuentas
                     </button>
                   </div>
 
                   {saldoInsuficiente && (
                     <div style={{ fontSize: 11, marginTop: 6, color: "var(--stamp)", fontWeight: 600 }}>
-                      Fondos insuficientes en {cuentaOrigenSel.nombre} ({formatMoney(cuentaOrigenSel.saldoDisponible)} disponibles). Elige otra cuenta o Efectivo.
+                      Fondos insuficientes en {cuentaOrigenSel.nombre} ({formatMoney(cuentaOrigenSel.saldoDisponible)} disponibles). Elige otra cuenta o cambia el método de pago.
                     </div>
                   )}
                   {sinCuentaElegida && (
                     <div style={{ fontSize: 11, marginTop: 6, color: "var(--ink-soft)" }}>
-                      Elige una cuenta bancaria con fondos o la opción de Efectivo para continuar.
+                      Elige una cuenta bancaria con fondos o la opción sin descontar para continuar.
                     </div>
                   )}
                 </div>
@@ -4541,11 +4564,15 @@ export default function ChecklistPagos({
 
               {/* Mensaje breve centrado */}
               <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 14, lineHeight: 1.35, textAlign: "center" }}>
-                {medioPago === "tarjeta"
-                  ? "No descontará saldo de tus cuentas hoy; se sumará a Pago de tarjeta en la quincena de pago de tu ciclo."
-                  : esPrestamo
-                    ? "Transfiere desde la app de tu banco y confirma al terminar para registrar el pago."
-                    : "El monto se descontará automáticamente del saldo disponible de la cuenta elegida."}
+                {sinMetodoElegido
+                  ? "Elige primero con qué método pagaste para continuar."
+                  : usaTarjetaCredito
+                    ? "No descontará saldo de tus cuentas hoy; se sumará a Pago de tarjeta en la quincena de pago de tu ciclo."
+                    : usaCuentaBancaria
+                      ? cuentaOrigenSel
+                        ? "El monto se descontará automáticamente del saldo disponible de la cuenta elegida."
+                        : "Se registrará el pago sin descontar saldo de tus cuentas registradas."
+                      : `Se registrará el pago en ${metodoSeleccionado} sin descontar saldo de tus cuentas bancarias.`}
               </div>
 
               {/* Acciones compactas centralizadas */}
@@ -4572,8 +4599,10 @@ export default function ChecklistPagos({
                   type="button"
                   disabled={confirmarDeshabilitado}
                   onClick={async () => {
-                    const cta = medioPago === "cuenta" ? cuentaOrigenSel : null;
-                    const tarSel = medioPago === "tarjeta" ? tarjetaCreditoSel : null;
+                    const cta = usaCuentaBancaria ? cuentaOrigenSel : null;
+                    const tarSel = usaTarjetaCredito ? tarjetaCreditoSel : null;
+                    const met = metodoSeleccionado;
+                    const fechaSel = usaTarjetaCredito ? fechaConsumoModal : fechaStrEnZona(new Date());
                     const lote = itemsLote;
                     const item = it;
                     setModalTransferencia(null);
@@ -4581,14 +4610,14 @@ export default function ChecklistPagos({
                       setConfirmandoLote(true);
                       try {
                         for (const itemLote of lote) {
-                          await confirmarPagoItem(itemLote, cta, tarSel);
+                          await confirmarPagoItem(itemLote, cta, tarSel, met, fechaSel);
                         }
                       } finally {
                         setConfirmandoLote(false);
                         salirModoSeleccion();
                       }
                     } else if (item) {
-                      await confirmarPagoItem(item, cta, tarSel);
+                      await confirmarPagoItem(item, cta, tarSel, met, fechaSel);
                     }
                   }}
                   style={{
@@ -4612,7 +4641,7 @@ export default function ChecklistPagos({
                   <Check size={14} />{" "}
                   {confirmandoLote
                     ? "Confirmando…"
-                    : medioPago === "tarjeta"
+                    : usaTarjetaCredito
                       ? "Confirmar pago con tarjeta"
                       : "Confirmar pago realizado"}
                 </button>
