@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
+import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 import { generarItemsPeriodo, generarPlanChecklistPeriodo, agruparItemsChecklist } from "../lib/generadorChecklistItems";
 import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
@@ -10,6 +11,7 @@ import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 import { calcularResumenQuincena } from "../lib/quincenaResumen";
 import { ingresoMensualNeto } from "../lib/deduccionesLey";
+import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
 import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, clasificarFecha, fechaStrEnZona } from "../lib/quincenaConfig";
 import { consumoPresupuesto } from "../lib/presupuestoConsumo";
 import { confirm } from "../lib/confirm";
@@ -213,6 +215,7 @@ export default function ChecklistPagos({
   userEmail,
   entidades = [],
   cuentas = [],
+  ingresosReportados = [],
 }) {
   const [periodo, setPeriodo] = useState(() => periodoInicial || periodoActual(diasCobro));
   const [checklist, setChecklist] = useState({});
@@ -282,6 +285,49 @@ export default function ChecklistPagos({
   const fechaHabilitacionTexto = rangoPeriodoActual?.fechaInicio
     ? formatoFechaCuota(rangoPeriodoActual.fechaInicio)
     : `${MESES[periodo.month - 1]} ${periodo.year}`;
+
+  const [showReportarIngresoModal, setShowReportarIngresoModal] = useState(false);
+  const [reportesLocales, setReportesLocales] = useState({});
+
+  const reporteIngresoPeriodo = useMemo(() => {
+    if (reportesLocales[periodoKey]) return reportesLocales[periodoKey];
+    if (!Array.isArray(ingresosReportados)) return null;
+    return (
+      ingresosReportados.find(
+        (r) =>
+          r &&
+          (r.periodoKey === periodoKey ||
+            (Number(r.year) === Number(periodo.year) &&
+              Number(r.month) === Number(periodo.month) &&
+              String(r.quincena || "").toUpperCase() === String(periodo.quincena || "").toUpperCase()))
+      ) || null
+    );
+  }, [reportesLocales, ingresosReportados, periodoKey, periodo.year, periodo.month, periodo.quincena]);
+
+  const ingresoQuincenaReportado = Boolean(
+    reporteIngresoPeriodo && Number(reporteIngresoPeriodo.montoNeto) > 0
+  );
+  const bloqueaPorIngresoSinReportar = !esPeriodoFuturo && !ingresoQuincenaReportado;
+
+  const montoEstimadoIngresoPeriodo = useMemo(() => {
+    try {
+      const resumenIng = calcularPresupuestoIngresosAnual({
+        fuentesIngreso: fuentesIngreso || [],
+        ingresosPuntuales: ingresosPuntuales || [],
+        vacaciones: vacaciones || [],
+        year: periodo.year,
+        diasCobro,
+        ingresosReportados,
+      });
+      return (
+        Number(resumenIng?.ingresosPorQuincena?.[`${periodo.month}-${periodo.quincena}`]?.total) || 0
+      );
+    } catch {
+      return 0;
+    }
+  }, [fuentesIngreso, ingresosPuntuales, vacaciones, periodo.year, periodo.month, periodo.quincena, diasCobro, ingresosReportados]);
+
+  const fechaCobroPeriodo = rangoPeriodoActual?.fechaInicio || hoyFechaStr;
 
   const [esMovil, setEsMovil] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(max-width: 768px)").matches : false
@@ -448,9 +494,21 @@ export default function ChecklistPagos({
     setTimeout(() => setAhorroRapidoToast(null), 5000);
   };
 
+  const mostrarAvisoIngresoSinReportar = (abrirModal = true) => {
+    setAhorroRapidoToast(
+      `Primero debes reportar el ingreso neto de ${MESES[periodo.month - 1]} ${periodo.quincena} para poder marcar pagos en el checklist.`
+    );
+    setTimeout(() => setAhorroRapidoToast(null), 5500);
+    if (abrirModal) setShowReportarIngresoModal(true);
+  };
+
   const registrarAhorroObligatorioRapido = async () => {
     if (esPeriodoFuturo) {
       mostrarAvisoPeriodoFuturo();
+      return;
+    }
+    if (!ingresoQuincenaReportado) {
+      mostrarAvisoIngresoSinReportar(true);
       return;
     }
     const monto = Math.max(Math.round(reglaAhorro.faltanteAhorro || reglaAhorro.montoMinimo), 1);
@@ -1232,6 +1290,10 @@ export default function ChecklistPagos({
       mostrarAvisoPeriodoFuturo();
       return;
     }
+    if (!ingresoQuincenaReportado) {
+      mostrarAvisoIngresoSinReportar(true);
+      return;
+    }
     const actual = checklist?.items?.[it.key] || {};
     const metodoBase = actual.metodoPago || it.metodoDefault || (cuentaOrigen ? "Transferencia" : "Efectivo");
     const metodoPago = cuentaOrigen && metodoBase === "Efectivo" ? "Transferencia" : metodoBase;
@@ -1389,6 +1451,12 @@ export default function ChecklistPagos({
       return;
     }
 
+    // Regla 0.5: No permitir marcar pagos sin antes reportar el ingreso neto de la quincena
+    if (!ingresoQuincenaReportado) {
+      mostrarAvisoIngresoSinReportar(true);
+      return;
+    }
+
     // Regla 1: Ahorro obligatorio bloquea marcar gastos si endeudamiento <= límite y no se ha ahorrado el mínimo
     if (reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it)) {
       setAhorroRapidoToast(
@@ -1439,6 +1507,10 @@ export default function ChecklistPagos({
       mostrarAvisoPeriodoFuturo();
       return;
     }
+    if (!ingresoQuincenaReportado) {
+      mostrarAvisoIngresoSinReportar(true);
+      return;
+    }
     const targetItem = items.find((i) => i.key === key);
     if (reglaAhorro.bloqueaGastosChecklist && targetItem && !esItemAhorro(targetItem)) {
       setAhorroRapidoToast(
@@ -1463,6 +1535,11 @@ export default function ChecklistPagos({
   const confirmarSeleccionados = async () => {
     if (esPeriodoFuturo) {
       mostrarAvisoPeriodoFuturo();
+      salirModoSeleccion();
+      return;
+    }
+    if (!ingresoQuincenaReportado) {
+      mostrarAvisoIngresoSinReportar(true);
       salirModoSeleccion();
       return;
     }
@@ -1822,7 +1899,7 @@ export default function ChecklistPagos({
             {resumenAbierto ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
 
-          {!esPeriodoFuturo && (
+          {!esPeriodoFuturo && !bloqueaPorIngresoSinReportar && (
             <div>
               {modoSeleccion ? (
                 <button
@@ -1933,7 +2010,59 @@ export default function ChecklistPagos({
         </div>
       )}
 
-      {!esPeriodoFuturo && reglaAhorro.obligatorio && !reglaAhorro.endeudamientoAlto && (
+      {bloqueaPorIngresoSinReportar && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: "12px 14px",
+            borderRadius: 11,
+            background: "var(--amber-bg)",
+            border: "1.5px solid var(--amber)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 210 }}>
+            <Lock size={18} style={{ color: "var(--amber)", flexShrink: 0, marginTop: 2 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--amber)" }}>
+                Checklist bloqueado · Reporta el ingreso de la quincena
+              </div>
+              <div style={{ fontSize: 12, color: "var(--ink)", marginTop: 2, lineHeight: 1.4 }}>
+                Debes reportar tu ingreso neto recibido de{" "}
+                <strong>{MESES[periodo.month - 1]} {periodo.quincena}</strong> antes de poder marcar pagos.
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowReportarIngresoModal(true)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "9px 14px",
+              fontSize: 12.5,
+              fontWeight: 700,
+              borderRadius: 9,
+              border: "none",
+              background: "var(--sage)",
+              color: "#fff",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <Wallet size={15} />
+            Reportar ingreso
+          </button>
+        </div>
+      )}
+
+      {!esPeriodoFuturo && !bloqueaPorIngresoSinReportar && reglaAhorro.obligatorio && !reglaAhorro.endeudamientoAlto && (
         <div
           style={{
             marginBottom: 14,
@@ -2502,12 +2631,14 @@ export default function ChecklistPagos({
 
                   {(() => {
                     const bloqueadoPorPeriodo = !estado.pagado && esPeriodoFuturo;
-                    const bloqueadoPorAhorro = !estado.pagado && !bloqueadoPorPeriodo && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
-                    const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorAhorro;
+                    const bloqueadoPorIngreso = !estado.pagado && !bloqueadoPorPeriodo && bloqueaPorIngresoSinReportar;
+                    const bloqueadoPorAhorro = !estado.pagado && !bloqueadoPorPeriodo && !bloqueadoPorIngreso && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+                    const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorIngreso || bloqueadoPorAhorro;
                     const disabledCheck =
                       confirmandoKey === it.key ||
                       it.bloqueadoPagado ||
-                      bloqueadoCheck ||
+                      bloqueadoPorPeriodo ||
+                      bloqueadoPorAhorro ||
                       confirmandoLote ||
                       (modoSeleccion && estado.pagado);
                     return (
@@ -2517,6 +2648,10 @@ export default function ChecklistPagos({
                           if (it.bloqueadoPagado) return;
                           if (bloqueadoPorPeriodo) {
                             mostrarAvisoPeriodoFuturo();
+                            return;
+                          }
+                          if (bloqueadoPorIngreso) {
+                            mostrarAvisoIngresoSinReportar(true);
                             return;
                           }
                           if (bloqueadoPorAhorro) {
@@ -2536,6 +2671,8 @@ export default function ChecklistPagos({
                         title={
                           bloqueadoPorPeriodo
                             ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
+                            : bloqueadoPorIngreso
+                            ? `Reporta primero el ingreso neto de ${MESES[periodo.month - 1]} ${periodo.quincena} para habilitar el check`
                             : bloqueadoPorAhorro
                             ? `Ahorro obligatorio activo: ahorra ${formatMoney(reglaAhorro.faltanteAhorro)} primero para desbloquear`
                             : it.bloqueadoPagado
@@ -2593,9 +2730,9 @@ export default function ChecklistPagos({
                                     : "var(--paper)",
                           color: bloqueadoCheck ? "var(--amber)" : "#ffffff",
                           boxShadow: "none",
-                          cursor: it.bloqueadoPagado || bloqueadoCheck || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
+                          cursor: it.bloqueadoPagado || bloqueadoPorPeriodo || bloqueadoPorAhorro || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
                           flexShrink: 0,
-                          opacity: bloqueadoCheck ? 0.75 : modoSeleccion && estado.pagado ? 0.4 : 1,
+                          opacity: bloqueadoCheck ? 0.78 : modoSeleccion && estado.pagado ? 0.4 : 1,
                           transition: "background 0.15s ease, border-color 0.15s ease",
                         }}
                       >
@@ -2998,8 +3135,9 @@ export default function ChecklistPagos({
             const estadoBase = checklist?.items?.[it.key] || {};
             const pagado = esItemPagado(it);
             const bloqueadoPorPeriodo = !pagado && esPeriodoFuturo;
-            const bloqueadoPorAhorro = !pagado && !bloqueadoPorPeriodo && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
-            const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorAhorro;
+            const bloqueadoPorIngreso = !pagado && !bloqueadoPorPeriodo && bloqueaPorIngresoSinReportar;
+            const bloqueadoPorAhorro = !pagado && !bloqueadoPorPeriodo && !bloqueadoPorIngreso && reglaAhorro.bloqueaGastosChecklist && !esItemAhorro(it);
+            const bloqueadoCheck = bloqueadoPorPeriodo || bloqueadoPorIngreso || bloqueadoPorAhorro;
             const metodoTexto = estadoBase.metodoPago || it.metodoDefault || "Sin método";
             const tag = obtenerTagMovil(it);
             const seleccionado = modoSeleccion && seleccionados.has(it.key);
@@ -3081,6 +3219,10 @@ export default function ChecklistPagos({
                 mostrarAvisoPeriodoFuturo();
                 return;
               }
+              if (bloqueadoPorIngreso) {
+                mostrarAvisoIngresoSinReportar(true);
+                return;
+              }
               if (bloqueadoPorAhorro) {
                 setAhorroRapidoToast(
                   `Ahorro obligatorio activo: ahorra primero ${formatMoney(reglaAhorro.faltanteAhorro)} para desbloquear este gasto.`
@@ -3106,7 +3248,8 @@ export default function ChecklistPagos({
             const disabledCheck =
               confirmandoKey === it.key ||
               it.bloqueadoPagado ||
-              bloqueadoCheck ||
+              bloqueadoPorPeriodo ||
+              bloqueadoPorAhorro ||
               confirmandoLote ||
               (modoSeleccion && pagado);
 
@@ -3158,14 +3301,18 @@ export default function ChecklistPagos({
                   title={
                     bloqueadoPorPeriodo
                       ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
-                      : undefined
+                      : bloqueadoPorIngreso
+                        ? `Reporta primero el ingreso neto de ${MESES[periodo.month - 1]} ${periodo.quincena} para habilitar el check`
+                        : undefined
                   }
                   aria-label={
                     bloqueadoPorPeriodo
                       ? `${it.nombre} bloqueado hasta el ${fechaHabilitacionTexto}`
-                      : pagado
-                        ? `Desmarcar ${it.nombre}`
-                        : `Marcar ${it.nombre} como pagado`
+                      : bloqueadoPorIngreso
+                        ? `Reportar ingreso de la quincena para desbloquear ${it.nombre}`
+                        : pagado
+                          ? `Desmarcar ${it.nombre}`
+                          : `Marcar ${it.nombre} como pagado`
                   }
                 >
                   <span
@@ -3201,7 +3348,7 @@ export default function ChecklistPagos({
 
           const bloquesMovil = [];
           if (itemsPendientes.length > 0) {
-            if (!esPeriodoFuturo && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
+            if (!esPeriodoFuturo && !bloqueaPorIngresoSinReportar && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
               bloquesMovil.push({ key: "ahorros", label: `Primero · Ahorro (${ahorrosPendientes.length})`, tone: "sage", list: ahorrosPendientes });
               for (const grupo of agruparItemsChecklist(noAhorrosPendientes)) {
                 bloquesMovil.push({
@@ -3278,7 +3425,7 @@ export default function ChecklistPagos({
                         : "Selecciona pagos arriba"}
                   </button>
                 </div>
-              ) : !esPeriodoFuturo && itemsPendientes.length > 0 ? (
+              ) : !esPeriodoFuturo && !bloqueaPorIngresoSinReportar && itemsPendientes.length > 0 ? (
                 <button
                   type="button"
                   className="despensa-clm-primary-btn"
@@ -3380,7 +3527,7 @@ export default function ChecklistPagos({
               </div>
 
               {itemsPendientes.length > 0 ? (
-                !esPeriodoFuturo && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0 ? (
+                !esPeriodoFuturo && !bloqueaPorIngresoSinReportar && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                     <div>
                       <div
@@ -4225,6 +4372,29 @@ export default function ChecklistPagos({
         eventos={eventos}
         contratos={contratos}
       />
+
+      {showReportarIngresoModal &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <ModalReportarIngresoQuincena
+            isOpen={showReportarIngresoModal}
+            onClose={() => setShowReportarIngresoModal(false)}
+            periodo={periodo}
+            fechaCobro={fechaCobroPeriodo}
+            montoEstimado={montoEstimadoIngresoPeriodo}
+            reporteExistente={reporteIngresoPeriodo}
+            onSuccess={(nuevoRegistro) => {
+              if (nuevoRegistro?.periodoKey) {
+                setReportesLocales((prev) => ({ ...prev, [nuevoRegistro.periodoKey]: nuevoRegistro }));
+              }
+              setAhorroRapidoToast(
+                `Ingreso neto de ${formatMoney(nuevoRegistro?.montoNeto || 0)} reportado. ¡Ya puedes marcar los pagos de esta quincena!`
+              );
+              setTimeout(() => setAhorroRapidoToast(null), 5500);
+            }}
+          />,
+          document.body
+        )}
       </div>
     </div>
   );

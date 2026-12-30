@@ -2417,6 +2417,7 @@ export default function App() {
             cuentas={cuentas}
             contratos={contratos}
             eventos={eventos}
+            ingresosReportados={ingresosReportados}
           />
         )}
         {(tab === "vacaciones" || tab === "vuelos") && (
