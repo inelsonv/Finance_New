@@ -34,12 +34,20 @@ import SegmentadorExtraordinario from "./SegmentadorExtraordinario.jsx";
 import { esCuotaDivididaEnMes, describirEscenarioDivision } from "../lib/prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
 import { esMovimientoConsumoTarjeta, fechaPagoEfectivaMovimientoTarjeta } from "../lib/tarjetaCiclos";
+import {
+  CATEGORIA_ORDEN_SUPERMERCADO,
+  esOrdenCompraVisibleEnPresupuesto,
+  totalEstimadoOrdenCompra,
+  periodoProximoOrdenCompra,
+  resolverTiendaOrdenCompra,
+} from "../lib/ordenesPresupuesto";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { IconoSuperior } from "./CategoriaGasto.jsx";
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import PresupuestoPorMesChart, { PRESUPUESTO_LINE_COLORS } from "./PresupuestoPorMesChart.jsx";
 import PresupuestoMovil from "./PresupuestoMovil.jsx";
+import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const QUINCENAS = ["Q1", "Q2"];
@@ -590,6 +598,7 @@ export default function PresupuestoAnual({
   movimientos = [],
   eventos = [],
   ordenesCompra = [],
+  products = [],
   vacaciones = [],
   diezmoConfig = {},
   tarjetas = [],
@@ -610,6 +619,7 @@ export default function PresupuestoAnual({
   onCloseModalMetodologia,
   onAbrirPlanes,
   onOpenChecklist,
+  onOpenOrden,
 }) {
   const [configMetodologia, setConfigMetodologia] = useState({ metodologia: "50-30-20", pilares: {}, customPct: { necesidad: 50, deseo: 30, ahorro: 20 } });
   const [modalMetodologiaAbierto, setModalMetodologiaAbierto] = useState(false);
@@ -1219,9 +1229,11 @@ export default function PresupuestoAnual({
   const ordenesConGasto = useMemo(
     () =>
       (ordenesCompra || []).filter(
-        (o) => o.estado !== "Cancelada" && o.categoriaGasto && o.fechaPlaneada && totalItemsOrden(o) > 0
+        (o) =>
+          esOrdenCompraVisibleEnPresupuesto(o) &&
+          (o.estado !== "Completada" || totalEstimadoOrdenCompra(o, products) > 0)
       ),
-    [ordenesCompra]
+    [ordenesCompra, products]
   );
 
   const vacacionesConGasto = useMemo(
@@ -1465,8 +1477,9 @@ export default function PresupuestoAnual({
     getCeldaEventoCategoria(categoriaNombre, mes, "Q1") + getCeldaEventoCategoria(categoriaNombre, mes, "Q2");
 
   const getCeldaOrden = (orden, mes, quincena) => {
-    const { activo, quincena: q } = celdaOrdenCompra(orden, year, mes);
-    return activo && q === quincena ? totalItemsOrden(orden) : 0;
+    const p = periodoProximoOrdenCompra(orden, diasCobro);
+    if (!p || p.year !== year || p.month !== mes || p.quincena !== quincena) return 0;
+    return totalEstimadoOrdenCompra(orden, products);
   };
 
   const totalMesOrden = (orden, mes) => getCeldaOrden(orden, mes, "Q1") + getCeldaOrden(orden, mes, "Q2");
@@ -2370,6 +2383,25 @@ export default function PresupuestoAnual({
     return alcance === "MES" ? getCeldaAhorroAuto() * 2 : getCeldaAhorroAuto();
   };
 
+  const getCeldaOrdenesSupermercado = (mes, quincena) =>
+    ordenesConGasto
+      .filter((orden) => !desactivadasEmulacion.has(`orden:${orden.id}`))
+      .reduce((s, orden) => s + getCeldaOrden(orden, mes, quincena), 0);
+
+  const getEntidadOrdenesSupermercado = (mes, alcance) => {
+    const quincenas = alcance === "MES" ? ["Q1", "Q2"] : [alcance];
+    const activasEnPeriodo = ordenesConGasto.filter((orden) => {
+      if (desactivadasEmulacion.has(`orden:${orden.id}`)) return false;
+      const p = periodoProximoOrdenCompra(orden, diasCobro);
+      return Boolean(p && p.year === year && p.month === mes && quincenas.includes(p.quincena));
+    });
+    if (activasEnPeriodo.length === 0) return null;
+    const preferida =
+      activasEnPeriodo.find((o) => o.estado !== "Completada") || activasEnPeriodo[0];
+    const tienda = resolverTiendaOrdenCompra(preferida, entidades, products);
+    return tienda?.entidad || null;
+  };
+
   const getIngresoMesMovil = (mes, alcance) => {
     if (alcance === "MES") {
       return (getIngresoEsperadoQuincena(mes, "Q1") || 0) + (getIngresoEsperadoQuincena(mes, "Q2") || 0);
@@ -2681,6 +2713,47 @@ export default function PresupuestoAnual({
       return { tituloSeccion: "Destino del ahorro", items: rows };
     }
 
+    if (itemId === "sys:supermercado") {
+      const rows = [];
+      for (const orden of ordenesConGasto) {
+        if (desactivadasEmulacion.has(`orden:${orden.id}`)) continue;
+        const p = periodoProximoOrdenCompra(orden, diasCobro);
+        if (!p || p.year !== year || p.month !== mes || !quincenas.includes(p.quincena)) continue;
+        const q1 = quincenas.includes("Q1") ? getCeldaOrden(orden, mes, "Q1") : 0;
+        const q2 = quincenas.includes("Q2") ? getCeldaOrden(orden, mes, "Q2") : 0;
+        const monto = q1 + q2;
+
+        const tienda = resolverTiendaOrdenCompra(orden, entidades, products);
+        const cant = Array.isArray(orden.items) ? orden.items.length : 0;
+        const comprados = Array.isArray(orden.items) ? orden.items.filter((x) => x?.comprado).length : 0;
+        const completada = orden.estado === "Completada";
+        const pagadoOrden = completada
+          ? (orden.movimientoId
+              ? Number((movimientos || []).find((m) => m.id === orden.movimientoId)?.amount) || monto
+              : monto)
+          : 0;
+        const subPartes = [
+          orden.folio || null,
+          comprados > 0 && !completada ? `${comprados}/${cant} en carrito` : `${cant} ${cant === 1 ? "producto" : "productos"}`,
+          completada ? "Completada" : orden.estado || "Activa",
+          etiquetaQuincena(q1, q2),
+        ].filter(Boolean);
+
+        rows.push({
+          id: `orden:${orden.id}`,
+          ordenId: orden.id,
+          completada,
+          entidad: tienda.entidad,
+          titulo: tienda.entidadName || CATEGORIA_ORDEN_SUPERMERCADO,
+          subtitulo: subPartes.join(" · "),
+          monto,
+          pagado: pagadoOrden,
+        });
+      }
+      rows.sort((a, b) => b.monto - a.monto);
+      return { tituloSeccion: "Órdenes de compra activas", items: rows };
+    }
+
     if (typeof itemId === "string" && itemId.startsWith("cat:")) {
       const catNombre = itemId.slice(4);
       const target = catNombre.trim().toLowerCase();
@@ -2775,12 +2848,15 @@ export default function PresupuestoAnual({
           getCeldaMetasTodos={getCeldaMetasTodos}
           getCeldaDiezmoMes={getCeldaDiezmoMes}
           getCeldaAhorroMes={getCeldaAhorroMes}
+          getCeldaOrdenesSupermercado={getCeldaOrdenesSupermercado}
+          getEntidadOrdenesSupermercado={getEntidadOrdenesSupermercado}
           getIngresoMes={getIngresoMesMovil}
           getIngresoReportado={getIngresoReportadoMovil}
           getDesgloseEntidades={getDesgloseEntidadesMovil}
           onSaveCelda={handleBlur}
           onChangeYear={onChangeYear}
           onOpenChecklist={onOpenChecklist}
+          onOpenOrden={onOpenOrden}
           esVistaCompartida={esVistaCompartida}
           savingKey={savingKey}
         />
@@ -6050,7 +6126,13 @@ export default function PresupuestoAnual({
             {ordenesConGasto.map((orden, idx) => {
               const rowIdx = categorias.length + prestamosActivos.length + metasActivas.length + categoriasEventosUnicas.length + idx;
               const emuKey = `orden:${orden.id}`;
-              const desactivada = !!desactivadasEmulacion[emuKey];
+              const desactivada = desactivadasEmulacion.has(emuKey);
+              const tienda = resolverTiendaOrdenCompra(orden, entidades, products);
+              const cantProd = Array.isArray(orden.items) ? orden.items.length : 0;
+              const etiquetaOrden =
+                tienda.entidadName && tienda.entidadName !== "Supermercado"
+                  ? `${CATEGORIA_ORDEN_SUPERMERCADO} · ${tienda.entidadName}`
+                  : `${CATEGORIA_ORDEN_SUPERMERCADO} (${orden.folio})`;
               return (
                 <tr
                   key={`orden-${orden.id}`}
@@ -6070,7 +6152,7 @@ export default function PresupuestoAnual({
                       borderBottom: "1px solid var(--line-soft)",
                       fontFamily: "Inter, sans-serif",
                       fontSize: 12.5,
-                      color: "var(--amber)",
+                      color: "#0f9d94",
                       minWidth: COL_CATEGORIA_WIDTH,
                       width: COL_CATEGORIA_WIDTH,
                       maxWidth: COL_CATEGORIA_WIDTH,
@@ -6079,7 +6161,7 @@ export default function PresupuestoAnual({
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                     }}
-                    title={`Orden: ${orden.folio} (${orden.categoriaGasto})`}
+                    title={`${etiquetaOrden} · ${orden.folio} (${cantProd} productos)`}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       <MiniSwitch
@@ -6087,17 +6169,20 @@ export default function PresupuestoAnual({
                         onChange={() => toggleEmulacion(emuKey)}
                         title={desactivada ? "Activar en presupuesto" : "Desactivar de presupuesto (simulación)"}
                       />
-                      <ClipboardListIcon size={11} style={{ flexShrink: 0 }} />
+                      <EntidadLogoBadge entidad={tienda.entidad} size={18} borderColor="var(--line)" />
                       <span
+                        onClick={() => onOpenOrden && onOpenOrden(orden.id)}
                         style={{
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
                           textDecoration: desactivada ? "line-through" : "none",
+                          cursor: onOpenOrden ? "pointer" : "default",
+                          fontWeight: 600,
                         }}
-                        title={`${orden.folio} (${orden.categoriaGasto})`}
+                        title={`${etiquetaOrden} · ${orden.folio} (${cantProd} productos)${onOpenOrden ? " — clic para abrir orden" : ""}`}
                       >
-                        {orden.folio} ({abreviarNombreCategoria(orden.categoriaGasto)})
+                        {etiquetaOrden}
                       </span>
                       {desactivada && (
                         <span style={{ fontSize: 9.5, opacity: 0.65, fontWeight: 700, color: "var(--stamp)", flexShrink: 0 }}>

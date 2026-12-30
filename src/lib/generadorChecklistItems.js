@@ -1,8 +1,15 @@
-import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark, PiggyBank, Heart, RefreshCw } from "lucide-react";
+import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark, PiggyBank, Heart, RefreshCw, ShoppingCart } from "lucide-react";
 import { consumoPresupuesto } from "./presupuestoConsumo";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { esMovimientoConsumoTarjeta, fechaPagoEfectivaMovimientoTarjeta } from "./tarjetaCiclos";
+import {
+  CATEGORIA_ORDEN_SUPERMERCADO,
+  esOrdenCompraVisibleEnPresupuesto,
+  totalEstimadoOrdenCompra,
+  periodoProximoOrdenCompra,
+  resolverTiendaOrdenCompra,
+} from "./ordenesPresupuesto";
 import { esCuotaDivididaEnMes } from "./prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
@@ -120,6 +127,10 @@ function subOrdenDentroDeGrupo(item, grupoId) {
     if (item.esEvento) return 0;
     return 1;
   }
+  if (grupoId === "gastos_variables") {
+    if (item.esOrdenCompra) return 0;
+    return 1;
+  }
   return 0;
 }
 
@@ -223,6 +234,9 @@ export function generarPlanChecklistPeriodo({
   diezmoConfig = null,
   ahorroConfig = null,
   cuentas = [],
+  entidades = [],
+  ordenesCompra = [],
+  products = [],
   checklist = {},
   overridesLocales = {},
   diasCobro = [15, 30],
@@ -1029,6 +1043,55 @@ export function generarPlanChecklistPeriodo({
       entidadName: r.entidadName || "",
       clasificacion: "Fijo",
       fechaEvento: r.fechaInicio,
+    });
+  }
+
+  // Órdenes de compra activas (y completadas en este período) asociadas al presupuesto más próximo
+  for (const orden of ordenesCompra || []) {
+    if (!esOrdenCompraVisibleEnPresupuesto(orden)) continue;
+    const pOrden = periodoProximoOrdenCompra(orden, diasCobro);
+    if (
+      !pOrden ||
+      pOrden.year !== periodo.year ||
+      pOrden.month !== periodo.month ||
+      pOrden.quincena !== periodo.quincena
+    ) {
+      continue;
+    }
+
+    const ordenKey = `orden-compra-${orden.id}`;
+    if (checklist?.items?.[ordenKey]?.eliminado === true) continue;
+
+    const tienda = resolverTiendaOrdenCompra(orden, entidades, products);
+    const montoOrden = totalEstimadoOrdenCompra(orden, products);
+    const itemsArr = Array.isArray(orden.items) ? orden.items : [];
+    const cantidadProductos = itemsArr.length;
+    const compradosCount = itemsArr.filter((x) => x?.comprado).length;
+    const completada = orden.estado === "Completada";
+    const tituloOrden =
+      tienda.entidadName && tienda.entidadName !== "Supermercado"
+        ? `${CATEGORIA_ORDEN_SUPERMERCADO} · ${tienda.entidadName}`
+        : `${CATEGORIA_ORDEN_SUPERMERCADO}${orden.folio ? ` (${orden.folio})` : ""}`;
+
+    list.push({
+      key: ordenKey,
+      nombre: tituloOrden,
+      categoria: CATEGORIA_ORDEN_SUPERMERCADO,
+      monto: Math.round(montoOrden * 100) / 100,
+      icon: ShoppingCart,
+      metodoDefault: "Efectivo",
+      esOrdenCompra: true,
+      ordenCompraId: orden.id,
+      ordenFolio: orden.folio || "",
+      ordenEstado: orden.estado || "Borrador",
+      ordenProductosCount: cantidadProductos,
+      ordenCompradosCount: compradosCount,
+      entidadId: tienda.entidadId || null,
+      entidadName: tienda.entidadName || "Supermercado",
+      entidadObj: tienda.entidad || null,
+      clasificacion: "Variable",
+      pagadoPorMovimiento: completada,
+      bloqueadoPagado: completada,
     });
   }
 

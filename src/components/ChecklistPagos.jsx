@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank, ShoppingCart, ArrowRight } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
 import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
@@ -131,7 +131,11 @@ function resolverEntidadChecklistItem(it, entidades = [], prestamos = [], tarjet
     if (porTituloConLogo) return porTituloConLogo;
   }
 
-  if (entidadName && (it.entidadId || it.esPrestamo || it.esTarjeta || it.contratoId || it.esEvento || it.esRenovacion)) {
+  if (it.entidadObj && (it.entidadObj.name || it.entidadObj.nombre)) {
+    return it.entidadObj;
+  }
+
+  if (entidadName && (it.entidadId || it.esPrestamo || it.esTarjeta || it.contratoId || it.esEvento || it.esRenovacion || it.esOrdenCompra)) {
     return { name: entidadName };
   }
 
@@ -221,10 +225,13 @@ export default function ChecklistPagos({
   estrategiaDeudas,
   tipoCambio,
   onOpenPrestamo,
+  onOpenOrden,
   onNavigate,
   userEmail,
   entidades = [],
   cuentas = [],
+  ordenesCompra = [],
+  products = [],
   ingresosReportados = [],
 }) {
   const [periodo, setPeriodo] = useState(() => periodoInicial || periodoActual(diasCobro));
@@ -463,11 +470,14 @@ export default function ChecklistPagos({
       diezmoConfig,
       ahorroConfig,
       cuentas,
+      entidades,
+      ordenesCompra,
+      products,
       checklist,
       overridesLocales,
       diasCobro,
     });
-  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, diezmoConfig, ahorroConfig, cuentas, checklist, overridesLocales]);
+  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, diezmoConfig, ahorroConfig, cuentas, entidades, ordenesCompra, products, checklist, overridesLocales]);
 
   const esItemPagado = (it) => {
     if (it.bloqueadoPagado || it.pagadoPorMovimiento) return true;
@@ -865,7 +875,7 @@ export default function ChecklistPagos({
   };
 
   const eliminarGastoQuincena = async (it) => {
-    if (!it || it.esPrestamo || it.esTarjeta || it.esDiezmo || it.esMetaAhorro || it.esRenovacion) return;
+    if (!it || it.esPrestamo || it.esTarjeta || it.esDiezmo || it.esMetaAhorro || it.esRenovacion || it.esOrdenCompra) return;
     const nombre = it.nombre || it.key;
     const quincenaLabel = periodo.quincena === "Q1" ? "1ra" : "2da";
     const periodoTxt = `${quincenaLabel} quincena de ${MESES[periodo.month - 1]} ${periodo.year}`;
@@ -2697,6 +2707,36 @@ export default function ChecklistPagos({
                       bloqueadoPorAhorro ||
                       confirmandoLote ||
                       (modoSeleccion && estado.pagado);
+                    if (it.esOrdenCompra && !estado.pagado) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onOpenOrden) onOpenOrden(it.ordenCompraId);
+                            else if (onNavigate) onNavigate("ordenes-compra");
+                          }}
+                          title="Ir a la orden de compra para buscar los productos y completarla"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: "5px 10px",
+                            borderRadius: 999,
+                            border: "1.5px solid #0f9d94",
+                            background: "rgba(15, 157, 148, 0.12)",
+                            color: "#0f9d94",
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <ShoppingCart size={13} />
+                          <span>Ir a orden</span>
+                          <ArrowRight size={12} />
+                        </button>
+                      );
+                    }
                     return (
                       <button
                         type="button"
@@ -2732,9 +2772,11 @@ export default function ChecklistPagos({
                             : bloqueadoPorAhorro
                             ? `Ahorro obligatorio activo: ahorra ${formatMoney(reglaAhorro.faltanteAhorro)} primero para desbloquear`
                             : it.bloqueadoPagado
-                              ? it.esAbonadoPrestamo
-                                ? "Abono registrado en Movimientos / Préstamos"
-                                : "Préstamo saldado — pago completado"
+                              ? it.esOrdenCompra
+                                ? "Orden de compra completada"
+                                : it.esAbonadoPrestamo
+                                  ? "Abono registrado en Movimientos / Préstamos"
+                                  : "Préstamo saldado — pago completado"
                               : modoSeleccion
                                 ? seleccionados.has(it.key)
                                   ? "Quitar de la selección"
@@ -2803,8 +2845,19 @@ export default function ChecklistPagos({
                 </div>
 
                 {/* Fila de detalles: Vencimiento, Evento, Entidad, Datos bancarios, Monto USD */}
-                {(it.esPrestamo || it.esTarjeta || it.esEvento || it.esVariable || it.esPagoRapido || (estado.metodoPago === "Descuento Nómina" && estado.fuenteIngresoNombre)) && (
+                {(it.esOrdenCompra || it.esPrestamo || it.esTarjeta || it.esEvento || it.esVariable || it.esPagoRapido || (estado.metodoPago === "Descuento Nómina" && estado.fuenteIngresoNombre)) && (
                   <div style={{ paddingLeft: 42, display: "flex", flexDirection: "column", gap: 3.5, width: "100%", boxSizing: "border-box" }}>
+                    {it.esOrdenCompra && (
+                      <div style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {it.ordenFolio && <span className="despensa-mono" style={{ fontWeight: 700, color: "var(--ink)" }}>{it.ordenFolio}</span>}
+                        <span>
+                          {it.ordenCompradosCount > 0 && !estado.pagado
+                            ? `${it.ordenCompradosCount}/${it.ordenProductosCount} productos en carrito`
+                            : `${it.ordenProductosCount} ${it.ordenProductosCount === 1 ? "producto" : "productos"}`}
+                        </span>
+                        <span>· {estado.pagado ? "Orden completada" : it.ordenEstado || "Activa"}</span>
+                      </div>
+                    )}
                     {it.esVariable && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.bloqueadoPagado && (
                       <div>
                         <button
@@ -3176,6 +3229,7 @@ export default function ChecklistPagos({
 
         if (esMovil) {
           const obtenerTagMovil = (it) => {
+            if (it.esOrdenCompra) return { label: "Supermercado", tone: "sage" };
             if (it.esPrestamo) return { label: "Préstamo", tone: "amber" };
             if (it.esTarjeta) return { label: "Tarjeta", tone: "purple" };
             if (it.esMetaAhorro || esItemAhorro(it)) return { label: "Ahorro", tone: "sage" };
@@ -3265,7 +3319,15 @@ export default function ChecklistPagos({
             }
 
             const detallesSub = [];
-            if (it.esConsumoCicloTarjeta) {
+            if (it.esOrdenCompra) {
+              const cantTxt =
+                it.ordenCompradosCount > 0 && !pagado
+                  ? `${it.ordenCompradosCount}/${it.ordenProductosCount} en carrito`
+                  : `${it.ordenProductosCount || 0} ${(it.ordenProductosCount || 0) === 1 ? "producto" : "productos"}`;
+              detallesSub.push(cantTxt);
+              if (it.ordenFolio) detallesSub.push(it.ordenFolio);
+              detallesSub.push(pagado ? "Completada" : "Toca para abrir lista");
+            } else if (it.esConsumoCicloTarjeta) {
               if (it.consumosResumen) detallesSub.push(it.consumosResumen);
               if (it.fechaVencimientoTarjeta) detallesSub.push(`Vence ${formatoFechaCuota(it.fechaVencimientoTarjeta)}`);
               if (detallesSub.length === 0) detallesSub.push(metodoTexto);
@@ -3283,7 +3345,16 @@ export default function ChecklistPagos({
               }
             }
 
+            const abrirOrdenCompra = () => {
+              if (onOpenOrden) onOpenOrden(it.ordenCompraId);
+              else if (onNavigate) onNavigate("ordenes-compra");
+            };
+
             const handleToggleCheck = () => {
+              if (it.esOrdenCompra) {
+                if (!pagado) abrirOrdenCompra();
+                return;
+              }
               if (it.bloqueadoPagado) return;
               if (bloqueadoPorPeriodo) {
                 mostrarAvisoPeriodoFuturo();
@@ -3308,6 +3379,10 @@ export default function ChecklistPagos({
             };
 
             const handleAbrirFila = () => {
+              if (it.esOrdenCompra && !pagado) {
+                abrirOrdenCompra();
+                return;
+              }
               if (modoSeleccion && !pagado && !bloqueadoCheck && !it.bloqueadoPagado) {
                 toggleSeleccion(it.key);
               } else {
@@ -3315,13 +3390,14 @@ export default function ChecklistPagos({
               }
             };
 
-            const disabledCheck =
-              confirmandoKey === it.key ||
-              it.bloqueadoPagado ||
-              bloqueadoPorPeriodo ||
-              bloqueadoPorAhorro ||
-              confirmandoLote ||
-              (modoSeleccion && pagado);
+            const disabledCheck = it.esOrdenCompra
+              ? pagado
+              : confirmandoKey === it.key ||
+                it.bloqueadoPagado ||
+                bloqueadoPorPeriodo ||
+                bloqueadoPorAhorro ||
+                confirmandoLote ||
+                (modoSeleccion && pagado);
 
             return (
               <div
@@ -3332,7 +3408,7 @@ export default function ChecklistPagos({
                   type="button"
                   className="despensa-clm-icon-hit"
                   onClick={handleAbrirFila}
-                  aria-label={`Ver detalles de ${it.nombre}`}
+                  aria-label={it.esOrdenCompra && !pagado ? `Abrir orden ${it.nombre}` : `Ver detalles de ${it.nombre}`}
                 >
                   {renderAvatarItem(it, 36, pagado)}
                 </button>
@@ -3359,52 +3435,84 @@ export default function ChecklistPagos({
                     {formatMoney(it.monto)}
                   </span>
                   <span className={`despensa-clm-tag is-${tag.tone}`}>
-                    {it.bloqueadoPagado ? (it.esAbonadoPrestamo ? "Abonado" : "Saldado") : tag.label}
+                    {it.bloqueadoPagado
+                      ? it.esOrdenCompra
+                        ? "Completada"
+                        : it.esAbonadoPrestamo
+                          ? "Abonado"
+                          : "Saldado"
+                      : tag.label}
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  className="despensa-clm-check-hit"
-                  onClick={handleToggleCheck}
-                  disabled={disabledCheck}
-                  title={
-                    bloqueadoPorPeriodo
-                      ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
-                      : bloqueadoPorIngreso
-                        ? `Reporta primero el ingreso neto de ${MESES[periodo.month - 1]} ${periodo.quincena} para habilitar el check`
-                        : undefined
-                  }
-                  aria-label={
-                    bloqueadoPorPeriodo
-                      ? `${it.nombre} bloqueado hasta el ${fechaHabilitacionTexto}`
-                      : bloqueadoPorIngreso
-                        ? `Reportar ingreso de la quincena para desbloquear ${it.nombre}`
-                        : pagado
-                          ? `Desmarcar ${it.nombre}`
-                          : `Marcar ${it.nombre} como pagado`
-                  }
-                >
-                  <span
-                    className={`despensa-clm-circle${
-                      bloqueadoCheck
-                        ? " is-locked"
-                        : modoSeleccion
-                          ? seleccionado
-                            ? " is-select-on"
-                            : " is-select-off"
-                          : pagado
-                            ? " is-checked"
-                            : ""
-                    }`}
+                {it.esOrdenCompra && !pagado ? (
+                  <button
+                    type="button"
+                    className="despensa-clm-check-hit"
+                    onClick={abrirOrdenCompra}
+                    title="Ir a la orden de compra para buscar los productos y completarla"
+                    aria-label={`Abrir orden de compra ${it.nombre}`}
                   >
-                    {bloqueadoCheck ? (
-                      <Lock size={12} />
-                    ) : (modoSeleccion ? seleccionado : pagado) ? (
-                      <Check size={14} strokeWidth={3} />
-                    ) : null}
-                  </span>
-                </button>
+                    <span
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: "50%",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        background: "rgba(15, 157, 148, 0.14)",
+                        border: "1.5px solid #0f9d94",
+                        color: "#0f9d94",
+                      }}
+                    >
+                      <ShoppingCart size={14} strokeWidth={2.4} />
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="despensa-clm-check-hit"
+                    onClick={handleToggleCheck}
+                    disabled={disabledCheck}
+                    title={
+                      bloqueadoPorPeriodo
+                        ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
+                        : bloqueadoPorIngreso
+                          ? `Reporta primero el ingreso neto de ${MESES[periodo.month - 1]} ${periodo.quincena} para habilitar el check`
+                          : undefined
+                    }
+                    aria-label={
+                      bloqueadoPorPeriodo
+                        ? `${it.nombre} bloqueado hasta el ${fechaHabilitacionTexto}`
+                        : bloqueadoPorIngreso
+                          ? `Reportar ingreso de la quincena para desbloquear ${it.nombre}`
+                          : pagado
+                            ? `Desmarcar ${it.nombre}`
+                            : `Marcar ${it.nombre} como pagado`
+                    }
+                  >
+                    <span
+                      className={`despensa-clm-circle${
+                        bloqueadoCheck
+                          ? " is-locked"
+                          : modoSeleccion
+                            ? seleccionado
+                              ? " is-select-on"
+                              : " is-select-off"
+                            : pagado
+                              ? " is-checked"
+                              : ""
+                      }`}
+                    >
+                      {bloqueadoCheck ? (
+                        <Lock size={12} />
+                      ) : (modoSeleccion ? seleccionado : pagado) ? (
+                        <Check size={14} strokeWidth={3} />
+                      ) : null}
+                    </span>
+                  </button>
+                )}
               </div>
             );
           };

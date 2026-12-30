@@ -456,22 +456,30 @@ export default function OrdenesCompra({
       const total = orden.items
         .filter((it) => it.comprado)
         .reduce((s, it) => s + (Number(it.precioUnitario) || 0) * (Number(it.cantidad) || 0), 0);
+      const entidadCompraPrev = resolverEntidadOrden(orden, entidades, products);
       let movimientoId = null;
       if (total > 0) {
         const ref = await addMovimiento({
           type: "Gasto",
-          category: orden.categoriaGasto || "Alimentos",
+          category: orden.categoriaGasto || "Compra de Supermercado",
           amount: total,
-          description: `Compra presencial - ${orden.folio}`,
+          description: `Compra de Supermercado${entidadCompraPrev?.name ? ` · ${entidadCompraPrev.name}` : ""} - ${orden.folio}`,
           date: fecha,
           clasificacion: "Variable",
           metodoPago: cuentaOrigen ? "Transferencia" : "Efectivo",
+          entidadId: entidadCompraPrev?.docId || orden.proveedorId || null,
+          entidadName: entidadCompraPrev?.name || orden.proveedorNombre || "",
           cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
           cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
         });
         movimientoId = ref?.id || null;
       }
-      await updateOrdenCompra(orden.id, { estado: "Completada", historialIds, movimientoId });
+      await updateOrdenCompra(orden.id, {
+        estado: "Completada",
+        fechaCompletada: fecha,
+        historialIds,
+        movimientoId,
+      });
 
       // Acumular puntos automáticamente si el comercio tiene tarjeta con reglas activas
       let puntosAfiliado = null;

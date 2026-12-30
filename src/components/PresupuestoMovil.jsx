@@ -171,12 +171,15 @@ export default function PresupuestoMovil({
   getCeldaMetasTodos,
   getCeldaDiezmoMes,
   getCeldaAhorroMes,
+  getCeldaOrdenesSupermercado,
+  getEntidadOrdenesSupermercado,
   getIngresoMes,
   getIngresoReportado,
   getDesgloseEntidades,
   onSaveCelda,
   onChangeYear,
   onOpenChecklist,
+  onOpenOrden,
   esVistaCompartida = false,
   savingKey = null,
 }) {
@@ -356,6 +359,18 @@ export default function PresupuestoMovil({
         color: "#248f60",
       },
       {
+        id: "sys:supermercado",
+        nombre: "Compra de Supermercado",
+        catMatch: /compra de supermercado|supermercado|despensa/i,
+        limite: quincenas.reduce(
+          (s, q) => s + (getCeldaOrdenesSupermercado ? getCeldaOrdenesSupermercado(mesSel, q) : 0),
+          0
+        ),
+        Icono: ShoppingCart,
+        color: "#0f9d94",
+        entidadBadge: getEntidadOrdenesSupermercado ? getEntidadOrdenesSupermercado(mesSel, alcance) : null,
+      },
+      {
         id: "sys:diezmo",
         nombre: "Diezmo",
         catMatch: /diezmo/i,
@@ -366,7 +381,7 @@ export default function PresupuestoMovil({
     ];
 
     for (const c of compromRows) {
-      if (c.limite <= 0) continue;
+      if (c.limite <= 0 && !(c.id === "sys:supermercado" && c.entidadBadge)) continue;
       // Busca gastos asociados no contabilizados ya en categorías personalizadas
       let gastadoExtra = 0;
       const movsExtra = [];
@@ -393,6 +408,7 @@ export default function PresupuestoMovil({
         movimientos: movsExtra,
         Icono: c.Icono,
         color: c.color,
+        entidadBadge: c.entidadBadge || null,
       });
     }
 
@@ -451,6 +467,8 @@ export default function PresupuestoMovil({
     getCeldaMetasTodos,
     getCeldaDiezmoMes,
     getCeldaAhorroMes,
+    getCeldaOrdenesSupermercado,
+    getEntidadOrdenesSupermercado,
     getIngresoMes,
     esVistaCompartida,
   ]);
@@ -765,13 +783,21 @@ export default function PresupuestoMovil({
                 onClick={() => abrirDetalle(item)}
                 className={`despensa-pm-cat-row${idx > 0 ? " has-divider" : ""}`}
               >
-                <span
-                  className="despensa-pm-cat-circle"
-                  style={{ background: item.color }}
-                  aria-hidden="true"
-                >
-                  <Icono size={19} strokeWidth={2.1} color="#ffffff" />
-                </span>
+                {item.entidadBadge ? (
+                  <EntidadLogoBadge
+                    entidad={item.entidadBadge}
+                    size={38}
+                    borderColor="var(--line)"
+                  />
+                ) : (
+                  <span
+                    className="despensa-pm-cat-circle"
+                    style={{ background: item.color }}
+                    aria-hidden="true"
+                  >
+                    <Icono size={19} strokeWidth={2.1} color="#ffffff" />
+                  </span>
+                )}
 
                 <div className="despensa-pm-cat-body">
                   <div className="despensa-pm-cat-top">
@@ -869,12 +895,20 @@ export default function PresupuestoMovil({
 
               <div className="despensa-pm-sheet-header">
                 <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
-                  <span
-                    className="despensa-pm-cat-circle"
-                    style={{ background: itemDetalleVivo.color }}
-                  >
-                    <itemDetalleVivo.Icono size={19} strokeWidth={2.1} color="#ffffff" />
-                  </span>
+                  {itemDetalleVivo.entidadBadge ? (
+                    <EntidadLogoBadge
+                      entidad={itemDetalleVivo.entidadBadge}
+                      size={38}
+                      borderColor="var(--line)"
+                    />
+                  ) : (
+                    <span
+                      className="despensa-pm-cat-circle"
+                      style={{ background: itemDetalleVivo.color }}
+                    >
+                      <itemDetalleVivo.Icono size={19} strokeWidth={2.1} color="#ffffff" />
+                    </span>
+                  )}
                   <div style={{ minWidth: 0 }}>
                     <div
                       style={{
@@ -960,6 +994,15 @@ export default function PresupuestoMovil({
                           <div
                             key={ent.id || idx}
                             className={`despensa-pm-desglose-row${idx > 0 ? " has-divider" : ""}`}
+                            onClick={
+                              ent.ordenId && onOpenOrden
+                                ? () => {
+                                    setItemDetalle(null);
+                                    onOpenOrden(ent.ordenId);
+                                  }
+                                : undefined
+                            }
+                            style={ent.ordenId && onOpenOrden ? { cursor: "pointer" } : undefined}
                           >
                             <EntidadLogoBadge
                               entidad={ent.entidad}
@@ -984,11 +1027,15 @@ export default function PresupuestoMovil({
                               <span className="despensa-mono despensa-pm-desglose-amt">
                                 {formatMoney(ent.monto)}
                               </span>
-                              {desgloseEntidadesDetalle.items.length > 1 && (
+                              {ent.ordenId && onOpenOrden && !ent.completada ? (
+                                <span style={{ fontSize: 10.5, fontWeight: 700, color: "#0f9d94" }}>
+                                  Abrir lista →
+                                </span>
+                              ) : desgloseEntidadesDetalle.items.length > 1 ? (
                                 <span className="despensa-mono despensa-pm-desglose-pct">
                                   {pctParte}%
                                 </span>
-                              )}
+                              ) : null}
                             </div>
                           </div>
                         );

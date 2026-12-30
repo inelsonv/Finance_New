@@ -2346,6 +2346,7 @@ export default function App() {
             movimientos={movimientos}
             eventos={eventos}
             ordenesCompra={ordenesCompra}
+            products={products}
             vacaciones={vacaciones}
             diezmoConfig={diezmoConfig}
             tarjetas={tarjetas}
@@ -2364,6 +2365,10 @@ export default function App() {
               if (tab === "presupuesto-metodologia") setTab("presupuesto-mensual");
             }}
             onOpenChecklist={(periodoObjetivo) => handleNavigate("checklist-pagos", periodoObjetivo)}
+            onOpenOrden={(ordenId) => {
+              if (ordenId) setAutoOpenOrdenId(ordenId);
+              setTab("ordenes-compra");
+            }}
           />
         )}
         {tab === "inversion" && <Inversion cuentas={cuentas} movimientos={movimientos} />}
@@ -2417,7 +2422,13 @@ export default function App() {
             cuentas={cuentas}
             contratos={contratos}
             eventos={eventos}
+            ordenesCompra={ordenesCompra}
+            products={products}
             ingresosReportados={ingresosReportados}
+            onOpenOrden={(ordenId) => {
+              if (ordenId) setAutoOpenOrdenId(ordenId);
+              setTab("ordenes-compra");
+            }}
           />
         )}
         {(tab === "vacaciones" || tab === "vuelos") && (
