@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, X, Landmark, Pencil, Check, Layers, List } from "lucide-react";
+import { Plus, Trash2, X, Landmark, Pencil, Check, Layers, List, ShieldCheck, Settings } from "lucide-react";
 import { addTarjeta, deleteTarjeta, updateTarjetaEstado, updateTarjeta, watchBankBalances } from "../lib/db";
 import { auth } from "../firebase";
 import { findBankItemsForTarjeta } from "../lib/bankBalanceLink";
@@ -9,6 +9,7 @@ import TarjetasApiladas from "./TarjetasApiladas.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
+import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
 import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 const ESTADOS = ["Activa", "Bloqueada", "Cancelada"];
@@ -214,7 +215,34 @@ function toEditForm(t) {
   };
 }
 
-export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasGasto, asignacionesExtraordinarias = [], focusTarjetaId }) {
+export default function Tarjetas({
+  tarjetas,
+  entidades,
+  movimientos,
+  categoriasGasto,
+  asignacionesExtraordinarias = [],
+  focusTarjetaId,
+  fuentesIngreso = [],
+  ingresosPuntuales = [],
+  ingresosReportados = [],
+  vacaciones = [],
+  presupuesto = {},
+  presupuestoYear,
+  prestamos = [],
+  contratos = [],
+  eventos = [],
+  metasAhorro = [],
+  renovaciones = [],
+  diezmoConfig = null,
+  cuentas = [],
+  ordenesCompra = [],
+  products = [],
+  checklistTodos = {},
+  diasCobro = [15, 30],
+  tipoCambio,
+  liquidezTarjetaConfig = null,
+  onNavigate,
+}) {
   const isMobile = useIsMobile();
   const [showForm, setShowForm] = useState(false);
   const [vistaApilada, setVistaApilada] = useState(false);
@@ -267,6 +295,64 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
     () => resumirAsignacionesPorDestino(asignacionesExtraordinarias).porTarjeta,
     [asignacionesExtraordinarias]
   );
+
+  const liquidezCfg = useMemo(
+    () => normalizarConfigLiquidezTarjeta(liquidezTarjetaConfig),
+    [liquidezTarjetaConfig]
+  );
+
+  const ciclosLiquidez = useMemo(() => {
+    if (!liquidezCfg.activo) return [];
+    return evaluarResumenLiquidezTarjetasHoy({
+      tarjetas,
+      movimientos,
+      fuentesIngreso,
+      ingresosPuntuales,
+      ingresosReportados,
+      vacaciones,
+      presupuesto,
+      presupuestoYear,
+      categoriasGasto,
+      prestamos,
+      contratos,
+      eventos,
+      metasAhorro,
+      renovaciones,
+      diezmoConfig,
+      cuentas,
+      entidades,
+      ordenesCompra,
+      products,
+      checklistTodos,
+      diasCobro,
+      tipoCambio,
+      config: liquidezCfg,
+    });
+  }, [
+    liquidezCfg,
+    tarjetas,
+    movimientos,
+    fuentesIngreso,
+    ingresosPuntuales,
+    ingresosReportados,
+    vacaciones,
+    presupuesto,
+    presupuestoYear,
+    categoriasGasto,
+    prestamos,
+    contratos,
+    eventos,
+    metasAhorro,
+    renovaciones,
+    diezmoConfig,
+    cuentas,
+    entidades,
+    ordenesCompra,
+    products,
+    checklistTodos,
+    diasCobro,
+    tipoCambio,
+  ]);
 
   const compradoPorTarjeta = useMemo(() => {
     const map = {};
@@ -706,6 +792,160 @@ export default function Tarjetas({ tarjetas, entidades, movimientos, categoriasG
       {entidades.length === 0 && !showForm && (
         <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 12 }}>
           Primero registra al menos una entidad (banco emisor) en la sección Entidades.
+        </div>
+      )}
+
+      {liquidezCfg.activo && ciclosLiquidez.length > 0 && !showForm && (
+        <div
+          style={{
+            background: "var(--card)",
+            border: "1px solid var(--line)",
+            borderRadius: 12,
+            padding: "13px 14px",
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <ShieldCheck size={15} style={{ color: "var(--sage)", flexShrink: 0 }} />
+              <span className="despensa-tab-font" style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>
+                Control de liquidez entre quincenas
+              </span>
+            </div>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("configuracion")}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  padding: "4px 9px",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  background: "var(--paper)",
+                  color: "var(--ink-soft)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 7,
+                  cursor: "pointer",
+                }}
+              >
+                <Settings size={11} /> Configurar
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {ciclosLiquidez.map((ciclo) => {
+              const colorEstado =
+                ciclo.nivel === "critico"
+                  ? "var(--stamp)"
+                  : ciclo.nivel === "alerta"
+                    ? "var(--amber)"
+                    : "var(--sage)";
+              const bgEstado =
+                ciclo.nivel === "critico"
+                  ? "var(--stamp-bg)"
+                  : ciclo.nivel === "alerta"
+                    ? "var(--amber-bg)"
+                    : "var(--sage-bg)";
+              const pctBarra = Math.min(100, Math.max(0, ciclo.porcentajeUso));
+              const nombresTarjetas = (ciclo.tarjetas || [])
+                .map((t) => `${t.nombre}${t.ultimos4 ? ` ••••${t.ultimos4}` : ""}`)
+                .join(", ");
+
+              return (
+                <div
+                  key={ciclo.periodoKey}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    background: "var(--paper)",
+                    border: `1px solid ${ciclo.nivel === "critico" ? "var(--stamp)" : "var(--line-soft)"}`,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                    <div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>
+                        {ciclo.esCicloCerradoPendiente
+                          ? `Corte pendiente · Pago ${ciclo.fechaPagoCorta}`
+                          : `Consumos de hoy → Pago ${ciclo.fechaPagoCorta}`}
+                        <span style={{ fontWeight: 500, color: "var(--ink-soft)" }}> ({ciclo.periodoLabel})</span>
+                      </div>
+                      {nombresTarjetas && (
+                        <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2 }}>
+                          {nombresTarjetas}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className="despensa-mono"
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: "3px 8px",
+                        borderRadius: 6,
+                        background: bgEstado,
+                        color: colorEstado,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {ciclo.sinDatosIngreso
+                        ? "Registra tu ingreso"
+                        : ciclo.excedeTecho
+                          ? `Excede por ${formatMoney(ciclo.excesoProyectado)}`
+                          : `Margen libre: ${formatMoney(ciclo.margenDisponibleActual)}`}
+                    </span>
+                  </div>
+
+                  {!ciclo.sinDatosIngreso && (
+                    <>
+                      <div style={{ height: 7, borderRadius: 99, background: "var(--line-soft)", overflow: "hidden", marginBottom: 8 }}>
+                        <div
+                          style={{
+                            width: `${pctBarra}%`,
+                            height: "100%",
+                            background: colorEstado,
+                            borderRadius: 99,
+                            transition: "width 0.25s ease",
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(115px, 1fr))", gap: 8, fontSize: 11 }}>
+                        <div>
+                          <div style={{ color: "var(--ink-soft)" }}>Ingreso {ciclo.periodoLabel}</div>
+                          <div className="despensa-mono" style={{ fontWeight: 700, color: "var(--ink)", marginTop: 1 }}>
+                            {formatMoney(ciclo.ingresoQuincena)}
+                          </div>
+                        </div>
+                        <div>
+                          <div style={{ color: "var(--ink-soft)" }} title={ciclo.etiquetaReserva}>
+                            Reservado efectivo
+                          </div>
+                          <div className="despensa-mono" style={{ fontWeight: 700, color: "var(--ink)", marginTop: 1 }}>
+                            {formatMoney(ciclo.reservaEfectivo)}
+                          </div>
+                        </div>
+                        <div>
+                          <div style={{ color: "var(--ink-soft)" }}>Techo seguro TC</div>
+                          <div className="despensa-mono" style={{ fontWeight: 700, color: "var(--sage)", marginTop: 1 }}>
+                            {formatMoney(ciclo.techoSeguroTarjetas)}
+                          </div>
+                        </div>
+                        <div>
+                          <div style={{ color: "var(--ink-soft)" }}>Acumulado TC ({ciclo.porcentajeUso}%)</div>
+                          <div className="despensa-mono" style={{ fontWeight: 700, color: colorEstado, marginTop: 1 }}>
+                            {formatMoney(ciclo.consumidoTarjetasQuincena)}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

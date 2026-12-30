@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck, LayoutGrid, RefreshCw, Bell, BellOff, Smartphone, Share } from "lucide-react";
-import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, watchPushNotifConfig, savePushNotifConfig, updateEntidad, updatePrestamo, watchInicioOrden, saveInicioOrden } from "../lib/db";
+import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck, LayoutGrid, RefreshCw, Bell, BellOff, Smartphone, Share, CreditCard } from "lucide-react";
+import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchLiquidezTarjetaConfig, saveLiquidezTarjetaConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, watchPushNotifConfig, savePushNotifConfig, updateEntidad, updatePrestamo, watchInicioOrden, saveInicioOrden } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
 import { esCategoriaNoEsencial } from "../lib/noEsenciales";
@@ -9,6 +9,7 @@ import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuince
 import { generarHtmlDashboardEmail, enviarReportePorGmail } from "../lib/emailReporteQuincena";
 import { getOrRequestGmailAccessToken, getCachedGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
 import { calcularNivelEndeudamientoActual, MONTO_MINIMO_AHORRO_DEFAULT, UMBRAL_ENDEUDAMIENTO_DEFAULT } from "../lib/ahorroObligatorio";
+import { CONTROL_LIQUIDEZ_TARJETA_DEFAULT, normalizarConfigLiquidezTarjeta, evaluarResumenLiquidezTarjetasHoy } from "../lib/liquidezTarjetaQuincena";
 import { detectarEntornoPush, obtenerSuscripcionActual, obtenerEstadoPushServidor, activarNotificacionesPush, desactivarNotificacionesPush, enviarPushPrueba, sincronizarRecordatoriosPush } from "../lib/webPush";
 import Switch from "./Switch.jsx";
 import ThemeSelector from "./ThemeSelector.jsx";
@@ -19,7 +20,7 @@ import UserAvatar, { useUserAvatar } from "./UserAvatar.jsx";
 import AvatarEditorModal from "./AvatarEditorModal.jsx";
 import ApplePayShortcutConfig from "./ApplePayShortcutConfig.jsx";
 
-export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], presupuesto = {}, presupuestoYear, tipoCambio, onNavigate, onSyncApplePay }) {
+export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], ingresosPuntuales = [], ingresosReportados = [], vacaciones = [], metasAhorro = [], renovaciones = [], cuentas = [], ordenesCompra = [], products = [], checklistTodos = {}, presupuesto = {}, presupuestoYear, tipoCambio, onNavigate, onSyncApplePay }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
   const [showAvatarEditor, setShowAvatarEditor] = useState(false);
   const liveAvatarConfig = useUserAvatar();
@@ -76,6 +77,12 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
   const [diasCobroInput, setDiasCobroInput] = useState("15, 30");
   const [savingDiasCobro, setSavingDiasCobro] = useState(false);
   const [diasCobroError, setDiasCobroError] = useState(null);
+
+  const [liquidezConfig, setLiquidezConfig] = useState(CONTROL_LIQUIDEZ_TARJETA_DEFAULT);
+  const [liquidezDraft, setLiquidezDraft] = useState(CONTROL_LIQUIDEZ_TARJETA_DEFAULT);
+  const [savingLiquidez, setSavingLiquidez] = useState(false);
+  const [savedLiquidez, setSavedLiquidez] = useState(false);
+  const [liquidezError, setLiquidezError] = useState(null);
 
   const [integracionCorreoConfig, setIntegracionCorreoConfig] = useState(undefined);
   const [integracionCorreoEstado, setIntegracionCorreoEstado] = useState(undefined);
@@ -183,6 +190,11 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
         supermercado: cfg?.supermercado !== false,
       });
     }, () => {});
+    const unsub16 = watchLiquidezTarjetaConfig((cfg) => {
+      const norm = normalizarConfigLiquidezTarjeta(cfg);
+      setLiquidezConfig(norm);
+      setLiquidezDraft(norm);
+    }, () => {});
     return () => {
       unsub1();
       unsub2();
@@ -199,6 +211,7 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
       unsub13();
       unsub14();
       unsub15();
+      unsub16();
     };
   }, [inicioOrdenCacheKey]);
 
@@ -1015,6 +1028,81 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
       setDiasCobroError(err.message || String(err));
     } finally {
       setSavingDiasCobro(false);
+    }
+  };
+
+  const previewLiquidezTarjetas = useMemo(
+    () =>
+      evaluarResumenLiquidezTarjetasHoy({
+        tarjetas,
+        movimientos,
+        fuentesIngreso,
+        ingresosPuntuales,
+        ingresosReportados,
+        vacaciones,
+        presupuesto,
+        presupuestoYear,
+        categoriasGasto,
+        prestamos,
+        contratos,
+        eventos,
+        metasAhorro,
+        renovaciones,
+        diezmoConfig,
+        cuentas,
+        entidades,
+        ordenesCompra,
+        products,
+        checklistTodos,
+        diasCobro,
+        tipoCambio,
+        config: liquidezDraft,
+      }),
+    [
+      tarjetas,
+      movimientos,
+      fuentesIngreso,
+      ingresosPuntuales,
+      ingresosReportados,
+      vacaciones,
+      presupuesto,
+      presupuestoYear,
+      categoriasGasto,
+      prestamos,
+      contratos,
+      eventos,
+      metasAhorro,
+      renovaciones,
+      diezmoConfig,
+      cuentas,
+      entidades,
+      ordenesCompra,
+      products,
+      checklistTodos,
+      diasCobro,
+      tipoCambio,
+      liquidezDraft,
+    ]
+  );
+
+  const handleGuardarLiquidezTarjeta = async (overrides = null) => {
+    setLiquidezError(null);
+    setSavingLiquidez(true);
+    setSavedLiquidez(false);
+    try {
+      const next = normalizarConfigLiquidezTarjeta({
+        ...liquidezDraft,
+        ...(overrides || {}),
+      });
+      await saveLiquidezTarjetaConfig(next);
+      setLiquidezConfig(next);
+      setLiquidezDraft(next);
+      setSavedLiquidez(true);
+      setTimeout(() => setSavedLiquidez(false), 2400);
+    } catch (err) {
+      setLiquidezError(err?.message || "No se pudo guardar la configuración.");
+    } finally {
+      setSavingLiquidez(false);
     }
   };
 
@@ -2375,6 +2463,298 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
                 </div>
               );
             })}
+          </div>
+        )}
+      </Section>
+
+      <Section icon={CreditCard} title="Control de liquidez para tarjetas entre quincenas">
+        <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginBottom: 12, lineHeight: 1.5 }}>
+          Protege el efectivo y transferencias de la quincena en que vencerá tu tarjeta. Cada consumo con tarjeta de crédito
+          se proyecta a su fecha real de pago para que, al cobrar y saldarla, no te quedes sin dinero disponible.
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>
+              Activar control de liquidez
+            </div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+              Muestra tu techo seguro en Tarjetas, registro de gastos y notificaciones
+            </div>
+          </div>
+          <Switch
+            checked={liquidezDraft.activo}
+            onChange={() => {
+              const nextActivo = !liquidezDraft.activo;
+              setLiquidezDraft((prev) => ({ ...prev, activo: nextActivo }));
+              handleGuardarLiquidezTarjeta({ activo: nextActivo });
+            }}
+          />
+        </div>
+
+        {liquidezDraft.activo && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink)", marginBottom: 6 }}>
+                Cómo calcular el dinero a reservar en la quincena de pago
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+                {[
+                  {
+                    id: "presupuesto_efectivo",
+                    titulo: "Presupuesto efectivo",
+                    desc: "Suma lo presupuestado en efectivo, transferencia y débito (Recomendado)",
+                  },
+                  {
+                    id: "monto_fijo",
+                    titulo: "Monto fijo (RD$)",
+                    desc: "Reserva una cantidad fija en efectivo cada quincena",
+                  },
+                  {
+                    id: "porcentaje",
+                    titulo: "Porcentaje (%)",
+                    desc: "Protege un % de tu ingreso neto quincenal",
+                  },
+                ].map((op) => {
+                  const sel = liquidezDraft.modoReserva === op.id;
+                  return (
+                    <button
+                      key={op.id}
+                      type="button"
+                      onClick={() => setLiquidezDraft((prev) => ({ ...prev, modoReserva: op.id }))}
+                      style={{
+                        textAlign: "left",
+                        padding: "9px 10px",
+                        borderRadius: 9,
+                        border: `1.5px solid ${sel ? "var(--sage)" : "var(--line)"}`,
+                        background: sel ? "var(--sage-bg)" : "var(--paper)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div style={{ fontSize: 12, fontWeight: 700, color: sel ? "var(--sage)" : "var(--ink)" }}>
+                        {op.titulo}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 3, lineHeight: 1.35 }}>
+                        {op.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {liquidezDraft.modoReserva === "presupuesto_efectivo" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "10px 12px", borderRadius: 9, background: "var(--paper)", border: "1px solid var(--line-soft)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>
+                      Incluir partidas sin método definido
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                      Por seguridad, las trata como efectivo/transferencia hasta que les asignes método
+                    </div>
+                  </div>
+                  <Switch
+                    checked={liquidezDraft.incluirSinMetodoEnReserva}
+                    onChange={() =>
+                      setLiquidezDraft((prev) => ({
+                        ...prev,
+                        incluirSinMetodoEnReserva: !prev.incluirSinMetodoEnReserva,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "block", marginBottom: 4 }}>
+                    Colchón extra para imprevistos en efectivo (RD$, opcional)
+                  </label>
+                  <input
+                    className="despensa-mono"
+                    type="number"
+                    min="0"
+                    step="100"
+                    value={liquidezDraft.margenExtraEfectivo}
+                    onChange={(e) =>
+                      setLiquidezDraft((prev) => ({
+                        ...prev,
+                        margenExtraEfectivo: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0),
+                      }))
+                    }
+                    placeholder="0"
+                    style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {liquidezDraft.modoReserva === "monto_fijo" && (
+              <div style={{ padding: "10px 12px", borderRadius: 9, background: "var(--paper)", border: "1px solid var(--line-soft)" }}>
+                <label style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "block", marginBottom: 4 }}>
+                  Efectivo mínimo a proteger por quincena (RD$)
+                </label>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={liquidezDraft.montoFijoReserva}
+                  onChange={(e) =>
+                    setLiquidezDraft((prev) => ({
+                      ...prev,
+                      montoFijoReserva: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                  placeholder="10000"
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+                />
+              </div>
+            )}
+
+            {liquidezDraft.modoReserva === "porcentaje" && (
+              <div style={{ padding: "10px 12px", borderRadius: 9, background: "var(--paper)", border: "1px solid var(--line-soft)" }}>
+                <label style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "block", marginBottom: 4 }}>
+                  Porcentaje del ingreso neto quincenal a proteger (%)
+                </label>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="0"
+                  max="95"
+                  step="1"
+                  value={liquidezDraft.porcentajeReserva}
+                  onChange={(e) =>
+                    setLiquidezDraft((prev) => ({
+                      ...prev,
+                      porcentajeReserva: e.target.value === "" ? "" : Math.min(95, Math.max(0, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  placeholder="30"
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
+                />
+              </div>
+            )}
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, alignItems: "center" }}>
+              <div>
+                <label style={{ fontSize: 11.5, color: "var(--ink-soft)", display: "block", marginBottom: 4 }}>
+                  Alertar al superar (% del techo)
+                </label>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  min="40"
+                  max="100"
+                  step="5"
+                  value={liquidezDraft.umbralAlertaPct}
+                  onChange={(e) =>
+                    setLiquidezDraft((prev) => ({
+                      ...prev,
+                      umbralAlertaPct: e.target.value === "" ? "" : Math.min(100, Math.max(40, Number(e.target.value) || 80)),
+                    }))
+                  }
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 14 }}>
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink)" }}>Bloquear exceso</div>
+                  <div style={{ fontSize: 10.5, color: "var(--ink-soft)" }}>
+                    {liquidezDraft.bloquearExcesoGasto ? "Impide guardar el gasto" : "Solo advertencia visual"}
+                  </div>
+                </div>
+                <Switch
+                  checked={liquidezDraft.bloquearExcesoGasto}
+                  onChange={() =>
+                    setLiquidezDraft((prev) => ({ ...prev, bloquearExcesoGasto: !prev.bloquearExcesoGasto }))
+                  }
+                />
+              </div>
+            </div>
+
+            {previewLiquidezTarjetas.length > 0 && (
+              <div style={{ padding: "10px 12px", borderRadius: 9, background: "var(--paper)", border: "1px solid var(--line)" }}>
+                <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em", color: "var(--ink-soft)", marginBottom: 8 }}>
+                  Vista previa con tus ciclos actuales
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {previewLiquidezTarjetas.slice(0, 2).map((ciclo) => {
+                    const colorEstado =
+                      ciclo.nivel === "critico"
+                        ? "var(--stamp)"
+                        : ciclo.nivel === "alerta"
+                          ? "var(--amber)"
+                          : "var(--sage)";
+                    const pctBarra = Math.min(100, Math.max(0, ciclo.porcentajeUso));
+                    return (
+                      <div key={ciclo.periodoKey} style={{ fontSize: 11.5 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                          <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+                            Pago {ciclo.fechaPagoCorta || ciclo.fechaPagoStr} · {ciclo.periodoLabel}
+                          </span>
+                          <span className="despensa-mono" style={{ fontWeight: 700, color: colorEstado }}>
+                            {ciclo.sinDatosIngreso
+                              ? "Sin ingreso configurado"
+                              : `Techo RD$ ${Math.round(ciclo.techoSeguroTarjetas).toLocaleString("es")}`}
+                          </span>
+                        </div>
+                        {!ciclo.sinDatosIngreso && (
+                          <>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px", fontSize: 11, color: "var(--ink-soft)", marginBottom: 5 }}>
+                              <span>
+                                Ingreso: <strong className="despensa-mono">RD$ {Math.round(ciclo.ingresoQuincena).toLocaleString("es")}</strong>
+                              </span>
+                              <span>
+                                Reservado: <strong className="despensa-mono">RD$ {Math.round(ciclo.reservaEfectivo).toLocaleString("es")}</strong>
+                              </span>
+                              <span>
+                                Acumulado TC: <strong className="despensa-mono" style={{ color: colorEstado }}>RD$ {Math.round(ciclo.consumidoTarjetasQuincena).toLocaleString("es")}</strong>
+                              </span>
+                            </div>
+                            <div style={{ height: 6, borderRadius: 99, background: "var(--line-soft)", overflow: "hidden" }}>
+                              <div style={{ width: `${pctBarra}%`, height: "100%", background: colorEstado, borderRadius: 99, transition: "width 0.2s ease" }} />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ fontSize: 11, color: liquidezError ? "var(--stamp)" : "var(--ink-soft)" }}>
+                {liquidezError
+                  ? liquidezError
+                  : liquidezConfig.modoReserva === "presupuesto_efectivo"
+                    ? "Sincronizado con tu Presupuesto y Checklist quincenal."
+                    : "Guardado en tu cuenta para todos tus dispositivos."}
+              </div>
+              <button
+                type="button"
+                onClick={() => handleGuardarLiquidezTarjeta()}
+                disabled={savingLiquidez}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "8px 14px",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  background: "var(--sage)",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: 8,
+                  cursor: savingLiquidez ? "not-allowed" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <Check size={13} />
+                {savingLiquidez ? "Guardando…" : savedLiquidez ? "Guardado" : "Guardar control"}
+              </button>
+            </div>
           </div>
         )}
       </Section>

@@ -96,6 +96,8 @@ export default function BottomNav({
   checklistTodos,
   saludControles = [],
   renovaciones = [],
+  tipoCambio,
+  liquidezTarjetaConfig = null,
 }) {
   const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
@@ -515,6 +517,8 @@ export default function BottomNav({
     checklistTodos,
     saludControles,
     renovaciones,
+    tipoCambio,
+    liquidezTarjetaConfig,
   });
   const noLeidas = notificaciones.filter((n) => !leidas.has(firmaNotificacion(n))).length;
 
@@ -1023,6 +1027,15 @@ export default function BottomNav({
           diasCobro={diasCobro}
           puntos={puntos}
           puntosHistorial={puntosHistorial}
+          fuentesIngreso={fuentesIngreso}
+          ingresosPuntuales={ingresosPuntuales}
+          ingresosReportados={ingresosReportados}
+          contratos={contratos}
+          eventos={eventos}
+          renovaciones={renovaciones}
+          checklistTodos={checklistTodos}
+          tipoCambio={tipoCambio}
+          liquidezTarjetaConfig={liquidezTarjetaConfig}
         />
       )}
     </>

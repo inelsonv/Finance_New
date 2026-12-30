@@ -13,6 +13,7 @@ import { GASTO_CATS_FIJO, GASTO_CATS_VARIABLE } from "../lib/categorias";
 const PAGE_SIZE = 10;
 import { quincenaDeFecha, consumoPresupuesto, consumoPresupuestoConTarjeta } from "../lib/presupuestoConsumo";
 import { calcularFechaPagoTarjeta, categoriaPermitidaEnTarjeta } from "../lib/tarjetaCiclos";
+import { evaluarConsumoConTarjeta, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
 import { confirm } from "../lib/confirm";
 import { inferirCategoriaSuperior } from "../lib/categoriaSuperior";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
@@ -77,7 +78,7 @@ const emptyForm = () => ({
   monedaTarjeta: "RDS",
 });
 
-export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], applePayPendientes = [], onConfirmApplePayItem, onDismissApplePayItem, onOpenApplePayConfig }) {
+export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], applePayPendientes = [], onConfirmApplePayItem, onDismissApplePayItem, onOpenApplePayConfig, ingresosPuntuales = [], ingresosReportados = [], eventos = [], renovaciones = [], checklistTodos = {}, tipoCambio, liquidezTarjetaConfig = null }) {
   const isMobile = useIsMobile();
   const [applePayCatOverrides, setApplePayCatOverrides] = useState({});
   const [applePayBusyId, setApplePayBusyId] = useState(null);
@@ -598,6 +599,37 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
               return;
             }
           }
+        }
+      }
+      const liquidezCfgMov = normalizarConfigLiquidezTarjeta(liquidezTarjetaConfig);
+      if (liquidezCfgMov.activo && tarjetaElegida) {
+        const evalLiq = evaluarConsumoConTarjeta({
+          tarjeta: tarjetaElegida,
+          fechaConsumo: form.date,
+          montoAdicional: parseFloat(form.amount) || 0,
+          tarjetas,
+          movimientos,
+          fuentesIngreso,
+          ingresosPuntuales,
+          ingresosReportados,
+          presupuesto,
+          presupuestoYear,
+          categoriasGasto,
+          prestamos,
+          contratos,
+          eventos,
+          renovaciones,
+          cuentas,
+          checklistTodos,
+          diasCobro,
+          tipoCambio,
+          config: liquidezCfgMov,
+        });
+        if (evalLiq?.debeBloquear) {
+          setFormError(
+            `Este consumo excedería tu techo seguro de tarjetas para ${evalLiq.periodoLabel} (pago ${evalLiq.fechaPagoCorta}) por ${formatMoney(evalLiq.excesoProyectado)}, afectando los ${formatMoney(evalLiq.reservaEfectivo)} reservados en efectivo/transferencia. Puedes ajustar esta regla en Configuración.`
+          );
+          return;
         }
       }
     }
@@ -1486,6 +1518,71 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                           </div>
                         </div>
                       )}
+                      {(() => {
+                        const liquidezCfgMov = normalizarConfigLiquidezTarjeta(liquidezTarjetaConfig);
+                        if (!liquidezCfgMov.activo || !selectedTarjeta || (selectedTarjeta.tipoTarjeta || "Crédito") !== "Crédito") {
+                          return null;
+                        }
+                        const evalLiq = evaluarConsumoConTarjeta({
+                          tarjeta: selectedTarjeta,
+                          fechaConsumo: form.date,
+                          montoAdicional: parseFloat(form.amount) || 0,
+                          tarjetas,
+                          movimientos,
+                          fuentesIngreso,
+                          ingresosPuntuales,
+                          ingresosReportados,
+                          presupuesto,
+                          presupuestoYear,
+                          categoriasGasto,
+                          prestamos,
+                          contratos,
+                          eventos,
+                          renovaciones,
+                          cuentas,
+                          checklistTodos,
+                          diasCobro,
+                          tipoCambio,
+                          config: liquidezCfgMov,
+                        });
+                        if (!evalLiq || evalLiq.sinDatosIngreso) return null;
+                        const colorSt =
+                          evalLiq.nivel === "critico"
+                            ? "var(--stamp)"
+                            : evalLiq.nivel === "alerta"
+                              ? "var(--amber)"
+                              : "var(--sage)";
+                        const bgSt =
+                          evalLiq.nivel === "critico"
+                            ? "var(--stamp-bg)"
+                            : evalLiq.nivel === "alerta"
+                              ? "var(--amber-bg)"
+                              : "var(--sage-bg)";
+                        return (
+                          <div
+                            style={{
+                              marginTop: 8,
+                              padding: "8px 10px",
+                              borderRadius: 8,
+                              background: bgSt,
+                              border: `1px solid ${colorSt}`,
+                              fontSize: 11.5,
+                              lineHeight: 1.45,
+                            }}
+                          >
+                            <div style={{ fontWeight: 700, color: colorSt }}>
+                              Pago {evalLiq.fechaPagoCorta} ({evalLiq.periodoLabel}) ·{" "}
+                              {evalLiq.excedeTecho
+                                ? `Excede techo seguro por ${formatMoney(evalLiq.excesoProyectado)}`
+                                : `Margen seguro restante: ${formatMoney(evalLiq.margenDisponibleProyectado)}`}
+                            </div>
+                            <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>
+                              Techo TC: <strong className="despensa-mono">{formatMoney(evalLiq.techoSeguroTarjetas)}</strong> ·
+                              Efectivo/transf. protegido: <strong className="despensa-mono">{formatMoney(evalLiq.reservaEfectivo)}</strong>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </>

@@ -20,6 +20,7 @@ import { diasRestantesProducto, unidadesRestantesProducto, formatWhatsappUrl, co
 import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo, resolverCuotasPersonalizadasPendientes, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
+import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import { IconoCampana } from "./NavFlatIcons.jsx";
 
@@ -190,7 +191,7 @@ function yaPagadoEsteMes(movimientos, category, idField, id, today) {
   return movimientos.some((m) => m.category === category && m[idField] === id && (m.date || "").startsWith(prefix));
 }
 
-export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], renovaciones = [] }) {
+export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], renovaciones = [], liquidezTarjetaConfig = null }) {
   const [inflacionRD, setInflacionRD] = useState(null);
   useEffect(() => {
     let cancelado = false;
@@ -1232,6 +1233,52 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       });
     }
 
+    // ── Control de liquidez para tarjetas de crédito entre quincenas ──────
+    const liquidezCfg = normalizarConfigLiquidezTarjeta(liquidezTarjetaConfig);
+    if (liquidezCfg.activo && (tarjetas || []).length > 0) {
+      const ciclosLiquidez = evaluarResumenLiquidezTarjetasHoy({
+        tarjetas,
+        movimientos,
+        fuentesIngreso,
+        ingresosPuntuales,
+        ingresosReportados,
+        presupuesto,
+        presupuestoYear,
+        categoriasGasto,
+        prestamos,
+        contratos,
+        eventos,
+        renovaciones,
+        checklistTodos,
+        diasCobro,
+        tipoCambio,
+        config: liquidezCfg,
+      });
+
+      for (const ciclo of ciclosLiquidez) {
+        if (ciclo.sinDatosIngreso) continue;
+        if (ciclo.nivel !== "critico" && ciclo.nivel !== "alerta") continue;
+        const esCritico = ciclo.nivel === "critico";
+        list.push({
+          id: `liquidez-tc-${ciclo.periodoKey}`,
+          agenteId: "asistente-personal",
+          icon: CreditCard,
+          icono: CreditCard,
+          color: esCritico ? "var(--stamp)" : "var(--amber)",
+          tipo: esCritico ? "alerta" : "info",
+          tipoNotif: esCritico ? "alerta" : "advertencia",
+          titulo: esCritico
+            ? `Tarjetas exceden tu techo seguro (${ciclo.periodoLabel})`
+            : `Tarjetas al ${Math.round(ciclo.porcentajeUso)}% de tu techo (${ciclo.periodoLabel})`,
+          subtitulo: esCritico
+            ? `Acumulado ${formatMoneyNotif(ciclo.consumidoTarjetasQuincena)} vs techo ${formatMoneyNotif(ciclo.techoSeguroTarjetas)} (pago ${ciclo.fechaPagoCorta}). Exceso de ${formatMoneyNotif(ciclo.excesoProyectado)} sobre tu reserva en efectivo/transferencia (${formatMoneyNotif(ciclo.reservaEfectivo)}).`
+            : `Llevas ${formatMoneyNotif(ciclo.consumidoTarjetasQuincena)} de ${formatMoneyNotif(ciclo.techoSeguroTarjetas)} (pago ${ciclo.fechaPagoCorta}). Margen libre: ${formatMoneyNotif(Math.max(0, ciclo.margenDisponibleActual))} protegiendo ${formatMoneyNotif(ciclo.reservaEfectivo)}.`,
+          dias: esCritico ? 0 : 1,
+          tab: "tarjetas",
+        });
+      }
+    }
+
     const tiemposGuardados = leerTiemposNotif();
     let huboCambioTiempos = false;
 
@@ -1261,7 +1308,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       if (diff !== 0) return diff;
       return String(a.id || "").localeCompare(String(b.id || ""));
     });
-  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, renovaciones]);
+  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig]);
 }
 
 export function etiquetaDias(dias, tipoNotif) {
@@ -1379,7 +1426,7 @@ export function marcarTodasNotifComoAbiertas(notificaciones = []) {
   return { leidas, abiertas };
 }
 
-export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [], renovaciones = [] }) {
+export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [], renovaciones = [], liquidezTarjetaConfig = null }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [emailConfig, setEmailConfig] = useState(undefined);
@@ -1393,7 +1440,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const [reporteIngresoModal, setReporteIngresoModal] = useState(null);
-  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles, renovaciones });
+  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig });
 
   const firma = firmaNotificacion;
   const noLeidas = notificaciones.filter((n) => !leidas.has(firma(n)));

@@ -5585,6 +5585,53 @@ export async function saveAhorroAutoConfig({
   );
 }
 
+export function watchLiquidezTarjetaConfig(onChange, onError) {
+  return onSnapshot(
+    doc(db, "config", "liquidezTarjeta"),
+    (snap) => {
+      const defaults = {
+        activo: true,
+        modoReserva: "presupuesto_efectivo",
+        incluirSinMetodoEnReserva: true,
+        margenExtraEfectivo: 0,
+        montoFijoReserva: 10000,
+        porcentajeReserva: 30,
+        umbralAlertaPct: 80,
+        bloquearExcesoGasto: false,
+      };
+      onChange(snap.exists() ? { ...defaults, ...snap.data() } : defaults);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function saveLiquidezTarjetaConfig(config = {}) {
+  const modosValidos = ["presupuesto_efectivo", "monto_fijo", "porcentaje"];
+  const modoReserva = modosValidos.includes(config.modoReserva)
+    ? config.modoReserva
+    : "presupuesto_efectivo";
+  const margenExtra = Number(config.margenExtraEfectivo);
+  const montoFijo = Number(config.montoFijoReserva);
+  const pctReserva = Number(config.porcentajeReserva);
+  const umbral = Number(config.umbralAlertaPct);
+
+  await setDoc(
+    doc(db, "config", "liquidezTarjeta"),
+    {
+      activo: config.activo !== false,
+      modoReserva,
+      incluirSinMetodoEnReserva: config.incluirSinMetodoEnReserva !== false,
+      margenExtraEfectivo: Number.isFinite(margenExtra) && margenExtra >= 0 ? Math.round(margenExtra * 100) / 100 : 0,
+      montoFijoReserva: Number.isFinite(montoFijo) && montoFijo >= 0 ? Math.round(montoFijo * 100) / 100 : 10000,
+      porcentajeReserva: Number.isFinite(pctReserva) && pctReserva >= 0 ? Math.min(Math.max(Math.round(pctReserva), 0), 95) : 30,
+      umbralAlertaPct: Number.isFinite(umbral) && umbral >= 40 ? Math.min(Math.max(Math.round(umbral), 40), 100) : 80,
+      bloquearExcesoGasto: Boolean(config.bloquearExcesoGasto),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
 export function watchCombustibleConfig(onChange, onError) {
   return onSnapshot(
     doc(db, "config", "combustible"),

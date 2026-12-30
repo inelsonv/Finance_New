@@ -9,7 +9,8 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados } from "./lib/db";
+import { CONTROL_LIQUIDEZ_TARJETA_DEFAULT } from "./lib/liquidezTarjetaQuincena";
 import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
 import {
   capturarApplePayDesdeUrl,
@@ -284,6 +285,7 @@ export default function App() {
   const [comprasProrateadas, setComprasProrateadas] = useState([]);
   const [sugerenciasInversion, setSugerenciasInversion] = useState([]);
   const [diasCobro, setDiasCobro] = useState([15, 30]);
+  const [liquidezTarjetaConfig, setLiquidezTarjetaConfig] = useState(CONTROL_LIQUIDEZ_TARJETA_DEFAULT);
   const [habitos, setHabitos] = useState([]);
   const [habitosRegistro, setHabitosRegistro] = useState([]);
   const [datosCorporales, setDatosCorporales] = useState(null);
@@ -540,6 +542,7 @@ export default function App() {
     setPresupuestoAnual(null);
     setApplePayPendientes([]);
     setApplePayAviso(null);
+    setLiquidezTarjetaConfig(CONTROL_LIQUIDEZ_TARJETA_DEFAULT);
   };
 
   const [applePayPendientes, setApplePayPendientes] = useState([]);
@@ -851,6 +854,7 @@ export default function App() {
     const unsubComprasProrateadas = watchComprasProrateadas(setComprasProrateadas, handleError);
     const unsubSugerenciasInversion = watchSugerenciasInversion(setSugerenciasInversion, handleError);
     const unsubDiasCobro = watchDiasCobroConfig(setDiasCobro, handleError);
+    const unsubLiquidezTarjeta = watchLiquidezTarjetaConfig(setLiquidezTarjetaConfig, handleError);
     const unsubHabitos = watchHabitos(setHabitos, handleError);
     const unsubHabitosRegistro = watchHabitosRegistro(setHabitosRegistro, handleError);
     const unsubDatosCorporales = watchDatosCorporales(setDatosCorporales, handleError);
@@ -929,6 +933,7 @@ export default function App() {
       unsubComprasProrateadas();
       unsubSugerenciasInversion();
       unsubDiasCobro();
+      unsubLiquidezTarjeta();
       unsubHabitos();
       unsubHabitosRegistro();
       unsubDatosCorporales();
@@ -1833,6 +1838,8 @@ export default function App() {
         checklistTodos={checklistTodos}
         saludControles={saludControles}
         renovaciones={renovaciones}
+        tipoCambio={tipoCambio}
+        liquidezTarjetaConfig={liquidezTarjetaConfig}
       />
       <PullToRefresh />
       <main ref={mainRef} className="despensa-main">
@@ -1945,6 +1952,7 @@ export default function App() {
                   saludControles={saludControles}
                   comprasProrateadas={comprasProrateadas}
                   renovaciones={renovaciones}
+                  liquidezTarjetaConfig={liquidezTarjetaConfig}
                 />
               </div>
               <AccountMenu
@@ -2139,6 +2147,7 @@ export default function App() {
             saludControles={saludControles}
             comprasProrateadas={comprasProrateadas}
             renovaciones={renovaciones}
+            liquidezTarjetaConfig={liquidezTarjetaConfig}
             onOpenAgentProfile={abrirPerfilAgente}
           />
         )}
@@ -2299,6 +2308,13 @@ export default function App() {
             onConfirmApplePayItem={handleConfirmApplePayItem}
             onDismissApplePayItem={handleDismissApplePayItem}
             onOpenApplePayConfig={() => setTab("configuracion")}
+            ingresosPuntuales={ingresosPuntuales}
+            ingresosReportados={ingresosReportados}
+            eventos={eventos}
+            renovaciones={renovaciones}
+            checklistTodos={checklistTodos}
+            tipoCambio={tipoCambio}
+            liquidezTarjetaConfig={liquidezTarjetaConfig}
           />
         )}
         {tab === "prestamos" && (
@@ -2323,6 +2339,26 @@ export default function App() {
             categoriasGasto={categoriasGasto}
             asignacionesExtraordinarias={asignacionesExtraordinarias}
             focusTarjetaId={highlightId}
+            fuentesIngreso={fuentesIngreso}
+            ingresosPuntuales={ingresosPuntuales}
+            ingresosReportados={ingresosReportados}
+            vacaciones={vacaciones}
+            presupuesto={presupuestoAnual}
+            presupuestoYear={presupuestoYear}
+            prestamos={prestamos}
+            contratos={contratos}
+            eventos={eventos}
+            metasAhorro={metasAhorro}
+            renovaciones={renovaciones}
+            diezmoConfig={diezmoConfig}
+            cuentas={cuentas}
+            ordenesCompra={ordenesCompra}
+            products={products}
+            checklistTodos={checklistTodos}
+            diasCobro={diasCobro}
+            tipoCambio={tipoCambio}
+            liquidezTarjetaConfig={liquidezTarjetaConfig}
+            onNavigate={seleccionarTab}
           />
         )}
         {tab === "membresias" && <Membresias membresias={membresias} entidades={entidades} movimientos={movimientos} />}
@@ -2539,6 +2575,15 @@ export default function App() {
             presupuesto={presupuestoAnual}
             presupuestoYear={presupuestoYear}
             tipoCambio={tipoCambio}
+            ingresosPuntuales={ingresosPuntuales}
+            ingresosReportados={ingresosReportados}
+            vacaciones={vacaciones}
+            metasAhorro={metasAhorro}
+            renovaciones={renovaciones}
+            cuentas={cuentas}
+            ordenesCompra={ordenesCompra}
+            products={products}
+            checklistTodos={checklistTodos}
             onNavigate={setTab}
             onSyncApplePay={sincronizarApplePayShortcut}
           />
