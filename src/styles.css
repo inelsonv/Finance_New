@@ -8830,12 +8830,29 @@ th.presupuesto-col-sticky {
   }
 }
 
-/* ── Movimientos vista móvil compacta (2 líneas limpias + detalle al tocar) ── */
-.despensa-movm-card {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  overflow: hidden;
+/* ── Movimientos vista móvil compacta (sin bordes laterales, ancho completo + espacio entre registros) ── */
+.despensa-movm-card,
+.despensa-mov-list-wrap,
+.despensa-crud-table-wrap--borderless {
   background: var(--card);
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  border-left: none;
+  border-right: none;
+  border-radius: 0;
+  margin-left: -1rem;
+  margin-right: -1rem;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+@media (min-width: 641px) {
+  .despensa-movm-card,
+  .despensa-mov-list-wrap,
+  .despensa-crud-table-wrap--borderless {
+    margin-left: -2rem;
+    margin-right: -2rem;
+  }
 }
 
 .despensa-movm-row {
@@ -8843,8 +8860,8 @@ th.presupuesto-col-sticky {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 60px;
-  padding: 11px 12px 11px 14px;
+  min-height: 64px;
+  padding: 13px 14px;
   background: transparent;
   border: none;
   text-align: left;

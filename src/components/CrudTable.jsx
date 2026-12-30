@@ -111,19 +111,30 @@ export default function CrudTable({
   isRowExpanded,
   renderExpandedRow,
   emptyMessage = "No hay registros para mostrar.",
+  borderless = false,
 }) {
   if (!rows || rows.length === 0) {
     return (
       <div
-        style={{
-          background: "var(--card)",
-          border: "1px solid var(--line)",
-          borderRadius: 10,
-          padding: "2rem 1rem",
-          textAlign: "center",
-          fontSize: 13,
-          color: "var(--ink-soft)",
-        }}
+        className={borderless ? "despensa-crud-table-wrap--borderless" : undefined}
+        style={
+          borderless
+            ? {
+                padding: "2rem 1rem",
+                textAlign: "center",
+                fontSize: 13,
+                color: "var(--ink-soft)",
+              }
+            : {
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                borderRadius: 10,
+                padding: "2rem 1rem",
+                textAlign: "center",
+                fontSize: 13,
+                color: "var(--ink-soft)",
+              }
+        }
       >
         {emptyMessage}
       </div>
@@ -135,12 +146,17 @@ export default function CrudTable({
 
   return (
     <div
-      style={{
-        background: "var(--card)",
-        border: "1px solid var(--line)",
-        borderRadius: 10,
-        overflow: "hidden",
-      }}
+      className={borderless ? "despensa-crud-table-wrap--borderless" : undefined}
+      style={
+        borderless
+          ? undefined
+          : {
+              background: "var(--card)",
+              border: "1px solid var(--line)",
+              borderRadius: 10,
+              overflow: "hidden",
+            }
+      }
     >
       <div className="despensa-scroll-x" style={{ width: "100%", overflowX: "auto" }}>
         <table

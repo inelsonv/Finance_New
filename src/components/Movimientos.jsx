@@ -1849,6 +1849,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         if (!isMobile && vistaModo === "tabla") {
           return (
             <CrudTable
+              borderless
               rows={paginated}
               columns={[
                 {
@@ -2328,7 +2329,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         }
 
         return (
-          <div style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", background: "var(--card)", minHeight: PAGE_SIZE * 53 }}>
+          <div className="despensa-mov-list-wrap" style={{ minHeight: PAGE_SIZE * 56 }}>
             {paginated.map((m, i) => (
               <SwipeableRow key={m.id} onDelete={async () => { const motivo = await confirm("¿Eliminar este movimiento? Escribe brevemente por qué.", { requireReason: true, reasonPlaceholder: "Ej. Lo registré por error" }); if (motivo) deleteMovimiento(m.id, motivo); }}>
               <div
@@ -2336,8 +2337,8 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 10,
-                  padding: "9px 12px",
+                  gap: 12,
+                  padding: "12px 20px",
                   borderTop: i === 0 ? "none" : "1px solid var(--line-soft)",
                 }}
               >
