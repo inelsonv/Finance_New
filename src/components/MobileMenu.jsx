@@ -20,6 +20,7 @@ import {
 const OPCIONES = [
   { id: "inicio", label: "Inicio", icon: IconoInicio },
   { id: "movimientos", label: "Movimientos", icon: IconoMovimientos },
+  { id: "lealtad", label: "Programas de lealtad", icon: IconoRegalos },
   { id: "lista-deseos", label: "Lista de deseos", icon: IconoDeseos },
   { id: "lista-regalos", label: "Lista de regalos", icon: IconoRegalos },
   { id: "estrategia-deudas", label: "Estrategia de pagos", icon: IconoObjetivo },

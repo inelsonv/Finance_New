@@ -18,6 +18,7 @@ import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import PerfilIndicadoresFinancieros from "./PerfilIndicadoresFinancieros.jsx";
+import InicioPuntosLealtadCard from "./InicioPuntosLealtadCard.jsx";
 import {
   findMatchingTarjetaForBankItem,
   findMatchingPrestamoForBankItem,
@@ -3608,6 +3609,9 @@ export default function Inicio({
   saludControles = [],
   saludIndicadores = [],
   saludMedicos = [],
+  entidades = [],
+  membresias = [],
+  programasLealtad = [],
   onNavigate,
   onOpenAgentProfile,
   onOpenBusinessProfile,
@@ -5348,6 +5352,13 @@ export default function Inicio({
         cuentas={cuentas}
         presupuesto={presupuesto}
         tipoCambio={tipoCambio}
+        onNavigate={onNavigate}
+      />
+      <InicioPuntosLealtadCard
+        programasLealtad={programasLealtad}
+        entidades={entidades}
+        tarjetas={tarjetas}
+        membresias={membresias}
         onNavigate={onNavigate}
       />
     </div>

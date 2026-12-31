@@ -98,6 +98,7 @@ export default function BottomNav({
   renovaciones = [],
   tipoCambio,
   liquidezTarjetaConfig = null,
+  programasLealtad = [],
 }) {
   const [quickGastoModo, setQuickGastoModo] = useState(null);
   const [showOpciones, setShowOpciones] = useState(false);
@@ -1034,6 +1035,7 @@ export default function BottomNav({
           checklistTodos={checklistTodos}
           tipoCambio={tipoCambio}
           liquidezTarjetaConfig={liquidezTarjetaConfig}
+          programasLealtad={programasLealtad}
         />
       )}
     </>

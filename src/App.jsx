@@ -9,7 +9,7 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados, watchProgramasLealtad } from "./lib/db";
 import { CONTROL_LIQUIDEZ_TARJETA_DEFAULT } from "./lib/liquidezTarjetaQuincena";
 import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
 import {
@@ -81,6 +81,7 @@ import Puntos from "./components/Puntos.jsx";
 import HabitTracker from "./components/HabitTracker.jsx";
 import Salud from "./components/Salud.jsx";
 import Wallet from "./components/Wallet.jsx";
+import ProgramasLealtad from "./components/ProgramasLealtad.jsx";
 import AgentesEspecializados from "./components/AgentesEspecializados.jsx";
 import FondosSostenibles from "./components/FondosSostenibles.jsx";
 import Sidebar from "./components/Sidebar.jsx";
@@ -136,6 +137,7 @@ const TITLES = {
   seguros: "Seguros",
   renovaciones: "Renovaciones y Trámites",
   puntos: "Puntos",
+  lealtad: "Programas de lealtad",
   salud: "Salud y Chequeos",
   habitos: "Salud y Hábitos",
   agentes: "Agentes Especializados",
@@ -242,6 +244,7 @@ export default function App() {
   const [cuentas, setCuentas] = useState([]);
   const [tarjetas, setTarjetas] = useState([]);
   const [membresias, setMembresias] = useState([]);
+  const [programasLealtad, setProgramasLealtad] = useState([]);
   const [fuentesIngreso, setFuentesIngreso] = useState([]);
   const [categoriasGasto, setCategoriasGasto] = useState([]);
   const [presupuestoAnual, setPresupuestoAnual] = useState({});
@@ -513,6 +516,7 @@ export default function App() {
     setCuentas([]);
     setTarjetas([]);
     setMembresias([]);
+    setProgramasLealtad([]);
     setFuentesIngreso([]);
     setCategoriasGasto([]);
     setContratos([]);
@@ -791,6 +795,7 @@ export default function App() {
     const unsubCuentas = watchCuentas(setCuentas, handleError);
     const unsubTarjetas = watchTarjetas(setTarjetas, handleError);
     const unsubMembresias = watchMembresias(setMembresias, handleError);
+    const unsubProgramasLealtad = watchProgramasLealtad(setProgramasLealtad, handleError);
     const unsubFuentesIngreso = watchFuentesIngreso(setFuentesIngreso, handleError);
     const unsubCategoriasGasto = watchCategoriasGasto(setCategoriasGasto, handleError);
     const unsubContratos = watchContratos(setContratos, handleError);
@@ -901,6 +906,7 @@ export default function App() {
       unsubCuentas();
       unsubTarjetas();
       unsubMembresias();
+      unsubProgramasLealtad();
       unsubFuentesIngreso();
       unsubCategoriasGasto();
       unsubContratos();
@@ -1842,6 +1848,7 @@ export default function App() {
         renovaciones={renovaciones}
         tipoCambio={tipoCambio}
         liquidezTarjetaConfig={liquidezTarjetaConfig}
+        programasLealtad={programasLealtad}
       />
       <PullToRefresh />
       <main ref={mainRef} className="despensa-main">
@@ -2031,6 +2038,9 @@ export default function App() {
             saludControles={saludControles}
             saludIndicadores={saludIndicadores}
             saludMedicos={saludMedicos}
+            entidades={entidades}
+            membresias={membresias}
+            programasLealtad={programasLealtad}
             onNavigate={(targetTab, opts) => {
               if (targetTab === "agentes" && opts?.agenteId) {
                 setAgenteChatInicial(opts.agenteId);
@@ -2275,6 +2285,15 @@ export default function App() {
         )}
         {tab === "habitos" && <HabitTracker habitos={habitos} habitosRegistro={habitosRegistro} datosCorporales={datosCorporales} products={products} historialCompras={historialCompras} onNavigate={seleccionarTab} />}
         {tab === "wallet" && <Wallet tarjetas={tarjetas} membresias={membresias} seguros={seguros} entidades={entidades} onNavigate={setTab} />}
+        {tab === "lealtad" && (
+          <ProgramasLealtad
+            programasLealtad={programasLealtad}
+            entidades={entidades}
+            tarjetas={tarjetas}
+            membresias={membresias}
+            tipoCambio={tipoCambio}
+          />
+        )}
 
         {esPropietario && tab === "compras" && (
           <Compras
@@ -2342,6 +2361,7 @@ export default function App() {
             checklistTodos={checklistTodos}
             tipoCambio={tipoCambio}
             liquidezTarjetaConfig={liquidezTarjetaConfig}
+            programasLealtad={programasLealtad}
           />
         )}
         {tab === "prestamos" && (

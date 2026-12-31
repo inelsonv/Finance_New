@@ -29,6 +29,7 @@ import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from 
 import { esCategoriaNoEsencial } from "./noEsenciales";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { normalizarImagenParaSubir, comprimirImagenADataUrl } from "./imagenUpload";
+import { evaluarProgramasParaMovimiento } from "./programasLealtad";
 import {
   findMatchingTarjetaForBankItem,
   findBankItemsForTarjeta,
@@ -1036,6 +1037,28 @@ export async function addMovimiento({
     }
   } catch (err) {
     console.error("No se pudieron otorgar puntos:", err);
+  }
+
+  // Acumula automáticamente puntos/millas en programas de lealtad configurados
+  // (tarjetas de crédito/débito, membresías gratis como Bravísimo o entidades).
+  try {
+    await acumularLealtadPorMovimiento(docRef.id, {
+      type,
+      category,
+      amount,
+      description: description || "",
+      date: date || new Date().toISOString().slice(0, 10),
+      metodoPago: metodoPago || null,
+      entidadId: entidadId || null,
+      entidadName: entidadName || "",
+      tarjetaId: tarjetaId || null,
+      tarjetaNombre: tarjetaNombre || "",
+      monedaTarjeta: monedaTarjeta || "RDS",
+      membresiaId: membresiaId || null,
+      membresiaNombre: membresiaNombre || "",
+    });
+  } catch (err) {
+    console.error("No se pudieron acumular puntos de programas de lealtad:", err);
   }
 
   // Si este pago es de un préstamo, verifica si con él queda completamente
@@ -2657,6 +2680,13 @@ export async function deleteMovimiento(id, motivo) {
     }
   } catch (err) {
     console.error("No se pudieron revertir los puntos de este movimiento:", err);
+  }
+
+  // Si este movimiento acumuló puntos/millas en programas de lealtad, los revierte.
+  try {
+    await revertirLealtadPorMovimiento(id);
+  } catch (err) {
+    console.error("No se pudieron revertir los puntos de lealtad de este movimiento:", err);
   }
 
   // Si este movimiento se creó desde el Checklist de pagos, al eliminarlo se
@@ -4618,6 +4648,204 @@ export async function updateMembresiaEstado(id, estado) {
 
 export async function deleteMembresia(id) {
   await deleteDoc(doc(db, "membresias", id));
+}
+
+// ============================================================================
+// PROGRAMAS DE LEALTAD (Millas Popular, Club Bravísimo, tarjetas y entidades)
+// ============================================================================
+
+export function watchProgramasLealtad(onChange, onError) {
+  return onSnapshot(
+    collection(db, "programasLealtad"),
+    (snap) => {
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => (a.nombre || "").localeCompare(b.nombre || ""));
+      onChange(docs);
+    },
+    (err) => onError && onError(err)
+  );
+}
+
+export async function addProgramaLealtad({
+  nombre,
+  unidad = "puntos",
+  entidadId = null,
+  entidadName = "",
+  entidadLogoUrl = "",
+  tipoInstrumento = "tarjeta",
+  tarjetaId = null,
+  tarjetaNombre = "",
+  membresiaId = null,
+  membresiaNombre = "",
+  esGratis = false,
+  activo = true,
+  monedaRegla = "DOP",
+  montoPorUnidad = 100,
+  unidadesPorMonto = 1,
+  valorPorUnidad = 0,
+  aplicarEn = "consumo",
+  redondeo = "floor",
+  saldoInicial = 0,
+  notas = "",
+}) {
+  const saldoNum = Math.max(0, Math.round((Number(saldoInicial) || 0) * 100) / 100);
+  const historialInicial =
+    saldoNum > 0
+      ? [
+          {
+            id: `init_${Date.now()}`,
+            fecha: new Date().toISOString().slice(0, 10),
+            tipo: "ajuste",
+            puntos: saldoNum,
+            monto: 0,
+            descripcion: "Saldo inicial configurado",
+            movimientoId: null,
+          },
+        ]
+      : [];
+
+  return await addDoc(collection(db, "programasLealtad"), {
+    nombre: String(nombre || "").trim(),
+    unidad: String(unidad || "puntos").trim().toLowerCase(),
+    entidadId: entidadId || null,
+    entidadName: String(entidadName || "").trim(),
+    entidadLogoUrl: String(entidadLogoUrl || "").trim(),
+    tipoInstrumento: ["tarjeta", "membresia", "entidad"].includes(tipoInstrumento)
+      ? tipoInstrumento
+      : "tarjeta",
+    tarjetaId: tipoInstrumento === "tarjeta" ? tarjetaId || null : null,
+    tarjetaNombre: tipoInstrumento === "tarjeta" ? String(tarjetaNombre || "").trim() : "",
+    membresiaId: tipoInstrumento === "membresia" ? membresiaId || null : null,
+    membresiaNombre: tipoInstrumento === "membresia" ? String(membresiaNombre || "").trim() : "",
+    esGratis: Boolean(esGratis),
+    activo: activo !== false,
+    monedaRegla: monedaRegla === "USD" ? "USD" : "DOP",
+    montoPorUnidad: Math.max(0.01, Number(montoPorUnidad) || 100),
+    unidadesPorMonto: Math.max(0.01, Number(unidadesPorMonto) || 1),
+    valorPorUnidad: Math.max(0, Number(valorPorUnidad) || 0),
+    aplicarEn: ["consumo", "pago", "ambos"].includes(aplicarEn) ? aplicarEn : "consumo",
+    redondeo: redondeo === "round" ? "round" : "floor",
+    saldo: saldoNum,
+    historial: historialInicial,
+    notas: String(notas || "").trim(),
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function updateProgramaLealtad(id, fields) {
+  await updateDoc(doc(db, "programasLealtad", id), fields);
+}
+
+export async function deleteProgramaLealtad(id) {
+  await deleteDoc(doc(db, "programasLealtad", id));
+}
+
+export async function ajustarSaldoProgramaLealtad(
+  id,
+  { tipo = "ajuste", puntos = 0, descripcion = "", monto = 0 }
+) {
+  const refProg = doc(db, "programasLealtad", id);
+  const snap = await getDoc(refProg);
+  if (!snap.exists()) return;
+  const data = snap.data();
+  const actual = Math.max(0, Number(data.saldo) || 0);
+  const deltaRaw = Number(puntos) || 0;
+  const delta = tipo === "canje" ? -Math.abs(deltaRaw) : deltaRaw;
+  const nuevoSaldo = Math.max(0, Math.round((actual + delta) * 100) / 100);
+  const historialPrev = Array.isArray(data.historial) ? data.historial : [];
+  const entrada = {
+    id: `adj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    fecha: new Date().toISOString().slice(0, 10),
+    tipo,
+    puntos: Math.round(delta * 100) / 100,
+    monto: Number(monto) || 0,
+    descripcion:
+      String(descripcion || "").trim() ||
+      (tipo === "canje" ? "Canje de puntos" : "Ajuste manual de saldo"),
+    movimientoId: null,
+  };
+  await updateDoc(refProg, {
+    saldo: nuevoSaldo,
+    historial: [entrada, ...historialPrev].slice(0, 100),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+async function acumularLealtadPorMovimiento(movimientoId, movPayload) {
+  const snap = await getDocs(
+    query(collection(db, "programasLealtad"), where("activo", "==", true))
+  );
+  if (snap.empty) return [];
+
+  const programas = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const necesitaTasa =
+    movPayload.monedaTarjeta === "USD" ||
+    programas.some((p) => p.monedaRegla === "USD");
+  let tasaUSD = 60;
+  if (necesitaTasa) {
+    try {
+      const tcSnap = await getDoc(doc(db, "config", "tipoCambioCache"));
+      const rate = tcSnap.exists() ? Number(tcSnap.data()?.rates?.USD) : 0;
+      if (rate > 0) tasaUSD = rate;
+    } catch {
+      // usa tasa por defecto
+    }
+  }
+
+  const coincidencias = evaluarProgramasParaMovimiento(movPayload, programas, tasaUSD);
+  if (coincidencias.length === 0) return [];
+
+  for (const item of coincidencias) {
+    const prog = item.programa;
+    const refProg = doc(db, "programasLealtad", prog.id);
+    const actualSaldo = Math.max(0, Number(prog.saldo) || 0);
+    const nuevoSaldo = Math.round((actualSaldo + item.puntosGanados) * 100) / 100;
+    const historialPrev = Array.isArray(prog.historial) ? prog.historial : [];
+    const entrada = {
+      id: `mov_${movimientoId}_${Date.now()}`,
+      fecha: movPayload.date || new Date().toISOString().slice(0, 10),
+      tipo: "acumulacion",
+      puntos: item.puntosGanados,
+      monto: Number(movPayload.amount) || 0,
+      descripcion:
+        movPayload.description ||
+        movPayload.entidadName ||
+        movPayload.tarjetaNombre ||
+        movPayload.category ||
+        "Pago registrado",
+      movimientoId,
+    };
+    await updateDoc(refProg, {
+      saldo: nuevoSaldo,
+      historial: [entrada, ...historialPrev].slice(0, 100),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return coincidencias;
+}
+
+async function revertirLealtadPorMovimiento(movimientoId) {
+  if (!movimientoId) return;
+  const snap = await getDocs(collection(db, "programasLealtad"));
+  if (snap.empty) return;
+
+  for (const d of snap.docs) {
+    const data = d.data();
+    const historial = Array.isArray(data.historial) ? data.historial : [];
+    const afectados = historial.filter((h) => h.movimientoId === movimientoId);
+    if (afectados.length === 0) continue;
+
+    const totalRevertir = afectados.reduce((s, h) => s + (Number(h.puntos) || 0), 0);
+    const actualSaldo = Math.max(0, Number(data.saldo) || 0);
+    const nuevoSaldo = Math.max(0, Math.round((actualSaldo - totalRevertir) * 100) / 100);
+    const historialLimpio = historial.filter((h) => h.movimientoId !== movimientoId);
+
+    await updateDoc(d.ref, {
+      saldo: nuevoSaldo,
+      historial: historialLimpio,
+      updatedAt: serverTimestamp(),
+    });
+  }
 }
 
 export function watchFuentesIngreso(onChange, onError) {

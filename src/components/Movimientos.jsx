@@ -19,6 +19,7 @@ import { inferirCategoriaSuperior } from "../lib/categoriaSuperior";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { esMicrocreditoPrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { esCategoriaNoEsencial, evaluarCoberturaPuntosNoEsencial } from "../lib/noEsenciales";
+import { evaluarProgramasParaMovimiento, formatearSaldoLealtad } from "../lib/programasLealtad";
 
 const INGRESO_CATS = ["Salario", "Negocio propio", "Otro ingreso"];
 const CUENTA_MOVIMIENTO_TIPOS = CUENTA_TIPOS.filter((t) => t !== "Otro");
@@ -78,7 +79,7 @@ const emptyForm = () => ({
   monedaTarjeta: "RDS",
 });
 
-export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], applePayPendientes = [], onConfirmApplePayItem, onDismissApplePayItem, onOpenApplePayConfig, ingresosPuntuales = [], ingresosReportados = [], eventos = [], renovaciones = [], checklistTodos = {}, tipoCambio, liquidezTarjetaConfig = null }) {
+export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], applePayPendientes = [], onConfirmApplePayItem, onDismissApplePayItem, onOpenApplePayConfig, ingresosPuntuales = [], ingresosReportados = [], eventos = [], renovaciones = [], checklistTodos = {}, tipoCambio, liquidezTarjetaConfig = null, programasLealtad = [] }) {
   const isMobile = useIsMobile();
   const [applePayCatOverrides, setApplePayCatOverrides] = useState({});
   const [applePayBusyId, setApplePayBusyId] = useState(null);
@@ -1781,6 +1782,72 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
             onKeyDown={(e) => e.key === "Enter" && handleAdd()}
             style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 10 }}
           />
+
+          {(() => {
+            const amountPreview = parseFloat(form.amount) || 0;
+            if (form.tipo === "Ingreso" || amountPreview <= 0 || !Array.isArray(programasLealtad) || programasLealtad.length === 0) {
+              return null;
+            }
+            const entidadPreview = (entidades || []).find((e) => e.docId === form.entidadId) || null;
+            const tarjetaPreview = (tarjetas || []).find((t) => t.id === form.tarjetaId) || null;
+            const membresiaPreview = (membresias || []).find((m) => m.id === form.membresiaId) || null;
+            const previewList = evaluarProgramasParaMovimiento(
+              {
+                type: "Gasto",
+                category:
+                  form.tipo === "Pago de préstamo" ||
+                  form.tipo === "Pago de tarjeta" ||
+                  form.tipo === "Pago de membresía" ||
+                  form.tipo === "Pago de servicio"
+                    ? form.tipo
+                    : form.category,
+                amount: amountPreview,
+                description: form.description || "",
+                tarjetaId:
+                  form.tipo === "Pago de tarjeta" || (form.tipo === "Gasto" && form.metodoPago === "Tarjeta de crédito")
+                    ? form.tarjetaId || null
+                    : null,
+                monedaTarjeta: form.monedaTarjeta || "RDS",
+                membresiaId: form.tipo === "Pago de membresía" ? form.membresiaId || null : null,
+                entidadId:
+                  form.tipo === "Pago de tarjeta"
+                    ? tarjetaPreview?.entidadId || null
+                    : form.tipo === "Pago de membresía"
+                    ? membresiaPreview?.entidadId || null
+                    : form.entidadId || null,
+                entidadName:
+                  form.tipo === "Pago de tarjeta"
+                    ? tarjetaPreview?.entidadName || ""
+                    : form.tipo === "Pago de membresía"
+                    ? membresiaPreview?.entidadName || ""
+                    : entidadPreview?.name || "",
+              },
+              programasLealtad,
+              Number(tipoCambio) || 60
+            );
+            if (previewList.length === 0) return null;
+            return (
+              <div
+                style={{
+                  marginBottom: 10,
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  border: "1px solid var(--line)",
+                  background: "var(--paper)",
+                  fontSize: 12,
+                  color: "var(--ink)",
+                  lineHeight: 1.45,
+                }}
+              >
+                <span style={{ color: "var(--sage)", fontWeight: 600 }}>Acumulará en lealtad: </span>
+                <span className="despensa-mono" style={{ fontWeight: 600 }}>
+                  {previewList
+                    .map((r) => `+${formatearSaldoLealtad(r.puntosGanados, r.programa.unidad)} (${r.programa.nombre})`)
+                    .join(" · ")}
+                </span>
+              </div>
+            );
+          })()}
 
           <button
             onClick={handleAdd}

@@ -114,6 +114,7 @@ const ALL_NAV_ITEMS = [
       { id: "seguros", label: "Seguros" },
       { id: "renovaciones", label: "Renovaciones y Trámites" },
       { id: "wallet", label: "Wallet" },
+      { id: "lealtad", label: "Programas de lealtad" },
     ],
   },
   {

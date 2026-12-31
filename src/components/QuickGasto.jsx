@@ -51,6 +51,7 @@ import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import TarjetasApiladas from "./TarjetasApiladas.jsx";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
+import { evaluarProgramasParaMovimiento, formatearSaldoLealtad } from "../lib/programasLealtad";
 
 const ICONOS_CATEGORIA = {
   fuel: Fuel,
@@ -145,12 +146,14 @@ export default function QuickGasto({
   checklistTodos = {},
   tipoCambio,
   liquidezTarjetaConfig = null,
+  programasLealtad = [],
 }) {
   const [modo, setModo] = useState(initialModo === "microcredito" ? "microcredito" : "gasto"); // "gasto" | "microcredito"
   const [categoria, setCategoria] = useState("");
   const [monto, setMonto] = useState("");
   const [metodoPago, setMetodoPago] = useState("Efectivo");
   const [tarjetaId, setTarjetaId] = useState("");
+  const [entidadId, setEntidadId] = useState("");
   const [cuentaOrigenId, setCuentaOrigenId] = useState("");
   const [nota, setNota] = useState("");
   const [microConcepto, setMicroConcepto] = useState("");
@@ -270,6 +273,43 @@ export default function QuickGasto({
     diasCobro,
     tipoCambio,
   ]);
+
+  const entidadesConLealtad = useMemo(() => {
+    const idsConPrograma = new Set(
+      (programasLealtad || [])
+        .filter((p) => p?.activo !== false && (p.tipoInstrumento === "membresia" || p.tipoInstrumento === "entidad") && p.entidadId)
+        .map((p) => p.entidadId)
+    );
+    const lista = [...(entidades || [])].sort((a, b) => {
+      const aHas = idsConPrograma.has(a.docId || a.id) ? 0 : 1;
+      const bHas = idsConPrograma.has(b.docId || b.id) ? 0 : 1;
+      if (aHas !== bHas) return aHas - bHas;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+    return { lista, idsConPrograma };
+  }, [entidades, programasLealtad]);
+
+  const puntosLealtadPreview = useMemo(() => {
+    const amount = parseFloat(monto) || 0;
+    if (modo !== "gasto" || amount <= 0 || !Array.isArray(programasLealtad) || programasLealtad.length === 0) {
+      return [];
+    }
+    const entidadSel = (entidades || []).find((e) => (e.docId || e.id) === entidadId) || null;
+    return evaluarProgramasParaMovimiento(
+      {
+        type: "Gasto",
+        category: categoria || "",
+        amount,
+        description: nota.trim(),
+        tarjetaId: metodoPago === "Tarjeta de crédito" ? tarjetaId : null,
+        monedaTarjeta: metodoPago === "Tarjeta de crédito" ? "RDS" : null,
+        entidadId: entidadId || null,
+        entidadName: entidadSel?.name || "",
+      },
+      programasLealtad,
+      Number(tipoCambio) || 60
+    );
+  }, [modo, monto, categoria, nota, metodoPago, tarjetaId, entidadId, entidades, programasLealtad, tipoCambio]);
 
   const handleGuardarMicro = async () => {
     const concepto = microConcepto.trim();
@@ -398,6 +438,7 @@ export default function QuickGasto({
     setError(null);
     try {
       const tarjeta = tarjetasActivas.find((t) => t.id === tarjetaId);
+      const entidadSel = entidadId ? (entidades || []).find((e) => (e.docId || e.id) === entidadId) : null;
       const cuentaOrigen = cuentaOrigenIdReal ? (cuentas || []).find((c) => c.id === cuentaOrigenIdReal) : null;
       const fecha = todayStr();
       await addMovimiento({
@@ -408,6 +449,8 @@ export default function QuickGasto({
         date: fecha,
         clasificacion: GASTO_CATS_FIJO.includes(categoria) ? "Fijo" : "Variable",
         metodoPago: cuentaOrigenIdReal && metodoPago === "Efectivo" ? "Transferencia" : metodoPago,
+        entidadId: entidadSel ? (entidadSel.docId || entidadSel.id) : null,
+        entidadName: entidadSel ? entidadSel.name || "" : "",
         cuentaOrigenId: cuentaOrigenIdReal || null,
         cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
         tarjetaId: metodoPago === "Tarjeta de crédito" ? tarjetaId : null,
@@ -876,12 +919,58 @@ export default function QuickGasto({
               </div>
             )}
 
+            {entidadesConLealtad.idsConPrograma.size > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <div className="despensa-tab-font" style={{ fontSize: 11, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 5 }}>
+                  Comercio / Entidad (opcional)
+                </div>
+                <select
+                  value={entidadId}
+                  onChange={(e) => setEntidadId(e.target.value)}
+                  style={{ width: "100%", padding: "9px 11px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12.5, background: "var(--paper)", color: "var(--ink)" }}
+                >
+                  <option value="">— Sin comercio específico —</option>
+                  {entidadesConLealtad.lista.map((e) => {
+                    const eid = e.docId || e.id;
+                    const tienePlan = entidadesConLealtad.idsConPrograma.has(eid);
+                    return (
+                      <option key={eid} value={eid}>
+                        {e.name}{tienePlan ? " · Acumula puntos" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
             <input
               placeholder="Nota (opcional)"
               value={nota}
               onChange={(e) => setNota(e.target.value)}
-              style={{ width: "100%", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 14 }}
+              style={{ width: "100%", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: puntosLealtadPreview.length > 0 ? 10 : 14 }}
             />
+
+            {puntosLealtadPreview.length > 0 && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: "8px 11px",
+                  borderRadius: 8,
+                  border: "1px solid var(--line)",
+                  background: "var(--paper)",
+                  fontSize: 12,
+                  color: "var(--ink)",
+                  lineHeight: 1.45,
+                }}
+              >
+                <span style={{ color: "var(--sage)", fontWeight: 600 }}>Acumulará: </span>
+                <span className="despensa-mono" style={{ fontWeight: 600 }}>
+                  {puntosLealtadPreview
+                    .map((r) => `+${formatearSaldoLealtad(r.puntosGanados, r.programa.unidad)} (${r.programa.nombre})`)
+                    .join(" · ")}
+                </span>
+              </div>
+            )}
 
             <button
               onClick={handleGuardar}
