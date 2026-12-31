@@ -1207,29 +1207,24 @@ button:active {
   margin-top: -28px;
   margin-bottom: 2px;
   border-radius: 50%;
-  background: linear-gradient(155deg, #1b2c22 0%, #121c16 58%, #0c140f 100%);
-  border: 1.5px solid rgba(52, 211, 153, 0.34);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.46), 0 2px 6px rgba(0, 0, 0, 0.28);
-  --home-mark-top: #4ade80;
-  --home-mark-bottom: #22c55e;
-  --home-mark-mid: #ffffff;
-  --home-mark-dot: #fbbf24;
-  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
-}
-
-.despensa-bottomnav-home-circle::after {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  border: 1px solid rgba(74, 222, 128, 0.15);
-  pointer-events: none;
+  background: #1f2e25;
+  border: 1.5px solid var(--line);
+  box-shadow: none;
+  --home-mark-top: #4f9e6d;
+  --home-mark-bottom: #4f9e6d;
+  --home-mark-mid: #e6ebe8;
+  --home-mark-dot: #c99a3e;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.16s ease, background-color 0.16s ease;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-home-circle {
-  background: linear-gradient(155deg, #183424 0%, #112419 58%, #0b1911 100%);
-  border-color: rgba(34, 197, 94, 0.24);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.14);
+  background: #23382c;
+  border-color: var(--line);
+  box-shadow: none;
+  --home-mark-top: #55a674;
+  --home-mark-bottom: #55a674;
+  --home-mark-mid: #f2f5f3;
+  --home-mark-dot: #d1a246;
 }
 
 .despensa-bottomnav-item--home:active {
@@ -1241,13 +1236,13 @@ button:active {
 }
 
 .despensa-bottomnav-item--home.is-active .despensa-bottomnav-home-circle {
-  border-color: rgba(74, 222, 128, 0.68);
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18), 0 8px 22px rgba(21, 128, 61, 0.36);
+  border-color: #3e8058;
+  box-shadow: none;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-item--home.is-active .despensa-bottomnav-home-circle {
-  border-color: rgba(34, 197, 94, 0.55);
-  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16), 0 8px 20px rgba(15, 23, 42, 0.26);
+  border-color: #2f6f49;
+  box-shadow: none;
 }
 
 .despensa-bottomnav-home-emblem {
@@ -1350,96 +1345,88 @@ button:active {
 }
 
 /* Alerta de consumo de presupuesto en el ícono de Inicio (móvil):
-   - 80% a 89%: amarillo cálido
-   - >= 90%: sutil rojo */
+   - 80% a 89%: ocre mate
+   - >= 90%: rojo mate */
 .despensa-bottomnav-item--home.is-budget-warn .despensa-bottomnav-home-circle {
-  background: linear-gradient(155deg, #f59e0b 0%, #d97706 62%, #b45309 100%);
-  border-color: rgba(253, 224, 71, 0.52);
-  box-shadow: 0 8px 20px rgba(217, 119, 6, 0.36), 0 2px 6px rgba(0, 0, 0, 0.24);
-  --home-mark-top: #ffffff;
-  --home-mark-bottom: #fef3c7;
-  --home-mark-mid: #451a03;
-  --home-mark-dot: #fef08a;
-}
-
-.despensa-bottomnav-item--home.is-budget-warn .despensa-bottomnav-home-circle::after {
-  border-color: rgba(255, 255, 255, 0.22);
+  background: #b88224;
+  border-color: #9c6d1b;
+  box-shadow: none;
+  --home-mark-top: #f7f3e8;
+  --home-mark-bottom: #f7f3e8;
+  --home-mark-mid: #472e08;
+  --home-mark-dot: #e8cd78;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-warn .despensa-bottomnav-home-circle {
-  background: linear-gradient(155deg, #f59e0b 0%, #d97706 62%, #b45309 100%);
-  border-color: rgba(254, 240, 138, 0.5);
-  box-shadow: 0 8px 20px rgba(217, 119, 6, 0.32), 0 2px 6px rgba(15, 23, 42, 0.14);
+  background: #bd8626;
+  border-color: #9e6e1b;
+  box-shadow: none;
 }
 
 .despensa-bottomnav-item--home.is-budget-warn:hover {
-  color: #eab308 !important;
+  color: #c99432 !important;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-warn:hover {
-  color: #ca8a04 !important;
+  color: #9e6e1b !important;
 }
 
 .despensa-bottomnav-item--home.is-active.is-budget-warn {
-  color: #eab308 !important;
+  color: #c99432 !important;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-warn {
-  color: #b45309 !important;
+  color: #9e6e1b !important;
 }
 
 .despensa-bottomnav-item--home.is-active.is-budget-warn .despensa-bottomnav-home-circle {
-  border-color: rgba(254, 240, 138, 0.8);
-  box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.24), 0 8px 22px rgba(217, 119, 6, 0.42);
+  border-color: #d6a447;
+  box-shadow: none;
 }
 
 .despensa-bottomnav-item--home.is-active.is-budget-warn .despensa-bottomnav-home-cue {
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(247, 243, 232, 0.72);
 }
 
 .despensa-bottomnav-item--home.is-budget-danger .despensa-bottomnav-home-circle {
-  background: linear-gradient(155deg, #ef4444 0%, #dc2626 60%, #b91c1c 100%);
-  border-color: rgba(252, 165, 165, 0.48);
-  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.36), 0 2px 6px rgba(0, 0, 0, 0.26);
-  --home-mark-top: #ffffff;
-  --home-mark-bottom: #fee2e2;
-  --home-mark-mid: #7f1d1d;
-  --home-mark-dot: #fde047;
-}
-
-.despensa-bottomnav-item--home.is-budget-danger .despensa-bottomnav-home-circle::after {
-  border-color: rgba(255, 255, 255, 0.2);
+  background: #b54545;
+  border-color: #963535;
+  box-shadow: none;
+  --home-mark-top: #f7efef;
+  --home-mark-bottom: #f7efef;
+  --home-mark-mid: #4d1919;
+  --home-mark-dot: #e6c675;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-danger .despensa-bottomnav-home-circle {
-  background: linear-gradient(155deg, #ef4444 0%, #dc2626 60%, #b91c1c 100%);
-  border-color: rgba(254, 202, 202, 0.48);
-  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.3), 0 2px 6px rgba(15, 23, 42, 0.14);
+  background: #ba4949;
+  border-color: #9a3838;
+  box-shadow: none;
 }
 
 .despensa-bottomnav-item--home.is-budget-danger:hover {
-  color: #df6464 !important;
+  color: #c75b5b !important;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-item--home.is-budget-danger:hover {
-  color: #cf5353 !important;
+  color: #a83c3c !important;
 }
 
 .despensa-bottomnav-item--home.is-active.is-budget-danger {
-  color: #df6464 !important;
+  color: #c75b5b !important;
 }
 
 :root[data-theme="light"] .despensa-bottomnav-item--home.is-active.is-budget-danger {
-  color: #c84b4b !important;
+  color: #a83c3c !important;
 }
 
 .despensa-bottomnav-item--home.is-active.is-budget-danger .despensa-bottomnav-home-circle {
-  border-color: rgba(254, 202, 202, 0.8);
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.24), 0 8px 22px rgba(220, 38, 38, 0.42);
+  border-color: #cf6b6b;
+  box-shadow: none;
 }
 
 .despensa-bottomnav-item--home.is-active.is-budget-danger .despensa-bottomnav-home-cue {
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(247, 239, 239, 0.72);
 }
 
 /* ── Menú Abanico (accesos rápidos radiales desde Inicio) ── */
