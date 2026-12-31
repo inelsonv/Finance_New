@@ -7,7 +7,8 @@ import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { generarItemsPeriodo, generarPlanChecklistPeriodo, agruparItemsChecklist } from "../lib/generadorChecklistItems";
-import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado } from "../lib/db";
+import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado, updateSeguro } from "../lib/db";
+import { construirPlanCuotasActualizado } from "../lib/seguroCuotas";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
@@ -112,6 +113,7 @@ function resolverIconoCategoriaChecklist(it, categoriasGasto = []) {
   if (it.esMetaAhorro || esItemAhorro(it)) return PiggyBank;
   if (it.esDiezmo) return Church;
   if (it.esRenovacion) return RefreshCw;
+  if (it.esSeguroCuota) return Shield;
 
   const nombreCat = String(
     it.categoria || it.categoriaPresupuestoKey || it.categoriaGasto || it.nombre || ""
@@ -301,7 +303,7 @@ function resolverEntidadChecklistItem(it, entidades = [], prestamos = [], tarjet
     return it.entidadObj;
   }
 
-  if (entidadName && (it.entidadId || it.esPrestamo || it.esTarjeta || it.contratoId || it.esEvento || it.esRenovacion || it.esOrdenCompra)) {
+  if (entidadName && (it.entidadId || it.esPrestamo || it.esTarjeta || it.contratoId || it.esEvento || it.esRenovacion || it.esSeguroCuota || it.esOrdenCompra)) {
     return { name: entidadName };
   }
 
@@ -403,6 +405,7 @@ export default function ChecklistPagos({
   vacaciones = [],
   metasAhorro = [],
   renovaciones = [],
+  seguros = [],
   diezmoConfig = null,
   ahorroConfig = null,
   asignacionesExtraordinarias = [],
@@ -653,6 +656,7 @@ export default function ChecklistPagos({
       asignacionesExtraordinarias,
       metasAhorro,
       renovaciones,
+      seguros,
       diezmoConfig,
       ahorroConfig,
       cuentas,
@@ -663,7 +667,7 @@ export default function ChecklistPagos({
       overridesLocales,
       diasCobro,
     });
-  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, diezmoConfig, ahorroConfig, cuentas, entidades, ordenesCompra, products, checklist, overridesLocales]);
+  }, [categoriasGasto, presupuestoEfectivo, prestamos, tarjetas, contratos, eventos, periodo, movimientos, diasCobro, estrategiaDeudas, tipoCambio, pagoRapido, fuentesIngreso, ingresosPuntuales, vacaciones, asignacionesExtraordinarias, metasAhorro, renovaciones, seguros, diezmoConfig, ahorroConfig, cuentas, entidades, ordenesCompra, products, checklist, overridesLocales]);
 
   const esItemPagado = (it) => {
     if (it.bloqueadoPagado || it.pagadoPorMovimiento) return true;
@@ -703,6 +707,7 @@ export default function ChecklistPagos({
     [deudasPendientes]
   );
   const [ahorroRapidoToast, setAhorroRapidoToast] = useState(null);
+  const [carnetSeguroToast, setCarnetSeguroToast] = useState(null);
   const [guardandoAhorroRapido, setGuardandoAhorroRapido] = useState(false);
 
   const mostrarAvisoPeriodoFuturo = () => {
@@ -1061,7 +1066,7 @@ export default function ChecklistPagos({
   };
 
   const eliminarGastoQuincena = async (it) => {
-    if (!it || it.esPrestamo || it.esTarjeta || it.esDiezmo || it.esMetaAhorro || it.esRenovacion || it.esOrdenCompra) return;
+    if (!it || it.esPrestamo || it.esTarjeta || it.esDiezmo || it.esMetaAhorro || it.esRenovacion || it.esSeguroCuota || it.esOrdenCompra) return;
     const nombre = it.nombre || it.key;
     const quincenaLabel = periodo.quincena === "Q1" ? "1ra" : "2da";
     const periodoTxt = `${quincenaLabel} quincena de ${MESES[periodo.month - 1]} ${periodo.year}`;
@@ -1653,7 +1658,7 @@ export default function ChecklistPagos({
             ? "Diezmo"
             : it.esMetaAhorro
               ? "Ahorro"
-              : (it.esEvento || it.esRenovacion)
+              : (it.esEvento || it.esRenovacion || it.esSeguroCuota)
                 ? (it.categoriaGasto || it.nombre)
                 : it.nombre,
         amount: it.monto,
@@ -1679,12 +1684,34 @@ export default function ChecklistPagos({
         await updateEventoEstado(it.eventoId, "Completado");
       }
 
+      if (it.esSeguroCuota && it.seguroId) {
+        const seg = (seguros || []).find((s) => s.id === it.seguroId);
+        if (seg) {
+          const planActualizado = construirPlanCuotasActualizado(seg, it.cuotaNumero, {
+            pagada: true,
+            fechaPago: fechaPagoHoy,
+            metodoPago,
+            tarjetaId: usaTarjetaCredito ? tarjetaCredito.id : null,
+            tarjetaNombre: usaTarjetaCredito ? tarjetaNombreLabel : "",
+          });
+          if (planActualizado) {
+            await updateSeguro(it.seguroId, { planCuotas: planActualizado });
+          }
+        }
+        if (it.renuevaCarnetPorCuota) {
+          setCarnetSeguroToast({
+            titulo: `Cuota ${it.cuotaNumero}/${it.cuotasTotal} de seguro pagada`,
+            mensaje: `Cuando te llegue el nuevo carnet o marbete por email para "${it.entidadName || it.nombre}", súbelo en Seguros para actualizar tu Wallet.`,
+          });
+        }
+      }
+
       // Si se pagó MENOS de lo presupuestado, el resto se suma
       // automáticamente al monto ya presupuestado de la PRÓXIMA quincena
       // para esta misma categoría (ej. cita odontológica: si faltó pagar
       // parte, se espera saldarlo en la próxima cita).
       const resto = (it.montoPresupuestado || 0) - (it.monto || 0);
-      if (resto > 0 && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esContrato && !it.esDiezmo && !it.esMetaAhorro && !it.esRenovacion) {
+      if (resto > 0 && !it.esPrestamo && !it.esTarjeta && !it.esEvento && !it.esContrato && !it.esDiezmo && !it.esMetaAhorro && !it.esRenovacion && !it.esSeguroCuota) {
         const siguiente = periodoAdyacente(periodo, 1);
         const yaPresupuestadoSiguiente = Number(presupuesto?.[it.nombre]?.[String(siguiente.month)]?.[siguiente.quincena]) || 0;
         await setPresupuestoCelda(siguiente.year, it.nombre, siguiente.month, siguiente.quincena, yaPresupuestadoSiguiente + resto);
@@ -1714,6 +1741,17 @@ export default function ChecklistPagos({
       await setChecklistItem(periodoKey, it.key, { ...actual, pagado: false });
       if (it.esEvento && it.eventoId) {
         await updateEventoEstado(it.eventoId, "Pendiente");
+      }
+      if (it.esSeguroCuota && it.seguroId) {
+        const seg = (seguros || []).find((s) => s.id === it.seguroId);
+        if (seg) {
+          const planActualizado = construirPlanCuotasActualizado(seg, it.cuotaNumero, {
+            pagada: false,
+          });
+          if (planActualizado) {
+            await updateSeguro(it.seguroId, { planCuotas: planActualizado });
+          }
+        }
       }
       return;
     }
@@ -1753,15 +1791,21 @@ export default function ChecklistPagos({
       metodoActualRaw === "Tarjeta"
         ? (it.esTarjeta ? "Transferencia" : "Tarjeta de crédito")
         : metodoActualRaw;
+    const tarjetaDefaultMatch = it.tarjetaDefaultId
+      ? tarjetasCreditoActivas.find((t) => t.id === it.tarjetaDefaultId)
+      : null;
+    const preseleccionaTarjeta = metodoSugerido === "Tarjeta de crédito" && Boolean(tarjetaDefaultMatch);
 
     setModalTransferencia({
       item: it,
       itemsLote: null,
       montoLote: Number(it.monto) || 0,
       cuentaOrigenId: null,
-      metodoPago: "",
+      metodoPago: preseleccionaTarjeta ? "Tarjeta de crédito" : "",
       metodoSugerido,
-      tarjetaCreditoId: tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null,
+      tarjetaCreditoId: tarjetaDefaultMatch
+        ? tarjetaDefaultMatch.id
+        : (tarjetasCreditoActivas.length === 1 ? tarjetasCreditoActivas[0].id : null),
       fechaPago: fechaStrEnZona(new Date()),
     });
   };
@@ -2411,6 +2455,78 @@ export default function ChecklistPagos({
           }}
         >
           {ahorroRapidoToast}
+        </div>
+      )}
+
+      {carnetSeguroToast && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: "10px 12px",
+            borderRadius: 10,
+            background: "var(--amber-bg)",
+            border: "1px solid var(--amber)",
+            color: "var(--ink)",
+            fontSize: 12.5,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flex: "1 1 220px" }}>
+            <Mail size={16} style={{ color: "var(--amber)", flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <div style={{ fontWeight: 700, color: "var(--ink)" }}>{carnetSeguroToast.titulo}</div>
+              <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                {carnetSeguroToast.mensaje}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCarnetSeguroToast(null);
+                  onNavigate("seguros");
+                }}
+                style={{
+                  padding: "6px 11px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: "var(--amber)",
+                  color: "#fff",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+              >
+                <Shield size={13} />
+                Subir nuevo carnet
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCarnetSeguroToast(null)}
+              aria-label="Cerrar aviso"
+              style={{
+                padding: 4,
+                borderRadius: 6,
+                border: "none",
+                background: "transparent",
+                color: "var(--ink-soft)",
+                cursor: "pointer",
+                display: "inline-flex",
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -3499,6 +3615,7 @@ export default function ChecklistPagos({
             if (it.esEvento) return { label: "Evento", tone: "blue" };
             if (it.esDiezmo) return { label: "Diezmo", tone: "sage" };
             if (it.esRenovacion) return { label: "Renovación", tone: "amber" };
+            if (it.esSeguroCuota) return { label: "Seguro", tone: "sage" };
             if (it.esConsumoGradual) return { label: "Gradual", tone: "neutral" };
             if (it.esVariable) return { label: "Variable", tone: "neutral" };
             return { label: "Fijo", tone: "neutral" };
@@ -3605,6 +3722,8 @@ export default function ChecklistPagos({
                 detallesSub.push(`${estadoBase.tarjetaNombre}${ult4Sub} → ${formatoFechaCuota(estadoBase.fechaPagoTarjeta)}`);
               } else if (it.esRenovacion && (it.fechaVencimiento || it.fechaEvento)) {
                 detallesSub.push(`Límite ${formatoFechaCuota(it.fechaVencimiento || it.fechaEvento)}`);
+              } else if (it.esSeguroCuota && (it.fechaVencimiento || it.fechaEvento)) {
+                detallesSub.push(`Vence ${formatoFechaCuota(it.fechaVencimiento || it.fechaEvento)}`);
               } else if (it.esPrestamo && it.fechaCuota) {
                 detallesSub.push(`Vence ${formatoFechaCuota(it.fechaCuota)}`);
               } else if (it.esEvento && it.fechaEvento) {

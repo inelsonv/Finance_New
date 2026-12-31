@@ -1,4 +1,5 @@
-import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark, PiggyBank, Heart, RefreshCw, ShoppingCart } from "lucide-react";
+import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark, PiggyBank, Heart, RefreshCw, ShoppingCart, Shield } from "lucide-react";
+import { obtenerCuotasSeguroActivas, checklistKeyCuotaSeguro, periodoDeFechaCuota } from "./seguroCuotas";
 import { consumoPresupuesto } from "./presupuestoConsumo";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
@@ -231,6 +232,7 @@ export function generarPlanChecklistPeriodo({
   asignacionesExtraordinarias = [],
   metasAhorro = [],
   renovaciones = [],
+  seguros = [],
   diezmoConfig = null,
   ahorroConfig = null,
   cuentas = [],
@@ -1055,6 +1057,49 @@ export function generarPlanChecklistPeriodo({
       fechaEvento: fechaRef,
       fechaVencimiento: r.fechaVencimiento || "",
     });
+  }
+
+  // Cuotas programadas de seguros (ej. 4 cuotas mensuales día 30 pagadas con tarjeta de crédito)
+  for (const s of seguros || []) {
+    const cuotasSeg = obtenerCuotasSeguroActivas(s);
+    if (cuotasSeg.length === 0) continue;
+    const plan = s.planCuotas || {};
+    const totalCuotas = cuotasSeg.length;
+    const catSeg = plan.categoriaPresupuesto
+      ? categoriasMap.get(String(plan.categoriaPresupuesto).trim().toLowerCase())
+      : null;
+
+    for (const c of cuotasSeg) {
+      const info = periodoDeFechaCuota(c.fechaVencimiento, diasCobro);
+      if (!info || info.year !== periodo.year || info.month !== periodo.month || info.quincena !== periodo.quincena) {
+        continue;
+      }
+      const segKey = checklistKeyCuotaSeguro(s.id, c.numero);
+      if (checklist?.items?.[segKey]?.eliminado) continue;
+      const montoCuota = Number(c.monto) || 0;
+      if (montoCuota <= 0) continue;
+      list.push({
+        key: segKey,
+        nombre: `${s.nombre || s.entidadName || "Seguro"} · Cuota ${c.numero}/${totalCuotas}`,
+        monto: Math.round(montoCuota * 100) / 100,
+        icon: Shield,
+        metodoDefault:
+          plan.metodoPago || (plan.tarjetaId ? "Tarjeta de crédito" : catSeg?.metodoPagoDefault || "Transferencia"),
+        tarjetaDefaultId: plan.tarjetaId || null,
+        esSeguroCuota: true,
+        seguroId: s.id,
+        cuotaNumero: c.numero,
+        cuotasTotal: totalCuotas,
+        renuevaCarnetPorCuota: Boolean(plan.renuevaCarnetPorCuota),
+        categoriaGasto: plan.categoriaPresupuesto || "Seguros",
+        entidadId: s.entidadId || null,
+        entidadName: s.entidadName || "",
+        clasificacion: "Fijo",
+        fechaEvento: c.fechaVencimiento,
+        fechaVencimiento: c.fechaVencimiento,
+        completadoEnCalendario: Boolean(c.pagada),
+      });
+    }
   }
 
   // Órdenes de compra activas (y completadas en este período) asociadas al presupuesto más próximo

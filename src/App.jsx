@@ -2439,6 +2439,7 @@ export default function App() {
             year={presupuestoYear}
             onChangeYear={setPresupuestoYear}
             renovaciones={renovaciones}
+            seguros={seguros}
             prestamos={prestamos}
             metasAhorro={metasAhorro}
             fuentesIngreso={fuentesIngreso}
@@ -2511,6 +2512,7 @@ export default function App() {
             vacaciones={vacaciones}
             metasAhorro={metasAhorro}
             renovaciones={renovaciones}
+            seguros={seguros}
             diezmoConfig={diezmoConfig}
             ahorroConfig={ahorroAutoConfig}
             asignacionesExtraordinarias={asignacionesExtraordinarias}
@@ -2582,7 +2584,16 @@ export default function App() {
         {tab === "ahorro" && (
           <Ahorro metas={metasAhorro} cuentas={cuentas} movimientos={movimientos} fuentesIngreso={fuentesIngreso} activos={activos} onNavigate={setTab} />
         )}
-        {tab === "seguros" && <Seguros seguros={seguros} entidades={entidades} activos={activos} />}
+        {tab === "seguros" && (
+          <Seguros
+            seguros={seguros}
+            entidades={entidades}
+            activos={activos}
+            tarjetas={tarjetas}
+            categoriasGasto={categoriasGasto}
+            diasCobro={diasCobro}
+          />
+        )}
         {tab === "renovaciones" && (
           <Renovaciones renovaciones={renovaciones} entidades={entidades} activos={activos} categoriasGasto={categoriasGasto} />
         )}

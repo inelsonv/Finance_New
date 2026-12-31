@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
-import { Landmark, PiggyBank, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar as CalendarIcon, ClipboardList as ClipboardListIcon, Palmtree as PalmtreeIcon, HandCoins as HandCoinsIcon, ScrollText as ScrollTextIcon, CreditCard, Lock, FileText, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, Sliders, PieChart, Sparkles, Heart, Users, Share2, Eye, X, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Wallet } from "lucide-react";
+import { Landmark, PiggyBank, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar as CalendarIcon, ClipboardList as ClipboardListIcon, Palmtree as PalmtreeIcon, HandCoins as HandCoinsIcon, ScrollText as ScrollTextIcon, CreditCard, Lock, FileText, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, Sliders, PieChart, Sparkles, Heart, Users, Share2, Eye, X, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Wallet, Shield } from "lucide-react";
+import { obtenerCuotasSeguroActivas, periodoDeFechaCuota } from "../lib/seguroCuotas";
 import {
   setPresupuestoCelda,
   watchPagoRapido,
@@ -606,6 +607,7 @@ export default function PresupuestoAnual({
   ahorroConfig = {},
   onChangeYear,
   renovaciones = [],
+  seguros = [],
   diasCobro = [15, 30],
   puntosHistorial = [],
   entidades = [],
@@ -1262,6 +1264,11 @@ export default function PresupuestoAnual({
     [renovacionesConGasto]
   );
 
+  const segurosConCuotas = useMemo(
+    () => (seguros || []).filter((s) => obtenerCuotasSeguroActivas(s).length > 0),
+    [seguros]
+  );
+
   const getCeldaPrestamoBase = (prestamo, mes, quincena) => {
     if (prestamo.frecuenciaCuota === "Personalizado") {
       const pagadoPers = pagadoDePrestamo(prestamo, movimientos);
@@ -1510,6 +1517,26 @@ export default function PresupuestoAnual({
   const totalMesRenovacionCategoria = (categoriaNombre, mes) =>
     getCeldaRenovacionCategoria(categoriaNombre, mes, "Q1") + getCeldaRenovacionCategoria(categoriaNombre, mes, "Q2");
 
+  const getCeldaSeguroCuota = (seguro, mes, quincena) => {
+    const cuotasSeg = obtenerCuotasSeguroActivas(seguro);
+    let total = 0;
+    for (const c of cuotasSeg) {
+      const info = periodoDeFechaCuota(c.fechaVencimiento, diasCobro);
+      if (info && info.year === year && info.month === mes && info.quincena === quincena) {
+        total += Number(c.monto) || 0;
+      }
+    }
+    return Math.round(total * 100) / 100;
+  };
+
+  const totalPorSeguroCuota = (seguro) => {
+    let total = 0;
+    for (let m = 1; m <= 12; m++) {
+      total += getCeldaSeguroCuota(seguro, m, "Q1") + getCeldaSeguroCuota(seguro, m, "Q2");
+    }
+    return Math.round(total * 100) / 100;
+  };
+
   const getCelda = (categoria, mes, quincena) => {
     const val = presupuestoEfectivo?.[categoria]?.[String(mes)]?.[quincena];
     return typeof val === "number" ? val : null;
@@ -1746,6 +1773,11 @@ export default function PresupuestoAnual({
         for (let m = 1; m <= 12; m++) totals[m - 1] += getCeldaRenovacion(renovacion, m, "Q1") + getCeldaRenovacion(renovacion, m, "Q2");
       }
     }
+    for (const seg of segurosConCuotas) {
+      if (!desactivadasEmulacion.has(`seguro:${seg.id}`)) {
+        for (let m = 1; m <= 12; m++) totals[m - 1] += getCeldaSeguroCuota(seg, m, "Q1") + getCeldaSeguroCuota(seg, m, "Q2");
+      }
+    }
     if (diezmoMensual > 0 && !desactivadasEmulacion.has("diezmo")) {
       for (let m = 1; m <= 12; m++) totals[m - 1] += diezmoMensual;
     }
@@ -1753,7 +1785,7 @@ export default function PresupuestoAnual({
       for (let m = 1; m <= 12; m++) totals[m - 1] += ahorroMensual;
     }
     return totals;
-  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, categoriasEventosUnicas, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion]);
+  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, categoriasEventosUnicas, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, segurosConCuotas, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion, diasCobro]);
 
   const totalPorQuincenaGlobal = useMemo(() => {
     const totals = {};
@@ -1821,6 +1853,12 @@ export default function PresupuestoAnual({
           totals[`${m}-Q2`] += getCeldaRenovacion(renovacion, m, "Q2");
         }
       }
+      for (const seg of segurosConCuotas) {
+        if (!desactivadasEmulacion.has(`seguro:${seg.id}`)) {
+          totals[`${m}-Q1`] += getCeldaSeguroCuota(seg, m, "Q1");
+          totals[`${m}-Q2`] += getCeldaSeguroCuota(seg, m, "Q2");
+        }
+      }
       if (diezmoMensual > 0 && !desactivadasEmulacion.has("diezmo")) {
         totals[`${m}-Q1`] += getCeldaDiezmo();
         totals[`${m}-Q2`] += getCeldaDiezmo();
@@ -1835,7 +1873,7 @@ export default function PresupuestoAnual({
       }
     }
     return totals;
-  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, categoriasEventosUnicas, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion]);
+  }, [categorias, presupuestoEfectivo, prestamosActivos, contratosActivos, tarjetasConPagoMinimo, tipoCambio, metasActivas, eventosConGasto, categoriasEventosUnicas, ordenesConGasto, vacacionesConGasto, renovacionesConGasto, segurosConCuotas, diezmoMensual, ahorroMensual, year, ingresoMensual, aportadoPorCuenta, desactivadasEmulacion, diasCobro]);
 
 
   const totalPorCategoria = (categoria) => {
@@ -1934,6 +1972,9 @@ export default function PresupuestoAnual({
     for (const renovacion of renovacionesConGasto) {
       for (let m = 1; m <= 12; m++) sum += getCeldaRenovacion(renovacion, m, "Q1") + getCeldaRenovacion(renovacion, m, "Q2");
     }
+    for (const seg of segurosConCuotas) {
+      for (let m = 1; m <= 12; m++) sum += getCeldaSeguroCuota(seg, m, "Q1") + getCeldaSeguroCuota(seg, m, "Q2");
+    }
     if (diezmoMensual > 0) sum += diezmoMensual * 12;
     if (ahorroMensual > 0) sum += ahorroMensual * 12;
     return sum;
@@ -1950,11 +1991,13 @@ export default function PresupuestoAnual({
     ordenesConGasto,
     vacacionesConGasto,
     renovacionesConGasto,
+    segurosConCuotas,
     diezmoMensual,
     ahorroMensual,
     year,
     ingresoMensual,
     aportadoPorCuenta,
+    diasCobro,
   ]);
 
   const reduccionTotalAnual = Math.max(totalAnualBase - totalAnual, 0);
@@ -2083,6 +2126,14 @@ export default function PresupuestoAnual({
       }
     }
 
+    for (const seg of segurosConCuotas) {
+      if (desactivadasEmulacion.has(`seguro:${seg.id}`)) continue;
+      const b = ensureBucket("rubro:seguros", "Seguros en cuotas", "seguro", "#2e8b57");
+      for (let m = 1; m <= 12; m++) {
+        b.values[m - 1] += getCeldaSeguroCuota(seg, m, "Q1") + getCeldaSeguroCuota(seg, m, "Q2");
+      }
+    }
+
     if (diezmoMensual > 0 && !desactivadasEmulacion.has("diezmo")) {
       const b = ensureBucket("rubro:diezmo", "Diezmo", "diezmo", "#5b7a5b");
       for (let m = 0; m < 12; m++) b.values[m] += diezmoMensual;
@@ -2128,12 +2179,14 @@ export default function PresupuestoAnual({
     ordenesConGasto,
     vacacionesConGasto,
     renovacionesConGasto,
+    segurosConCuotas,
     diezmoMensual,
     ahorroMensual,
     year,
     ingresoMensual,
     aportadoPorCuenta,
     movimientos,
+    diasCobro,
   ]);
 
   const ingresoQuincenal = ingresoMensual / 2;
@@ -2231,7 +2284,7 @@ export default function PresupuestoAnual({
   }, [categorias, presupuestoEfectivo, movimientos, year, mesActual, quincenaActual, yearActualConfig, diasCobro]);
 
 
-  if (categorias.length === 0 && prestamosActivos.length === 0 && metasActivas.length === 0 && eventosConGasto.length === 0 && ordenesConGasto.length === 0 && vacacionesConGasto.length === 0 && renovacionesConGasto.length === 0) {
+  if (categorias.length === 0 && prestamosActivos.length === 0 && metasActivas.length === 0 && eventosConGasto.length === 0 && ordenesConGasto.length === 0 && vacacionesConGasto.length === 0 && renovacionesConGasto.length === 0 && segurosConCuotas.length === 0) {
     return (
       <div style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
         Todavía no has creado ninguna categoría propia. Ve a{" "}
@@ -2387,6 +2440,11 @@ export default function PresupuestoAnual({
     ordenesConGasto
       .filter((orden) => !desactivadasEmulacion.has(`orden:${orden.id}`))
       .reduce((s, orden) => s + getCeldaOrden(orden, mes, quincena), 0);
+
+  const getCeldaSegurosTodos = (mes, quincena) =>
+    segurosConCuotas
+      .filter((seg) => !desactivadasEmulacion.has(`seguro:${seg.id}`))
+      .reduce((s, seg) => s + getCeldaSeguroCuota(seg, mes, quincena), 0);
 
   const getEntidadOrdenesSupermercado = (mes, alcance) => {
     const quincenas = alcance === "MES" ? ["Q1", "Q2"] : [alcance];
@@ -2754,6 +2812,46 @@ export default function PresupuestoAnual({
       return { tituloSeccion: "Órdenes de compra activas", items: rows };
     }
 
+    if (itemId === "sys:seguros") {
+      const rows = [];
+      for (const seg of segurosConCuotas) {
+        if (desactivadasEmulacion.has(`seguro:${seg.id}`)) continue;
+        const q1 = quincenas.includes("Q1") ? getCeldaSeguroCuota(seg, mes, "Q1") : 0;
+        const q2 = quincenas.includes("Q2") ? getCeldaSeguroCuota(seg, mes, "Q2") : 0;
+        const monto = q1 + q2;
+        if (monto <= 0) continue;
+
+        const cuotasSeg = obtenerCuotasSeguroActivas(seg);
+        const cuotasPeriodo = cuotasSeg.filter((c) => {
+          const info = periodoDeFechaCuota(c.fechaVencimiento, diasCobro);
+          return info && info.year === year && info.month === mes && quincenas.includes(info.quincena);
+        });
+        const pagadoSeg = cuotasPeriodo
+          .filter((c) => c.pagada)
+          .reduce((s, c) => s + (Number(c.monto) || 0), 0);
+        const entidadObj = buscarEntidad(seg.entidadId, seg.entidadName || seg.nombre);
+        const plan = seg.planCuotas || {};
+        const subPartes = [
+          cuotasPeriodo.length > 0
+            ? cuotasPeriodo.map((c) => `Cuota ${c.numero}/${cuotasSeg.length}`).join(", ")
+            : null,
+          plan.tarjetaNombre ? `Tarjeta ${plan.tarjetaNombre}` : plan.metodoPago || null,
+          etiquetaQuincena(q1, q2),
+        ].filter(Boolean);
+
+        rows.push({
+          id: `seguro:${seg.id}`,
+          entidad: entidadObj || { name: seg.entidadName || seg.nombre || "Seguro" },
+          titulo: seg.nombre || seg.entidadName || "Seguro",
+          subtitulo: subPartes.join(" · "),
+          monto,
+          pagado: pagadoSeg,
+        });
+      }
+      rows.sort((a, b) => b.monto - a.monto);
+      return { tituloSeccion: "Cuotas de seguro del periodo", items: rows };
+    }
+
     if (typeof itemId === "string" && itemId.startsWith("cat:")) {
       const catNombre = itemId.slice(4);
       const target = catNombre.trim().toLowerCase();
@@ -2850,6 +2948,7 @@ export default function PresupuestoAnual({
           getCeldaAhorroMes={getCeldaAhorroMes}
           getCeldaOrdenesSupermercado={getCeldaOrdenesSupermercado}
           getEntidadOrdenesSupermercado={getEntidadOrdenesSupermercado}
+          getCeldaSegurosTodos={getCeldaSegurosTodos}
           getIngresoMes={getIngresoMesMovil}
           getIngresoReportado={getIngresoReportadoMovil}
           getDesgloseEntidades={getDesgloseEntidadesMovil}
@@ -6447,6 +6546,118 @@ export default function PresupuestoAnual({
                     title={desactivada ? "Excluido del presupuesto (simulación en $0)" : undefined}
                   >
                     {formatMoney(totalPorRenovacionCategoria(catNombre)) || "0"}
+                  </td>
+                </tr>
+              );
+            })}
+            {segurosConCuotas.map((seg, idx) => {
+              const rowIdx =
+                categorias.length + prestamosActivos.length + metasActivas.length + categoriasEventosUnicas.length + ordenesConGasto.length + categoriasVacacionesUnicas.length + categoriasRenovacionesUnicas.length + idx;
+              const emuKey = `seguro:${seg.id}`;
+              const desactivada = desactivadasEmulacion.has(emuKey);
+              const totalSeg = totalPorSeguroCuota(seg);
+              const etiquetaSeg = seg.nombre || seg.entidadName || "Seguro";
+              const tarjetaNota = seg.planCuotas?.tarjetaNombre
+                ? ` · Tarjeta ${seg.planCuotas.tarjetaNombre}`
+                : "";
+              return (
+                <tr
+                  key={`seguro-${seg.id}`}
+                  style={{
+                    background: rowIdx % 2 === 0 ? "transparent" : "var(--paper)",
+                    opacity: desactivada ? 0.45 : 1,
+                  }}
+                >
+                  <td
+                    className="presupuesto-col-sticky"
+                    style={{
+                      position: "sticky",
+                      left: 0,
+                      background: rowIdx % 2 === 0 ? "var(--card)" : "var(--paper)",
+                      padding: "6px 8px",
+                      borderRight: "1px solid var(--line)",
+                      borderBottom: "1px solid var(--line-soft)",
+                      fontFamily: "Inter, sans-serif",
+                      fontSize: 12.5,
+                      color: "var(--sage)",
+                      minWidth: COL_CATEGORIA_WIDTH,
+                      width: COL_CATEGORIA_WIDTH,
+                      maxWidth: COL_CATEGORIA_WIDTH,
+                      boxSizing: "border-box",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                    title={`Seguro en cuotas: ${etiquetaSeg}${tarjetaNota}`}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <MiniSwitch
+                        checked={!desactivada}
+                        onChange={() => toggleEmulacion(emuKey)}
+                        title={desactivada ? "Activar en presupuesto" : "Desactivar de presupuesto (simulación)"}
+                      />
+                      <Shield size={11} style={{ flexShrink: 0 }} />
+                      <span
+                        style={{
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          textDecoration: desactivada ? "line-through" : "none",
+                        }}
+                        title={`${etiquetaSeg}${tarjetaNota}`}
+                      >
+                        {abreviarNombreCategoria(etiquetaSeg)}
+                      </span>
+                      {desactivada && (
+                        <span style={{ fontSize: 9.5, opacity: 0.65, fontWeight: 700, color: "var(--stamp)", flexShrink: 0 }}>
+                          (Off)
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  {MESES.map((_, i) => {
+                    const mes = i + 1;
+                    const trimestre = obtenerTrimestreMes(i);
+                    return QUINCENAS.map((q) => {
+                      const val = getCeldaSeguroCuota(seg, mes, q);
+                      const esInicioTrimestre = i % 3 === 0 && q === "Q1";
+                      return (
+                        <td
+                          key={`seguro-${seg.id}-${mes}-${q}`}
+                          style={{
+                            borderBottom: "1px solid var(--line-soft)",
+                            borderLeft: esInicioTrimestre
+                              ? `2.5px solid ${trimestre.bordeColor}55`
+                              : q === "Q1"
+                              ? "1px solid var(--line-soft)"
+                              : "none",
+                            padding: "6px 4px",
+                            textAlign: "right",
+                            color: "var(--sage)",
+                            opacity: desactivada ? 0.3 : val ? 1 : 0.35,
+                            textDecoration: desactivada ? "line-through" : "none",
+                          }}
+                        >
+                          {formatMoney(val) || "—"}
+                        </td>
+                      );
+                    });
+                  })}
+                  <td
+                    style={{
+                      borderLeft: "1px solid var(--line)",
+                      borderBottom: "1px solid var(--line-soft)",
+                      padding: "7px 10px",
+                      textAlign: "right",
+                      fontWeight: 600,
+                      background: "var(--sage-bg)",
+                      color: "var(--sage)",
+                      opacity: desactivada ? 0.45 : 1,
+                      textDecoration: desactivada ? "line-through" : "none",
+                    }}
+                    title={desactivada ? "Excluido del presupuesto (simulación en $0)" : undefined}
+                  >
+                    {formatMoney(totalSeg) || "0"}
                   </td>
                 </tr>
               );

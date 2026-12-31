@@ -29,6 +29,7 @@ import {
   Lock,
   CalendarDays,
   CheckSquare,
+  Shield,
 } from "lucide-react";
 import { quincenaDeFecha } from "../lib/presupuestoConsumo";
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
@@ -173,6 +174,7 @@ export default function PresupuestoMovil({
   getCeldaAhorroMes,
   getCeldaOrdenesSupermercado,
   getEntidadOrdenesSupermercado,
+  getCeldaSegurosTodos,
   getIngresoMes,
   getIngresoReportado,
   getDesgloseEntidades,
@@ -371,6 +373,14 @@ export default function PresupuestoMovil({
         entidadBadge: getEntidadOrdenesSupermercado ? getEntidadOrdenesSupermercado(mesSel, alcance) : null,
       },
       {
+        id: "sys:seguros",
+        nombre: "Seguros en cuotas",
+        catMatch: /seguro|p[oó]liza/i,
+        limite: quincenas.reduce((s, q) => s + (getCeldaSegurosTodos ? getCeldaSegurosTodos(mesSel, q) : 0), 0),
+        Icono: Shield,
+        color: "#2e8b57",
+      },
+      {
         id: "sys:diezmo",
         nombre: "Diezmo",
         catMatch: /diezmo/i,
@@ -469,6 +479,7 @@ export default function PresupuestoMovil({
     getCeldaAhorroMes,
     getCeldaOrdenesSupermercado,
     getEntidadOrdenesSupermercado,
+    getCeldaSegurosTodos,
     getIngresoMes,
     esVistaCompartida,
   ]);

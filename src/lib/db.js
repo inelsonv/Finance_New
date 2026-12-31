@@ -6165,6 +6165,7 @@ export async function addSeguro({
   colorPlastico,
   carnetFotoFrente,
   carnetFotoReverso,
+  planCuotas,
 }) {
   await addDoc(collection(db, "seguros"), {
     nombre,
@@ -6191,6 +6192,7 @@ export async function addSeguro({
     colorPlastico: colorPlastico || "primera-humano",
     carnetFotoFrente: carnetFotoFrente || "",
     carnetFotoReverso: carnetFotoReverso || "",
+    planCuotas: planCuotas || null,
     createdAt: serverTimestamp(),
   });
 }
