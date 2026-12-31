@@ -5132,7 +5132,7 @@ th.presupuesto-col-sticky {
   }
 }
 
-/* ── INICIO: Vehículo registrado + KPIs (seguro, marbete, inspección, mantenimiento) ── */
+/* ── INICIO: Vehículo registrado + fila de iconos de estado (seguro, marbete, inspección, servicio) ── */
 .despensa-inicio-vehiculo-card {
   padding: 16px 18px;
 }
@@ -5161,9 +5161,9 @@ th.presupuesto-col-sticky {
 
 .despensa-inicio-vehiculo-body {
   display: grid;
-  grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: stretch;
+  grid-template-columns: minmax(170px, 210px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
   padding-top: 12px;
   border-top: 1px solid var(--line-soft);
 }
@@ -5172,12 +5172,10 @@ th.presupuesto-col-sticky {
   background: var(--paper);
   border: 1px solid var(--line-soft);
   border-radius: 12px;
-  padding: 14px 14px 12px;
+  padding: 10px 12px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
 }
 
 .despensa-inicio-vehiculo-svg-wrap {
@@ -5185,114 +5183,121 @@ th.presupuesto-col-sticky {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 2px 2px;
   color: var(--ink);
 }
 
-.despensa-inicio-vehiculo-caption {
-  width: 100%;
-  text-align: center;
-  border-top: 1px solid var(--line-soft);
-  padding-top: 8px;
-}
-
-.despensa-inicio-vehiculo-name {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.despensa-inicio-vehiculo-sub {
-  font-size: 11.5px;
-  color: var(--ink-soft);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.despensa-inicio-vehiculo-kpis {
+.despensa-inicio-vehiculo-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+  min-width: 0;
 }
 
-.despensa-inicio-vehiculo-kpi {
+.despensa-inicio-vehiculo-tile {
   background: var(--paper);
   border: 1px solid var(--line-soft);
-  border-radius: 11px;
-  padding: 11px 12px;
+  border-radius: 12px;
+  padding: 12px 8px 10px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-}
-
-.despensa-inicio-vehiculo-kpi-top {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: flex-start;
+  text-align: center;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  cursor: pointer;
+  color: var(--ink);
+  transition: border-color 0.15s ease, transform 0.14s ease;
 }
 
-.despensa-inicio-vehiculo-kpi-label {
+.despensa-inicio-vehiculo-tile:hover {
+  border-color: var(--line);
+  transform: translateY(-1px);
+}
+
+.despensa-inicio-vehiculo-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-bottom: 2px;
+}
+
+.despensa-inicio-vehiculo-icon.is-ok {
+  background: rgba(47, 158, 91, 0.14);
+  color: #2f9e5b;
+}
+
+.despensa-inicio-vehiculo-icon.is-warn {
+  background: rgba(196, 138, 32, 0.15);
+  color: #c48a20;
+}
+
+.despensa-inicio-vehiculo-icon.is-danger {
+  background: rgba(201, 74, 74, 0.15);
+  color: #c94a4a;
+}
+
+.despensa-inicio-vehiculo-icon.is-neutral {
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-soft);
+}
+
+.despensa-inicio-vehiculo-tile-label {
+  font-size: 11px;
   font-weight: 600;
   color: var(--ink-soft);
-  min-width: 0;
-}
-
-.despensa-inicio-vehiculo-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.despensa-inicio-vehiculo-kpi-status {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25;
-}
-
-.despensa-inicio-vehiculo-kpi-meta {
-  font-size: 11px;
-  color: var(--ink-soft);
-  line-height: 1.35;
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 100%;
 }
 
-.despensa-inicio-vehiculo-kpi-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  margin-top: 2px;
-  border: none;
-  background: transparent;
-  color: var(--sage);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  align-self: flex-start;
+.despensa-inicio-vehiculo-tile-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
-.despensa-inicio-vehiculo-kpi-link:hover {
-  text-decoration: underline;
+.despensa-inicio-vehiculo-tile.is-ok .despensa-inicio-vehiculo-tile-val {
+  color: #2f9e5b;
 }
 
-@media (max-width: 740px) {
+.despensa-inicio-vehiculo-tile.is-warn .despensa-inicio-vehiculo-tile-val {
+  color: #c48a20;
+}
+
+.despensa-inicio-vehiculo-tile.is-danger .despensa-inicio-vehiculo-tile-val {
+  color: #c94a4a;
+}
+
+.despensa-inicio-vehiculo-tile.is-neutral .despensa-inicio-vehiculo-tile-val {
+  color: var(--ink-soft);
+}
+
+.despensa-inicio-vehiculo-tile-sub {
+  font-size: 10px;
+  color: var(--ink-soft);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 780px) {
   .despensa-inicio-vehiculo-card {
     padding: 14px;
   }
@@ -5300,15 +5305,26 @@ th.presupuesto-col-sticky {
     grid-template-columns: 1fr;
     gap: 12px;
   }
-  .despensa-inicio-vehiculo-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .despensa-inicio-vehiculo-row {
+    grid-template-columns: repeat(4, minmax(74px, 1fr));
     gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
-}
-
-@media (max-width: 400px) {
-  .despensa-inicio-vehiculo-kpis {
-    grid-template-columns: 1fr;
+  .despensa-inicio-vehiculo-row::-webkit-scrollbar {
+    display: none;
+  }
+  .despensa-inicio-vehiculo-tile {
+    padding: 10px 6px 9px;
+    gap: 4px;
+  }
+  .despensa-inicio-vehiculo-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .despensa-inicio-vehiculo-tile-val {
+    font-size: 11.5px;
   }
 }
 
