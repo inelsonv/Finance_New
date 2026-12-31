@@ -62,6 +62,8 @@ export default function MiniTarjetaLogoBadge({
   width = 50,
 }) {
   const height = Math.round(width / 1.586);
+  const isLarge = width >= 88;
+  const radius = isLarge ? 9 : 6;
   const [fotoError, setFotoError] = useState(false);
 
   const fotoTarjeta = String(tarjeta?.imagenFrente || "").trim();
@@ -79,12 +81,12 @@ export default function MiniTarjetaLogoBadge({
           style={{
             width,
             height,
-            borderRadius: 6,
+            borderRadius: radius,
             overflow: "hidden",
             position: "relative",
             flexShrink: 0,
             background: "#0f172a",
-            boxShadow: "0 2px 6px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(255,255,255,0.18)",
+            boxShadow: "0 4px 10px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(255,255,255,0.18)",
           }}
         >
           <img
@@ -109,17 +111,17 @@ export default function MiniTarjetaLogoBadge({
         style={{
           width,
           height,
-          borderRadius: 6,
+          borderRadius: radius,
           background: colorCfg.bg,
           color: colorCfg.text,
-          padding: "4px 5px",
+          padding: isLarge ? "7px 9px" : "4px 5px",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
           position: "relative",
           overflow: "hidden",
           flexShrink: 0,
-          boxShadow: "0 2px 6px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(255,255,255,0.28)",
+          boxShadow: "0 4px 10px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(255,255,255,0.28)",
         }}
       >
         <div
@@ -127,7 +129,7 @@ export default function MiniTarjetaLogoBadge({
             display: "flex",
             alignItems: "center",
             justifyContent: alignRight ? "flex-end" : "space-between",
-            gap: 2,
+            gap: isLarge ? 6 : 2,
           }}
         >
           {logoTarjeta?.src ? (
@@ -137,17 +139,30 @@ export default function MiniTarjetaLogoBadge({
               fit={logoTarjeta.fit}
               isLocal={logoTarjeta.isLocal}
               alt={tarjeta.entidadName || ""}
-              size={13}
+              size={isLarge ? 22 : 13}
             />
           ) : (
             <span
               style={{
-                width: 9,
-                height: 6,
-                borderRadius: 1.5,
+                width: isLarge ? 16 : 9,
+                height: isLarge ? 11 : 6,
+                borderRadius: isLarge ? 2.5 : 1.5,
                 background: colorCfg.chipTone === "silver" ? "#d1d5db" : "#e5c158",
                 border: "0.5px solid rgba(0,0,0,0.25)",
                 display: "inline-block",
+              }}
+            />
+          )}
+          {isLarge && logoTarjeta?.src && (
+            <span
+              style={{
+                width: 14,
+                height: 10,
+                borderRadius: 2,
+                background: colorCfg.chipTone === "silver" ? "rgba(229,231,235,0.85)" : "rgba(229,193,88,0.88)",
+                border: "0.5px solid rgba(0,0,0,0.22)",
+                display: "inline-block",
+                flexShrink: 0,
               }}
             />
           )}
@@ -157,33 +172,37 @@ export default function MiniTarjetaLogoBadge({
             display: "flex",
             alignItems: "flex-end",
             justifyContent: "space-between",
-            gap: 2,
+            gap: 4,
           }}
         >
           <span
             className="despensa-mono"
             style={{
-              fontSize: 7.5,
+              fontSize: isLarge ? 10 : 7.5,
               fontWeight: 700,
-              letterSpacing: "0.02em",
+              letterSpacing: "0.04em",
               lineHeight: 1,
-              opacity: 0.9,
+              opacity: 0.92,
             }}
           >
-            {tarjeta.ultimos4 ? `••${tarjeta.ultimos4.slice(-2)}` : "••"}
+            {tarjeta.ultimos4
+              ? isLarge
+                ? `•••• ${tarjeta.ultimos4}`
+                : `••${tarjeta.ultimos4.slice(-2)}`
+              : "••••"}
           </span>
           {tarjeta.marca === "Mastercard" ? (
-            <svg width="14" height="9" viewBox="0 0 24 15" fill="none" aria-hidden="true">
+            <svg width={isLarge ? 22 : 14} height={isLarge ? 14 : 9} viewBox="0 0 24 15" fill="none" aria-hidden="true">
               <circle cx="8.5" cy="7.5" r="6" fill="#EB001B" />
               <circle cx="15.5" cy="7.5" r="6" fill="#F79E1B" />
               <path d="M12 2.75A6 6 0 0 1 14.5 7.5a6 6 0 0 1-2.5 4.75A6 6 0 0 1 9.5 7.5 6 6 0 0 1 12 2.75z" fill="#FF5F00" />
             </svg>
           ) : tarjeta.marca === "Visa" ? (
-            <span style={{ fontSize: 6.5, fontWeight: 900, fontStyle: "italic", lineHeight: 1, color: colorCfg.isLight ? "#1434CB" : "#fff" }}>
+            <span style={{ fontSize: isLarge ? 10 : 6.5, fontWeight: 900, fontStyle: "italic", lineHeight: 1, color: colorCfg.isLight ? "#1434CB" : "#fff" }}>
               VISA
             </span>
           ) : tarjeta.marca === "Amex" ? (
-            <span style={{ fontSize: 6, fontWeight: 800, lineHeight: 1 }}>AMEX</span>
+            <span style={{ fontSize: isLarge ? 8.5 : 6, fontWeight: 800, lineHeight: 1 }}>AMEX</span>
           ) : null}
         </div>
       </div>
@@ -197,11 +216,11 @@ export default function MiniTarjetaLogoBadge({
         style={{
           width,
           height,
-          borderRadius: 6,
+          borderRadius: radius,
           overflow: "hidden",
           flexShrink: 0,
           background: "#0f172a",
-          boxShadow: "0 2px 6px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(255,255,255,0.16)",
+          boxShadow: "0 4px 10px rgba(0,0,0,0.16), inset 0 0 0 1px rgba(255,255,255,0.16)",
         }}
       >
         <img
@@ -229,16 +248,16 @@ export default function MiniTarjetaLogoBadge({
         style={{
           width,
           height,
-          borderRadius: 6,
+          borderRadius: radius,
           background: logoRes.bg === "#d91716"
             ? "linear-gradient(135deg, #e11d1d 0%, #991010 100%)"
             : "linear-gradient(135deg, #1f2937 0%, #111827 100%)",
-          padding: "4px 5px",
+          padding: isLarge ? "8px 10px" : "4px 5px",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           flexShrink: 0,
-          boxShadow: "0 2px 6px rgba(0,0,0,0.14), inset 0 0 0 1px rgba(255,255,255,0.18)",
+          boxShadow: "0 4px 10px rgba(0,0,0,0.14), inset 0 0 0 1px rgba(255,255,255,0.18)",
         }}
       >
         <MiniSquareLogo
@@ -247,15 +266,15 @@ export default function MiniTarjetaLogoBadge({
           fit={logoRes.fit}
           isLocal={logoRes.isLocal}
           alt={entidadRef.name}
-          size={Math.min(24, height - 6)}
+          size={isLarge ? Math.min(38, height - 16) : Math.min(24, height - 6)}
         />
       </div>
     );
   }
 
   return (
-    <div style={{ width, display: "flex", justifyContent: "center", flexShrink: 0 }}>
-      <EntidadLogoBadge entidad={entidadRef} size={height} />
+    <div style={{ width, height, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      <EntidadLogoBadge entidad={entidadRef} size={isLarge ? Math.min(48, height) : height} />
     </div>
   );
 }

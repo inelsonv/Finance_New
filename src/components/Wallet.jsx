@@ -16,7 +16,7 @@ export default function Wallet({ tarjetas, membresias, seguros, entidades = [], 
       .filter((x) => x.estado === "Activa")
       .map((x) => ({ ...x, _tipo: "membresia" }));
     const s = (seguros || [])
-      .filter((x) => x.estado === "Activo" && x.tipo === "Salud")
+      .filter((x) => x.estado === "Activo" && (x.tipo === "Salud" || Boolean(x.carnetFotoFrente || x.carnetFotoReverso)))
       .map((x) => ({ ...x, _tipo: "seguro" }));
     if (filtro === "tarjetas") return t;
     if (filtro === "membresias") return m;
@@ -59,7 +59,32 @@ export default function Wallet({ tarjetas, membresias, seguros, entidades = [], 
           items={items}
           renderItem={(item) => {
             if (item._tipo === "tarjeta") return <CardVisual tarjeta={item} entidades={entidades} />;
-            if (item._tipo === "seguro") return <SeguroSaludCard seguro={item} compact />;
+            if (item._tipo === "seguro") {
+              const fotoCarnet = item.carnetFotoFrente || item.carnetFotoReverso;
+              if (fotoCarnet && (item.tipo !== "Salud" || !item.arsNombre)) {
+                return (
+                  <div
+                    style={{
+                      width: "100%",
+                      aspectRatio: "1.586 / 1",
+                      borderRadius: 16,
+                      overflow: "hidden",
+                      background: "#0f172a",
+                      border: "1px solid rgba(255,255,255,0.16)",
+                      boxShadow: "0 12px 26px rgba(0,0,0,0.22)",
+                    }}
+                  >
+                    <img
+                      src={fotoCarnet}
+                      alt={item.nombre || "Carnet de seguro"}
+                      draggable={false}
+                      style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                    />
+                  </div>
+                );
+              }
+              return <SeguroSaludCard seguro={item} compact />;
+            }
             return <MembershipCard membresia={item} />;
           }}
           onChangeFrente={setFrente}
@@ -69,7 +94,7 @@ export default function Wallet({ tarjetas, membresias, seguros, entidades = [], 
             else if (item._tipo === "seguro") onNavigate("seguros");
             else onNavigate("membresias");
           }}
-          mensajeVacio="No tienes tarjetas, carnets ARS ni membresías activas todavía."
+          mensajeVacio="No tienes tarjetas, carnets de seguro ni membresías activas todavía."
         />
       </div>
 

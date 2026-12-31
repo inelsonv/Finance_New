@@ -2032,6 +2032,9 @@ export default function App() {
             products={products}
             metasAhorro={metasAhorro}
             activos={activos}
+            seguros={seguros}
+            renovaciones={renovaciones}
+            mantenimientos={mantenimientos}
             habitos={habitos}
             habitosRegistro={habitosRegistro}
             datosCorporales={datosCorporales}

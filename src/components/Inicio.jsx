@@ -19,6 +19,7 @@ import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
 import PerfilIndicadoresFinancieros from "./PerfilIndicadoresFinancieros.jsx";
 import InicioPuntosLealtadCard from "./InicioPuntosLealtadCard.jsx";
+import InicioVehiculoCard from "./InicioVehiculoCard.jsx";
 import {
   findMatchingTarjetaForBankItem,
   findMatchingPrestamoForBankItem,
@@ -3604,6 +3605,9 @@ export default function Inicio({
   products = [],
   metasAhorro = [],
   activos = [],
+  seguros = [],
+  renovaciones = [],
+  mantenimientos = [],
   habitos = [],
   habitosRegistro = [],
   saludControles = [],
@@ -5359,6 +5363,13 @@ export default function Inicio({
         entidades={entidades}
         tarjetas={tarjetas}
         membresias={membresias}
+        onNavigate={onNavigate}
+      />
+      <InicioVehiculoCard
+        activos={activos}
+        seguros={seguros}
+        renovaciones={renovaciones}
+        mantenimientos={mantenimientos}
         onNavigate={onNavigate}
       />
     </div>

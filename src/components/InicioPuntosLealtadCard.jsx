@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Award, ChevronRight, Plus } from "lucide-react";
+import { Award, ChevronRight, Coins, Plus } from "lucide-react";
 import {
   construirResumenLealtad,
   describirReglaLealtad,
@@ -76,7 +76,7 @@ export default function InicioPuntosLealtadCard({
 
       {items.length === 0 ? (
         <div className="despensa-inicio-lealtad-empty">
-          <Award size={18} style={{ color: "var(--ink-soft)", flexShrink: 0 }} />
+          <Coins size={18} style={{ color: "var(--amber)", flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>
               Aún no tienes programas de lealtad configurados
@@ -97,41 +97,52 @@ export default function InicioPuntosLealtadCard({
           )}
         </div>
       ) : (
-        <div className="despensa-inicio-lealtad-list">
+        <div className="despensa-inicio-lealtad-grid">
           {items.map((item) => {
             const subtextoPartes = [
               item.entidad?.name || item.entidadName,
               item.tarjeta
-                ? `${item.tarjeta.nombre}${item.tarjeta.ultimos4 ? ` •••• ${item.tarjeta.ultimos4}` : ""}`
+                ? item.tarjeta.ultimos4
+                  ? `•••• ${item.tarjeta.ultimos4}`
+                  : item.tarjeta.nombre
                 : item.esGratis
                   ? "Membresía gratis"
                   : item.membresia?.nombre || item.membresiaNombre || null,
             ].filter(Boolean);
 
+            const IconPuntos = item.unidad === "millas" ? Award : Coins;
+
             return (
               <button
                 key={item.id}
                 type="button"
-                className="despensa-inicio-lealtad-row"
+                className="despensa-inicio-lealtad-tile"
                 onClick={() => onNavigate && onNavigate("lealtad")}
                 title={`${item.nombre} · ${describirReglaLealtad(item)}`}
               >
-                <MiniTarjetaLogoBadge
-                  programa={item}
-                  tarjeta={item.tarjeta}
-                  entidad={item.entidad}
-                  entidades={entidades}
-                  width={50}
-                />
-                <div className="despensa-inicio-lealtad-info">
+                <div className="despensa-inicio-lealtad-tile-visual">
+                  <MiniTarjetaLogoBadge
+                    programa={item}
+                    tarjeta={item.tarjeta}
+                    entidad={item.entidad}
+                    entidades={entidades}
+                    width={112}
+                  />
+                </div>
+
+                <div className="despensa-inicio-lealtad-tile-info">
                   <div className="despensa-inicio-lealtad-name">{item.nombre}</div>
                   <div className="despensa-inicio-lealtad-meta">
                     {subtextoPartes.join(" · ")}
                   </div>
                 </div>
-                <div className="despensa-inicio-lealtad-balance">
-                  <div className="despensa-mono despensa-inicio-lealtad-pts">
-                    {formatearSaldoLealtad(item.saldo, item.unidad)}
+
+                <div className="despensa-inicio-lealtad-tile-points">
+                  <div className="despensa-inicio-lealtad-pts-row">
+                    <IconPuntos size={15} className="despensa-inicio-lealtad-pts-icon" aria-hidden="true" />
+                    <span className="despensa-mono despensa-inicio-lealtad-pts">
+                      {formatearSaldoLealtad(item.saldo, item.unidad)}
+                    </span>
                   </div>
                   {item.equivalenciaRD > 0 && item.unidad !== "cashback" && (
                     <div className="despensa-mono despensa-inicio-lealtad-eq">

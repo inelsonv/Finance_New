@@ -772,6 +772,14 @@ export async function uploadTarjetaAfiliadoImage(entidadId, lado, blob) {
   return await getDownloadURL(imgRef);
 }
 
+export async function uploadSeguroCarnetImage(seguroId, lado, blob) {
+  const safeLado = lado === "reverso" ? "reverso" : "frente";
+  const safeId = seguroId || `seguro_${Date.now()}`;
+  const imgRef = ref(storage, `segurosCarnets/${safeId}/${safeLado}_${Date.now()}.jpg`);
+  await uploadBytes(imgRef, blob, { contentType: "image/jpeg" });
+  return await getDownloadURL(imgRef);
+}
+
 export async function deleteEntidad(docId) {
   await deleteDoc(doc(db, "entidades", docId));
 }
@@ -6155,6 +6163,8 @@ export async function addSeguro({
   dependientes,
   telefonoAutorizaciones,
   colorPlastico,
+  carnetFotoFrente,
+  carnetFotoReverso,
 }) {
   await addDoc(collection(db, "seguros"), {
     nombre,
@@ -6179,6 +6189,8 @@ export async function addSeguro({
     dependientes: dependientes || "",
     telefonoAutorizaciones: telefonoAutorizaciones || "",
     colorPlastico: colorPlastico || "primera-humano",
+    carnetFotoFrente: carnetFotoFrente || "",
+    carnetFotoReverso: carnetFotoReverso || "",
     createdAt: serverTimestamp(),
   });
 }

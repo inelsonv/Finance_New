@@ -1852,11 +1852,9 @@ export default function ChecklistPagos({
   };
 
   return (
-    <div className="despensa-checklist-page">
+    <div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 16 }}>
         <button
-          type="button"
-          className="despensa-cl-btn-sink despensa-cl-btn-sink--round"
           onClick={() => navegarPeriodo(-1)}
           disabled={!!moviendoKey}
           title="Periodo anterior"
@@ -1873,6 +1871,8 @@ export default function ChecklistPagos({
             color: "var(--paper)",
             opacity: moviendoKey ? 0.55 : 1,
             cursor: moviendoKey ? "not-allowed" : "pointer",
+            transition: "opacity 0.15s ease",
+            boxShadow: "none",
           }}
         >
           <ChevronLeft size={22} strokeWidth={2.75} />
@@ -1883,8 +1883,6 @@ export default function ChecklistPagos({
           </div>
           <div style={{ display: "flex", gap: 4, background: "var(--card)", padding: "3px 4px", borderRadius: 8, border: "none" }}>
             <button
-              type="button"
-              className={`despensa-cl-btn-sink despensa-cl-btn-sink--seg${periodo.quincena === "Q1" ? " is-pressed" : ""}`}
               onClick={() => {
                 if (periodo.quincena !== "Q1") {
                   setChecklist({});
@@ -1902,13 +1900,12 @@ export default function ChecklistPagos({
                 background: periodo.quincena === "Q1" ? "var(--sage-bg)" : "transparent",
                 color: periodo.quincena === "Q1" ? "var(--sage)" : "var(--ink-soft)",
                 cursor: "pointer",
+                transition: "all 0.15s ease",
               }}
             >
               1ra quincena (Q1)
             </button>
             <button
-              type="button"
-              className={`despensa-cl-btn-sink despensa-cl-btn-sink--seg${periodo.quincena === "Q2" ? " is-pressed" : ""}`}
               onClick={() => {
                 if (periodo.quincena !== "Q2") {
                   setChecklist({});
@@ -1926,6 +1923,7 @@ export default function ChecklistPagos({
                 background: periodo.quincena === "Q2" ? "var(--sage-bg)" : "transparent",
                 color: periodo.quincena === "Q2" ? "var(--sage)" : "var(--ink-soft)",
                 cursor: "pointer",
+                transition: "all 0.15s ease",
               }}
             >
               2da quincena (Q2)
@@ -1933,8 +1931,6 @@ export default function ChecklistPagos({
           </div>
         </div>
         <button
-          type="button"
-          className="despensa-cl-btn-sink despensa-cl-btn-sink--round"
           onClick={() => navegarPeriodo(1)}
           disabled={!!moviendoKey}
           title="Periodo siguiente"
@@ -1951,6 +1947,8 @@ export default function ChecklistPagos({
             color: "var(--paper)",
             opacity: moviendoKey ? 0.55 : 1,
             cursor: moviendoKey ? "not-allowed" : "pointer",
+            transition: "opacity 0.15s ease",
+            boxShadow: "none",
           }}
         >
           <ChevronRight size={22} strokeWidth={2.75} />
@@ -2110,7 +2108,6 @@ export default function ChecklistPagos({
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
           <button
             type="button"
-            className={`despensa-cl-btn-sink${resumenAbierto ? " is-pressed" : ""}`}
             onClick={() => setResumenAbierto((prev) => !prev)}
             style={{
               display: "inline-flex",
@@ -2124,6 +2121,8 @@ export default function ChecklistPagos({
               background: resumenAbierto ? "var(--sage-bg)" : "var(--card)",
               color: resumenAbierto ? "var(--sage)" : "var(--ink)",
               cursor: "pointer",
+              boxShadow: "none",
+              transition: "border-color 0.15s ease, background 0.15s ease",
             }}
             aria-expanded={resumenAbierto}
             title={resumenAbierto ? "Ocultar resumen de montos" : "Desplegar totales y desglose"}
@@ -2154,8 +2153,6 @@ export default function ChecklistPagos({
             <div>
               {modoSeleccion ? (
                 <button
-                  type="button"
-                  className="despensa-cl-btn-sink"
                   onClick={salirModoSeleccion}
                   disabled={confirmandoLote}
                   style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "transparent", color: "var(--ink-soft)", border: "1px solid var(--line)", borderRadius: 8, cursor: "pointer" }}
@@ -2164,8 +2161,6 @@ export default function ChecklistPagos({
                 </button>
               ) : (
                 <button
-                  type="button"
-                  className="despensa-cl-btn-sink"
                   onClick={() => setModoSeleccion(true)}
                   style={{ padding: "6px 12px", fontSize: 12, fontWeight: 600, background: "var(--sage-bg)", color: "var(--sage)", border: "none", borderRadius: 8, cursor: "pointer" }}
                 >
@@ -2936,11 +2931,8 @@ export default function ChecklistPagos({
                         </button>
                       );
                     }
-                    const marcadoVisual = modoSeleccion ? seleccionados.has(it.key) : estado.pagado;
                     return (
                       <button
-                        type="button"
-                        className={`despensa-cl-check-btn${bloqueadoCheck ? " is-locked" : marcadoVisual ? " is-checked" : ""}`}
                         onClick={() => {
                           if (it.bloqueadoPagado) return;
                           if (bloqueadoPorPeriodo) {
@@ -3031,11 +3023,13 @@ export default function ChecklistPagos({
                           cursor: it.bloqueadoPagado || bloqueadoPorPeriodo || bloqueadoPorAhorro || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
                           flexShrink: 0,
                           opacity: bloqueadoCheck ? 0.78 : modoSeleccion && estado.pagado ? 0.4 : 1,
+                          transition: "background 0.15s ease, border-color 0.15s ease",
+                          boxShadow: "none",
                         }}
                       >
                         {bloqueadoCheck ? (
                           <Lock size={13} />
-                        ) : marcadoVisual ? (
+                        ) : (modoSeleccion ? seleccionados.has(it.key) : estado.pagado) ? (
                           <Check size={15} strokeWidth={3.2} style={{ color: "#ffffff" }} />
                         ) : null}
                       </button>

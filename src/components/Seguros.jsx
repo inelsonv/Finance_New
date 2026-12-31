@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Trash2, X, Pencil, Check, Shield, Car, HeartPulse, Home, Umbrella, Calendar, Landmark, ShieldPlus, CreditCard } from "lucide-react";
-import { addSeguro, deleteSeguro, updateSeguroEstado, updateSeguro } from "../lib/db";
+import { Plus, Trash2, X, Pencil, Check, Shield, Car, HeartPulse, Home, Umbrella, Calendar, Landmark, ShieldPlus, CreditCard, Image as ImageIcon } from "lucide-react";
+import { addSeguro, deleteSeguro, updateSeguroEstado, updateSeguro, uploadSeguroCarnetImage } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import SeguroSaludCard, { ARS_ESTILOS, ARS_PRESETS } from "./SeguroSaludCard.jsx";
+import { SeguroCarnetFotoModal, SeguroCarnetFotoUploader } from "./SeguroCarnetFotoModal.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 
 const TIPOS = ["Vehículo", "Salud", "Vida", "Hogar/Propiedad", "Otro"];
@@ -61,6 +62,8 @@ const emptyForm = (tipoInicial = TIPOS[0]) => ({
   dependientes: "",
   telefonoAutorizaciones: "",
   colorPlastico: "primera-humano",
+  carnetFotoFrente: "",
+  carnetFotoReverso: "",
 });
 
 function toEditForm(s) {
@@ -85,6 +88,8 @@ function toEditForm(s) {
     dependientes: s.dependientes || "",
     telefonoAutorizaciones: s.telefonoAutorizaciones || "",
     colorPlastico: s.colorPlastico || "primera-humano",
+    carnetFotoFrente: s.carnetFotoFrente || "",
+    carnetFotoReverso: s.carnetFotoReverso || "",
   };
 }
 
@@ -99,6 +104,7 @@ export default function Seguros({ seguros, entidades, activos }) {
     return "tabla";
   });
   const [carnetAbiertoId, setCarnetAbiertoId] = useState(null);
+  const [carnetFotoModalSeguro, setCarnetFotoModalSeguro] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -106,6 +112,20 @@ export default function Seguros({ seguros, entidades, activos }) {
   const [editForm, setEditForm] = useState(null);
   const [editError, setEditError] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
+
+  const resolverUrlCarnet = async (valor, seguroId, lado) => {
+    const clean = String(valor || "").trim();
+    if (!clean) return "";
+    if (!clean.startsWith("data:image/")) return clean;
+    try {
+      const resp = await fetch(clean);
+      const blob = await resp.blob();
+      const url = await uploadSeguroCarnetImage(seguroId, lado, blob);
+      return url || clean;
+    } catch {
+      return clean;
+    }
+  };
 
   const vehiculos = useMemo(() => (activos || []).filter((a) => a.tipo === "Vehículo"), [activos]);
 
@@ -143,6 +163,11 @@ export default function Seguros({ seguros, entidades, activos }) {
     try {
       const entidad = entidades.find((e) => e.docId === form.entidadId);
       const activo = vehiculos.find((a) => a.id === form.activoId);
+      const tempId = `seg_${Date.now()}`;
+      const [carnetFotoFrente, carnetFotoReverso] = await Promise.all([
+        resolverUrlCarnet(form.carnetFotoFrente, tempId, "frente"),
+        resolverUrlCarnet(form.carnetFotoReverso, tempId, "reverso"),
+      ]);
       await addSeguro({
         nombre,
         tipo: form.tipo,
@@ -166,6 +191,8 @@ export default function Seguros({ seguros, entidades, activos }) {
         dependientes: form.tipo === "Salud" ? form.dependientes.trim() : "",
         telefonoAutorizaciones: form.tipo === "Salud" ? form.telefonoAutorizaciones.trim() : "",
         colorPlastico: form.tipo === "Salud" ? form.colorPlastico || "primera-humano" : "primera-humano",
+        carnetFotoFrente,
+        carnetFotoReverso,
       });
       setForm(emptyForm());
       setShowForm(false);
@@ -187,6 +214,10 @@ export default function Seguros({ seguros, entidades, activos }) {
     try {
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
       const activo = vehiculos.find((a) => a.id === editForm.activoId);
+      const [carnetFotoFrente, carnetFotoReverso] = await Promise.all([
+        resolverUrlCarnet(editForm.carnetFotoFrente, editingId, "frente"),
+        resolverUrlCarnet(editForm.carnetFotoReverso, editingId, "reverso"),
+      ]);
       await updateSeguro(editingId, {
         nombre,
         tipo: editForm.tipo,
@@ -210,6 +241,8 @@ export default function Seguros({ seguros, entidades, activos }) {
         dependientes: editForm.tipo === "Salud" ? editForm.dependientes.trim() : "",
         telefonoAutorizaciones: editForm.tipo === "Salud" ? editForm.telefonoAutorizaciones.trim() : "",
         colorPlastico: editForm.tipo === "Salud" ? editForm.colorPlastico || "primera-humano" : "primera-humano",
+        carnetFotoFrente,
+        carnetFotoReverso,
       });
       cancelEdit();
     } catch (err) {
@@ -533,6 +566,13 @@ export default function Seguros({ seguros, entidades, activos }) {
         </div>
       )}
 
+      <SeguroCarnetFotoUploader
+        frente={f.carnetFotoFrente || ""}
+        reverso={f.carnetFotoReverso || ""}
+        onChangeFrente={(val) => setF((prev) => ({ ...prev, carnetFotoFrente: val }))}
+        onChangeReverso={(val) => setF((prev) => ({ ...prev, carnetFotoReverso: val }))}
+      />
+
       <input
         placeholder="Notas (opcional)"
         value={f.notas}
@@ -679,30 +719,58 @@ export default function Seguros({ seguros, entidades, activos }) {
               render: (s) => <EstadoBadge estado={s.estado} onChange={(estado) => updateSeguroEstado(s.id, estado)} />,
             },
           ]}
-          extraActions={(s) =>
-            s.tipo === "Salud" ? (
-              <button
-                type="button"
-                onClick={() => setCarnetAbiertoId((prev) => (prev === s.id ? null : s.id))}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  padding: "5px 9px",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  borderRadius: 6,
-                  border: "1px solid var(--line)",
-                  background: carnetAbiertoId === s.id ? "var(--sage-bg)" : "var(--card)",
-                  color: carnetAbiertoId === s.id ? "var(--sage)" : "var(--ink)",
-                  cursor: "pointer",
-                }}
-              >
-                <CreditCard size={12} />
-                {carnetAbiertoId === s.id ? "Ocultar" : "Plástico"}
-              </button>
-            ) : null
-          }
+          extraActions={(s) => {
+            const tieneFotoCarnet = Boolean(s.carnetFotoFrente || s.carnetFotoReverso);
+            if (!tieneFotoCarnet && s.tipo !== "Salud") return null;
+            return (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                {tieneFotoCarnet && (
+                  <button
+                    type="button"
+                    onClick={() => setCarnetFotoModalSeguro(s)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "5px 9px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 6,
+                      border: "1px solid var(--sage)",
+                      background: "var(--sage-bg)",
+                      color: "var(--sage)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <ImageIcon size={12} />
+                    Carnet
+                  </button>
+                )}
+                {s.tipo === "Salud" && (
+                  <button
+                    type="button"
+                    onClick={() => setCarnetAbiertoId((prev) => (prev === s.id ? null : s.id))}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "5px 9px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 6,
+                      border: "1px solid var(--line)",
+                      background: carnetAbiertoId === s.id ? "var(--sage-bg)" : "var(--card)",
+                      color: carnetAbiertoId === s.id ? "var(--sage)" : "var(--ink)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <CreditCard size={12} />
+                    {carnetAbiertoId === s.id ? "Ocultar" : "Plástico"}
+                  </button>
+                )}
+              </div>
+            );
+          }}
           onEdit={(s) => startEdit(s)}
           onDelete={async (s) => {
             if (await confirm("¿Eliminar este seguro?")) deleteSeguro(s.id);
@@ -821,21 +889,73 @@ export default function Seguros({ seguros, entidades, activos }) {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 10 }}>
-                    <Field label="No. de póliza" value={s.numeroPoliza || "—"} />
-                    <Field label="Prima" value={s.primaMonto != null ? `${formatMoney(s.primaMonto)} / ${s.primaFrecuencia}` : "—"} />
-                    <Field
-                      label="Vigencia"
-                      value={
-                        s.fechaInicio || s.fechaVencimiento ? (
-                          <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                            <Calendar size={11} /> {formatDateDisplay(s.fechaInicio) || "—"} - {formatDateDisplay(s.fechaVencimiento) || "—"}
-                          </span>
-                        ) : (
-                          "—"
-                        )
-                      }
-                    />
+                  <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                    {(s.carnetFotoFrente || s.carnetFotoReverso) && (
+                      <button
+                        type="button"
+                        onClick={() => setCarnetFotoModalSeguro(s)}
+                        title="Toca para ver el carnet en grande"
+                        style={{
+                          width: 118,
+                          aspectRatio: "1.586 / 1",
+                          borderRadius: 9,
+                          overflow: "hidden",
+                          border: "1px solid var(--line)",
+                          padding: 0,
+                          background: "#0f172a",
+                          cursor: "pointer",
+                          flexShrink: 0,
+                          position: "relative",
+                        }}
+                      >
+                        <img
+                          src={s.carnetFotoFrente || s.carnetFotoReverso}
+                          alt={`Carnet ${s.nombre}`}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                      </button>
+                    )}
+                    <div style={{ flex: 1, minWidth: 200, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 10 }}>
+                      <Field label="No. de póliza" value={s.numeroPoliza || "—"} />
+                      <Field label="Prima" value={s.primaMonto != null ? `${formatMoney(s.primaMonto)} / ${s.primaFrecuencia}` : "—"} />
+                      <Field
+                        label="Vigencia"
+                        value={
+                          s.fechaInicio || s.fechaVencimiento ? (
+                            <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                              <Calendar size={11} /> {formatDateDisplay(s.fechaInicio) || "—"} - {formatDateDisplay(s.fechaVencimiento) || "—"}
+                            </span>
+                          ) : (
+                            "—"
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {(s.carnetFotoFrente || s.carnetFotoReverso) && (
+                  <div style={{ marginTop: 10, display: "flex", alignItems: "center", justifyContent: "flex-start" }}>
+                    <button
+                      type="button"
+                      onClick={() => setCarnetFotoModalSeguro(s)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "5px 10px",
+                        borderRadius: 7,
+                        border: "1px solid var(--sage)",
+                        background: "var(--sage-bg)",
+                        color: "var(--sage)",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <ImageIcon size={13} />
+                      Ver foto del carnet
+                    </button>
                   </div>
                 )}
 
@@ -844,6 +964,13 @@ export default function Seguros({ seguros, entidades, activos }) {
             );
           })}
         </div>
+      )}
+
+      {carnetFotoModalSeguro && (
+        <SeguroCarnetFotoModal
+          seguro={carnetFotoModalSeguro}
+          onClose={() => setCarnetFotoModalSeguro(null)}
+        />
       )}
     </div>
   );
