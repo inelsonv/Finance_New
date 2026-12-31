@@ -26,6 +26,7 @@ import {
   IconoPatrimonio,
   IconoDirectorio,
   IconoAgentes,
+  IconoBlog,
 } from "./NavFlatIcons.jsx";
 
 const PINNED_STORAGE_KEY = "smart-finance-sidebar-pinned-v1";
@@ -33,6 +34,7 @@ const PINNED_STORAGE_KEY = "smart-finance-sidebar-pinned-v1";
 const ALL_NAV_ITEMS = [
   { id: "inicio", label: "Inicio", icon: IconoInicio },
   { id: "movimientos", label: "Movimientos", icon: IconoMovimientos },
+  { id: "blog", label: "Blog", icon: IconoBlog },
   {
     id: "compras",
     label: "Compras",

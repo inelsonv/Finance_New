@@ -27,7 +27,7 @@ import {
   IconoChecklist,
   IconoWallet,
   IconoBanco,
-  IconoPatrimonio,
+  IconoBlog,
 } from "./NavFlatIcons.jsx";
 
 
@@ -169,11 +169,8 @@ export default function BottomNav({
   ]);
 
   const abanicoItems = useMemo(() => {
-    const primerAcceso = isOwner
-      ? { id: "movimientos", label: "Movimientos", icon: IconoMovimientos }
-      : { id: "activos", label: "Activos", icon: IconoPatrimonio };
     return [
-      { ...primerAcceso, angle: -66, order: 2 },
+      { id: "blog", label: "Blog", icon: IconoBlog, angle: -66, order: 2 },
       { id: "wallet", label: "Wallet", icon: IconoWallet, angle: -33, order: 1 },
       {
         id: "presupuesto-mensual",
@@ -192,7 +189,7 @@ export default function BottomNav({
       },
       { id: "prestamos", label: "Préstamos", icon: IconoBanco, angle: 66, order: 2 },
     ];
-  }, [isOwner]);
+  }, []);
 
   const actualizarHovered = useCallback((nextId) => {
     if (hoveredAbanicoIdRef.current === nextId) return;
@@ -1019,6 +1016,7 @@ export default function BottomNav({
           initialModo={quickGastoModo}
           onClose={() => setQuickGastoModo(null)}
           tarjetas={tarjetas}
+          entidades={entidades}
           cuentas={cuentas}
           prestamos={prestamos}
           movimientos={movimientos}

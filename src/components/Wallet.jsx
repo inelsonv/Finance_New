@@ -5,7 +5,7 @@ import { MembershipCard } from "./Membresias.jsx";
 import SeguroSaludCard from "./SeguroSaludCard.jsx";
 import PilaApilada from "./PilaApilada.jsx";
 
-export default function Wallet({ tarjetas, membresias, seguros, onNavigate }) {
+export default function Wallet({ tarjetas, membresias, seguros, entidades = [], onNavigate }) {
   const [filtro, setFiltro] = useState("todas");
 
   const items = useMemo(() => {
@@ -58,7 +58,7 @@ export default function Wallet({ tarjetas, membresias, seguros, onNavigate }) {
         <PilaApilada
           items={items}
           renderItem={(item) => {
-            if (item._tipo === "tarjeta") return <CardVisual tarjeta={item} />;
+            if (item._tipo === "tarjeta") return <CardVisual tarjeta={item} entidades={entidades} />;
             if (item._tipo === "seguro") return <SeguroSaludCard seguro={item} compact />;
             return <MembershipCard membresia={item} />;
           }}

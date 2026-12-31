@@ -1,5 +1,6 @@
-import React, { useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 import AumentoPctInline from "./AumentoPctInline.jsx";
+import { resolverLogoEntidad } from "./EntidadLogoBadge.jsx";
 
 export const COLORES_TARJETA = {
   gold: {
@@ -108,6 +109,13 @@ export const COLORES_TARJETA = {
   },
 };
 
+export const POSICIONES_LOGO = [
+  { id: "top-left", label: "Arriba izq." },
+  { id: "top-right", label: "Arriba der." },
+  { id: "bottom-left", label: "Abajo izq." },
+  { id: "bottom-right", label: "Abajo der." },
+];
+
 export const BANCOS_DISENO = [
   { id: "auto", label: "Automático (según entidad)" },
   { id: "popular", label: "Banco Popular" },
@@ -119,13 +127,66 @@ export const BANCOS_DISENO = [
   { id: "generico", label: "Solo texto del banco" },
 ];
 
+function normalizarTexto(s) {
+  return String(s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+export function resolverEntidadTarjeta(tarjeta, entidades = []) {
+  if (!tarjeta || !Array.isArray(entidades) || entidades.length === 0) return null;
+  if (tarjeta.entidadId) {
+    const byId = entidades.find(
+      (e) => e.docId === tarjeta.entidadId || e.id === tarjeta.entidadId
+    );
+    if (byId) return byId;
+  }
+  const targetName = normalizarTexto(tarjeta.entidadName);
+  if (targetName) {
+    const exact = entidades.find((e) => normalizarTexto(e.name || e.nombre) === targetName);
+    if (exact) return exact;
+    const partial = entidades.find((e) => {
+      const n = normalizarTexto(e.name || e.nombre);
+      return n && (n.includes(targetName) || targetName.includes(n));
+    });
+    if (partial) return partial;
+  }
+  return null;
+}
+
+export function resolverLogoEntidadTarjeta(tarjeta, entidades = []) {
+  const entidad = resolverEntidadTarjeta(tarjeta, entidades);
+  if (entidad) {
+    const resolved = resolverLogoEntidad(entidad);
+    if (resolved?.src) {
+      return {
+        ...resolved,
+        entidadName: entidad.name || entidad.nombre || tarjeta?.entidadName || "",
+      };
+    }
+  }
+  const directUrl = String(tarjeta?.entidadLogoUrl || "").trim();
+  if (directUrl) {
+    const resolved = resolverLogoEntidad({
+      logoUrl: directUrl,
+      name: tarjeta?.entidadName || "",
+    });
+    if (resolved?.src) {
+      return {
+        ...resolved,
+        entidadName: tarjeta?.entidadName || "",
+      };
+    }
+  }
+  return null;
+}
+
 export function detectarBancoTarjeta(tarjeta) {
   const override = String(tarjeta?.disenoBanco || "").trim().toLowerCase();
   if (override && override !== "auto") return override;
-  const txt = `${tarjeta?.entidadName || ""} ${tarjeta?.nombre || ""}`
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
+  const txt = normalizarTexto(`${tarjeta?.entidadName || ""} ${tarjeta?.nombre || ""}`);
   if (txt.includes("popular") || /\bbpd\b/.test(txt)) return "popular";
   if (txt.includes("banreservas") || txt.includes("reservas")) return "banreservas";
   if (/\bbhd\b/.test(txt)) return "bhd";
@@ -160,7 +221,6 @@ function EmvChipSvg({ tone = "gold" }) {
         </linearGradient>
       </defs>
       <rect x="0.75" y="0.75" width="34.5" height="24.5" rx="4.2" fill={`url(#${gradId})`} stroke={stroke} strokeWidth="1" />
-      {/* Contact pads */}
       <line x1="12" y1="1" x2="12" y2="25" stroke={stroke} strokeWidth="0.95" />
       <line x1="24" y1="1" x2="24" y2="25" stroke={stroke} strokeWidth="0.95" />
       <line x1="1" y1="9" x2="12" y2="9" stroke={stroke} strokeWidth="0.95" />
@@ -182,22 +242,124 @@ function ContactlessSvg({ color }) {
   );
 }
 
-function BankEmblem({ bancoId, entidadName, isLight, textColor }) {
+function EntitySquareLogo({ logo, size = 28, onAllFailed }) {
+  const [phase, setPhase] = useState(0); // 0 = direct, 1 = proxy, 2 = failed
+
+  useEffect(() => {
+    setPhase(0);
+  }, [logo?.src]);
+
+  if (!logo?.src || phase === 2) return null;
+
+  const isExternal = /^https?:\/\//i.test(logo.src);
+  const imgSrc =
+    phase === 1 && isExternal
+      ? `/api/imagen-proxy?url=${encodeURIComponent(logo.src)}`
+      : logo.src;
+
+  return (
+    <span
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 6,
+        overflow: "hidden",
+        background: logo.bg || "#ffffff",
+        border: "1px solid rgba(255, 255, 255, 0.45)",
+        boxShadow: "0 2px 6px rgba(0, 0, 0, 0.22)",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      <img
+        src={imgSrc}
+        alt={logo.entidadName || "Logo entidad"}
+        draggable={false}
+        referrerPolicy="no-referrer"
+        onError={() => {
+          if (phase === 0 && isExternal && !logo.isLocal) {
+            setPhase(1);
+          } else {
+            setPhase(2);
+            onAllFailed?.();
+          }
+        }}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: logo.fit || "cover",
+          display: "block",
+          pointerEvents: "none",
+        }}
+      />
+    </span>
+  );
+}
+
+function BankEmblem({ bancoId, entidadName, isLight, textColor, logoEntidad, alignRight = false, compact = false }) {
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoEntidad?.src]);
+
+  if (logoEntidad?.src && !logoFailed) {
+    const labelText = String(logoEntidad.entidadName || entidadName || "").trim();
+    return (
+      <div
+        style={{
+          display: "inline-flex",
+          flexDirection: alignRight ? "row-reverse" : "row",
+          alignItems: "center",
+          gap: 7,
+          minWidth: 0,
+          maxWidth: compact ? 150 : 190,
+        }}
+      >
+        <EntitySquareLogo
+          logo={logoEntidad}
+          size={compact ? 26 : 30}
+          onAllFailed={() => setLogoFailed(true)}
+        />
+        {labelText && (
+          <span
+            style={{
+              fontSize: compact ? 9.5 : 10.5,
+              fontWeight: 800,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              color: textColor,
+              opacity: 0.94,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              textAlign: alignRight ? "right" : "left",
+              textShadow: isLight ? "0 1px 0 rgba(255,255,255,0.28)" : "0 1px 2px rgba(0,0,0,0.3)",
+            }}
+          >
+            {labelText}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   if (bancoId === "popular") {
     const primary = isLight ? "#003876" : "#ffffff";
     const accent = isLight ? "#c97a08" : "#f5b73b";
     return (
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-        {/* Emblema geométrico estilizado Banco Popular */}
-        <svg width="20" height="20" viewBox="0 0 28 28" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-          <circle cx="14" cy="14" r="12.5" fill={primary} fillOpacity={isLight ? 0.12 : 0.14} stroke={primary} strokeWidth="1.5" />
+      <div style={{ display: "inline-flex", flexDirection: alignRight ? "row-reverse" : "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <svg width="22" height="22" viewBox="0 0 28 28" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+          <rect x="1.5" y="1.5" width="25" height="25" rx="5.5" fill={primary} fillOpacity={isLight ? 0.14 : 0.18} stroke={primary} strokeWidth="1.5" />
           <path
             d="M10.2 20.6V7.8h5.2c2.7 0 4.5 1.55 4.5 4.05 0 2.55-1.8 4.1-4.5 4.1h-2.55v4.65H10.2zm2.65-6.95h2.3c1.3 0 2.05-.65 2.05-1.8s-.75-1.8-2.05-1.8h-2.3v3.6z"
             fill={primary}
           />
           <path d="M17.5 17.6a6.4 6.4 0 0 1-5.8 3.6" stroke={accent} strokeWidth="2.2" strokeLinecap="round" />
         </svg>
-        <div style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
+        <div style={{ display: "flex", flexDirection: "column", lineHeight: 1, textAlign: alignRight ? "right" : "left" }}>
           <span
             style={{
               fontSize: 11.5,
@@ -229,7 +391,7 @@ function BankEmblem({ bancoId, entidadName, isLight, textColor }) {
     const primary = isLight ? "#004b87" : "#ffffff";
     const accent = "#f58220";
     return (
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+      <div style={{ display: "inline-flex", flexDirection: alignRight ? "row-reverse" : "row", alignItems: "center", gap: 6, minWidth: 0 }}>
         <svg width="20" height="20" viewBox="0 0 28 28" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
           <path d="M4 17.5c3.5-5.5 9-7.5 19.5-5.8-4.5 2.2-10.2 3.8-13.5 7.8-2.2-.5-4.3-1-6-2z" fill={primary} />
           <path d="M5.5 12c3.5-4.4 8.8-6 17.5-4.5-3.8 1.6-8.7 3-12 6.2-2-.4-3.9-.9-5.5-1.7z" fill={accent} />
@@ -245,7 +407,7 @@ function BankEmblem({ bancoId, entidadName, isLight, textColor }) {
     const primary = isLight ? "#00693e" : "#ffffff";
     const accent = isLight ? "#00a859" : "#4ade80";
     return (
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+      <div style={{ display: "inline-flex", flexDirection: alignRight ? "row-reverse" : "row", alignItems: "center", gap: 6, minWidth: 0 }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
           <rect x="3" y="3" width="18" height="18" rx="4.5" fill={accent} fillOpacity={isLight ? 0.18 : 0.22} stroke={accent} strokeWidth="1.6" />
           <path d="M8 7.5h4.2c1.8 0 2.9.9 2.9 2.2 0 .95-.55 1.65-1.45 1.95 1.1.25 1.8 1.05 1.8 2.15 0 1.5-1.2 2.45-3.15 2.45H8V7.5z" fill={primary} />
@@ -273,7 +435,7 @@ function BankEmblem({ bancoId, entidadName, isLight, textColor }) {
     const primary = isLight ? "#c8102e" : "#ffffff";
     const accent = "#ef4444";
     return (
-      <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+      <div style={{ display: "inline-flex", flexDirection: alignRight ? "row-reverse" : "row", alignItems: "center", gap: 5 }}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
           <circle cx="12" cy="12" r="9.5" stroke={accent} strokeWidth="1.8" />
           <path d="M15.2 8.2c-2.6-1.2-6.2-.2-6.2 2 0 2.4 6.2 1.4 6.2 4 0 2.2-3.5 3.1-6.4 1.8" stroke={primary} strokeWidth="2" strokeLinecap="round" />
@@ -317,13 +479,11 @@ function BankEmblem({ bancoId, entidadName, isLight, textColor }) {
 export function MarcaLogo({ marca, isLight = false, compact = false }) {
   if (marca === "Mastercard") {
     const w = compact ? 34 : 44;
-    const h = compact ? 22 : 34;
     return (
       <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1, flexShrink: 0 }}>
         <svg width={w} height={compact ? 22 : 25} viewBox="0 0 46 28" fill="none" aria-label="Mastercard" style={{ display: "block" }}>
           <circle cx="16.5" cy="14" r="11.5" fill="#EB001B" />
           <circle cx="29.5" cy="14" r="11.5" fill="#F79E1B" />
-          {/* Exact geometric lens intersection in authentic Mastercard orange */}
           <path
             d="M23 4.96A11.46 11.46 0 0 1 28 14a11.46 11.46 0 0 1-5 9.04A11.46 11.46 0 0 1 18 14a11.46 11.46 0 0 1 5-9.04z"
             fill="#FF5F00"
@@ -393,12 +553,90 @@ export function MarcaLogo({ marca, isLight = false, compact = false }) {
 
 /**
  * Emulación realista de tarjeta bancaria (oro/gold, popular azul, platino, black, etc.)
- * con ondas metálicas, chip EMV, contactless, logo del banco y red Mastercard/Visa/Amex.
+ * tomando el logo cuadrado de la entidad seleccionada y permitiendo ubicarlo en cualquiera
+ * de las 4 esquinas sin solapar el chip, los saldos ni el logo de Mastercard/Visa/Amex.
  */
-export function EmulatedCardVisual({ tarjeta }) {
+export function EmulatedCardVisual({ tarjeta, entidades = [] }) {
   const c = COLORES_TARJETA[tarjeta?.color] || COLORES_TARJETA.azul;
   const bancoId = detectarBancoTarjeta(tarjeta);
+  const logoEntidad = resolverLogoEntidadTarjeta(tarjeta, entidades);
+  const logoPos = POSICIONES_LOGO.some((p) => p.id === tarjeta?.logoPosicion)
+    ? tarjeta.logoPosicion
+    : "top-left";
   const tierText = c.tierLabel || (tarjeta?.tipoTarjeta === "Débito" ? "DÉBITO" : "");
+
+  const saldosBlock = (
+    <div style={{ fontSize: 10, lineHeight: 1.35, color: c.text, opacity: 0.92, minWidth: 0 }}>
+      {tarjeta?.saldoActual != null && (
+        <div className="despensa-mono" style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+          RD$ {Number(tarjeta.saldoActual).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <AumentoPctInline actual={tarjeta.saldoActual} anterior={tarjeta.saldoAnterior} prefijo="RD$" color="currentColor" />
+        </div>
+      )}
+      {tarjeta?.tieneMonedaSecundaria && tarjeta?.saldoActualUSD != null && (
+        <div className="despensa-mono" style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+          US$ {Number(tarjeta.saldoActualUSD).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <AumentoPctInline actual={tarjeta.saldoActualUSD} anterior={tarjeta.saldoAnteriorUSD} prefijo="US$" color="currentColor" />
+        </div>
+      )}
+    </div>
+  );
+
+  const tierBlock = tierText ? (
+    <span
+      style={{
+        fontSize: 9.5,
+        fontWeight: 700,
+        letterSpacing: "0.16em",
+        color: c.subtext,
+        marginTop: 2,
+        flexShrink: 0,
+      }}
+    >
+      {tierText}
+    </span>
+  ) : (
+    <span />
+  );
+
+  const bankBlock = (alignRight, compact = false) => (
+    <BankEmblem
+      bancoId={bancoId}
+      entidadName={tarjeta?.entidadName}
+      isLight={c.isLight}
+      textColor={c.text}
+      logoEntidad={logoEntidad}
+      alignRight={alignRight}
+      compact={compact}
+    />
+  );
+
+  let topLeft = null;
+  let topRight = null;
+  let bottomLeft = null;
+  let bottomRight = null;
+
+  if (logoPos === "top-right") {
+    topLeft = tierBlock;
+    topRight = bankBlock(true, false);
+    bottomLeft = saldosBlock;
+    bottomRight = <MarcaLogo marca={tarjeta?.marca} isLight={c.isLight} />;
+  } else if (logoPos === "bottom-left") {
+    topLeft = saldosBlock;
+    topRight = tierBlock;
+    bottomLeft = bankBlock(false, true);
+    bottomRight = <MarcaLogo marca={tarjeta?.marca} isLight={c.isLight} />;
+  } else if (logoPos === "bottom-right") {
+    topLeft = tierBlock;
+    topRight = <MarcaLogo marca={tarjeta?.marca} isLight={c.isLight} compact />;
+    bottomLeft = saldosBlock;
+    bottomRight = bankBlock(true, true);
+  } else {
+    topLeft = bankBlock(false, false);
+    topRight = tierBlock;
+    bottomLeft = saldosBlock;
+    bottomRight = <MarcaLogo marca={tarjeta?.marca} isLight={c.isLight} />;
+  }
 
   return (
     <div
@@ -432,7 +670,7 @@ export function EmulatedCardVisual({ tarjeta }) {
         }}
       />
 
-      {/* Ondas arquitectónicas metálicas estilo tarjeta bancaria real (Popular Gold / Clásica / Black) */}
+      {/* Ondas arquitectónicas metálicas estilo tarjeta bancaria real */}
       <svg
         aria-hidden="true"
         viewBox="0 0 320 202"
@@ -480,33 +718,15 @@ export function EmulatedCardVisual({ tarjeta }) {
         }}
       />
 
-      {/* Fila superior: Logo del banco + Categoría/Tier */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, position: "relative", zIndex: 2 }}>
-        <BankEmblem
-          bancoId={bancoId}
-          entidadName={tarjeta?.entidadName}
-          isLight={c.isLight}
-          textColor={c.text}
-        />
-        {tierText && (
-          <span
-            style={{
-              fontSize: 9.5,
-              fontWeight: 700,
-              letterSpacing: "0.16em",
-              color: c.subtext,
-              marginTop: 2,
-              flexShrink: 0,
-            }}
-          >
-            {tierText}
-          </span>
-        )}
+      {/* Fila superior */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, position: "relative", zIndex: 2, minHeight: 28 }}>
+        {topLeft}
+        {topRight}
       </div>
 
       {/* Fila intermedia: Chip EMV metálico + contactless + dígitos */}
       <div style={{ position: "relative", zIndex: 2 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 7 }}>
           <EmvChipSvg tone={c.chipTone} />
           <ContactlessSvg color={c.text} />
         </div>
@@ -539,40 +759,32 @@ export function EmulatedCardVisual({ tarjeta }) {
         </div>
       </div>
 
-      {/* Fila inferior: Saldos + Logo de red (Mastercard / Visa / Amex) */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8, position: "relative", zIndex: 2 }}>
-        <div style={{ fontSize: 10, lineHeight: 1.35, color: c.text, opacity: 0.92, minWidth: 0 }}>
-          {tarjeta?.saldoActual != null && (
-            <div className="despensa-mono" style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-              RD$ {Number(tarjeta.saldoActual).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              <AumentoPctInline actual={tarjeta.saldoActual} anterior={tarjeta.saldoAnterior} prefijo="RD$" color="currentColor" />
-            </div>
-          )}
-          {tarjeta?.tieneMonedaSecundaria && tarjeta?.saldoActualUSD != null && (
-            <div className="despensa-mono" style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-              US$ {Number(tarjeta.saldoActualUSD).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              <AumentoPctInline actual={tarjeta.saldoActualUSD} anterior={tarjeta.saldoAnteriorUSD} prefijo="US$" color="currentColor" />
-            </div>
-          )}
-        </div>
-        <MarcaLogo marca={tarjeta?.marca} isLight={c.isLight} />
+      {/* Fila inferior */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8, position: "relative", zIndex: 2, minHeight: 26 }}>
+        {bottomLeft}
+        {bottomRight}
       </div>
     </div>
   );
 }
 
 /**
- * Selector táctil de acabado/color, red (Mastercard/Visa/Amex) y emblema bancario.
+ * Selector táctil de acabado/color, red (Mastercard/Visa/Amex) y posición del logo cuadrado de la entidad.
  */
 export function TarjetaDisenoPicker({
   color,
   marca,
-  disenoBanco = "auto",
+  logoPosicion = "top-left",
+  entidad = null,
+  entidadName = "",
   onChangeColor,
   onChangeMarca,
-  onChangeDisenoBanco,
+  onChangeLogoPosicion,
   marcas = ["Mastercard", "Visa", "Amex", "Otra"],
 }) {
+  const logoResuelto = entidad ? resolverLogoEntidad(entidad) : null;
+  const nombreEntidad = entidad?.name || entidad?.nombre || entidadName || "";
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div>
@@ -628,7 +840,7 @@ export function TarjetaDisenoPicker({
         </div>
       </div>
 
-      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div>
           <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 5 }}>
             Red / Logo
@@ -662,29 +874,64 @@ export function TarjetaDisenoPicker({
 
         <div>
           <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 5 }}>
-            Logo del banco
+            Posición del logo
           </div>
-          <select
-            value={disenoBanco || "auto"}
-            onChange={(e) => onChangeDisenoBanco?.(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "6px 9px",
-              border: "1px solid var(--line)",
-              borderRadius: 7,
-              fontSize: 12,
-              background: "var(--card)",
-              color: "var(--ink)",
-            }}
-          >
-            {BANCOS_DISENO.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.label}
-              </option>
-            ))}
-          </select>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+            {POSICIONES_LOGO.map((pos) => {
+              const active = (logoPosicion || "top-left") === pos.id;
+              return (
+                <button
+                  key={pos.id}
+                  type="button"
+                  onClick={() => onChangeLogoPosicion?.(pos.id)}
+                  style={{
+                    padding: "5px 7px",
+                    borderRadius: 7,
+                    fontSize: 11,
+                    fontWeight: active ? 700 : 500,
+                    border: active ? "1.5px solid var(--ink)" : "1px solid var(--line)",
+                    background: active ? "var(--ink)" : "var(--card)",
+                    color: active ? "var(--card)" : "var(--ink-soft)",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {pos.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
+
+      {nombreEntidad && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "7px 10px",
+            borderRadius: 8,
+            border: "1px solid var(--line-soft)",
+            background: "var(--card)",
+            fontSize: 11.5,
+            color: "var(--ink-soft)",
+          }}
+        >
+          {logoResuelto?.src ? (
+            <>
+              <EntitySquareLogo logo={{ ...logoResuelto, entidadName: nombreEntidad }} size={22} />
+              <span>
+                Logo cuadrado asociado automáticamente de <strong style={{ color: "var(--ink)" }}>{nombreEntidad}</strong>
+              </span>
+            </>
+          ) : (
+            <span>
+              Entidad <strong style={{ color: "var(--ink)" }}>{nombreEntidad}</strong>: si le agregas un logo en Entidades, aparecerá automáticamente aquí.
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

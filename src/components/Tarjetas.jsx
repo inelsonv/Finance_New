@@ -13,7 +13,7 @@ import { resumirAsignacionesPorDestino } from "../lib/presupuestoIngreso";
 import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
 import { digitalizarImagenTarjeta } from "../lib/tarjetaAfiliado";
 import { CardCropModal, CardPhotoSlot } from "./TarjetaAfiliadoModal.jsx";
-import { COLORES_TARJETA as COLORES, EmulatedCardVisual, TarjetaDisenoPicker } from "./TarjetaVisualDiseno.jsx";
+import { COLORES_TARJETA as COLORES, EmulatedCardVisual, TarjetaDisenoPicker, resolverEntidadTarjeta } from "./TarjetaVisualDiseno.jsx";
 import { AppTooltip, InfoTooltip } from "./AppTooltip.jsx";
 
 const ESTADOS = ["Activa", "Bloqueada", "Cancelada"];
@@ -34,7 +34,7 @@ async function resolverUrlImagenFrenteTarjeta(valor, tarjetaId) {
   }
 }
 
-export function CardVisual({ tarjeta }) {
+export function CardVisual({ tarjeta, entidades = [] }) {
   const imagenFrente = String(tarjeta.imagenFrente || "").trim();
   const [imgError, setImgError] = useState(false);
 
@@ -143,7 +143,7 @@ export function CardVisual({ tarjeta }) {
     );
   }
 
-  return <EmulatedCardVisual tarjeta={tarjeta} />;
+  return <EmulatedCardVisual tarjeta={tarjeta} entidades={entidades} />;
 }
 
 function TarjetaFrenteImagenField({ value, onChange }) {
@@ -320,11 +320,11 @@ function TarjetaFrenteImagenField({ value, onChange }) {
   );
 }
 
-function TarjetaImagenModal({ tarjeta, onClose }) {
+function TarjetaImagenModal({ tarjeta, entidades = [], onClose }) {
   const [modo, setModo] = useState(tarjeta?.imagenFrente ? "foto" : "emulado");
   const [color, setColor] = useState(tarjeta?.color || "gold");
   const [marca, setMarca] = useState(tarjeta?.marca || "Mastercard");
-  const [disenoBanco, setDisenoBanco] = useState(tarjeta?.disenoBanco || "auto");
+  const [logoPosicion, setLogoPosicion] = useState(tarjeta?.logoPosicion || "top-left");
   const [imagenFrente, setImagenFrente] = useState(tarjeta?.imagenFrente || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -339,11 +339,13 @@ function TarjetaImagenModal({ tarjeta, onClose }) {
 
   if (!tarjeta || typeof document === "undefined") return null;
 
+  const entidadAsociada = resolverEntidadTarjeta(tarjeta, entidades);
   const previewTarjeta = {
     ...tarjeta,
     color,
     marca,
-    disenoBanco,
+    logoPosicion,
+    entidadLogoUrl: entidadAsociada?.logoUrl || tarjeta.entidadLogoUrl || "",
     imagenFrente: modo === "foto" ? imagenFrente : "",
   };
 
@@ -355,7 +357,8 @@ function TarjetaImagenModal({ tarjeta, onClose }) {
       await updateTarjeta(tarjeta.id, {
         color,
         marca,
-        disenoBanco,
+        logoPosicion,
+        entidadLogoUrl: entidadAsociada?.logoUrl || tarjeta.entidadLogoUrl || "",
         imagenFrente: urlFinal,
       });
       onClose?.();
@@ -428,7 +431,7 @@ function TarjetaImagenModal({ tarjeta, onClose }) {
         </div>
 
         <div style={{ display: "flex", justifyContent: "center" }}>
-          <CardVisual tarjeta={previewTarjeta} />
+          <CardVisual tarjeta={previewTarjeta} entidades={entidades} />
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, padding: 3, background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 10 }}>
@@ -478,11 +481,13 @@ function TarjetaImagenModal({ tarjeta, onClose }) {
           <TarjetaDisenoPicker
             color={color}
             marca={marca}
-            disenoBanco={disenoBanco}
+            logoPosicion={logoPosicion}
+            entidad={entidadAsociada}
+            entidadName={tarjeta.entidadName}
             marcas={MARCAS}
             onChangeColor={setColor}
             onChangeMarca={setMarca}
-            onChangeDisenoBanco={setDisenoBanco}
+            onChangeLogoPosicion={setLogoPosicion}
           />
         ) : (
           <TarjetaFrenteImagenField value={imagenFrente} onChange={setImagenFrente} />
@@ -627,6 +632,7 @@ const emptyForm = () => ({
   categoriasHabilitadas: [],
   imagenFrente: "",
   disenoBanco: "auto",
+  logoPosicion: "top-left",
 });
 
 function toEditForm(t) {
@@ -657,6 +663,7 @@ function toEditForm(t) {
     categoriasHabilitadas: Array.isArray(t.categoriasHabilitadas) ? t.categoriasHabilitadas : [],
     imagenFrente: t.imagenFrente || "",
     disenoBanco: t.disenoBanco || "auto",
+    logoPosicion: t.logoPosicion || "top-left",
   };
 }
 
@@ -841,6 +848,7 @@ export default function Tarjetas({
         tipoTarjeta: form.tipoTarjeta,
         entidadId: form.entidadId,
         entidadName: entidad ? entidad.name : "",
+        entidadLogoUrl: entidad?.logoUrl || "",
         ultimos4: form.ultimos4.trim(),
         limiteCredito: parseFloat(form.limiteCredito) || null,
         tasaInteres: parseFloat(form.tasaInteres) || null,
@@ -863,6 +871,7 @@ export default function Tarjetas({
         categoriasHabilitadas: form.restringirCategorias ? form.categoriasHabilitadas : null,
         imagenFrente: urlImagenFrente,
         disenoBanco: form.disenoBanco || "auto",
+        logoPosicion: form.logoPosicion || "top-left",
       });
       setForm(emptyForm());
       setShowForm(false);
@@ -895,6 +904,7 @@ export default function Tarjetas({
         tipoTarjeta: editForm.tipoTarjeta,
         entidadId: editForm.entidadId,
         entidadName: entidad ? entidad.name : "",
+        entidadLogoUrl: entidad?.logoUrl || "",
         ultimos4: editForm.ultimos4.trim(),
         limiteCredito: parseFloat(editForm.limiteCredito) || null,
         tasaInteres: parseFloat(editForm.tasaInteres) || null,
@@ -919,6 +929,7 @@ export default function Tarjetas({
         categoriasHabilitadas: editForm.restringirCategorias ? editForm.categoriasHabilitadas : null,
         imagenFrente: urlImagenFrente,
         disenoBanco: editForm.disenoBanco || "auto",
+        logoPosicion: editForm.logoPosicion || "top-left",
       });
       cancelEdit();
     } catch (err) {
@@ -971,48 +982,59 @@ export default function Tarjetas({
         </select>
       </div>
       <div style={{ marginBottom: 10, padding: 12, borderRadius: 10, border: "1px solid var(--line)", background: "var(--paper)", display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ display: "flex", justifyContent: "center" }}>
-          <CardVisual
-            tarjeta={{
-              ...editForm,
-              entidadName: entidades.find((e) => e.docId === editForm.entidadId)?.name || "",
-              saldoActual: parseFloat(editForm.saldoActual) || null,
-              saldoActualUSD: editForm.tieneMonedaSecundaria ? parseFloat(editForm.saldoActualUSD) || null : null,
-            }}
-          />
-        </div>
-        {editForm.imagenFrente && (
-          <div style={{ display: "flex", justifyContent: "center" }}>
-            <button
-              type="button"
-              onClick={() => setEditForm((prev) => ({ ...prev, imagenFrente: "" }))}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "5px 10px",
-                fontSize: 11.5,
-                fontWeight: 600,
-                borderRadius: 7,
-                border: "1px solid var(--line)",
-                background: "var(--card)",
-                color: "var(--ink)",
-                cursor: "pointer",
-              }}
-            >
-              <Palette size={12} /> Quitar foto y usar diseño emulado
-            </button>
-          </div>
-        )}
-        <TarjetaDisenoPicker
-          color={editForm.color}
-          marca={editForm.marca}
-          disenoBanco={editForm.disenoBanco || "auto"}
-          marcas={MARCAS}
-          onChangeColor={(color) => setEditForm((prev) => ({ ...prev, color, imagenFrente: "" }))}
-          onChangeMarca={(marca) => setEditForm((prev) => ({ ...prev, marca }))}
-          onChangeDisenoBanco={(disenoBanco) => setEditForm((prev) => ({ ...prev, disenoBanco, imagenFrente: "" }))}
-        />
+        {(() => {
+          const entidadEdit = entidades.find((e) => e.docId === editForm.entidadId) || null;
+          return (
+            <>
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <CardVisual
+                  entidades={entidades}
+                  tarjeta={{
+                    ...editForm,
+                    entidadName: entidadEdit?.name || "",
+                    entidadLogoUrl: entidadEdit?.logoUrl || "",
+                    saldoActual: parseFloat(editForm.saldoActual) || null,
+                    saldoActualUSD: editForm.tieneMonedaSecundaria ? parseFloat(editForm.saldoActualUSD) || null : null,
+                  }}
+                />
+              </div>
+              {editForm.imagenFrente && (
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <button
+                    type="button"
+                    onClick={() => setEditForm((prev) => ({ ...prev, imagenFrente: "" }))}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "5px 10px",
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      borderRadius: 7,
+                      border: "1px solid var(--line)",
+                      background: "var(--card)",
+                      color: "var(--ink)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Palette size={12} /> Quitar foto y usar diseño emulado
+                  </button>
+                </div>
+              )}
+              <TarjetaDisenoPicker
+                color={editForm.color}
+                marca={editForm.marca}
+                logoPosicion={editForm.logoPosicion || "top-left"}
+                entidad={entidadEdit}
+                entidadName={entidadEdit?.name || ""}
+                marcas={MARCAS}
+                onChangeColor={(color) => setEditForm((prev) => ({ ...prev, color, imagenFrente: "" }))}
+                onChangeMarca={(marca) => setEditForm((prev) => ({ ...prev, marca }))}
+                onChangeLogoPosicion={(logoPosicion) => setEditForm((prev) => ({ ...prev, logoPosicion, imagenFrente: "" }))}
+              />
+            </>
+          );
+        })()}
       </div>
       {editForm.tipoTarjeta === "Crédito" && (
         <>
@@ -1477,25 +1499,36 @@ export default function Tarjetas({
           </div>
 
           <div style={{ marginBottom: 10, padding: 12, borderRadius: 10, border: "1px solid var(--line)", background: "var(--paper)", display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", justifyContent: "center" }}>
-              <CardVisual
-                tarjeta={{
-                  ...form,
-                  entidadName: entidades.find((e) => e.docId === form.entidadId)?.name || "",
-                  saldoActual: parseFloat(form.saldoActual) || null,
-                  saldoActualUSD: form.tieneMonedaSecundaria ? parseFloat(form.saldoActualUSD) || null : null,
-                }}
-              />
-            </div>
-            <TarjetaDisenoPicker
-              color={form.color}
-              marca={form.marca}
-              disenoBanco={form.disenoBanco || "auto"}
-              marcas={MARCAS}
-              onChangeColor={(color) => setForm((prev) => ({ ...prev, color, imagenFrente: "" }))}
-              onChangeMarca={(marca) => setForm((prev) => ({ ...prev, marca }))}
-              onChangeDisenoBanco={(disenoBanco) => setForm((prev) => ({ ...prev, disenoBanco, imagenFrente: "" }))}
-            />
+            {(() => {
+              const entidadForm = entidades.find((e) => e.docId === form.entidadId) || null;
+              return (
+                <>
+                  <div style={{ display: "flex", justifyContent: "center" }}>
+                    <CardVisual
+                      entidades={entidades}
+                      tarjeta={{
+                        ...form,
+                        entidadName: entidadForm?.name || "",
+                        entidadLogoUrl: entidadForm?.logoUrl || "",
+                        saldoActual: parseFloat(form.saldoActual) || null,
+                        saldoActualUSD: form.tieneMonedaSecundaria ? parseFloat(form.saldoActualUSD) || null : null,
+                      }}
+                    />
+                  </div>
+                  <TarjetaDisenoPicker
+                    color={form.color}
+                    marca={form.marca}
+                    logoPosicion={form.logoPosicion || "top-left"}
+                    entidad={entidadForm}
+                    entidadName={entidadForm?.name || ""}
+                    marcas={MARCAS}
+                    onChangeColor={(color) => setForm((prev) => ({ ...prev, color, imagenFrente: "" }))}
+                    onChangeMarca={(marca) => setForm((prev) => ({ ...prev, marca }))}
+                    onChangeLogoPosicion={(logoPosicion) => setForm((prev) => ({ ...prev, logoPosicion, imagenFrente: "" }))}
+                  />
+                </>
+              );
+            })()}
           </div>
 
           {form.tipoTarjeta === "Crédito" && (
@@ -1703,7 +1736,7 @@ export default function Tarjetas({
         </div>
       ) : vistaApilada ? (
         <div style={{ padding: "10px 0 30px" }}>
-          <TarjetasApiladas tarjetas={tarjetas} onTapFrente={(t) => startEdit(t)} />
+          <TarjetasApiladas tarjetas={tarjetas} entidades={entidades} onTapFrente={(t) => startEdit(t)} />
           <div style={{ textAlign: "center", fontSize: 11, color: "var(--ink-soft)", marginTop: 20 }}>
             Arrastra la tarjeta de enfrente hacia abajo para pasar a la siguiente · Tócala para editarla
           </div>
@@ -1854,7 +1887,7 @@ export default function Tarjetas({
               ) : (
                 <>
                   <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap", marginBottom: 12 }}>
-                    <CardVisual tarjeta={t} />
+                    <CardVisual tarjeta={t} entidades={entidades} />
                     <div style={{ flex: 1, minWidth: 160 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 14, fontWeight: 500 }}>{t.nombre}</span>
@@ -2120,6 +2153,7 @@ export default function Tarjetas({
       {tarjetaImagenModal && (
         <TarjetaImagenModal
           tarjeta={tarjetaImagenModal}
+          entidades={entidades}
           onClose={() => setTarjetaImagenModal(null)}
         />
       )}

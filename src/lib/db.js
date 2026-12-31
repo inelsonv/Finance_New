@@ -3765,12 +3765,15 @@ export async function addTarjeta({
   categoriasHabilitadas,
   imagenFrente,
   disenoBanco,
+  logoPosicion,
+  entidadLogoUrl,
 }) {
   const newDocRef = await addDoc(collection(db, "tarjetas"), {
     nombre,
     tipoTarjeta: tipoTarjeta || "Crédito",
     entidadId: entidadId || null,
     entidadName: entidadName || "",
+    entidadLogoUrl: entidadLogoUrl || "",
     ultimos4: ultimos4 || "",
     limiteCredito: limiteCredito ?? null,
     tasaInteres: tasaInteres ?? null,
@@ -3793,6 +3796,7 @@ export async function addTarjeta({
     categoriasHabilitadas: categoriasHabilitadas ?? null,
     imagenFrente: imagenFrente || "",
     disenoBanco: disenoBanco || "auto",
+    logoPosicion: logoPosicion || "top-left",
     createdAt: serverTimestamp(),
   });
   syncTarjetaToBankBalances({

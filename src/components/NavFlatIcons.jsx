@@ -468,3 +468,27 @@ export function IconoConfiguracion({ active = false, size = 22 }) {
     </svg>
   );
 }
+
+export function IconoBlog({ active = false, size = 22 }) {
+  if (active) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+        <rect x="3" y="4" width="18" height="16" rx="3.2" fill="currentColor" />
+        <rect x="6.2" y="7.4" width="5.4" height="4.8" rx="1" fill={CUTOUT} />
+        <path
+          d="M13.6 8.3h4.2M13.6 11.4h4.2M6.4 15.2h11.4"
+          stroke={CUTOUT}
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.6" />
+      <rect x="6.6" y="7.8" width="4.6" height="4.2" rx="0.8" />
+      <path d="M13.8 8.6h3.6M13.8 11.6h3.6M6.6 15.4h10.8" />
+    </svg>
+  );
+}

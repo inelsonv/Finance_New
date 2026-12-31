@@ -17,7 +17,7 @@ import { calcularSaldosCuentas, calcularDesgloseCuenta, calcularSaldoPendientePr
 import { evaluarEstadoIndicador } from "../lib/saludCalculos";
 import { Skeleton } from "./Skeleton";
 import AumentoPctInline from "./AumentoPctInline.jsx";
-import FeedAgentes from "./FeedAgentes.jsx";
+import PerfilIndicadoresFinancieros from "./PerfilIndicadoresFinancieros.jsx";
 import {
   findMatchingTarjetaForBankItem,
   findMatchingPrestamoForBankItem,
@@ -5339,12 +5339,18 @@ export default function Inicio({
   };
 
   return (
-    <FeedAgentes
-      isOwner={isOwner}
-      onNavigate={onNavigate}
-      onOpenAgentProfile={onOpenAgentProfile}
-      onOpenBusinessProfile={onOpenBusinessProfile}
-    />
+    <div className="despensa-inicio-kpis-wrap">
+      <PerfilIndicadoresFinancieros
+        prestamos={prestamos}
+        tarjetas={tarjetas}
+        fuentesIngreso={fuentesIngreso}
+        movimientos={movimientos}
+        cuentas={cuentas}
+        presupuesto={presupuesto}
+        tipoCambio={tipoCambio}
+        onNavigate={onNavigate}
+      />
+    </div>
   );
 }
 

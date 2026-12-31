@@ -58,6 +58,7 @@ import Membresias from "./components/Membresias.jsx";
 import FuentesIngreso from "./components/FuentesIngreso.jsx";
 import CategoriaGasto from "./components/CategoriaGasto.jsx";
 import Inicio from "./components/Inicio.jsx";
+import FeedAgentes from "./components/FeedAgentes.jsx";
 import PresupuestoAnual from "./components/PresupuestoAnual.jsx";
 import Contratos from "./components/Contratos.jsx";
 import Inversion from "./components/Inversion.jsx";
@@ -107,6 +108,7 @@ const SIDEBAR_VISIBLE_KEY = "smart-finance-sidebar-visible";
 
 const TITLES = {
   inicio: "Inicio",
+  blog: "Blog",
   notificaciones: "Notificaciones",
   movimientos: "Movimientos",
   catalogo: "Catálogo",
@@ -2052,6 +2054,31 @@ export default function App() {
             isOwner={esPropietario}
           />
         )}
+        {tab === "blog" && (
+          <FeedAgentes
+            isOwner={esPropietario}
+            onNavigate={(targetTab, opts) => {
+              if (targetTab === "agentes" && opts?.agenteId) {
+                setAgenteChatInicial(opts.agenteId);
+                setTab("agentes");
+                scrollToTop();
+                return;
+              }
+              if (targetTab === "prestamos" && opts?.soloCuotasEndeudamiento) {
+                setPrestamosFiltroEndeudamiento(true);
+                setHighlightId(null);
+                setTab("prestamos");
+                scrollToTop();
+                return;
+              }
+              setPrestamosFiltroEndeudamiento(false);
+              setTab(targetTab);
+              scrollToTop();
+            }}
+            onOpenAgentProfile={abrirPerfilAgente}
+            onOpenBusinessProfile={abrirPerfilNegocio}
+          />
+        )}
         {tab === "perfil-negocio" && (
           <PerfilNegocio
             key={`${perfilNegocioId}-${perfilNegocioOpts.nonce}`}
@@ -2247,7 +2274,7 @@ export default function App() {
           />
         )}
         {tab === "habitos" && <HabitTracker habitos={habitos} habitosRegistro={habitosRegistro} datosCorporales={datosCorporales} products={products} historialCompras={historialCompras} onNavigate={seleccionarTab} />}
-        {tab === "wallet" && <Wallet tarjetas={tarjetas} membresias={membresias} seguros={seguros} onNavigate={setTab} />}
+        {tab === "wallet" && <Wallet tarjetas={tarjetas} membresias={membresias} seguros={seguros} entidades={entidades} onNavigate={setTab} />}
 
         {esPropietario && tab === "compras" && (
           <Compras

@@ -47,11 +47,13 @@ export default function MobileMenu({ tab, setTab, onClose, onSignOut, isOwner = 
   };
 
   // Ocultar las opciones que ya están disponibles en el menú abanico del botón Inicio
-  const idsEnAbanico = new Set(
-    isOwner
-      ? ["movimientos", "wallet", "presupuesto-mensual", "checklist-pagos", "prestamos"]
-      : ["activos", "wallet", "presupuesto-mensual", "checklist-pagos", "prestamos"]
-  );
+  const idsEnAbanico = new Set([
+    "blog",
+    "wallet",
+    "presupuesto-mensual",
+    "checklist-pagos",
+    "prestamos",
+  ]);
 
   const opciones = OPCIONES.filter((item) => {
     if (idsEnAbanico.has(item.id)) return false;

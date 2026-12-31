@@ -4957,8 +4957,26 @@ th.presupuesto-col-sticky {
 }
 
 /* ==========================================================================
-   INICIO — FEED DE AGENTES (.despensa-feed-*)
+   INICIO — KPIs FINANCIEROS Y FEED DE AGENTES
    ========================================================================== */
+
+.despensa-inicio-kpis-wrap {
+  width: 100%;
+}
+
+.despensa-inicio-kpis-wrap .despensa-perfil-kpi-stack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.despensa-inicio-kpis-wrap .despensa-perfil-kpi-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
 
 .despensa-inicio-switcher-wrap {
   margin-bottom: 16px;

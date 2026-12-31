@@ -126,6 +126,7 @@ export default function QuickGasto({
   categoriasGasto,
   onClose,
   tarjetas,
+  entidades = [],
   cuentas = [],
   prestamos = [],
   movimientos,
@@ -818,7 +819,7 @@ export default function QuickGasto({
                   <div style={{ fontSize: 12, color: "var(--stamp)" }}>No tienes tarjetas activas registradas.</div>
                 ) : (
                   <div style={{ padding: "6px 0 26px" }}>
-                    <TarjetasApiladas tarjetas={tarjetasActivas} onChangeFrente={(t) => setTarjetaId(t.id)} />
+                    <TarjetasApiladas tarjetas={tarjetasActivas} entidades={entidades} onChangeFrente={(t) => setTarjetaId(t.id)} />
                     {tarjetasActivas.length > 1 && (
                       <div style={{ textAlign: "center", fontSize: 10.5, color: "var(--ink-soft)", marginTop: 14 }}>
                         Arrastra hacia abajo para cambiar de tarjeta
