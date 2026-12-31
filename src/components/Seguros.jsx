@@ -41,6 +41,7 @@ import {
   checklistKeyCuotaSeguro,
 } from "../lib/seguroCuotas";
 import { calcularPeriodoPagoTarjeta } from "../lib/tarjetaCiclos";
+import { formatearSaldoLealtad } from "../lib/programasLealtad";
 import SeguroSaludCard, { ARS_ESTILOS, ARS_PRESETS } from "./SeguroSaludCard.jsx";
 import { SeguroCarnetFotoModal, SeguroCarnetFotoUploader } from "./SeguroCarnetFotoModal.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
@@ -440,6 +441,70 @@ export default function Seguros({
     };
   };
 
+  const formatearResumenLealtadGanada = (lealtadGanada = []) => {
+    if (!Array.isArray(lealtadGanada) || lealtadGanada.length === 0) return "";
+    return lealtadGanada
+      .map((item) => `+${formatearSaldoLealtad(item.puntosGanados, item.programa?.unidad)} (${item.programa?.nombre || "Lealtad"})`)
+      .join(" · ");
+  };
+
+  const registrarMovimientoDeCuota = async (seguroInfo, plan, cuota, fechaPagoEfectiva) => {
+    const total = plan.cuotas?.length || plan.cantidad || 1;
+    const tarjetaSel =
+      plan.tarjetaId ? tarjetasCreditoActivas.find((t) => t.id === plan.tarjetaId) || null : null;
+    const usaTarjeta = plan.metodoPago === "Tarjeta de crédito" && Boolean(tarjetaSel);
+    const fechaMov = fechaPagoEfectiva || cuota.fechaPago || cuota.fechaVencimiento || todayStr();
+    const infoCiclo = usaTarjeta
+      ? calcularPeriodoPagoTarjeta(tarjetaSel, fechaMov, diasCobro)
+      : null;
+    const tarjetaNombre = usaTarjeta ? tarjetaSel.alias || tarjetaSel.nombre || "Tarjeta" : "";
+    const periodoCuota = periodoDeFechaCuota(cuota.fechaVencimiento, diasCobro);
+    const itemKey = checklistKeyCuotaSeguro(seguroInfo.id, cuota.numero);
+
+    const movRef = await addMovimiento({
+      type: "Gasto",
+      category: plan.categoriaPresupuesto || "Seguros",
+      amount: Number(cuota.monto) || 0,
+      description: `${seguroInfo.nombre} · Cuota ${cuota.numero}/${total}`,
+      date: fechaMov,
+      clasificacion: "Fijo",
+      metodoPago: usaTarjeta ? "Tarjeta de crédito" : plan.metodoPago || "Transferencia",
+      entidadId: seguroInfo.entidadId || null,
+      entidadName: seguroInfo.entidadName || "",
+      tarjetaId: usaTarjeta ? tarjetaSel.id : null,
+      tarjetaNombre,
+      monedaTarjeta: usaTarjeta ? "RDS" : null,
+      fechaPagoTarjeta: usaTarjeta ? infoCiclo?.fechaPagoStr || null : null,
+      ...(periodoCuota ? { origenChecklist: { periodoKey: periodoCuota.periodoKey, itemKey } } : {}),
+    });
+
+    if (periodoCuota) {
+      const periodoPagoTarjetaKey = infoCiclo?.periodoPago
+        ? `${infoCiclo.periodoPago.year}-${infoCiclo.periodoPago.month}-${infoCiclo.periodoPago.quincena}`
+        : null;
+      await setChecklistItem(periodoCuota.periodoKey, itemKey, {
+        pagado: true,
+        metodoPago: usaTarjeta ? "Tarjeta de crédito" : plan.metodoPago || "Transferencia",
+        montoPagado: Number(cuota.monto) || 0,
+        nombre: `${seguroInfo.nombre} · Cuota ${cuota.numero}/${total}`,
+        tarjetaId: usaTarjeta ? tarjetaSel.id : null,
+        tarjetaNombre,
+        tarjetaUltimos4: usaTarjeta ? tarjetaSel.ultimos4 || "" : "",
+        fechaPagoTarjeta: usaTarjeta ? infoCiclo?.fechaPagoStr || null : null,
+        periodoPagoTarjeta: usaTarjeta ? periodoPagoTarjetaKey : null,
+      });
+    }
+
+    return {
+      movimientoId: movRef?.id || null,
+      lealtadGanada: movRef?.lealtadGanada || [],
+      usaTarjeta,
+      tarjetaSel,
+      tarjetaNombre,
+      fechaMov,
+    };
+  };
+
   const handleAdd = async () => {
     const nombre =
       form.nombre.trim() ||
@@ -469,7 +534,7 @@ export default function Seguros({
         parseFloat(form.primaMonto) ||
         (planCuotas ? Math.round(planCuotas.cantidad * planCuotas.montoCuota * 100) / 100 : null);
 
-      await addSeguro({
+      const newDocRef = await addSeguro({
         nombre,
         tipo: form.tipo,
         entidadId: form.entidadId || null,
@@ -496,6 +561,43 @@ export default function Seguros({
         carnetFotoReverso,
         planCuotas,
       });
+
+      const cuota1 = planCuotas?.cuotas?.[0];
+      if (newDocRef?.id && cuota1?.pagada && !cuota1.movimientoId) {
+        const resMov = await registrarMovimientoDeCuota(
+          { id: newDocRef.id, nombre, entidadId: form.entidadId || null, entidadName: entidad ? entidad.name : "" },
+          planCuotas,
+          cuota1,
+          cuota1.fechaPago || cuota1.fechaVencimiento
+        );
+        const planConMov = {
+          ...planCuotas,
+          cuotas: planCuotas.cuotas.map((c) =>
+            c.numero === cuota1.numero
+              ? {
+                  ...c,
+                  movimientoId: resMov.movimientoId,
+                  metodoPago: resMov.usaTarjeta ? "Tarjeta de crédito" : planCuotas.metodoPago || "Transferencia",
+                  tarjetaId: resMov.usaTarjeta ? resMov.tarjetaSel.id : null,
+                  tarjetaNombre: resMov.tarjetaNombre,
+                }
+              : c
+          ),
+        };
+        await updateSeguro(newDocRef.id, { planCuotas: planConMov });
+        const lealtadTexto = formatearResumenLealtadGanada(resMov.lealtadGanada);
+        if (planCuotas.renuevaCarnetPorCuota || lealtadTexto) {
+          setAvisoPagoCuota({
+            seguroId: newDocRef.id,
+            seguroNombre: nombre,
+            cuotaNumero: cuota1.numero,
+            total: planCuotas.cuotas.length,
+            renuevaCarnet: Boolean(planCuotas.renuevaCarnetPorCuota),
+            lealtadTexto,
+          });
+        }
+      }
+
       setForm(emptyForm(TIPOS[0], tarjetaDefaultId));
       setShowForm(false);
     } catch (err) {
@@ -524,10 +626,42 @@ export default function Seguros({
         resolverUrlCarnet(editForm.carnetFotoFrente, editingId, "frente"),
         resolverUrlCarnet(editForm.carnetFotoReverso, editingId, "reverso"),
       ]);
-      const planCuotas = construirPlanDesdeForm(editForm, carnetFotoFrente, carnetFotoReverso);
+      let planCuotas = construirPlanDesdeForm(editForm, carnetFotoFrente, carnetFotoReverso);
       const primaCalculada =
         parseFloat(editForm.primaMonto) ||
         (planCuotas ? Math.round(planCuotas.cantidad * planCuotas.montoCuota * 100) / 100 : null);
+
+      const cuota1 = planCuotas?.cuotas?.[0];
+      const eraNuevaActivacionConPago =
+        Boolean(editForm.primeraCuotaPagada) &&
+        !(editForm.cuotasPrevias?.length > 0) &&
+        Boolean(cuota1?.pagada) &&
+        !cuota1?.movimientoId;
+
+      let lealtadTexto = "";
+      if (eraNuevaActivacionConPago) {
+        const resMov = await registrarMovimientoDeCuota(
+          { id: editingId, nombre, entidadId: editForm.entidadId || null, entidadName: entidad ? entidad.name : "" },
+          planCuotas,
+          cuota1,
+          cuota1.fechaPago || cuota1.fechaVencimiento
+        );
+        planCuotas = {
+          ...planCuotas,
+          cuotas: planCuotas.cuotas.map((c) =>
+            c.numero === cuota1.numero
+              ? {
+                  ...c,
+                  movimientoId: resMov.movimientoId,
+                  metodoPago: resMov.usaTarjeta ? "Tarjeta de crédito" : planCuotas.metodoPago || "Transferencia",
+                  tarjetaId: resMov.usaTarjeta ? resMov.tarjetaSel.id : null,
+                  tarjetaNombre: resMov.tarjetaNombre,
+                }
+              : c
+          ),
+        };
+        lealtadTexto = formatearResumenLealtadGanada(resMov.lealtadGanada);
+      }
 
       await updateSeguro(editingId, {
         nombre,
@@ -556,6 +690,18 @@ export default function Seguros({
         carnetFotoReverso,
         planCuotas,
       });
+
+      if (eraNuevaActivacionConPago && (planCuotas?.renuevaCarnetPorCuota || lealtadTexto)) {
+        setAvisoPagoCuota({
+          seguroId: editingId,
+          seguroNombre: nombre,
+          cuotaNumero: cuota1.numero,
+          total: planCuotas.cuotas.length,
+          renuevaCarnet: Boolean(planCuotas?.renuevaCarnetPorCuota),
+          lealtadTexto,
+        });
+      }
+
       cancelEdit();
     } catch (err) {
       setEditError(err.message || String(err));
@@ -564,7 +710,7 @@ export default function Seguros({
     }
   };
 
-  const handlePagarCuotaDirecto = async (seguro, cuota) => {
+  const handlePagarCuotaDirecto = async (seguro, cuota, { soloRegistrarMovimiento = false } = {}) => {
     const plan = seguro?.planCuotas;
     if (!plan) return;
     const total = plan.cuotas?.length || plan.cantidad || 1;
@@ -575,72 +721,39 @@ export default function Seguros({
       ? `Tarjeta de crédito (${tarjetaSel.alias || tarjetaSel.nombre}${tarjetaSel.ultimos4 ? ` •••• ${tarjetaSel.ultimos4}` : ""})`
       : plan.metodoPago || "Transferencia";
 
-    const ok = await confirm(
-      `¿Registrar pago de la cuota ${cuota.numero}/${total} de "${seguro.nombre}" por ${formatMoney(cuota.monto)} usando ${metodoLabel}?`,
-      { confirmLabel: "Registrar pago" }
-    );
+    const pregunta = soloRegistrarMovimiento
+      ? `¿Registrar el movimiento de la cuota ${cuota.numero}/${total} (${formatMoney(cuota.monto)}) en ${metodoLabel} para sumar el consumo y generar tus puntos/millas?`
+      : `¿Registrar pago de la cuota ${cuota.numero}/${total} de "${seguro.nombre}" por ${formatMoney(cuota.monto)} usando ${metodoLabel}?`;
+    const ok = await confirm(pregunta, { confirmLabel: soloRegistrarMovimiento ? "Registrar y acreditar" : "Registrar pago" });
     if (!ok) return;
 
     const busyKey = `${seguro.id}-${cuota.numero}`;
     setPagandoCuotaKey(busyKey);
     try {
-      const fechaHoy = todayStr();
-      const infoCiclo = usaTarjeta
-        ? calcularPeriodoPagoTarjeta(tarjetaSel, fechaHoy, diasCobro)
-        : null;
-      const tarjetaNombre = usaTarjeta ? tarjetaSel.alias || tarjetaSel.nombre || "Tarjeta" : "";
-      const periodoCuota = periodoDeFechaCuota(cuota.fechaVencimiento, diasCobro);
-      const itemKey = checklistKeyCuotaSeguro(seguro.id, cuota.numero);
-
-      await addMovimiento({
-        type: "Gasto",
-        category: plan.categoriaPresupuesto || "Seguros",
-        amount: Number(cuota.monto) || 0,
-        description: `${seguro.nombre} · Cuota ${cuota.numero}/${total}`,
-        date: fechaHoy,
-        clasificacion: "Fijo",
-        metodoPago: usaTarjeta ? "Tarjeta de crédito" : plan.metodoPago || "Transferencia",
-        entidadId: seguro.entidadId || null,
-        entidadName: seguro.entidadName || "",
-        tarjetaId: usaTarjeta ? tarjetaSel.id : null,
-        tarjetaNombre,
-        monedaTarjeta: usaTarjeta ? "RDS" : null,
-        fechaPagoTarjeta: usaTarjeta ? infoCiclo?.fechaPagoStr || null : null,
-        ...(periodoCuota ? { origenChecklist: { periodoKey: periodoCuota.periodoKey, itemKey } } : {}),
-      });
-
-      if (periodoCuota) {
-        const periodoPagoTarjetaKey = infoCiclo?.periodoPago
-          ? `${infoCiclo.periodoPago.year}-${infoCiclo.periodoPago.month}-${infoCiclo.periodoPago.quincena}`
-          : null;
-        await setChecklistItem(periodoCuota.periodoKey, itemKey, {
-          pagado: true,
-          metodoPago: usaTarjeta ? "Tarjeta de crédito" : plan.metodoPago || "Transferencia",
-          montoPagado: Number(cuota.monto) || 0,
-          nombre: `${seguro.nombre} · Cuota ${cuota.numero}/${total}`,
-          tarjetaId: usaTarjeta ? tarjetaSel.id : null,
-          tarjetaNombre,
-          tarjetaUltimos4: usaTarjeta ? tarjetaSel.ultimos4 || "" : "",
-          fechaPagoTarjeta: usaTarjeta ? infoCiclo?.fechaPagoStr || null : null,
-          periodoPagoTarjeta: usaTarjeta ? periodoPagoTarjetaKey : null,
-        });
-      }
+      const fechaUsar = soloRegistrarMovimiento
+        ? (cuota.fechaPago || cuota.fechaVencimiento || todayStr())
+        : todayStr();
+      const resMov = await registrarMovimientoDeCuota(seguro, plan, cuota, fechaUsar);
 
       const planActualizado = construirPlanCuotasActualizado(seguro, cuota.numero, {
         pagada: true,
-        fechaPago: fechaHoy,
-        metodoPago: usaTarjeta ? "Tarjeta de crédito" : plan.metodoPago || "Transferencia",
-        tarjetaId: usaTarjeta ? tarjetaSel.id : null,
-        tarjetaNombre,
+        fechaPago: resMov.fechaMov,
+        metodoPago: resMov.usaTarjeta ? "Tarjeta de crédito" : plan.metodoPago || "Transferencia",
+        tarjetaId: resMov.usaTarjeta ? resMov.tarjetaSel.id : null,
+        tarjetaNombre: resMov.tarjetaNombre,
+        movimientoId: resMov.movimientoId,
       });
       await updateSeguro(seguro.id, { planCuotas: planActualizado });
 
-      if (plan.renuevaCarnetPorCuota) {
+      const lealtadTexto = formatearResumenLealtadGanada(resMov.lealtadGanada);
+      if (plan.renuevaCarnetPorCuota || lealtadTexto) {
         setAvisoPagoCuota({
           seguroId: seguro.id,
           seguroNombre: seguro.nombre,
           cuotaNumero: cuota.numero,
           total,
+          renuevaCarnet: Boolean(plan.renuevaCarnetPorCuota && !soloRegistrarMovimiento),
+          lealtadTexto,
         });
       }
     } finally {
@@ -819,7 +932,7 @@ export default function Seguros({
                   )}
                 </div>
 
-                {!c.pagada && (
+                {!c.pagada ? (
                   <button
                     type="button"
                     disabled={busy}
@@ -842,7 +955,31 @@ export default function Seguros({
                     <Check size={12} />
                     {busy ? "Registrando…" : "Pagar cuota"}
                   </button>
-                )}
+                ) : !c.movimientoId ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handlePagarCuotaDirecto(s, c, { soloRegistrarMovimiento: true })}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "5px 10px",
+                      borderRadius: 7,
+                      border: "1px solid var(--line)",
+                      background: "var(--paper)",
+                      color: "var(--ink)",
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: busy ? "not-allowed" : "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                    title="Registra este pago en Movimientos y acredita sus puntos o millas"
+                  >
+                    <CreditCard size={12} />
+                    {busy ? "Acreditando…" : "Acreditar tarjeta / millas"}
+                  </button>
+                ) : null}
               </div>
             );
           })}
@@ -1469,42 +1606,61 @@ export default function Seguros({
             padding: "10px 14px",
             marginBottom: 12,
             borderRadius: 10,
-            background: "var(--amber-bg)",
-            border: "1px solid rgba(196, 138, 32, 0.4)",
+            background: avisoPagoCuota.renuevaCarnet ? "var(--amber-bg)" : "var(--sage-bg)",
+            border: avisoPagoCuota.renuevaCarnet
+              ? "1px solid rgba(196, 138, 32, 0.4)"
+              : "1px solid var(--sage)",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ink)" }}>
-            <Mail size={15} style={{ color: "var(--amber)", flexShrink: 0 }} />
+            <Mail
+              size={15}
+              style={{
+                color: avisoPagoCuota.renuevaCarnet ? "var(--amber)" : "var(--sage)",
+                flexShrink: 0,
+              }}
+            />
             <span>
               <strong>
                 Cuota {avisoPagoCuota.cuotaNumero}/{avisoPagoCuota.total} pagada
               </strong>{" "}
-              ({avisoPagoCuota.seguroNombre}). ¿Ya te llegó el nuevo carnet o marbete por email?
+              ({avisoPagoCuota.seguroNombre})
+              {avisoPagoCuota.lealtadTexto ? (
+                <>
+                  {" · "}
+                  <strong style={{ color: "var(--sage)" }}>{avisoPagoCuota.lealtadTexto}</strong>
+                </>
+              ) : null}
+              {avisoPagoCuota.renuevaCarnet
+                ? ". ¿Ya te llegó el nuevo carnet o marbete por email?"
+                : "."}
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <button
-              type="button"
-              onClick={() => {
-                const seg = seguros.find((x) => x.id === avisoPagoCuota.seguroId);
-                if (seg) setRenovarCarnetSeguro(seg);
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "6px 11px",
-                borderRadius: 8,
-                border: "none",
-                background: "#c48a20",
-                color: "#fff",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              <Upload size={12} /> Subir nuevo carnet
-            </button>
+            {avisoPagoCuota.renuevaCarnet && (
+              <button
+                type="button"
+                onClick={() => {
+                  const seg = seguros.find((x) => x.id === avisoPagoCuota.seguroId);
+                  if (seg) setRenovarCarnetSeguro(seg);
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  padding: "6px 11px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: "#c48a20",
+                  color: "#fff",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <Upload size={12} /> Subir nuevo carnet
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setAvisoPagoCuota(null)}

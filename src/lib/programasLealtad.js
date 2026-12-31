@@ -184,7 +184,12 @@ export function evaluarProgramasParaMovimiento(mov, programas = [], tasaUSD = 60
   if (amount <= 0) return [];
 
   const esPagoTarjeta = mov.category === "Pago de tarjeta";
-  const esConsumoTarjeta = mov.type === "Gasto" && !esPagoTarjeta && Boolean(mov.tarjetaId);
+  const tieneTarjeta = Boolean(
+    mov.tarjetaId ||
+      (mov.metodoPago === "Tarjeta de crédito" && (mov.tarjetaNombre || mov.tarjetaEntidadId))
+  );
+  const esConsumoTarjeta =
+    mov.type !== "Ingreso" && mov.type !== "Desembolso" && !esPagoTarjeta && tieneTarjeta;
   const esGastoComercio =
     mov.type === "Gasto" && !CATEGORIAS_EXCLUIDAS_COMERCIO.has(mov.category);
 
@@ -197,12 +202,30 @@ export function evaluarProgramasParaMovimiento(mov, programas = [], tasaUSD = 60
     let coincide = false;
 
     if (p.tipoInstrumento === "tarjeta") {
-      const mismaTarjeta =
-        (p.tarjetaId && mov.tarjetaId && p.tarjetaId === mov.tarjetaId) ||
-        (!p.tarjetaId &&
+      const mismaTarjetaId = Boolean(p.tarjetaId && mov.tarjetaId && p.tarjetaId === mov.tarjetaId);
+      const mismoNombreTarjeta = Boolean(
+        p.tarjetaNombre &&
+          mov.tarjetaNombre &&
+          normalizarTextoLealtad(p.tarjetaNombre) === normalizarTextoLealtad(mov.tarjetaNombre)
+      );
+      const mismaEntidadEmisora = Boolean(
+        !p.tarjetaId &&
           p.entidadId &&
-          mov.entidadId === p.entidadId &&
-          (esConsumoTarjeta || esPagoTarjeta));
+          (mov.tarjetaEntidadId === p.entidadId ||
+            (!mov.tarjetaEntidadId && mov.entidadId === p.entidadId)) &&
+          (esConsumoTarjeta || esPagoTarjeta)
+      );
+      const coincideEntidadEnTarjeta = Boolean(
+        !p.tarjetaId &&
+          p.entidadName &&
+          (esConsumoTarjeta || esPagoTarjeta) &&
+          coincideNombreEntidadEnTexto(
+            p.entidadName,
+            `${mov.tarjetaEntidadName || ""} ${mov.tarjetaNombre || ""}`
+          )
+      );
+      const mismaTarjeta =
+        mismaTarjetaId || mismoNombreTarjeta || mismaEntidadEmisora || coincideEntidadEnTarjeta;
 
       if (mismaTarjeta) {
         if (p.aplicarEn === "consumo" && esConsumoTarjeta) coincide = true;

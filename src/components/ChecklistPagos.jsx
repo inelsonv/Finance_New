@@ -9,6 +9,7 @@ import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/cat
 import { generarItemsPeriodo, generarPlanChecklistPeriodo, agruparItemsChecklist } from "../lib/generadorChecklistItems";
 import { watchChecklistPeriodo, setChecklistItem, addMovimiento, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado, updateSeguro } from "../lib/db";
 import { construirPlanCuotasActualizado } from "../lib/seguroCuotas";
+import { formatearSaldoLealtad } from "../lib/programasLealtad";
 import { abrirNotificacionWhatsapp } from "../lib/whatsappNotif";
 import { WhatsAppIcon } from "./WhatsAppIcon.jsx";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
@@ -1650,7 +1651,7 @@ export default function ChecklistPagos({
       });
       await marcarPagadoChecklist();
     } else {
-      await addMovimiento({
+      const movRef = await addMovimiento({
         type: "Gasto",
         category: it.esContrato
           ? "Pago de servicio"
@@ -1680,6 +1681,11 @@ export default function ChecklistPagos({
       });
       await marcarPagadoChecklist();
 
+      const lealtadGanadaMov = Array.isArray(movRef?.lealtadGanada) ? movRef.lealtadGanada : [];
+      const lealtadTxt = lealtadGanadaMov
+        .map((g) => `+${formatearSaldoLealtad(g.puntosGanados, g.programa?.unidad)} en ${g.programa?.nombre || "Lealtad"}`)
+        .join(" · ");
+
       if (it.esEvento && it.eventoId) {
         await updateEventoEstado(it.eventoId, "Completado");
       }
@@ -1693,6 +1699,7 @@ export default function ChecklistPagos({
             metodoPago,
             tarjetaId: usaTarjetaCredito ? tarjetaCredito.id : null,
             tarjetaNombre: usaTarjetaCredito ? tarjetaNombreLabel : "",
+            movimientoId: movRef?.id || null,
           });
           if (planActualizado) {
             await updateSeguro(it.seguroId, { planCuotas: planActualizado });
@@ -1715,6 +1722,22 @@ export default function ChecklistPagos({
         const siguiente = periodoAdyacente(periodo, 1);
         const yaPresupuestadoSiguiente = Number(presupuesto?.[it.nombre]?.[String(siguiente.month)]?.[siguiente.quincena]) || 0;
         await setPresupuestoCelda(siguiente.year, it.nombre, siguiente.month, siguiente.quincena, yaPresupuestadoSiguiente + resto);
+      }
+
+      if (lealtadTxt && !(usaTarjetaCredito && infoCicloTarjeta?.periodoPago)) {
+        setAhorroRapidoToast(`"${it.nombre}" pagado · Acumulaste ${lealtadTxt}.`);
+        setTimeout(() => setAhorroRapidoToast(null), 6500);
+      } else if (lealtadTxt && usaTarjetaCredito && infoCicloTarjeta?.periodoPago) {
+        const pDest = infoCicloTarjeta.periodoPago;
+        const inicioTxt = infoCicloTarjeta.rangoQuincena?.fechaInicio
+          ? ` (desde ${formatoFechaCuota(infoCicloTarjeta.rangoQuincena.fechaInicio)})`
+          : "";
+        const ult4Txt = tarjetaCredito.ultimos4 ? ` •••• ${tarjetaCredito.ultimos4}` : "";
+        setAhorroRapidoToast(
+          `"${it.nombre}" pagado con ${tarjetaNombreLabel}${ult4Txt} → ${MESES[pDest.month - 1]} ${pDest.year} (${pDest.quincena})${inicioTxt} · Acumulaste ${lealtadTxt}.`
+        );
+        setTimeout(() => setAhorroRapidoToast(null), 7000);
+        return;
       }
     }
 

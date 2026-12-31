@@ -1049,8 +1049,9 @@ export async function addMovimiento({
 
   // Acumula automáticamente puntos/millas en programas de lealtad configurados
   // (tarjetas de crédito/débito, membresías gratis como Bravísimo o entidades).
+  let lealtadGanada = [];
   try {
-    await acumularLealtadPorMovimiento(docRef.id, {
+    lealtadGanada = await acumularLealtadPorMovimiento(docRef.id, {
       type,
       category,
       amount,
@@ -1202,6 +1203,7 @@ export async function addMovimiento({
   docRef.prestamoRecienCancelado = prestamoRecienCancelado;
   docRef.esNoEsencial = Boolean(infoNoEsencial.esNoEsencial);
   docRef.puntosUsados = infoNoEsencial.puntosNecesarios || 0;
+  docRef.lealtadGanada = lealtadGanada;
   return docRef;
 }
 
@@ -4800,7 +4802,25 @@ async function acumularLealtadPorMovimiento(movimientoId, movPayload) {
     }
   }
 
-  const coincidencias = evaluarProgramasParaMovimiento(movPayload, programas, tasaUSD);
+  let payloadEnriquecido = movPayload;
+  if (movPayload.tarjetaId && !movPayload.tarjetaEntidadId) {
+    try {
+      const tSnap = await getDoc(doc(db, "tarjetas", movPayload.tarjetaId));
+      if (tSnap.exists()) {
+        const t = tSnap.data();
+        payloadEnriquecido = {
+          ...movPayload,
+          tarjetaNombre: movPayload.tarjetaNombre || t.nombre || t.alias || "",
+          tarjetaEntidadId: t.entidadId || null,
+          tarjetaEntidadName: t.entidadName || t.banco || "",
+        };
+      }
+    } catch {
+      // continúa con payload base
+    }
+  }
+
+  const coincidencias = evaluarProgramasParaMovimiento(payloadEnriquecido, programas, tasaUSD);
   if (coincidencias.length === 0) return [];
 
   for (const item of coincidencias) {
@@ -4809,17 +4829,18 @@ async function acumularLealtadPorMovimiento(movimientoId, movPayload) {
     const actualSaldo = Math.max(0, Number(prog.saldo) || 0);
     const nuevoSaldo = Math.round((actualSaldo + item.puntosGanados) * 100) / 100;
     const historialPrev = Array.isArray(prog.historial) ? prog.historial : [];
+    if (historialPrev.some((h) => h.movimientoId === movimientoId)) continue;
     const entrada = {
       id: `mov_${movimientoId}_${Date.now()}`,
-      fecha: movPayload.date || new Date().toISOString().slice(0, 10),
+      fecha: payloadEnriquecido.date || new Date().toISOString().slice(0, 10),
       tipo: "acumulacion",
       puntos: item.puntosGanados,
-      monto: Number(movPayload.amount) || 0,
+      monto: Number(payloadEnriquecido.amount) || 0,
       descripcion:
-        movPayload.description ||
-        movPayload.entidadName ||
-        movPayload.tarjetaNombre ||
-        movPayload.category ||
+        payloadEnriquecido.description ||
+        payloadEnriquecido.entidadName ||
+        payloadEnriquecido.tarjetaNombre ||
+        payloadEnriquecido.category ||
         "Pago registrado",
       movimientoId,
     };
@@ -4830,6 +4851,93 @@ async function acumularLealtadPorMovimiento(movimientoId, movPayload) {
     });
   }
   return coincidencias;
+}
+
+export async function sincronizarLealtadDesdeMovimientos() {
+  const [progSnap, movSnap, tarSnap, tcSnap] = await Promise.all([
+    getDocs(query(collection(db, "programasLealtad"), where("activo", "==", true))),
+    getDocs(collection(db, "movimientos")),
+    getDocs(collection(db, "tarjetas")),
+    getDoc(doc(db, "config", "tipoCambioCache")).catch(() => null),
+  ]);
+  if (progSnap.empty || movSnap.empty) {
+    return { movimientosAcreditados: 0, puntosTotales: 0, programasActualizados: 0 };
+  }
+
+  const tasaRate = tcSnap && tcSnap.exists() ? Number(tcSnap.data()?.rates?.USD) : 0;
+  const tasaUSD = tasaRate > 0 ? tasaRate : 60;
+  const tarjetasMap = new Map(tarSnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+  const programas = progSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  const cambiosPorProg = new Map();
+  for (const p of programas) {
+    const historial = Array.isArray(p.historial) ? p.historial : [];
+    const yaRegistrados = new Set(historial.map((h) => h?.movimientoId).filter(Boolean));
+    cambiosPorProg.set(p.id, {
+      programa: p,
+      saldo: Math.max(0, Number(p.saldo) || 0),
+      historial: [...historial],
+      yaRegistrados,
+      nuevasEntradas: [],
+      puntosSumados: 0,
+    });
+  }
+
+  const movsOrdenados = movSnap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+
+  let movimientosAcreditados = 0;
+  let puntosTotales = 0;
+
+  for (const mov of movsOrdenados) {
+    const t = mov.tarjetaId ? tarjetasMap.get(mov.tarjetaId) : null;
+    const payload = {
+      ...mov,
+      tarjetaNombre: mov.tarjetaNombre || t?.nombre || t?.alias || "",
+      tarjetaEntidadId: mov.tarjetaEntidadId || t?.entidadId || null,
+      tarjetaEntidadName: mov.tarjetaEntidadName || t?.entidadName || t?.banco || "",
+    };
+    const coincidencias = evaluarProgramasParaMovimiento(payload, programas, tasaUSD);
+    let acreditoEsteMov = false;
+    for (const item of coincidencias) {
+      const bucket = cambiosPorProg.get(item.programa.id);
+      if (!bucket || bucket.yaRegistrados.has(mov.id)) continue;
+      bucket.yaRegistrados.add(mov.id);
+      bucket.saldo = Math.round((bucket.saldo + item.puntosGanados) * 100) / 100;
+      bucket.puntosSumados = Math.round((bucket.puntosSumados + item.puntosGanados) * 100) / 100;
+      bucket.nuevasEntradas.unshift({
+        id: `mov_${mov.id}_sync_${Date.now()}`,
+        fecha: mov.date || new Date().toISOString().slice(0, 10),
+        tipo: "acumulacion",
+        puntos: item.puntosGanados,
+        monto: Number(mov.amount) || 0,
+        descripcion:
+          mov.description ||
+          mov.entidadName ||
+          payload.tarjetaNombre ||
+          mov.category ||
+          "Pago registrado",
+        movimientoId: mov.id,
+      });
+      puntosTotales = Math.round((puntosTotales + item.puntosGanados) * 100) / 100;
+      acreditoEsteMov = true;
+    }
+    if (acreditoEsteMov) movimientosAcreditados += 1;
+  }
+
+  let programasActualizados = 0;
+  for (const bucket of cambiosPorProg.values()) {
+    if (bucket.nuevasEntradas.length === 0) continue;
+    await updateDoc(doc(db, "programasLealtad", bucket.programa.id), {
+      saldo: bucket.saldo,
+      historial: [...bucket.nuevasEntradas, ...bucket.historial].slice(0, 100),
+      updatedAt: serverTimestamp(),
+    });
+    programasActualizados += 1;
+  }
+
+  return { movimientosAcreditados, puntosTotales, programasActualizados };
 }
 
 async function revertirLealtadPorMovimiento(movimientoId) {
@@ -6167,7 +6275,7 @@ export async function addSeguro({
   carnetFotoReverso,
   planCuotas,
 }) {
-  await addDoc(collection(db, "seguros"), {
+  return await addDoc(collection(db, "seguros"), {
     nombre,
     tipo,
     entidadId: entidadId || null,

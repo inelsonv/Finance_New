@@ -7,6 +7,7 @@ import {
   Gift,
   Pencil,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Trash2,
   X,
@@ -15,6 +16,7 @@ import {
   addProgramaLealtad,
   ajustarSaldoProgramaLealtad,
   deleteProgramaLealtad,
+  sincronizarLealtadDesdeMovimientos,
   updateProgramaLealtad,
 } from "../lib/db";
 import { confirm } from "../lib/confirm";
@@ -106,6 +108,27 @@ export default function ProgramasLealtad({
   const [ajusteSaving, setAjusteSaving] = useState(false);
 
   const [historialOpenId, setHistorialOpenId] = useState(null);
+  const [sincronizando, setSincronizando] = useState(false);
+  const [syncMensaje, setSyncMensaje] = useState(null);
+
+  const handleSincronizarMovimientos = async () => {
+    setSincronizando(true);
+    setSyncMensaje(null);
+    try {
+      const res = await sincronizarLealtadDesdeMovimientos();
+      if (res.movimientosAcreditados > 0) {
+        setSyncMensaje(
+          `Se acreditaron ${res.puntosTotales} puntos/millas de ${res.movimientosAcreditados} ${res.movimientosAcreditados === 1 ? "movimiento" : "movimientos"} pendientes.`
+        );
+      } else {
+        setSyncMensaje("Todos tus movimientos con tarjeta y comercios ya estaban sincronizados.");
+      }
+    } catch (err) {
+      setSyncMensaje(err?.message || "No se pudo sincronizar los movimientos.");
+    } finally {
+      setSincronizando(false);
+    }
+  };
 
   const programasEnriquecidos = useMemo(
     () =>
@@ -664,31 +687,86 @@ export default function ProgramasLealtad({
                 : "Configura tus tarjetas y membresías para acumular millas o puntos automáticamente en cada pago."}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setShowForm((s) => !s);
-              setFormError(null);
-            }}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {programasPropios.length > 0 && (
+              <button
+                type="button"
+                disabled={sincronizando}
+                onClick={handleSincronizarMovimientos}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "8px 12px",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  borderRadius: 8,
+                  border: "1px solid var(--line)",
+                  background: "var(--paper)",
+                  color: "var(--ink)",
+                  cursor: sincronizando ? "wait" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+                title="Revisa tus movimientos registrados y acredita millas o puntos que aún no se hayan sumado"
+              >
+                <RefreshCw size={13} />
+                {sincronizando ? "Sincronizando…" : "Sincronizar movimientos"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm((s) => !s);
+                setFormError(null);
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "8px 14px",
+                fontSize: 12.5,
+                fontWeight: 600,
+                borderRadius: 8,
+                border: "none",
+                background: "var(--ink)",
+                color: "var(--paper)",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {showForm ? <X size={14} /> : <Plus size={14} />}
+              {showForm ? "Cancelar" : "Nuevo programa"}
+            </button>
+          </div>
+        </div>
+
+        {syncMensaje && (
+          <div
             style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 14px",
-              fontSize: 12.5,
-              fontWeight: 600,
+              padding: "8px 11px",
               borderRadius: 8,
-              border: "none",
-              background: "var(--ink)",
-              color: "var(--paper)",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
+              background: "var(--sage-bg)",
+              border: "1px solid var(--sage)",
+              color: "var(--ink)",
+              fontSize: 12,
+              fontWeight: 600,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
             }}
           >
-            {showForm ? <X size={14} /> : <Plus size={14} />}
-            {showForm ? "Cancelar" : "Nuevo programa"}
-          </button>
-        </div>
+            <span>{syncMensaje}</span>
+            <button
+              type="button"
+              onClick={() => setSyncMensaje(null)}
+              aria-label="Cerrar"
+              style={{ background: "none", border: "none", color: "var(--ink-soft)", cursor: "pointer", display: "inline-flex" }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {/* Plantillas rápidas de 1 clic */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

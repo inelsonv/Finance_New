@@ -122,6 +122,7 @@ export function generarCuotasSeguro({
       metodoPago: prev?.metodoPago || null,
       tarjetaId: prev?.tarjetaId || null,
       tarjetaNombre: prev?.tarjetaNombre || "",
+      movimientoId: prev?.movimientoId || null,
       carnetActualizado,
       carnetPendienteEmail,
       carnetActualizadoFecha: prev?.carnetActualizadoFecha || null,
@@ -182,6 +183,7 @@ export function construirPlanCuotasActualizado(
     metodoPago = null,
     tarjetaId = null,
     tarjetaNombre = "",
+    movimientoId = null,
   } = {}
 ) {
   const plan = seguro?.planCuotas;
@@ -194,6 +196,7 @@ export function construirPlanCuotasActualizado(
         ...c,
         pagada: false,
         fechaPago: null,
+        movimientoId: null,
         carnetPendienteEmail: false,
       };
     }
@@ -204,6 +207,7 @@ export function construirPlanCuotasActualizado(
       metodoPago: metodoPago || plan.metodoPago || null,
       tarjetaId: tarjetaId || plan.tarjetaId || null,
       tarjetaNombre: tarjetaNombre || plan.tarjetaNombre || "",
+      movimientoId: movimientoId || c.movimientoId || null,
       carnetPendienteEmail: renuevaCarnet ? true : false,
       carnetActualizado: renuevaCarnet ? false : Boolean(c.carnetActualizado),
     };
