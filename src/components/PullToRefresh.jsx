@@ -18,6 +18,12 @@ export default function PullToRefresh({ disabled = false }) {
       return undefined;
     }
     const onTouchStart = (e) => {
+      const target = e.target;
+      if (target && typeof target.closest === "function" && target.closest("[data-no-pull-refresh]")) {
+        activo.current = false;
+        startY.current = null;
+        return;
+      }
       if (window.scrollY <= 0 && !refrescando) {
         startY.current = e.touches[0].clientY;
         activo.current = true;
@@ -57,7 +63,7 @@ export default function PullToRefresh({ disabled = false }) {
       document.removeEventListener("touchend", onTouchEnd);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pull, refrescando]);
+  }, [disabled, pull, refrescando]);
 
   if (pull === 0 && !refrescando) return null;
 

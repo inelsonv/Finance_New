@@ -1850,7 +1850,7 @@ export default function App() {
         liquidezTarjetaConfig={liquidezTarjetaConfig}
         programasLealtad={programasLealtad}
       />
-      <PullToRefresh />
+      <PullToRefresh disabled={tab === "wallet"} />
       <main ref={mainRef} className="despensa-main">
         <div className={`despensa-header${mobileHeaderScrolled ? " despensa-header--scrolled" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, flexWrap: "nowrap", gap: 8, minWidth: 0 }}>
           <div className={`despensa-header-left${searchOpen ? " despensa-header-left--search-open" : ""}`} style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, overflow: "hidden" }}>

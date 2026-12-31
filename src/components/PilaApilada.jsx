@@ -74,6 +74,18 @@ export default function PilaApilada({ items, renderItem, onChangeFrente, onTapFr
     }
   };
 
+  const deckRef = useRef(null);
+
+  useEffect(() => {
+    const el = deckRef.current;
+    if (!el) return undefined;
+    const onTouchMove = (ev) => {
+      if (ev.cancelable) ev.preventDefault();
+    };
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => el.removeEventListener("touchmove", onTouchMove);
+  }, []);
+
   if (orden.length === 0) {
     return (
       <div style={{ textAlign: "center", padding: "2rem 1rem", color: "var(--ink-soft)", fontSize: 13 }}>
@@ -83,7 +95,19 @@ export default function PilaApilada({ items, renderItem, onChangeFrente, onTapFr
   }
 
   return (
-    <div style={{ position: "relative", width: "100%", maxWidth: 300, margin: "0 auto", height: 190 + (Math.min(orden.length, MAX_VISIBLE) - 1) * 16 }}>
+    <div
+      ref={deckRef}
+      data-no-pull-refresh="true"
+      style={{
+        position: "relative",
+        width: "100%",
+        maxWidth: 300,
+        margin: "0 auto",
+        height: 190 + (Math.min(orden.length, MAX_VISIBLE) - 1) * 16,
+        overscrollBehavior: "none",
+        touchAction: "none",
+      }}
+    >
       {orden.slice(0, MAX_VISIBLE).map((item, i) => {
         const esFrente = i === 0;
         const offsetY = i * 16 + (esFrente ? dragY : 0);
@@ -106,7 +130,7 @@ export default function PilaApilada({ items, renderItem, onChangeFrente, onTapFr
               opacity: esFrente ? Math.max(0.15, 1 - dragY / 300) : 1,
               transition: dragging && esFrente ? "none" : "transform 0.25s ease, opacity 0.25s ease",
               cursor: esFrente ? (dragging ? "grabbing" : "grab") : "default",
-              touchAction: esFrente ? "none" : "auto",
+              touchAction: "none",
             }}
           >
             {renderItem(item)}
