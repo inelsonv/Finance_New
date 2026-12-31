@@ -3753,6 +3753,8 @@ th.presupuesto-col-sticky {
 
 .despensa-clm-progress-card:active {
   background: var(--paper);
+  transform: translateY(1.5px) scale(0.994);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.12);
 }
 
 .despensa-clm-ring-wrap {
@@ -3944,7 +3946,19 @@ th.presupuesto-col-sticky {
   padding: 8px 6px 8px 14px;
   gap: 8px;
   background: transparent;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.14s ease, transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.despensa-clm-row:has(.despensa-clm-icon-hit:active, .despensa-clm-row-main:active, .despensa-clm-row-right:active) {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  transform: translateY(1.5px) scale(0.992);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="dark"] .despensa-clm-row:has(.despensa-clm-icon-hit:active, .despensa-clm-row-main:active, .despensa-clm-row-right:active) {
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.36);
 }
 
 .despensa-clm-row.has-divider {
@@ -3966,6 +3980,7 @@ th.presupuesto-col-sticky {
   border: none;
   padding: 0;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .despensa-clm-cat-circle {
@@ -3977,6 +3992,27 @@ th.presupuesto-col-sticky {
   justify-content: center;
   flex-shrink: 0;
   box-sizing: border-box;
+  box-shadow:
+    0 2.5px 0 rgba(0, 0, 0, 0.22),
+    0 3px 6px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.32);
+  transition: transform 0.11s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.11s ease, filter 0.11s ease;
+}
+
+.despensa-clm-icon-hit:active .despensa-clm-cat-circle,
+.despensa-clm-row:has(.despensa-clm-row-main:active, .despensa-clm-row-right:active) .despensa-clm-cat-circle {
+  transform: translateY(2.5px) scale(0.93);
+  box-shadow:
+    0 0 0 rgba(0, 0, 0, 0),
+    inset 0 2px 4px rgba(0, 0, 0, 0.36);
+  filter: brightness(0.94);
+}
+
+.despensa-clm-row.is-paid .despensa-clm-cat-circle {
+  transform: translateY(1px);
+  box-shadow:
+    0 0.5px 0 rgba(0, 0, 0, 0.14),
+    inset 0 1.5px 3px rgba(0, 0, 0, 0.26);
 }
 
 .despensa-clm-check-hit {
@@ -3990,6 +4026,7 @@ th.presupuesto-col-sticky {
   border: none;
   padding: 0;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .despensa-clm-check-hit:disabled {
@@ -4002,18 +4039,43 @@ th.presupuesto-col-sticky {
   height: 24px;
   border-radius: 50%;
   border: 2px solid var(--muted-line);
-  background: transparent;
+  background: var(--paper);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: #ffffff;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  box-shadow:
+    0 2.5px 0 rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition:
+    transform 0.11s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.11s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+[data-theme="dark"] .despensa-clm-circle {
+  box-shadow:
+    0 2.5px 0 rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.despensa-clm-check-hit:active:not(:disabled) .despensa-clm-circle {
+  transform: translateY(2.5px) scale(0.88);
+  box-shadow:
+    0 0 0 rgba(0, 0, 0, 0),
+    inset 0 2px 4px rgba(0, 0, 0, 0.34);
 }
 
 .despensa-clm-circle.is-checked {
   background: #16a34a;
   border-color: #16a34a;
   color: #ffffff;
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.3),
+    0 0.5px 0 rgba(255, 255, 255, 0.2);
+  animation: despensa-cl-sink-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .despensa-clm-circle.is-select-off {
@@ -4025,12 +4087,159 @@ th.presupuesto-col-sticky {
   border-color: var(--sage);
   background: var(--sage);
   color: var(--paper);
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.28),
+    0 0.5px 0 rgba(255, 255, 255, 0.18);
+  animation: despensa-cl-sink-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .despensa-clm-circle.is-locked {
   border-color: var(--amber);
   background: var(--amber-bg);
   color: var(--amber);
+  box-shadow: none;
+}
+
+@keyframes despensa-cl-sink-pop {
+  0% {
+    transform: translateY(3px) scale(0.86);
+  }
+  100% {
+    transform: translateY(1px) scale(1);
+  }
+}
+
+/* Escritorio: efecto táctil de botón hundiéndose en check, categorías y controles del checklist */
+.despensa-cl-check-btn {
+  box-shadow:
+    0 2.5px 0 rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  transition:
+    transform 0.11s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.11s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-theme="dark"] .despensa-cl-check-btn {
+  box-shadow:
+    0 2.5px 0 rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.despensa-cl-check-btn:hover:not(:disabled):not(.is-checked) {
+  transform: translateY(-0.5px);
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.despensa-cl-check-btn:active:not(:disabled) {
+  transform: translateY(2.5px) scale(0.88);
+  box-shadow:
+    0 0 0 rgba(0, 0, 0, 0),
+    inset 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.despensa-cl-check-btn.is-checked {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.3),
+    0 0.5px 0 rgba(255, 255, 255, 0.18);
+  animation: despensa-cl-sink-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.despensa-cl-check-btn.is-locked {
+  box-shadow: none;
+  transform: none;
+}
+
+.despensa-cl-btn-sink,
+.despensa-checklist-page .checklist-item-card button:not(.despensa-cl-check-btn),
+.despensa-checklist-page .checklist-variable-card button {
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition:
+    transform 0.11s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.11s ease,
+    opacity 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-theme="dark"] .despensa-cl-btn-sink,
+[data-theme="dark"] .despensa-checklist-page .checklist-item-card button:not(.despensa-cl-check-btn),
+[data-theme="dark"] .despensa-checklist-page .checklist-variable-card button {
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.despensa-cl-btn-sink--round {
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.26),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
+}
+
+.despensa-cl-btn-sink--seg:not(.is-pressed) {
+  box-shadow: none;
+}
+
+.despensa-cl-btn-sink.is-pressed {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1.5px 3px rgba(0, 0, 0, 0.18),
+    0 0.5px 0 rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] .despensa-cl-btn-sink.is-pressed {
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.45),
+    0 0.5px 0 rgba(255, 255, 255, 0.06);
+}
+
+.despensa-cl-btn-sink:active:not(:disabled),
+.despensa-checklist-page .checklist-item-card button:not(.despensa-cl-check-btn):active:not(:disabled),
+.despensa-checklist-page .checklist-variable-card button:active:not(:disabled) {
+  transform: translateY(2px) scale(0.96);
+  box-shadow:
+    0 0 0 rgba(0, 0, 0, 0),
+    inset 0 2px 4px rgba(0, 0, 0, 0.28);
+}
+
+.despensa-cl-btn-sink--round:active:not(:disabled) {
+  transform: translateY(2.5px) scale(0.93);
+  box-shadow:
+    0 0 0 rgba(0, 0, 0, 0),
+    inset 0 2px 5px rgba(0, 0, 0, 0.36);
+}
+
+/* En tarjetas de categoría (escritorio), el icono de categoría también responde al clic */
+.despensa-checklist-page .checklist-item-card:has(button:active) .despensa-clm-cat-circle,
+.despensa-checklist-page .checklist-variable-card:has(button:active) .despensa-clm-cat-circle {
+  transform: translateY(2px) scale(0.94);
+  box-shadow:
+    0 0 0 rgba(0, 0, 0, 0),
+    inset 0 2px 4px rgba(0, 0, 0, 0.32);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .despensa-clm-row,
+  .despensa-clm-cat-circle,
+  .despensa-clm-circle,
+  .despensa-cl-check-btn,
+  .despensa-cl-btn-sink,
+  .despensa-clm-primary-btn,
+  .despensa-clm-cancel-btn,
+  .despensa-checklist-page .checklist-item-card button,
+  .despensa-checklist-page .checklist-variable-card button {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 .despensa-clm-mini-ring {
@@ -4204,18 +4413,25 @@ th.presupuesto-col-sticky {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  box-shadow: none;
+  box-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
   margin-top: 2px;
-  transition: opacity 0.15s ease;
+  transition: transform 0.11s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.11s ease, opacity 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .despensa-clm-primary-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .despensa-clm-primary-btn:active:not(:disabled) {
-  opacity: 0.88;
+  transform: translateY(2.5px) scale(0.985);
+  box-shadow:
+    0 0 0 rgba(0, 0, 0, 0),
+    inset 0 2px 5px rgba(0, 0, 0, 0.32);
 }
 
 .despensa-clm-batch-actions {
@@ -4244,7 +4460,14 @@ th.presupuesto-col-sticky {
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: none;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.14);
+  transition: transform 0.11s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.11s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.despensa-clm-cancel-btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.97);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.22);
 }
 
 /* Bottom Sheet de detalle de pago en móvil */
