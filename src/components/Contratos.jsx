@@ -4,7 +4,6 @@ import { addContrato, deleteContrato, updateContratoEstado, updateContrato } fro
 import { confirm } from "../lib/confirm";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import ReglaCorreoProveedorFields from "./ReglaCorreoProveedorFields.jsx";
-import GmailPagosSyncModal from "./GmailPagosSyncModal.jsx";
 
 export const CONTRATO_TIPOS = [
   "Electricidad",
@@ -137,12 +136,9 @@ export default function Contratos({
   entidades,
   movimientos,
   tarjetas = [],
-  diasCobro = [15, 30],
-  seguros = [],
 }) {
   const isMobile = useIsMobile();
   const [showForm, setShowForm] = useState(false);
-  const [showGmailSync, setShowGmailSync] = useState(false);
   const tarjetasCreditoActivas = useMemo(
     () =>
       (tarjetas || []).filter(
@@ -164,14 +160,6 @@ export default function Contratos({
   const [editForm, setEditForm] = useState(null);
   const [editError, setEditError] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
-
-  const reglasGmailActivasCount = useMemo(
-    () =>
-      (contratos || []).filter(
-        (c) => c.estado === "Activo" && c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente
-      ).length,
-    [contratos]
-  );
 
   const cambiarVistaModo = (modo) => {
     setVistaModo(modo);
@@ -471,32 +459,6 @@ export default function Contratos({
           >
             {showForm ? <X size={14} /> : <Plus size={14} />}
             {showForm ? "Cancelar" : "Agregar contrato"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowGmailSync(true)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 13px",
-              fontSize: 12.5,
-              fontWeight: 600,
-              background: "var(--card)",
-              color: "var(--ink)",
-              border: "1px solid var(--line)",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-            title="Buscar recibos de pago enviados por tus proveedores en Gmail"
-          >
-            <Mail size={14} style={{ color: "var(--sage)" }} />
-            Sincronizar Gmail
-            {reglasGmailActivasCount > 0 && (
-              <span className="despensa-mono" style={{ fontSize: 11, color: "var(--sage)" }}>
-                ({reglasGmailActivasCount})
-              </span>
-            )}
           </button>
         </div>
         <CrudViewToggle mode={vistaModo} onChange={cambiarVistaModo} />
@@ -829,16 +791,6 @@ export default function Contratos({
           ))}
         </div>
       )}
-
-      <GmailPagosSyncModal
-        open={showGmailSync}
-        onClose={() => setShowGmailSync(false)}
-        contratos={contratos}
-        seguros={seguros}
-        movimientos={movimientos}
-        tarjetas={tarjetas}
-        diasCobro={diasCobro}
-      />
     </div>
   );
 }

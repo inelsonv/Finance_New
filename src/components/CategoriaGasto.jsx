@@ -1,11 +1,13 @@
 import React, { useMemo, useState, useRef, useEffect } from "react";
-import { Plus, X, Trash2, Landmark, Lock, Unlock, Search, CreditCard, Banknote, ArrowRightLeft, HelpCircle, ChevronDown, Check, Car, Home, UtensilsCrossed, Wifi, HeartPulse, User, Film, Layers, Tag, Globe, ExternalLink, Building2 } from "lucide-react";
+import { Plus, X, Trash2, Landmark, Lock, Unlock, Search, CreditCard, Banknote, ArrowRightLeft, HelpCircle, ChevronDown, Check, Car, Home, UtensilsCrossed, Wifi, HeartPulse, User, Film, Layers, Tag, Globe, ExternalLink, Building2, Mail, Repeat } from "lucide-react";
 import { addCategoriaGasto, deleteCategoriaGasto, updateCategoriaGasto } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior, CATEGORIAS_SUPERIORES_PREDEFINIDAS } from "../lib/categoriaSuperior";
 import { esCategoriaNoEsencial, esNombreDeseoNoEsencial } from "../lib/noEsenciales";
 import { normalizarUrlExterna, esUrlExternaValidaOpcional, etiquetaDominioUrl } from "../lib/urlUtils";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
+import ReglaCorreoProveedorFields from "./ReglaCorreoProveedorFields.jsx";
+import GmailPagosSyncModal from "./GmailPagosSyncModal.jsx";
 
 const FLOW_COLORS = [
   "#a23e2e", "#b8892b", "#5b7a5b", "#4a6a8a", "#8a5b8a", "#6a8a5b", "#8a6a4a",
@@ -490,8 +492,12 @@ export default function CategoriaGasto({
   tarjetas = [],
   cuentas = [],
   entidades = [],
+  contratos = [],
+  seguros = [],
+  diasCobro = [15, 30],
 }) {
   const [showForm, setShowForm] = useState(false);
+  const [showGmailSync, setShowGmailSync] = useState(false);
   const [search, setSearch] = useState("");
   const [filtroSuperior, setFiltroSuperior] = useState("todas");
   const [nombre, setNombre] = useState("");
@@ -512,6 +518,31 @@ export default function CategoriaGasto({
   const [editUrlPago, setEditUrlPago] = useState("");
   const [editVinculoError, setEditVinculoError] = useState(null);
   const [editVinculoSaving, setEditVinculoSaving] = useState(false);
+  const [editandoAutoPagoKey, setEditandoAutoPagoKey] = useState(null);
+  const [editAutoPagoDraft, setEditAutoPagoDraft] = useState(null);
+  const [editAutoPagoSaving, setEditAutoPagoSaving] = useState(false);
+  const [editAutoPagoError, setEditAutoPagoError] = useState(null);
+
+  const tarjetasCreditoActivas = useMemo(
+    () =>
+      (tarjetas || []).filter(
+        (t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") !== "Débito"
+      ),
+    [tarjetas]
+  );
+
+  const reglasGmailActivasCount = useMemo(() => {
+    const catCount = (categoriasPersonalizadas || []).filter(
+      (cat) => cat?.id && cat.autoPagoCorreo?.activo && cat.autoPagoCorreo?.remitente
+    ).length;
+    const cCount = (contratos || []).filter(
+      (c) => c.estado !== "Cancelado" && c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente
+    ).length;
+    const sCount = (seguros || []).filter(
+      (s) => s.estado !== "Cancelado" && s.autoPagoCorreo?.activo && s.autoPagoCorreo?.remitente
+    ).length;
+    return catCount + cCount + sCount;
+  }, [categoriasPersonalizadas, contratos, seguros]);
 
   const entidadesMap = useMemo(() => {
     const map = new Map();
@@ -574,6 +605,7 @@ export default function CategoriaGasto({
         entidadId: c.entidadId || null,
         entidadName: c.entidadName || "",
         urlPago: c.urlPago || "",
+        autoPagoCorreo: c.autoPagoCorreo || null,
         categoriaSuperior: c.categoriaSuperior ? c.categoriaSuperior.trim() : inferirCategoriaSuperior(nombreNorm, null),
         amount: spent,
         esPersonalizada: true,
@@ -598,6 +630,7 @@ export default function CategoriaGasto({
         entidadId: null,
         entidadName: "",
         urlPago: "",
+        autoPagoCorreo: null,
         categoriaSuperior: inferirCategoriaSuperior(catName, null),
         amount: spent,
         esPersonalizada: false,
@@ -734,6 +767,89 @@ export default function CategoriaGasto({
       setEditVinculoError(err.message || String(err));
     } finally {
       setEditVinculoSaving(false);
+    }
+  };
+
+  const abrirEditorAutoPago = (cat) => {
+    const k = cat.id || cat.nombre;
+    if (editandoAutoPagoKey === k) {
+      setEditandoAutoPagoKey(null);
+      setEditAutoPagoDraft(null);
+      setEditAutoPagoError(null);
+      return;
+    }
+    const cfg = cat.autoPagoCorreo || {};
+    setEditandoVinculoKey(null);
+    setEditandoAutoPagoKey(k);
+    setEditAutoPagoDraft({
+      activo: Boolean(cfg.activo),
+      remitente: cfg.remitente || "",
+      palabrasClave: cfg.palabrasClave || "",
+      usarMontoCorreo: cfg.usarMontoCorreo !== false,
+      metodoPago: cfg.metodoPago || "",
+      tarjetaId: cfg.tarjetaId || "",
+      mensajesProcesados: Array.isArray(cfg.mensajesProcesados) ? cfg.mensajesProcesados : [],
+      ultimoPagoDetectado: cfg.ultimoPagoDetectado || null,
+    });
+    setEditAutoPagoError(null);
+  };
+
+  const guardarAutoPagoCategoria = async (cat) => {
+    if (!editAutoPagoDraft) return;
+    if (editAutoPagoDraft.activo && !String(editAutoPagoDraft.remitente || "").trim()) {
+      setEditAutoPagoError("Indica el remitente o dominio del proveedor (ej. coraasan, claro, pepin).");
+      return;
+    }
+    setEditAutoPagoSaving(true);
+    setEditAutoPagoError(null);
+    try {
+      const tarjetaSel =
+        editAutoPagoDraft.metodoPago === "Tarjeta de crédito" && editAutoPagoDraft.tarjetaId
+          ? tarjetasCreditoActivas.find((t) => t.id === editAutoPagoDraft.tarjetaId) || null
+          : null;
+      const autoPagoCorreo =
+        editAutoPagoDraft.activo || String(editAutoPagoDraft.remitente || "").trim()
+          ? {
+              activo: Boolean(editAutoPagoDraft.activo),
+              remitente: String(editAutoPagoDraft.remitente || "").trim(),
+              palabrasClave: String(editAutoPagoDraft.palabrasClave || "").trim(),
+              usarMontoCorreo: Boolean(editAutoPagoDraft.usarMontoCorreo),
+              metodoPago: editAutoPagoDraft.metodoPago || "",
+              tarjetaId: tarjetaSel ? tarjetaSel.id : null,
+              tarjetaNombre: tarjetaSel ? tarjetaSel.alias || tarjetaSel.nombre || "Tarjeta" : "",
+              mensajesProcesados: Array.isArray(editAutoPagoDraft.mensajesProcesados)
+                ? editAutoPagoDraft.mensajesProcesados
+                : [],
+              ...(editAutoPagoDraft.ultimoPagoDetectado
+                ? { ultimoPagoDetectado: editAutoPagoDraft.ultimoPagoDetectado }
+                : {}),
+            }
+          : null;
+
+      if (cat.id) {
+        await updateCategoriaGasto(cat.id, { autoPagoCorreo });
+      } else {
+        await addCategoriaGasto({
+          nombre: cat.nombre,
+          clasificacion: cat.clasificacion || "Variable",
+          metodoPagoDefault: cat.metodoPagoDefault || "Efectivo",
+          color: cat.color || FLOW_COLORS[0],
+          tipoGastoChecklist: cat.tipoGastoChecklist || "pago_unico",
+          categoriaSuperior: cat.categoriaSuperior || inferirCategoriaSuperior(cat.nombre, null),
+          soloAsignablePorPuntos: Boolean(cat.soloAsignablePorPuntos),
+          esNoEsencial: Boolean(cat.esNoEsencial),
+          entidadId: cat.entidadId || null,
+          entidadName: cat.entidadName || "",
+          urlPago: cat.urlPago || "",
+          autoPagoCorreo,
+        });
+      }
+      setEditandoAutoPagoKey(null);
+      setEditAutoPagoDraft(null);
+    } catch (err) {
+      setEditAutoPagoError(err.message || String(err));
+    } finally {
+      setEditAutoPagoSaving(false);
     }
   };
 
@@ -900,25 +1016,53 @@ export default function CategoriaGasto({
           </div>
         </div>
 
-        <button
-          onClick={() => setShowForm((s) => !s)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 13,
-            fontWeight: 500,
-            background: "var(--ink)",
-            color: "var(--paper)",
-            border: "none",
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
-        >
-          {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? "Cancelar" : "Nueva categoría"}
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setShowGmailSync(true)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 13px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: "var(--card)",
+              color: "var(--ink)",
+              border: "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+            title="Buscar recibos de pago de tus proveedores en Gmail y marcarlos como pagados"
+          >
+            <Mail size={14} style={{ color: "var(--sage)" }} />
+            Sincronizar Gmail
+            {reglasGmailActivasCount > 0 && (
+              <span className="despensa-mono" style={{ fontSize: 11, color: "var(--sage)" }}>
+                ({reglasGmailActivasCount})
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setShowForm((s) => !s)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 13,
+              fontWeight: 500,
+              background: "var(--ink)",
+              color: "var(--paper)",
+              border: "none",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            {showForm ? <X size={14} /> : <Plus size={14} />}
+            {showForm ? "Cancelar" : "Nueva categoría"}
+          </button>
+        </div>
       </div>
 
       {/* Formulario desplegable para nueva categoría */}
@@ -1301,6 +1445,8 @@ export default function CategoriaGasto({
             const urlEfectiva = normalizarUrlExterna(c.urlPago) || normalizarUrlExterna(entidadVinculada?.urlPago);
             const rowKey = c.id || c.nombre;
             const editandoEsteVinculo = editandoVinculoKey === rowKey;
+            const editandoEsteAutoPago = editandoAutoPagoKey === rowKey;
+            const tieneAutoPagoGmail = Boolean(c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente);
             const entidadEditPreview = editEntidadId ? entidadesMap.get(editEntidadId) || null : null;
 
             return (
@@ -1377,6 +1523,37 @@ export default function CategoriaGasto({
                     >
                       <Building2 size={10} />
                       <span>{entidadVinculada?.name || (urlEfectiva ? "URL pago" : "Entidad / URL")}</span>
+                    </button>
+
+                    {/* Botón para configurar detección automática de pago recurrente vía Gmail */}
+                    <button
+                      type="button"
+                      onClick={() => abrirEditorAutoPago(c)}
+                      title={
+                        tieneAutoPagoGmail
+                          ? `Pago recurrente Gmail activo (${c.autoPagoCorreo.remitente}). Clic para editar.`
+                          : "Configurar pago recurrente / detección automática por correo (Gmail)"
+                      }
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        height: 22,
+                        padding: "0 7px",
+                        fontSize: 10,
+                        fontWeight: 600,
+                        whiteSpace: "nowrap",
+                        background: editandoEsteAutoPago || tieneAutoPagoGmail ? "var(--sage-bg)" : "transparent",
+                        color: editandoEsteAutoPago || tieneAutoPagoGmail ? "var(--sage)" : "var(--ink-soft)",
+                        border: `1px solid ${editandoEsteAutoPago || tieneAutoPagoGmail ? "var(--sage)" : "var(--line)"}`,
+                        borderRadius: 6,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Repeat size={10} />
+                      <span>
+                        {tieneAutoPagoGmail ? `Gmail · ${c.autoPagoCorreo.remitente}` : "Auto / Gmail"}
+                      </span>
                     </button>
 
                     {urlEfectiva && (
@@ -1651,6 +1828,88 @@ export default function CategoriaGasto({
                   </div>
                 )}
 
+                {editandoEsteAutoPago && editAutoPagoDraft && (
+                  <div style={{ marginBottom: 8 }}>
+                    <ReglaCorreoProveedorFields
+                      mostrarMetodoPago={true}
+                      metodoPago={editAutoPagoDraft.metodoPago}
+                      tarjetaId={editAutoPagoDraft.tarjetaId}
+                      tarjetasCredito={tarjetasCreditoActivas}
+                      onChangeMetodoPago={(v) =>
+                        setEditAutoPagoDraft((prev) => ({
+                          ...prev,
+                          metodoPago: v,
+                          tarjetaId: v === "Tarjeta de crédito" ? prev.tarjetaId : "",
+                        }))
+                      }
+                      onChangeTarjetaId={(v) =>
+                        setEditAutoPagoDraft((prev) => ({ ...prev, tarjetaId: v }))
+                      }
+                      activo={editAutoPagoDraft.activo}
+                      remitente={editAutoPagoDraft.remitente}
+                      palabrasClave={editAutoPagoDraft.palabrasClave}
+                      usarMontoCorreo={editAutoPagoDraft.usarMontoCorreo}
+                      titulo={`Pago recurrente y detección Gmail para “${c.nombre}”`}
+                      onChangeRegla={(next) =>
+                        setEditAutoPagoDraft((prev) => ({
+                          ...prev,
+                          activo: next.activo,
+                          remitente: next.remitente,
+                          palabrasClave: next.palabrasClave,
+                          usarMontoCorreo: next.usarMontoCorreo,
+                        }))
+                      }
+                    />
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => guardarAutoPagoCategoria(c)}
+                        disabled={editAutoPagoSaving}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "5px 12px",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          background: "var(--sage)",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: 7,
+                          cursor: editAutoPagoSaving ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        <Check size={12} /> {editAutoPagoSaving ? "Guardando…" : "Guardar regla"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditandoAutoPagoKey(null);
+                          setEditAutoPagoDraft(null);
+                          setEditAutoPagoError(null);
+                        }}
+                        style={{
+                          padding: "5px 10px",
+                          fontSize: 12,
+                          fontWeight: 500,
+                          background: "var(--card)",
+                          color: "var(--ink-soft)",
+                          border: "1px solid var(--line)",
+                          borderRadius: 7,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    {editAutoPagoError && (
+                      <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--stamp)" }}>
+                        {editAutoPagoError}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Barra de progreso de consumo para la categoría */}
                 <div style={{ height: 6, borderRadius: 4, background: "var(--line-soft)", overflow: "hidden" }}>
                   <div
@@ -1668,6 +1927,17 @@ export default function CategoriaGasto({
           })}
         </div>
       )}
+
+      <GmailPagosSyncModal
+        open={showGmailSync}
+        onClose={() => setShowGmailSync(false)}
+        categoriasGasto={categoriasPersonalizadas}
+        contratos={contratos}
+        seguros={seguros}
+        movimientos={movimientos}
+        tarjetas={tarjetas}
+        diasCobro={diasCobro}
+      />
     </div>
   );
 }

@@ -2446,6 +2446,9 @@ export default function App() {
             tarjetas={tarjetas}
             cuentas={cuentas}
             entidades={entidades}
+            contratos={contratos}
+            seguros={seguros}
+            diasCobro={diasCobro}
           />
         )}
         {(tab === "presupuesto-mensual" || tab === "presupuesto-metodologia" || tab === "presupuesto") && (

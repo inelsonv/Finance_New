@@ -15,6 +15,7 @@ import {
   setChecklistItem,
   updateContrato,
   updateSeguro,
+  updateCategoriaGasto,
   uploadSeguroCarnetImage,
 } from "./db";
 
@@ -385,6 +386,8 @@ export async function buscarPagosProveedoresEnGmail({
   accessToken,
   contratos = [],
   seguros = [],
+  categoriasGasto = [],
+  tarjetas = [],
   movimientos = [],
   diasAtras = 45,
 }) {
@@ -430,6 +433,45 @@ export async function buscarPagosProveedoresEnGmail({
       tarjetaNombre: plan?.tarjetaNombre || "",
       regla: cfg,
       item: s,
+    });
+  }
+
+  for (const cat of categoriasGasto || []) {
+    if (!cat?.id || !cat?.nombre) continue;
+    const cfg = cat.autoPagoCorreo;
+    if (!cfg?.activo) continue;
+    if (!String(cfg.remitente || "").trim() && !String(cfg.palabrasClave || "").trim()) continue;
+
+    // Resuelve tarjeta vinculada si el método de pago de la categoría o la regla apunta a una tarjeta
+    let tarjetaId = cfg.tarjetaId || null;
+    let tarjetaNombre = cfg.tarjetaNombre || "";
+    let metodoPago = cfg.metodoPago || cat.metodoPagoDefault || "Transferencia";
+    if (!tarjetaId && metodoPago) {
+      const mLower = String(metodoPago).toLowerCase();
+      const matchT = (tarjetas || []).find((t) => {
+        if (t.estado === "Cancelada") return false;
+        const nom = (t.alias || t.nombre || "").toLowerCase();
+        return nom && (mLower === nom || mLower.includes(nom));
+      });
+      if (matchT) {
+        tarjetaId = matchT.id;
+        tarjetaNombre = matchT.alias || matchT.nombre || "Tarjeta";
+        metodoPago = "Tarjeta de crédito";
+      }
+    }
+
+    reglasActivas.push({
+      tipoOrigen: "categoria",
+      origenId: cat.id,
+      nombre: cat.nombre,
+      entidadId: cat.entidadId || null,
+      entidadName: cat.entidadName || "",
+      montoDefault: Number(cfg.montoEstimado) || 0,
+      metodoPago,
+      tarjetaId,
+      tarjetaNombre,
+      regla: cfg,
+      item: cat,
     });
   }
 
@@ -516,11 +558,17 @@ export async function buscarPagosProveedoresEnGmail({
         if (diffDias > 4) return false;
         const mismoContrato =
           target.tipoOrigen === "contrato" && m.contratoId && m.contratoId === target.origenId;
+        const mismaCategoria =
+          target.tipoOrigen === "categoria" &&
+          String(m.category || "").trim().toLowerCase() === String(target.nombre || "").trim().toLowerCase();
         const mismoMonto =
           montoFinal > 0 && Math.abs((Number(m.amount) || 0) - montoFinal) <= Math.max(5, montoFinal * 0.02);
         const mismaEntidad =
           target.entidadId && m.entidadId && target.entidadId === m.entidadId;
-        return mismoContrato || (mismoMonto && (mismaEntidad || (target.tarjetaId && m.tarjetaId === target.tarjetaId)));
+        return (
+          mismoContrato ||
+          (mismoMonto && (mismaCategoria || mismaEntidad || (target.tarjetaId && m.tarjetaId === target.tarjetaId)))
+        );
       });
 
       const adjuntoImagen = (correo.adjuntos || []).find((a) => a.esImagen) || null;
@@ -588,11 +636,82 @@ export async function aplicarPagoDetectadoDesdeGmail({
     ? `${infoCiclo.periodoPago.year}-${infoCiclo.periodoPago.month}-${infoCiclo.periodoPago.quincena}`
     : null;
 
+  if (deteccion.tipoOrigen === "categoria") {
+    const cat = deteccion.item;
+    const periodoMov = clasificarFecha(fechaMov, diasCobro);
+    const periodoKey = periodoMov
+      ? `${periodoMov.year}-${periodoMov.month}-${periodoMov.quincena}`
+      : null;
+    const itemKey = cat.nombre;
+    const descripcion = `${cat.nombre}${cat.entidadName ? ` · ${cat.entidadName}` : ""} (Gmail)`;
+
+    const movRef = await addMovimiento({
+      type: "Gasto",
+      category: cat.nombre,
+      amount: monto,
+      description: descripcion,
+      date: fechaMov,
+      clasificacion: cat.clasificacion || "Fijo",
+      metodoPago: usaTarjeta ? "Tarjeta de crédito" : deteccion.metodoPago || "Transferencia",
+      entidadId: cat.entidadId || null,
+      entidadName: cat.entidadName || "",
+      tarjetaId: usaTarjeta ? tarjetaSel.id : null,
+      tarjetaNombre,
+      monedaTarjeta: usaTarjeta ? deteccion.moneda || "RDS" : null,
+      fechaPagoTarjeta: usaTarjeta ? infoCiclo?.fechaPagoStr || null : null,
+      gmailMessageId: deteccion.correo.id,
+      origenGmailProveedor: true,
+      ...(periodoKey ? { origenChecklist: { periodoKey, itemKey } } : {}),
+    });
+
+    if (periodoKey) {
+      await setChecklistItem(periodoKey, itemKey, {
+        pagado: true,
+        metodoPago: usaTarjeta ? "Tarjeta de crédito" : deteccion.metodoPago || "Transferencia",
+        montoPagado: monto,
+        nombre: cat.nombre,
+        tarjetaId: usaTarjeta ? tarjetaSel.id : null,
+        tarjetaNombre,
+        tarjetaUltimos4: usaTarjeta ? tarjetaSel.ultimos4 || "" : "",
+        fechaPagoTarjeta: usaTarjeta ? infoCiclo?.fechaPagoStr || null : null,
+        periodoPagoTarjeta: usaTarjeta ? periodoPagoTarjetaKey : null,
+        gmailMessageId: deteccion.correo.id,
+      });
+    }
+
+    const prevIds = Array.isArray(cat.autoPagoCorreo?.mensajesProcesados)
+      ? cat.autoPagoCorreo.mensajesProcesados
+      : [];
+    const mensajesProcesados = [
+      deteccion.correo.id,
+      ...prevIds.filter((x) => x !== deteccion.correo.id),
+    ].slice(0, 60);
+
+    await updateCategoriaGasto(cat.id, {
+      autoPagoCorreo: {
+        ...(cat.autoPagoCorreo || {}),
+        mensajesProcesados,
+        ultimoPagoDetectado: {
+          messageId: deteccion.correo.id,
+          fecha: fechaMov,
+          monto,
+          asunto: deteccion.correo.subject,
+        },
+      },
+    });
+
+    return {
+      movimientoId: movRef?.id || null,
+      lealtadGanada: movRef?.lealtadGanada || [],
+      carnetActualizado: false,
+    };
+  }
+
   if (deteccion.tipoOrigen === "contrato") {
     const c = deteccion.item;
     const periodoMov = clasificarFecha(fechaMov, diasCobro);
     const periodoKey = periodoMov
-      ? `${periodoMov.year}-${String(periodoMov.month).padStart(2, "0")}-${periodoMov.quincena}`
+      ? `${periodoMov.year}-${periodoMov.month}-${periodoMov.quincena}`
       : null;
     const itemKey = `contrato-${c.id}`;
     const descripcion = `${c.nombre}${c.entidadName ? ` · ${c.entidadName}` : ""} (Gmail)`;
@@ -666,17 +785,15 @@ export async function aplicarPagoDetectadoDesdeGmail({
   const plan = s.planCuotas?.activo ? s.planCuotas : null;
   const cuota = deteccion.cuotaSeguro || null;
   const totalCuotas = plan?.cuotas?.length || plan?.cantidad || 1;
-  const periodoCuota = cuota
+  const periodoCuotaRaw = cuota
     ? periodoDeFechaCuota(cuota.fechaVencimiento, diasCobro)
-    : (() => {
-        const p = clasificarFecha(fechaMov, diasCobro);
-        return p
-          ? {
-              ...p,
-              periodoKey: `${p.year}-${String(p.month).padStart(2, "0")}-${p.quincena}`,
-            }
-          : null;
-      })();
+    : clasificarFecha(fechaMov, diasCobro);
+  const periodoCuota = periodoCuotaRaw
+    ? {
+        ...periodoCuotaRaw,
+        periodoKey: `${periodoCuotaRaw.year}-${periodoCuotaRaw.month}-${periodoCuotaRaw.quincena}`,
+      }
+    : null;
   const itemKey = cuota ? checklistKeyCuotaSeguro(s.id, cuota.numero) : null;
   const descripcion = cuota
     ? `${s.nombre} · Cuota ${cuota.numero}/${totalCuotas} (Gmail)`

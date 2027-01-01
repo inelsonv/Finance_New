@@ -5288,6 +5288,7 @@ export async function addCategoriaGasto({
   entidadId,
   entidadName,
   urlPago,
+  autoPagoCorreo,
 }) {
   const esNoEsencialFinal = esNoEsencial !== undefined ? Boolean(esNoEsencial) : Boolean(soloAsignablePorPuntos);
   await addDoc(collection(db, "categoriasGasto"), {
@@ -5302,6 +5303,7 @@ export async function addCategoriaGasto({
     entidadId: entidadId || null,
     entidadName: entidadName || "",
     urlPago: urlPago || "",
+    autoPagoCorreo: autoPagoCorreo || null,
     createdAt: serverTimestamp(),
   });
 }

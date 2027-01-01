@@ -810,15 +810,41 @@ export default function ChecklistPagos({
   const [confirmandoKey, setConfirmandoKey] = useState(null);
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [showGmailSyncModal, setShowGmailSyncModal] = useState(false);
+  const [gmailSyncItemObjetivo, setGmailSyncItemObjetivo] = useState(null);
   const reglasGmailActivasCount = useMemo(() => {
+    const catCount = (categoriasGasto || []).filter(
+      (cat) => cat?.id && cat.autoPagoCorreo?.activo && cat.autoPagoCorreo?.remitente
+    ).length;
     const cCount = (contratos || []).filter(
       (c) => c.estado === "Activo" && c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente
     ).length;
     const sCount = (seguros || []).filter(
       (s) => s.estado !== "Cancelado" && s.autoPagoCorreo?.activo && s.autoPagoCorreo?.remitente
     ).length;
-    return cCount + sCount;
-  }, [contratos, seguros]);
+    return catCount + cCount + sCount;
+  }, [categoriasGasto, contratos, seguros]);
+
+  const obtenerAutoPagoCorreoItem = (it) => {
+    if (!it) return null;
+    if (it.contratoId) {
+      const c = (contratos || []).find((x) => x.id === it.contratoId);
+      if (c?.autoPagoCorreo?.activo && c.autoPagoCorreo.remitente) return c.autoPagoCorreo;
+    }
+    if (it.seguroId) {
+      const s = (seguros || []).find((x) => x.id === it.seguroId);
+      if (s?.autoPagoCorreo?.activo && s.autoPagoCorreo.remitente) return s.autoPagoCorreo;
+    }
+    const nombreKey = String(it.categoriaPresupuestoKey || it.nombre || "").trim().toLowerCase();
+    const catMatch = (categoriasGasto || []).find(
+      (cat) =>
+        (it.categoriaId && cat.id === it.categoriaId) ||
+        (nombreKey && String(cat.nombre || "").trim().toLowerCase() === nombreKey)
+    );
+    if (catMatch?.autoPagoCorreo?.activo && catMatch.autoPagoCorreo.remitente) {
+      return catMatch.autoPagoCorreo;
+    }
+    return null;
+  };
   const [editandoMontoKey, setEditandoMontoKey] = useState(null);
   const [montoEditado, setMontoEditado] = useState("");
   const [modoSeleccion, setModoSeleccion] = useState(false);
@@ -2271,7 +2297,10 @@ export default function ChecklistPagos({
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8, marginBottom: 12 }}>
             <button
               type="button"
-              onClick={() => setShowGmailSyncModal(true)}
+              onClick={() => {
+                setGmailSyncItemObjetivo(null);
+                setShowGmailSyncModal(true);
+              }}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -3107,6 +3136,10 @@ export default function ChecklistPagos({
                         </button>
                       );
                     }
+                    const autoPagoItem = obtenerAutoPagoCorreoItem(it);
+                    const esAutoPagoPendiente = Boolean(
+                      autoPagoItem && !estado.pagado && !bloqueadoCheck && !modoSeleccion
+                    );
                     return (
                       <button
                         onClick={() => {
@@ -3128,6 +3161,11 @@ export default function ChecklistPagos({
                           }
                           if (modoSeleccion) {
                             if (!estado.pagado) toggleSeleccion(it.key);
+                            return;
+                          }
+                          if (esAutoPagoPendiente) {
+                            setGmailSyncItemObjetivo(it);
+                            setShowGmailSyncModal(true);
                             return;
                           }
                           toggleItem(it);
@@ -3152,7 +3190,9 @@ export default function ChecklistPagos({
                                   : "Seleccionar para pagar"
                                 : estado.pagado
                                   ? "Marcar como pendiente"
-                                  : "Marcar como pagado"
+                                  : esAutoPagoPendiente
+                                    ? `Pago recurrente Gmail (${autoPagoItem.remitente}) sin detectar aún — clic para sincronizar o marcar manualmente`
+                                    : "Marcar como pagado"
                         }
                         style={{
                           display: "flex",
@@ -3173,11 +3213,13 @@ export default function ChecklistPagos({
                                     : "2px solid var(--ink-soft)"
                               : estado.pagado
                                 ? "2px solid var(--sage)"
-                                : it.esTarjeta
-                                  ? "2px solid var(--cal-super-color)"
-                                  : it.esPrestamo
-                                    ? "2px solid var(--amber)"
-                                    : "2px solid var(--ink-soft)",
+                                : esAutoPagoPendiente
+                                  ? "2px solid var(--blue)"
+                                  : it.esTarjeta
+                                    ? "2px solid var(--cal-super-color)"
+                                    : it.esPrestamo
+                                      ? "2px solid var(--amber)"
+                                      : "2px solid var(--ink-soft)",
                           background: bloqueadoCheck
                             ? "var(--amber-bg)"
                             : modoSeleccion
@@ -3190,12 +3232,18 @@ export default function ChecklistPagos({
                                     : "var(--paper)"
                               : estado.pagado
                                 ? "var(--sage)"
-                                : it.esTarjeta
-                                  ? "var(--cal-super-bg)"
-                                  : it.esPrestamo
-                                    ? "var(--amber-bg)"
-                                    : "var(--paper)",
-                          color: bloqueadoCheck ? "var(--amber)" : "#ffffff",
+                                : esAutoPagoPendiente
+                                  ? "var(--blue-bg)"
+                                  : it.esTarjeta
+                                    ? "var(--cal-super-bg)"
+                                    : it.esPrestamo
+                                      ? "var(--amber-bg)"
+                                      : "var(--paper)",
+                          color: bloqueadoCheck
+                            ? "var(--amber)"
+                            : esAutoPagoPendiente
+                              ? "var(--blue)"
+                              : "#ffffff",
                           cursor: it.bloqueadoPagado || bloqueadoPorPeriodo || bloqueadoPorAhorro || (modoSeleccion && estado.pagado) ? "not-allowed" : confirmandoKey === it.key ? "wait" : "pointer",
                           flexShrink: 0,
                           opacity: bloqueadoCheck ? 0.78 : modoSeleccion && estado.pagado ? 0.4 : 1,
@@ -3207,6 +3255,8 @@ export default function ChecklistPagos({
                           <Lock size={13} />
                         ) : (modoSeleccion ? seleccionados.has(it.key) : estado.pagado) ? (
                           <Check size={15} strokeWidth={3.2} style={{ color: "#ffffff" }} />
+                        ) : esAutoPagoPendiente ? (
+                          <Repeat size={13} strokeWidth={2.5} style={{ color: "var(--blue)" }} />
                         ) : null}
                       </button>
                     );
@@ -3803,6 +3853,11 @@ export default function ChecklistPagos({
               else if (onNavigate) onNavigate("ordenes-compra");
             };
 
+            const autoPagoItemMovil = obtenerAutoPagoCorreoItem(it);
+            const esAutoPagoPendienteMovil = Boolean(
+              autoPagoItemMovil && !pagado && !bloqueadoCheck && !modoSeleccion
+            );
+
             const handleToggleCheck = () => {
               if (it.esOrdenCompra) {
                 if (!pagado) abrirOrdenCompra();
@@ -3826,6 +3881,11 @@ export default function ChecklistPagos({
               }
               if (modoSeleccion) {
                 if (!pagado) toggleSeleccion(it.key);
+                return;
+              }
+              if (esAutoPagoPendienteMovil) {
+                setGmailSyncItemObjetivo(it);
+                setShowGmailSyncModal(true);
                 return;
               }
               toggleItem(it);
@@ -3959,7 +4019,9 @@ export default function ChecklistPagos({
                         ? `Período futuro: podrás marcar este pago a partir del ${fechaHabilitacionTexto}`
                         : bloqueadoPorIngreso
                           ? `Reporta primero el ingreso neto de ${MESES[periodo.month - 1]} ${periodo.quincena} para habilitar el check`
-                          : undefined
+                          : esAutoPagoPendienteMovil
+                            ? `Pago recurrente Gmail (${autoPagoItemMovil.remitente}) sin detectar aún — toca para sincronizar o marcar manualmente`
+                            : undefined
                     }
                     aria-label={
                       bloqueadoPorPeriodo
@@ -3968,7 +4030,9 @@ export default function ChecklistPagos({
                           ? `Reportar ingreso de la quincena para desbloquear ${it.nombre}`
                           : pagado
                             ? `Desmarcar ${it.nombre}`
-                            : `Marcar ${it.nombre} como pagado`
+                            : esAutoPagoPendienteMovil
+                              ? `Sincronizar pago recurrente de ${it.nombre} desde Gmail`
+                              : `Marcar ${it.nombre} como pagado`
                     }
                   >
                     <span
@@ -3981,13 +4045,17 @@ export default function ChecklistPagos({
                               : " is-select-off"
                             : pagado
                               ? " is-checked"
-                              : ""
+                              : esAutoPagoPendienteMovil
+                                ? " is-recurring"
+                                : ""
                       }`}
                     >
                       {bloqueadoCheck ? (
                         <Lock size={12} />
                       ) : (modoSeleccion ? seleccionado : pagado) ? (
                         <Check size={14} strokeWidth={3} />
+                      ) : esAutoPagoPendienteMovil ? (
+                        <Repeat size={13} strokeWidth={2.5} />
                       ) : null}
                     </span>
                   </button>
@@ -5314,12 +5382,20 @@ export default function ChecklistPagos({
 
       <GmailPagosSyncModal
         open={showGmailSyncModal}
-        onClose={() => setShowGmailSyncModal(false)}
+        onClose={() => {
+          setShowGmailSyncModal(false);
+          setGmailSyncItemObjetivo(null);
+        }}
+        categoriasGasto={categoriasGasto}
         contratos={contratos}
         seguros={seguros}
         movimientos={movimientos}
         tarjetas={tarjetas}
         diasCobro={diasCobro}
+        itemChecklistObjetivo={gmailSyncItemObjetivo}
+        onMarcarManual={
+          gmailSyncItemObjetivo ? () => toggleItem(gmailSyncItemObjetivo) : null
+        }
       />
 
       {showReportarIngresoModal &&

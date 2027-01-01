@@ -46,7 +46,6 @@ import SeguroSaludCard, { ARS_ESTILOS, ARS_PRESETS } from "./SeguroSaludCard.jsx
 import { SeguroCarnetFotoModal, SeguroCarnetFotoUploader } from "./SeguroCarnetFotoModal.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
 import ReglaCorreoProveedorFields from "./ReglaCorreoProveedorFields.jsx";
-import GmailPagosSyncModal from "./GmailPagosSyncModal.jsx";
 
 const TIPOS = ["Vehículo", "Salud", "Vida", "Hogar/Propiedad", "Otro"];
 const ESTADOS = ["Activo", "Vencido", "Cancelado"];
@@ -361,7 +360,6 @@ export default function Seguros({
   const tarjetaDefaultId = tarjetasCreditoActivas.length > 0 ? tarjetasCreditoActivas[0].id : "";
 
   const [showForm, setShowForm] = useState(false);
-  const [showGmailSync, setShowGmailSync] = useState(false);
   const [vistaModo, setVistaModo] = useState(() => {
     try {
       const saved = localStorage.getItem("smart-finance-seguros-vista");
@@ -376,14 +374,6 @@ export default function Seguros({
   const [renovandoCarnet, setRenovandoCarnet] = useState(false);
   const [pagandoCuotaKey, setPagandoCuotaKey] = useState(null);
   const [avisoPagoCuota, setAvisoPagoCuota] = useState(null);
-
-  const reglasGmailActivasCount = useMemo(
-    () =>
-      (seguros || []).filter(
-        (s) => s.estado !== "Cancelado" && s.autoPagoCorreo?.activo && s.autoPagoCorreo?.remitente
-      ).length,
-    [seguros]
-  );
 
   const [form, setForm] = useState(() => emptyForm(TIPOS[0], tarjetaDefaultId));
   const [formError, setFormError] = useState(null);
@@ -1785,32 +1775,6 @@ export default function Seguros({
             {showForm ? <X size={14} /> : <Plus size={14} />}
             {showForm ? "Cancelar" : "Agregar otro seguro"}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowGmailSync(true)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 13px",
-              fontSize: 12.5,
-              fontWeight: 600,
-              background: "var(--card)",
-              color: "var(--ink)",
-              border: "1px solid var(--line)",
-              borderRadius: 8,
-              cursor: "pointer",
-            }}
-            title="Buscar pagos y carnets/marbetes enviados por aseguradoras en Gmail"
-          >
-            <Mail size={14} style={{ color: "var(--sage)" }} />
-            Sincronizar Gmail
-            {reglasGmailActivasCount > 0 && (
-              <span className="despensa-mono" style={{ fontSize: 11, color: "var(--sage)" }}>
-                ({reglasGmailActivasCount})
-              </span>
-            )}
-          </button>
         </div>
         <CrudViewToggle mode={vistaModo} onChange={cambiarVistaModo} />
       </div>
@@ -2251,16 +2215,6 @@ export default function Seguros({
           onSave={handleGuardarCarnetRenovado}
         />
       )}
-
-      <GmailPagosSyncModal
-        open={showGmailSync}
-        onClose={() => setShowGmailSync(false)}
-        contratos={contratos}
-        seguros={seguros}
-        movimientos={movimientos}
-        tarjetas={tarjetas}
-        diasCobro={diasCobro}
-      />
     </div>
   );
 }

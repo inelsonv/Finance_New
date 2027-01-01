@@ -16,6 +16,8 @@ import {
   LogOut,
   Check,
   SlidersHorizontal,
+  Tag,
+  Repeat,
 } from "lucide-react";
 import {
   getOrRequestGmailReadAccessToken,
@@ -28,7 +30,7 @@ import {
   aplicarPagoDetectadoDesdeGmail,
   PRESETS_PROVEEDOR_EMAIL,
 } from "../lib/gmailPagosProveedores";
-import { updateContrato, updateSeguro } from "../lib/db";
+import { updateContrato, updateSeguro, updateCategoriaGasto } from "../lib/db";
 import { formatearSaldoLealtad } from "../lib/programasLealtad";
 
 function formatMoney(n) {
@@ -111,9 +113,12 @@ export default function GmailPagosSyncModal({
   onClose,
   contratos = [],
   seguros = [],
+  categoriasGasto = [],
   movimientos = [],
   tarjetas = [],
   diasCobro = [15, 30],
+  itemChecklistObjetivo = null,
+  onMarcarManual = null,
 }) {
   const [conectado, setConectado] = useState(() => hasCachedGmailReadToken());
   const [diasAtras, setDiasAtras] = useState(30);
@@ -134,6 +139,21 @@ export default function GmailPagosSyncModal({
 
   const itemsConfigurables = useMemo(() => {
     const lista = [];
+    for (const cat of categoriasGasto || []) {
+      if (!cat?.id || !cat?.nombre) continue;
+      const sugerencia = sugerirReglaParaItem(cat, "categoria");
+      lista.push({
+        key: `categoria:${cat.id}`,
+        id: cat.id,
+        tipo: "categoria",
+        nombre: cat.nombre,
+        subtitulo: cat.entidadName || cat.categoriaSuperior || "Categoría de gasto",
+        activo: Boolean(cat.autoPagoCorreo?.activo && cat.autoPagoCorreo?.remitente),
+        remitenteActual: cat.autoPagoCorreo?.remitente || "",
+        sugerencia,
+        raw: cat,
+      });
+    }
     for (const c of contratos || []) {
       if (c.estado === "Cancelado") continue;
       const sugerencia = sugerirReglaParaItem(c, "contrato");
@@ -165,17 +185,25 @@ export default function GmailPagosSyncModal({
       });
     }
     return lista;
-  }, [contratos, seguros]);
+  }, [categoriasGasto, contratos, seguros]);
 
   const reglasConfiguradas = useMemo(() => {
+    const catCount = (categoriasGasto || []).filter(
+      (cat) => cat?.id && cat.autoPagoCorreo?.activo && cat.autoPagoCorreo?.remitente
+    ).length;
     const cCount = (contratos || []).filter(
       (c) => c.estado !== "Cancelado" && c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente
     ).length;
     const sCount = (seguros || []).filter(
       (s) => s.estado !== "Cancelado" && s.autoPagoCorreo?.activo && s.autoPagoCorreo?.remitente
     ).length;
-    return { contratos: cCount, seguros: sCount, total: cCount + sCount };
-  }, [contratos, seguros]);
+    return {
+      categorias: catCount,
+      contratos: cCount,
+      seguros: sCount,
+      total: catCount + cCount + sCount,
+    };
+  }, [categoriasGasto, contratos, seguros]);
 
   const handleToggleReglaRapida = async (entry, activar) => {
     const remitenteVal = String(
@@ -208,7 +236,9 @@ export default function GmailPagosSyncModal({
             activo: false,
           };
 
-      if (entry.tipo === "contrato") {
+      if (entry.tipo === "categoria") {
+        await updateCategoriaGasto(entry.id, { autoPagoCorreo: nextCfg });
+      } else if (entry.tipo === "contrato") {
         await updateContrato(entry.id, { autoPagoCorreo: nextCfg });
       } else {
         await updateSeguro(entry.id, { autoPagoCorreo: nextCfg });
@@ -234,6 +264,8 @@ export default function GmailPagosSyncModal({
           accessToken: token,
           contratos,
           seguros,
+          categoriasGasto,
+          tarjetas,
           movimientos,
           diasAtras: dias,
         });
@@ -267,7 +299,7 @@ export default function GmailPagosSyncModal({
         setEscaneando(false);
       }
     },
-    [contratos, seguros, movimientos, diasAtras]
+    [contratos, seguros, categoriasGasto, tarjetas, movimientos, diasAtras]
   );
 
   useEffect(() => {
@@ -454,6 +486,31 @@ export default function GmailPagosSyncModal({
 
         {/* Contenido */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {itemChecklistObjetivo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--blue-bg)] border border-[var(--blue)]/35 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Repeat className="w-4 h-4 text-[var(--blue)] shrink-0" />
+                <span className="text-[var(--ink)] truncate">
+                  Pago recurrente pendiente: <strong>{itemChecklistObjetivo.nombre}</strong>
+                </span>
+              </div>
+              {typeof onMarcarManual === "function" && (
+                <button
+                  type="button"
+                  disabled={aplicando}
+                  onClick={() => {
+                    const fn = onMarcarManual;
+                    onClose?.();
+                    fn();
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--card)] border border-[var(--line)] !text-[var(--ink)] hover:bg-[var(--paper)] transition cursor-pointer shrink-0"
+                >
+                  Marcar manualmente
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Estado de reglas configuradas */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs">
             <div className="flex flex-wrap items-center gap-2 text-[var(--ink-soft)]">
@@ -463,6 +520,7 @@ export default function GmailPagosSyncModal({
               </span>
               <span className="text-[var(--ink-soft)]">·</span>
               <span className="text-[var(--ink-soft)]">
+                {reglasConfiguradas.categorias} categoría{reglasConfiguradas.categorias === 1 ? "" : "s"},{" "}
                 {reglasConfiguradas.contratos} servicio{reglasConfiguradas.contratos === 1 ? "" : "s"} y{" "}
                 {reglasConfiguradas.seguros} seguro{reglasConfiguradas.seguros === 1 ? "" : "s"}
               </span>
@@ -528,6 +586,8 @@ export default function GmailPagosSyncModal({
                           <div className="flex items-center gap-1.5">
                             {entry.tipo === "seguro" ? (
                               <Shield className="w-3.5 h-3.5 text-[var(--ink-soft)] shrink-0" />
+                            ) : entry.tipo === "categoria" ? (
+                              <Tag className="w-3.5 h-3.5 text-[var(--ink-soft)] shrink-0" />
                             ) : (
                               <FileText className="w-3.5 h-3.5 text-[var(--ink-soft)] shrink-0" />
                             )}
@@ -798,12 +858,20 @@ export default function GmailPagosSyncModal({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-[var(--card)] border border-[var(--line)] text-[var(--ink-soft)]">
-                                  {esSeguro ? <Shield className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                                  {esSeguro ? (
+                                    <Shield className="w-3 h-3" />
+                                  ) : d.tipoOrigen === "categoria" ? (
+                                    <Tag className="w-3 h-3" />
+                                  ) : (
+                                    <FileText className="w-3 h-3" />
+                                  )}
                                   {esSeguro
                                     ? d.cuotaSeguro
                                       ? `Seguro · Cuota ${d.cuotaSeguro.numero}`
                                       : "Seguro"
-                                    : "Servicio"}
+                                    : d.tipoOrigen === "categoria"
+                                      ? "Categoría"
+                                      : "Servicio"}
                                 </span>
                                 <span className="font-semibold text-sm text-[var(--ink)] truncate">
                                   {d.nombre}

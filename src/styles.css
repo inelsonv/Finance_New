@@ -4024,6 +4024,12 @@ th.presupuesto-col-sticky {
   color: var(--amber);
 }
 
+.despensa-clm-circle.is-recurring {
+  border-color: var(--blue);
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
 .despensa-clm-mini-ring {
   transform: rotate(-90deg);
   display: block;
