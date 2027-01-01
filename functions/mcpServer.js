@@ -75,7 +75,6 @@ function isAllowedRedirectUri(uri) {
     ) {
       return true;
     }
-    // Permite pruebas locales con MCP Inspector o Claude Desktop
     if (
       (parsed.protocol === "http:" || parsed.protocol === "https:") &&
       (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
@@ -197,7 +196,6 @@ function isValidYm(str) {
   return typeof str === "string" && /^\d{4}-\d{2}$/.test(str);
 }
 
-// --- Definición de herramientas MCP de SOLO LECTURA ---
 const MCP_TOOLS = [
   {
     name: "obtener_resumen_financiero",
@@ -755,7 +753,6 @@ function createMcpHandlers({ db, FieldValue }) {
     if (data.revoked || data.type !== "access") return null;
     if (!data.expiresAt || Date.now() > Number(data.expiresAt)) return null;
 
-    // Actualiza último uso sin bloquear la respuesta
     tokRef.set({ lastUsedAt: Date.now() }, { merge: true }).catch(() => {});
     db.collection("config")
       .doc("claudeMcpAuth")
@@ -925,7 +922,7 @@ function createMcpHandlers({ db, FieldValue }) {
       return;
     }
 
-    // 3. RFC 7591: Dynamic Client Registration (usado automáticamente por Claude)
+    // 3. RFC 7591: Dynamic Client Registration
     if (req.method === "POST" && path === "/oauth/register") {
       const body = req.body && typeof req.body === "object" ? req.body : {};
       const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris.filter(isAllowedRedirectUri) : [];
@@ -954,7 +951,7 @@ function createMcpHandlers({ db, FieldValue }) {
       return;
     }
 
-    // 4. OAuth 2.1 Authorization Endpoint (GET muestra pantalla de consentimiento; POST valida clave y emite code)
+    // 4. OAuth 2.1 Authorization Endpoint
     if (path === "/oauth/authorize" && (req.method === "GET" || req.method === "POST")) {
       res.set(
         "Content-Security-Policy",
@@ -1019,7 +1016,6 @@ function createMcpHandlers({ db, FieldValue }) {
         return;
       }
 
-      // POST /oauth/authorize
       if (notConfigured) {
         res.status(403).type("html").send(
           renderAuthorizeHtml({
@@ -1122,7 +1118,7 @@ function createMcpHandlers({ db, FieldValue }) {
       return;
     }
 
-    // 5. OAuth 2.1 Token Endpoint (authorization_code con PKCE S256 + refresh_token con rotación)
+    // 5. OAuth 2.1 Token Endpoint
     if (req.method === "POST" && path === "/oauth/token") {
       res.set("Cache-Control", "no-store");
       res.set("Pragma", "no-cache");
@@ -1236,7 +1232,6 @@ function createMcpHandlers({ db, FieldValue }) {
           return;
         }
 
-        // Rotación segura de refresh_token
         await refDoc.set({ revoked: true, rotatedAt: Date.now() }, { merge: true });
 
         const nextAccess = `sfmcp_${randomToken(32)}`;
@@ -1296,7 +1291,6 @@ function createMcpHandlers({ db, FieldValue }) {
       }
 
       if (req.method === "GET") {
-        // Modo stateless Streamable HTTP: no requiere canal SSE abierto
         res.status(405).json({ error: "method_not_allowed", message: "Use POST para solicitudes JSON-RPC MCP." });
         return;
       }
@@ -1330,7 +1324,6 @@ function createMcpHandlers({ db, FieldValue }) {
           };
         }
 
-        // Notificaciones (sin id) no devuelven cuerpo JSON-RPC
         const isNotification = msg.id === undefined;
 
         if (msg.method === "notifications/initialized" || msg.method === "notifications/cancelled") {

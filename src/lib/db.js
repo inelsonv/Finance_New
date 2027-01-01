@@ -6040,25 +6040,6 @@ export async function savePlanCombustible(config) {
   );
 }
 
-export function watchDriveGeminiSyncConfig(onChange, onError) {
-  return onSnapshot(
-    doc(db, "config", "driveGeminiSync"),
-    (snap) => onChange(snap.exists() ? snap.data() : null),
-    (err) => onError && onError(err)
-  );
-}
-
-export async function saveDriveGeminiSyncConfig(config) {
-  await setDoc(
-    doc(db, "config", "driveGeminiSync"),
-    {
-      ...config,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
-}
-
 export function watchChecklistPeriodo(periodoKey, onChange, onError) {
   return onSnapshot(
     doc(db, "checklistPagos", periodoKey),

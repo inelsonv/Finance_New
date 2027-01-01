@@ -66,7 +66,6 @@ export const WORKSPACE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/contacts",
   "https://www.googleapis.com/auth/spreadsheets.readonly",
-  "https://www.googleapis.com/auth/drive.file",
 ];
 
 // App de Workspace provisionada para OAuth Client ID y permisos de Google Workspace (Gmail, Contacts y Sheets)
@@ -177,12 +176,6 @@ workspaceSheetsProvider.setCustomParameters({
   prompt: "select_account",
 });
 
-export const workspaceDriveProvider = new GoogleAuthProvider();
-workspaceDriveProvider.addScope("https://www.googleapis.com/auth/drive.file");
-workspaceDriveProvider.setCustomParameters({
-  prompt: "consent",
-});
-
 // Caché para token de autenticación de login general
 let cachedLoginToken = null;
 
@@ -243,7 +236,6 @@ auth.onAuthStateChanged((u) => {
     cachedGmailHasReadScope = false;
     cachedContactsAccessToken = null;
     cachedSheetsAccessToken = null;
-    cachedDriveAccessToken = null;
   }
 });
 
@@ -416,47 +408,4 @@ export const getOrRequestSheetsAccessToken = async (forcePrompt = false) => {
   throw new Error("No se pudo obtener el token de acceso para Google Sheets.");
 };
 
-// Caché en memoria exclusivo para el token de acceso de Google Drive (https://www.googleapis.com/auth/drive.file)
-let cachedDriveAccessToken = null;
-
-export const setCachedDriveAccessToken = (token) => {
-  cachedDriveAccessToken = token;
-};
-
-export const getCachedDriveAccessToken = () => {
-  return cachedDriveAccessToken;
-};
-
-export const clearCachedDriveAccessToken = () => {
-  cachedDriveAccessToken = null;
-};
-
-// Obtiene o solicita un token OAuth con permiso drive.file (solo archivos creados/abiertos por esta app)
-export const getOrRequestDriveAccessToken = async (forcePrompt = false) => {
-  if (cachedDriveAccessToken && !forcePrompt) {
-    return cachedDriveAccessToken;
-  }
-
-  const { authInstance, hostname } = resolveWorkspaceAuthInstance();
-  if (!authInstance) {
-    throw crearErrorDominioNoAutorizado(hostname);
-  }
-
-  try {
-    const result = await signInWithPopup(authInstance, workspaceDriveProvider, browserPopupRedirectResolver);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (credential?.accessToken) {
-      cachedDriveAccessToken = credential.accessToken;
-      return cachedDriveAccessToken;
-    }
-  } catch (workspaceErr) {
-    const code = workspaceErr?.code || "";
-    if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
-      console.warn("Autorización Google Drive con popup no completada:", code || workspaceErr?.message);
-    }
-    throw workspaceErr;
-  }
-
-  throw new Error("No se pudo obtener el token de acceso para Google Drive.");
-};
 
