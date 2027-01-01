@@ -40,6 +40,7 @@ import {
   Flame,
   Zap,
   Lock,
+  Briefcase,
 } from "lucide-react";
 import { addMovimiento, addPrestamo } from "../lib/db";
 import { GASTO_CATS_VARIABLE, GASTO_CATS_FIJO } from "../lib/categorias";
@@ -156,6 +157,7 @@ export default function QuickGasto({
   const [entidadId, setEntidadId] = useState("");
   const [cuentaOrigenId, setCuentaOrigenId] = useState("");
   const [nota, setNota] = useState("");
+  const [combustibleTipo, setCombustibleTipo] = useState("trabajo");
   const [microConcepto, setMicroConcepto] = useState("");
   const [microAcreedor, setMicroAcreedor] = useState("");
   const [microFechaConsumo, setMicroFechaConsumo] = useState(() => todayStr());
@@ -180,6 +182,8 @@ export default function QuickGasto({
       }
     }, 60);
   };
+
+  const esCatCombustible = /^(combustible|gasolina|gasoil|di[eé]sel)$/i.test(String(categoria || "").trim());
 
   const tarjetasActivas = (tarjetas || []).filter((t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") === "Crédito");
 
@@ -458,6 +462,7 @@ export default function QuickGasto({
         monedaTarjeta: metodoPago === "Tarjeta de crédito" ? "RDS" : null,
         fechaPagoTarjeta:
           metodoPago === "Tarjeta de crédito" && tarjeta ? calcularFechaPagoTarjeta(tarjeta, fecha)?.fechaPagoStr || null : null,
+        combustibleTipo: esCatCombustible ? combustibleTipo : null,
         origen: "rapido",
       });
       setGuardado(true);
@@ -742,6 +747,84 @@ export default function QuickGasto({
                     Te faltan {coberturaPuntosSel.deficitPuntos.toLocaleString("es")} pts para poder usar "{categoria}".
                   </div>
                 )}
+              </div>
+            )}
+
+            {esCatCombustible && (
+              <div
+                style={{
+                  marginBottom: 14,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "var(--paper)",
+                  border: "1px solid var(--line)",
+                }}
+              >
+                <div
+                  className="despensa-tab-font"
+                  style={{
+                    fontSize: 11,
+                    color: "var(--ink-soft)",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.03em",
+                    marginBottom: 7,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <Fuel size={12} style={{ color: "var(--blue)" }} />
+                  Destino del combustible
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() => setCombustibleTipo("trabajo")}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 5,
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      border: `1.5px solid ${combustibleTipo === "trabajo" ? "var(--blue)" : "var(--line)"}`,
+                      background: combustibleTipo === "trabajo" ? "rgba(37, 99, 235, 0.1)" : "var(--card)",
+                      color: combustibleTipo === "trabajo" ? "var(--blue)" : "var(--ink-soft)",
+                      fontSize: 12,
+                      fontWeight: combustibleTipo === "trabajo" ? 700 : 500,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Briefcase size={13} />
+                    Trabajo (plan)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCombustibleTipo("extra")}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 5,
+                      padding: "8px 10px",
+                      borderRadius: 8,
+                      border: `1.5px solid ${combustibleTipo === "extra" ? "var(--amber)" : "var(--line)"}`,
+                      background: combustibleTipo === "extra" ? "var(--amber-bg)" : "var(--card)",
+                      color: combustibleTipo === "extra" ? "var(--amber)" : "var(--ink-soft)",
+                      fontSize: 12,
+                      fontWeight: combustibleTipo === "extra" ? 700 : 500,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Car size={13} />
+                    Viaje extra
+                  </button>
+                </div>
+                <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 6, lineHeight: 1.35 }}>
+                  {combustibleTipo === "trabajo"
+                    ? "Descuenta de tu presupuesto mensual rutinario de combustible para el trabajo."
+                    : "Se registra aparte y no descuenta del presupuesto mensual de rutina laboral."}
+                </div>
               </div>
             )}
 

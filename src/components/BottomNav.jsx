@@ -98,6 +98,7 @@ export default function BottomNav({
   renovaciones = [],
   tipoCambio,
   liquidezTarjetaConfig = null,
+  planCombustible = null,
   programasLealtad = [],
 }) {
   const [quickGastoModo, setQuickGastoModo] = useState(null);
@@ -517,6 +518,7 @@ export default function BottomNav({
     renovaciones,
     tipoCambio,
     liquidezTarjetaConfig,
+    planCombustible,
   });
   const noLeidas = notificaciones.filter((n) => !leidas.has(firmaNotificacion(n))).length;
 

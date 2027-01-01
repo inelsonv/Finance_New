@@ -27,9 +27,11 @@ import {
   IconoDirectorio,
   IconoAgentes,
   IconoBlog,
+  IconoCombustible,
 } from "./NavFlatIcons.jsx";
 
 const PINNED_STORAGE_KEY = "smart-finance-sidebar-pinned-v1";
+const PINNED_COMBUSTIBLE_MIGRATION_KEY = "smart-finance-sidebar-pinned-combustible-v1";
 
 const ALL_NAV_ITEMS = [
   { id: "inicio", label: "Inicio", icon: IconoInicio },
@@ -46,6 +48,7 @@ const ALL_NAV_ITEMS = [
   },
   { id: "calendario", label: "Calendario", icon: IconoCalendario },
   { id: "checklist-pagos", label: "Checklist de pagos", icon: IconoChecklist },
+  { id: "combustible", label: "Abastecimiento", icon: IconoCombustible },
   {
     id: "presupuesto",
     defaultTab: "presupuesto-mensual",
@@ -138,6 +141,7 @@ const DEFAULT_PINNED_IDS = [
   "agentes",
   "calendario",
   "checklist-pagos",
+  "combustible",
   "presupuesto",
   "deudas-pagos",
 ];
@@ -150,7 +154,21 @@ function loadPinnedIds() {
       if (Array.isArray(parsed) && parsed.length > 0) {
         const valid = new Set(ALL_NAV_ITEMS.map((i) => i.id));
         const filtered = parsed.filter((id) => valid.has(id));
-        if (filtered.length > 0) return filtered;
+        if (filtered.length > 0) {
+          if (
+            !filtered.includes("combustible") &&
+            !localStorage.getItem(PINNED_COMBUSTIBLE_MIGRATION_KEY)
+          ) {
+            const idxChecklist = filtered.indexOf("checklist-pagos");
+            const next = [...filtered];
+            if (idxChecklist >= 0) next.splice(idxChecklist + 1, 0, "combustible");
+            else next.push("combustible");
+            localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
+            localStorage.setItem(PINNED_COMBUSTIBLE_MIGRATION_KEY, "1");
+            return next;
+          }
+          return filtered;
+        }
       }
     }
   } catch {}

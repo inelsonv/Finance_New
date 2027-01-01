@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope, Scale } from "lucide-react";
+import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope, Scale, Fuel } from "lucide-react";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
 import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuestados.jsx";
 import ModalAprobarPedidoFarmacia from "./ModalAprobarPedidoFarmacia.jsx";
@@ -21,6 +21,7 @@ import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagad
 import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
 import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
+import { generarNotificacionesCombustible } from "../lib/combustiblePlan";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import { IconoCampana } from "./NavFlatIcons.jsx";
 
@@ -191,7 +192,7 @@ function yaPagadoEsteMes(movimientos, category, idField, id, today) {
   return movimientos.some((m) => m.category === category && m[idField] === id && (m.date || "").startsWith(prefix));
 }
 
-export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], renovaciones = [], liquidezTarjetaConfig = null }) {
+export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], renovaciones = [], liquidezTarjetaConfig = null, planCombustible = null }) {
   const [inflacionRD, setInflacionRD] = useState(null);
   useEffect(() => {
     let cancelado = false;
@@ -1279,6 +1280,25 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       }
     }
 
+    // ── Plan semanal de combustible (trabajo) con feriados RD y corte TC ───
+    if (planCombustible?.activo && planCombustible?.notificarHastaAgotar !== false) {
+      const alertasCombustible = generarNotificacionesCombustible({
+        config: planCombustible,
+        tarjetas,
+        movimientos,
+        diasCobro,
+      });
+      for (const alerta of alertasCombustible) {
+        list.push({
+          ...alerta,
+          agenteId: "asistente-personal",
+          icon: Fuel,
+          icono: Fuel,
+          color: alerta.dias <= 0 ? "var(--blue)" : "var(--amber)",
+        });
+      }
+    }
+
     const tiemposGuardados = leerTiemposNotif();
     let huboCambioTiempos = false;
 
@@ -1308,7 +1328,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       if (diff !== 0) return diff;
       return String(a.id || "").localeCompare(String(b.id || ""));
     });
-  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig]);
+  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig, planCombustible]);
 }
 
 export function etiquetaDias(dias, tipoNotif) {
@@ -1426,7 +1446,7 @@ export function marcarTodasNotifComoAbiertas(notificaciones = []) {
   return { leidas, abiertas };
 }
 
-export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [], renovaciones = [], liquidezTarjetaConfig = null }) {
+export default function NotificationBell({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, fuentesIngreso, eventos, presupuesto, presupuestoYear, seguros, onNavigate, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], comprasProrateadas = [], renovaciones = [], liquidezTarjetaConfig = null, planCombustible = null }) {
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [emailConfig, setEmailConfig] = useState(undefined);
@@ -1440,7 +1460,7 @@ export default function NotificationBell({ prestamos, tarjetas, membresias, cont
   const [showModalNoPresupuestados, setShowModalNoPresupuestados] = useState(false);
   const [pedidoAprobar, setPedidoAprobar] = useState(null);
   const [reporteIngresoModal, setReporteIngresoModal] = useState(null);
-  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig });
+  const notificaciones = useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig, planCombustible });
 
   const firma = firmaNotificacion;
   const noLeidas = notificaciones.filter((n) => !leidas.has(firma(n)));

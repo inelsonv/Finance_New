@@ -286,6 +286,7 @@ export default function NotificacionesPage({
   comprasProrateadas = [],
   renovaciones = [],
   liquidezTarjetaConfig = null,
+  planCombustible = null,
   onOpenAgentProfile,
 }) {
   const [contratoParaPresupuestar, setContratoParaPresupuestar] = useState(null);
@@ -330,6 +331,7 @@ export default function NotificacionesPage({
     saludControles,
     renovaciones,
     liquidezTarjetaConfig,
+    planCombustible,
   });
 
   useEffect(() => {

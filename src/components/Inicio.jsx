@@ -20,6 +20,7 @@ import AumentoPctInline from "./AumentoPctInline.jsx";
 import PerfilIndicadoresFinancieros from "./PerfilIndicadoresFinancieros.jsx";
 import InicioPuntosLealtadCard from "./InicioPuntosLealtadCard.jsx";
 import InicioVehiculoCard from "./InicioVehiculoCard.jsx";
+import SimuladorTanqueCombustibleCard from "./SimuladorTanqueCombustibleCard.jsx";
 import {
   findMatchingTarjetaForBankItem,
   findMatchingPrestamoForBankItem,
@@ -3616,6 +3617,7 @@ export default function Inicio({
   entidades = [],
   membresias = [],
   programasLealtad = [],
+  planCombustible = null,
   onNavigate,
   onOpenAgentProfile,
   onOpenBusinessProfile,
@@ -5370,6 +5372,14 @@ export default function Inicio({
         seguros={seguros}
         renovaciones={renovaciones}
         mantenimientos={mantenimientos}
+        onNavigate={onNavigate}
+      />
+      <SimuladorTanqueCombustibleCard
+        planCombustible={planCombustible}
+        tarjetas={tarjetas}
+        movimientos={movimientos}
+        diasCobro={diasCobro}
+        activos={activos}
         onNavigate={onNavigate}
       />
     </div>

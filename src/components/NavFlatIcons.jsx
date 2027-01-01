@@ -492,3 +492,42 @@ export function IconoBlog({ active = false, size = 22 }) {
     </svg>
   );
 }
+
+export function IconoCombustible({ active = false, size = 22 }) {
+  if (active) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+        <path
+          d="M4.2 5.4A2.2 2.2 0 0 1 6.4 3.2h6.2a2.2 2.2 0 0 1 2.2 2.2V20.5H4.2V5.4Z"
+          fill="currentColor"
+        />
+        <rect x="2.6" y="19.2" width="13.8" height="2" rx="1" fill="currentColor" />
+        <rect x="6.3" y="5.7" width="6.4" height="4.6" rx="1" fill={CUTOUT} />
+        <path
+          d="M14.8 11.5h1.5a1.9 1.9 0 0 1 1.9 1.9v3.4a1.65 1.65 0 0 0 3.3 0V8.8a2 2 0 0 0-.59-1.41l-2.3-2.3"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M19.8 6.4l1.5 1.5a1 1 0 0 1 0 1.4l-.8.8"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="M4.5 20.5V5.6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14.9" />
+      <path d="M3 20.5h13" />
+      <rect x="6.8" y="6.2" width="5.4" height="4.2" rx="0.8" />
+      <path d="M14.5 11.8h1.6a1.8 1.8 0 0 1 1.8 1.8v3.4a1.6 1.6 0 0 0 3.2 0V8.7a2 2 0 0 0-.6-1.4l-2.2-2.2" />
+      <path d="M19.7 6.5l1.4 1.4a.9.9 0 0 1 0 1.3l-.7.7" />
+    </svg>
+  );
+}
+

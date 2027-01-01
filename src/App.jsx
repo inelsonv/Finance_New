@@ -9,7 +9,7 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados, watchProgramasLealtad } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, watchPlanCombustible, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados, watchProgramasLealtad } from "./lib/db";
 import { CONTROL_LIQUIDEZ_TARJETA_DEFAULT } from "./lib/liquidezTarjetaQuincena";
 import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
 import {
@@ -58,6 +58,7 @@ import Membresias from "./components/Membresias.jsx";
 import FuentesIngreso from "./components/FuentesIngreso.jsx";
 import CategoriaGasto from "./components/CategoriaGasto.jsx";
 import Inicio from "./components/Inicio.jsx";
+import PlanCombustibleCard from "./components/PlanCombustibleCard.jsx";
 import FeedAgentes from "./components/FeedAgentes.jsx";
 import PresupuestoAnual from "./components/PresupuestoAnual.jsx";
 import Contratos from "./components/Contratos.jsx";
@@ -129,6 +130,7 @@ const TITLES = {
   inversion: "Inversión",
   "estrategia-deudas": "Estrategia de deudas",
   "checklist-pagos": "Checklist de pagos",
+  combustible: "Abastecimiento de combustible",
   vacaciones: "Vacaciones",
   vuelos: "Consultar Vuelos",
   calendario: "Calendario",
@@ -291,6 +293,7 @@ export default function App() {
   const [sugerenciasInversion, setSugerenciasInversion] = useState([]);
   const [diasCobro, setDiasCobro] = useState([15, 30]);
   const [liquidezTarjetaConfig, setLiquidezTarjetaConfig] = useState(CONTROL_LIQUIDEZ_TARJETA_DEFAULT);
+  const [planCombustible, setPlanCombustible] = useState(null);
   const [habitos, setHabitos] = useState([]);
   const [habitosRegistro, setHabitosRegistro] = useState([]);
   const [datosCorporales, setDatosCorporales] = useState(null);
@@ -869,6 +872,7 @@ export default function App() {
     const unsubSugerenciasInversion = watchSugerenciasInversion(setSugerenciasInversion, handleError);
     const unsubDiasCobro = watchDiasCobroConfig(setDiasCobro, handleError);
     const unsubLiquidezTarjeta = watchLiquidezTarjetaConfig(setLiquidezTarjetaConfig, handleError);
+    const unsubPlanCombustible = watchPlanCombustible(setPlanCombustible, handleError);
     const unsubHabitos = watchHabitos(setHabitos, handleError);
     const unsubHabitosRegistro = watchHabitosRegistro(setHabitosRegistro, handleError);
     const unsubDatosCorporales = watchDatosCorporales(setDatosCorporales, handleError);
@@ -949,6 +953,7 @@ export default function App() {
       unsubSugerenciasInversion();
       unsubDiasCobro();
       unsubLiquidezTarjeta();
+      unsubPlanCombustible();
       unsubHabitos();
       unsubHabitosRegistro();
       unsubDatosCorporales();
@@ -1855,6 +1860,7 @@ export default function App() {
         renovaciones={renovaciones}
         tipoCambio={tipoCambio}
         liquidezTarjetaConfig={liquidezTarjetaConfig}
+        planCombustible={planCombustible}
         programasLealtad={programasLealtad}
       />
       <PullToRefresh disabled={tab === "wallet"} />
@@ -1969,6 +1975,7 @@ export default function App() {
                   comprasProrateadas={comprasProrateadas}
                   renovaciones={renovaciones}
                   liquidezTarjetaConfig={liquidezTarjetaConfig}
+                  planCombustible={planCombustible}
                 />
               </div>
               <AccountMenu
@@ -2051,6 +2058,7 @@ export default function App() {
             entidades={entidades}
             membresias={membresias}
             programasLealtad={programasLealtad}
+            planCombustible={planCombustible}
             onNavigate={(targetTab, opts) => {
               if (targetTab === "agentes" && opts?.agenteId) {
                 setAgenteChatInicial(opts.agenteId);
@@ -2195,6 +2203,7 @@ export default function App() {
             comprasProrateadas={comprasProrateadas}
             renovaciones={renovaciones}
             liquidezTarjetaConfig={liquidezTarjetaConfig}
+            planCombustible={planCombustible}
             onOpenAgentProfile={abrirPerfilAgente}
           />
         )}
@@ -2590,6 +2599,17 @@ export default function App() {
               setTab("ordenes-compra");
             }}
           />
+        )}
+        {tab === "combustible" && (
+          <div style={{ maxWidth: 920, margin: "0 auto", paddingBottom: 24 }}>
+            <PlanCombustibleCard
+              planCombustible={planCombustible}
+              tarjetas={tarjetas}
+              movimientos={movimientos}
+              diasCobro={diasCobro}
+              categoriasGasto={categoriasGasto}
+            />
+          </div>
         )}
         {tab === "activos" && (
           <Activos

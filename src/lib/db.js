@@ -930,6 +930,8 @@ export async function addMovimiento({
   origenChecklist,
   gmailMessageId,
   origenGmailProveedor,
+  combustibleTipo,
+  combustibleSemanaKey,
 }) {
   const infoNoEsencial =
     type === "Gasto"
@@ -966,6 +968,8 @@ export async function addMovimiento({
     origenChecklist: origenChecklist || null,
     gmailMessageId: gmailMessageId || null,
     origenGmailProveedor: Boolean(origenGmailProveedor),
+    combustibleTipo: combustibleTipo || null,
+    combustibleSemanaKey: combustibleSemanaKey || null,
     esNoEsencial: Boolean(infoNoEsencial.esNoEsencial),
     puntosUsados: infoNoEsencial.puntosNecesarios || 0,
     createdAt: serverTimestamp(),
@@ -6015,6 +6019,25 @@ export function watchCombustibleConfig(onChange, onError) {
 
 export async function saveCombustibleConfig(precios) {
   await setDoc(doc(db, "config", "combustible"), { precios, updatedAt: serverTimestamp(), actualizadoAutomaticamente: false, semana: null });
+}
+
+export function watchPlanCombustible(onChange, onError) {
+  return onSnapshot(
+    doc(db, "config", "planCombustible"),
+    (snap) => onChange(snap.exists() ? snap.data() : null),
+    (err) => onError && onError(err)
+  );
+}
+
+export async function savePlanCombustible(config) {
+  await setDoc(
+    doc(db, "config", "planCombustible"),
+    {
+      ...config,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
 }
 
 export function watchChecklistPeriodo(periodoKey, onChange, onError) {

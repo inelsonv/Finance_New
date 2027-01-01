@@ -15,11 +15,13 @@ import {
   IconoSalud,
   IconoAgentes,
   IconoConfiguracion,
+  IconoCombustible,
 } from "./NavFlatIcons.jsx";
 
 const OPCIONES = [
   { id: "inicio", label: "Inicio", icon: IconoInicio },
   { id: "movimientos", label: "Movimientos", icon: IconoMovimientos },
+  { id: "combustible", label: "Abastecimiento", icon: IconoCombustible },
   { id: "lealtad", label: "Programas de lealtad", icon: IconoRegalos },
   { id: "lista-deseos", label: "Lista de deseos", icon: IconoDeseos },
   { id: "lista-regalos", label: "Lista de regalos", icon: IconoRegalos },
