@@ -57,6 +57,7 @@ export const storage = getStorage(app);
 
 export const WORKSPACE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/contacts",
   "https://www.googleapis.com/auth/spreadsheets.readonly",
 ];
@@ -71,6 +72,13 @@ WORKSPACE_SCOPES.forEach((scope) => workspaceProvider.addScope(scope));
 workspaceProvider.setCustomParameters({
   prompt: "consent",
   access_type: "offline",
+});
+
+export const workspaceGmailReadProvider = new GoogleAuthProvider();
+workspaceGmailReadProvider.addScope("https://www.googleapis.com/auth/gmail.readonly");
+workspaceGmailReadProvider.addScope("https://www.googleapis.com/auth/gmail.send");
+workspaceGmailReadProvider.setCustomParameters({
+  prompt: "consent",
 });
 
 export const workspaceContactsProvider = new GoogleAuthProvider();
@@ -100,19 +108,26 @@ export const clearCachedAccessToken = () => {
   cachedLoginToken = null;
 };
 
-// Caché exclusivo para el token de acceso con scope de Gmail (https://www.googleapis.com/auth/gmail.send)
+// Caché exclusivo en memoria para el token de acceso con scope de Gmail (envío y lectura)
 let cachedGmailAccessToken = null;
+let cachedGmailHasReadScope = false;
 
-export const setCachedGmailAccessToken = (token) => {
+export const setCachedGmailAccessToken = (token, hasReadScope = false) => {
   cachedGmailAccessToken = token;
+  cachedGmailHasReadScope = Boolean(token && hasReadScope);
 };
 
 export const getCachedGmailAccessToken = () => {
   return cachedGmailAccessToken;
 };
 
+export const hasCachedGmailReadToken = () => {
+  return Boolean(cachedGmailAccessToken && cachedGmailHasReadScope);
+};
+
 export const clearCachedGmailAccessToken = () => {
   cachedGmailAccessToken = null;
+  cachedGmailHasReadScope = false;
 };
 
 // Caché en memoria exclusivo para el token de acceso de Google Contacts (https://www.googleapis.com/auth/contacts)
@@ -130,6 +145,16 @@ export const clearCachedContactsAccessToken = () => {
   cachedContactsAccessToken = null;
 };
 
+// Limpia tokens de Workspace en memoria al cerrar sesión en auth principal o workspaceAuth
+auth.onAuthStateChanged((u) => {
+  if (!u) {
+    cachedLoginToken = null;
+    cachedGmailAccessToken = null;
+    cachedGmailHasReadScope = false;
+    cachedContactsAccessToken = null;
+  }
+});
+
 // Obtiene o solicita un token OAuth específico para enviar correos con Gmail
 export const getOrRequestGmailAccessToken = async (forcePrompt = false) => {
   if (cachedGmailAccessToken && !forcePrompt) {
@@ -142,6 +167,7 @@ export const getOrRequestGmailAccessToken = async (forcePrompt = false) => {
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (credential?.accessToken) {
       cachedGmailAccessToken = credential.accessToken;
+      cachedGmailHasReadScope = true;
       return cachedGmailAccessToken;
     }
   } catch (workspaceErr) {
@@ -153,6 +179,31 @@ export const getOrRequestGmailAccessToken = async (forcePrompt = false) => {
   }
 
   throw new Error("No se pudo obtener el token de acceso de Google para Gmail.");
+};
+
+// Obtiene o solicita un token OAuth con permiso de lectura en Gmail (gmail.readonly)
+export const getOrRequestGmailReadAccessToken = async (forcePrompt = false) => {
+  if (cachedGmailAccessToken && cachedGmailHasReadScope && !forcePrompt) {
+    return cachedGmailAccessToken;
+  }
+
+  try {
+    const result = await signInWithPopup(workspaceAuth, workspaceGmailReadProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (credential?.accessToken) {
+      cachedGmailAccessToken = credential.accessToken;
+      cachedGmailHasReadScope = true;
+      return cachedGmailAccessToken;
+    }
+  } catch (workspaceErr) {
+    const code = workspaceErr?.code || "";
+    if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+      console.warn("Autorización lectura Gmail no completada:", code || workspaceErr?.message);
+    }
+    throw workspaceErr;
+  }
+
+  throw new Error("No se pudo obtener el permiso de lectura de Gmail.");
 };
 
 // Obtiene o solicita un token OAuth específico para Google Contacts (People API)

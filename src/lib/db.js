@@ -928,6 +928,8 @@ export async function addMovimiento({
   contratoNombre,
   origen,
   origenChecklist,
+  gmailMessageId,
+  origenGmailProveedor,
 }) {
   const infoNoEsencial =
     type === "Gasto"
@@ -962,6 +964,8 @@ export async function addMovimiento({
     contratoId: contratoId || null,
     contratoNombre: contratoNombre || "",
     origenChecklist: origenChecklist || null,
+    gmailMessageId: gmailMessageId || null,
+    origenGmailProveedor: Boolean(origenGmailProveedor),
     esNoEsencial: Boolean(infoNoEsencial.esNoEsencial),
     puntosUsados: infoNoEsencial.puntosNecesarios || 0,
     createdAt: serverTimestamp(),
@@ -5589,6 +5593,10 @@ export async function addContrato({
   fechaFin,
   estado,
   notas,
+  metodoPago,
+  tarjetaId,
+  tarjetaNombre,
+  autoPagoCorreo,
 }) {
   const montoNum = montoEstimado != null && Number.isFinite(Number(montoEstimado)) && Number(montoEstimado) > 0
     ? Number(montoEstimado)
@@ -5612,6 +5620,10 @@ export async function addContrato({
     fechaFin: fechaFin || null,
     estado: estado || "Activo",
     notas: notas || "",
+    metodoPago: metodoPago || null,
+    tarjetaId: tarjetaId || null,
+    tarjetaNombre: tarjetaNombre || "",
+    autoPagoCorreo: autoPagoCorreo || null,
     createdAt: serverTimestamp(),
   });
 }
@@ -6274,6 +6286,7 @@ export async function addSeguro({
   carnetFotoFrente,
   carnetFotoReverso,
   planCuotas,
+  autoPagoCorreo,
 }) {
   return await addDoc(collection(db, "seguros"), {
     nombre,
@@ -6301,6 +6314,7 @@ export async function addSeguro({
     carnetFotoFrente: carnetFotoFrente || "",
     carnetFotoReverso: carnetFotoReverso || "",
     planCuotas: planCuotas || null,
+    autoPagoCorreo: autoPagoCorreo || null,
     createdAt: serverTimestamp(),
   });
 }

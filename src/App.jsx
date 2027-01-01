@@ -2412,7 +2412,16 @@ export default function App() {
           />
         )}
         {tab === "membresias" && <Membresias membresias={membresias} entidades={entidades} movimientos={movimientos} />}
-        {tab === "contratos" && <Contratos contratos={contratos} entidades={entidades} movimientos={movimientos} />}
+        {tab === "contratos" && (
+          <Contratos
+            contratos={contratos}
+            entidades={entidades}
+            movimientos={movimientos}
+            tarjetas={tarjetas}
+            diasCobro={diasCobro}
+            seguros={seguros}
+          />
+        )}
         {tab === "ingresos" && (
           <FuentesIngreso
             fuentes={fuentesIngreso}
@@ -2592,6 +2601,8 @@ export default function App() {
             tarjetas={tarjetas}
             categoriasGasto={categoriasGasto}
             diasCobro={diasCobro}
+            contratos={contratos}
+            movimientos={movimientos}
           />
         )}
         {tab === "renovaciones" && (

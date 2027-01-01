@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from "react";
-import { Plus, Trash2, X, FileText, Pencil, Check, Landmark } from "lucide-react";
+import { Plus, Trash2, X, FileText, Pencil, Check, Landmark, Mail, CreditCard } from "lucide-react";
 import { addContrato, deleteContrato, updateContratoEstado, updateContrato } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
+import ReglaCorreoProveedorFields from "./ReglaCorreoProveedorFields.jsx";
+import GmailPagosSyncModal from "./GmailPagosSyncModal.jsx";
 
 export const CONTRATO_TIPOS = [
   "Electricidad",
@@ -97,9 +99,16 @@ const emptyForm = () => ({
   fechaFin: "",
   estado: "Activo",
   notas: "",
+  metodoPago: "",
+  tarjetaId: "",
+  autoPagoActivo: false,
+  autoPagoRemitente: "",
+  autoPagoPalabrasClave: "pago, recibo, comprobante",
+  autoPagoUsarMontoCorreo: true,
 });
 
 function toEditForm(c) {
+  const cfg = c.autoPagoCorreo || null;
   return {
     nombre: c.nombre || "",
     tipo: c.tipo || CONTRATO_TIPOS[0],
@@ -112,12 +121,35 @@ function toEditForm(c) {
     fechaFin: c.fechaFin || "",
     estado: c.estado || "Activo",
     notas: c.notas || "",
+    metodoPago: c.metodoPago || "",
+    tarjetaId: c.tarjetaId || "",
+    autoPagoActivo: Boolean(cfg?.activo),
+    autoPagoRemitente: cfg?.remitente || "",
+    autoPagoPalabrasClave: cfg?.palabrasClave || "pago, recibo, comprobante",
+    autoPagoUsarMontoCorreo: cfg?.usarMontoCorreo !== false,
+    autoPagoMensajesProcesados: Array.isArray(cfg?.mensajesProcesados) ? cfg.mensajesProcesados : [],
+    autoPagoUltimoDetectado: cfg?.ultimoPagoDetectado || null,
   };
 }
 
-export default function Contratos({ contratos, entidades, movimientos }) {
+export default function Contratos({
+  contratos,
+  entidades,
+  movimientos,
+  tarjetas = [],
+  diasCobro = [15, 30],
+  seguros = [],
+}) {
   const isMobile = useIsMobile();
   const [showForm, setShowForm] = useState(false);
+  const [showGmailSync, setShowGmailSync] = useState(false);
+  const tarjetasCreditoActivas = useMemo(
+    () =>
+      (tarjetas || []).filter(
+        (t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") !== "Débito"
+      ),
+    [tarjetas]
+  );
   const [vistaModo, setVistaModo] = useState(() => {
     try {
       const saved = localStorage.getItem("smart-finance-contratos-vista");
@@ -132,6 +164,14 @@ export default function Contratos({ contratos, entidades, movimientos }) {
   const [editForm, setEditForm] = useState(null);
   const [editError, setEditError] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
+
+  const reglasGmailActivasCount = useMemo(
+    () =>
+      (contratos || []).filter(
+        (c) => c.estado === "Activo" && c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente
+      ).length,
+    [contratos]
+  );
 
   const cambiarVistaModo = (modo) => {
     setVistaModo(modo);
@@ -170,6 +210,32 @@ export default function Contratos({ contratos, entidades, movimientos }) {
     setEditError(null);
   };
 
+  const construirAutoPagoDesdeForm = (f) => {
+    const tarjetaSel =
+      f.metodoPago === "Tarjeta de crédito" && f.tarjetaId
+        ? tarjetasCreditoActivas.find((t) => t.id === f.tarjetaId) || null
+        : null;
+    const autoPagoCorreo =
+      f.autoPagoActivo || String(f.autoPagoRemitente || "").trim()
+        ? {
+            activo: Boolean(f.autoPagoActivo),
+            remitente: String(f.autoPagoRemitente || "").trim(),
+            palabrasClave: String(f.autoPagoPalabrasClave || "").trim(),
+            usarMontoCorreo: Boolean(f.autoPagoUsarMontoCorreo),
+            mensajesProcesados: Array.isArray(f.autoPagoMensajesProcesados)
+              ? f.autoPagoMensajesProcesados
+              : [],
+            ...(f.autoPagoUltimoDetectado ? { ultimoPagoDetectado: f.autoPagoUltimoDetectado } : {}),
+          }
+        : null;
+    return {
+      metodoPago: f.metodoPago || null,
+      tarjetaId: tarjetaSel ? tarjetaSel.id : null,
+      tarjetaNombre: tarjetaSel ? tarjetaSel.alias || tarjetaSel.nombre || "Tarjeta" : "",
+      autoPagoCorreo,
+    };
+  };
+
   const handleAdd = async () => {
     const nombre = form.nombre.trim();
     if (!nombre) {
@@ -180,6 +246,7 @@ export default function Contratos({ contratos, entidades, movimientos }) {
     setFormError(null);
     try {
       const entidad = entidades.find((e) => e.docId === form.entidadId);
+      const pagoCfg = construirAutoPagoDesdeForm(form);
       await addContrato({
         nombre,
         tipo: form.tipo,
@@ -193,6 +260,7 @@ export default function Contratos({ contratos, entidades, movimientos }) {
         fechaFin: form.fechaFin || null,
         estado: form.estado,
         notas: form.notas.trim(),
+        ...pagoCfg,
       });
       setForm(emptyForm());
       setShowForm(false);
@@ -208,7 +276,9 @@ export default function Contratos({ contratos, entidades, movimientos }) {
     setEditError(null);
     try {
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
+      const pagoCfg = construirAutoPagoDesdeForm(editForm);
       await updateContrato(editingId, {
+        ...(editForm.nombre?.trim() ? { nombre: editForm.nombre.trim() } : {}),
         tipo: editForm.tipo,
         entidadId: editForm.entidadId || null,
         entidadName: entidad ? entidad.name : "",
@@ -220,6 +290,7 @@ export default function Contratos({ contratos, entidades, movimientos }) {
         fechaFin: editForm.fechaFin || null,
         estado: editForm.estado,
         notas: editForm.notas.trim(),
+        ...pagoCfg,
       });
       cancelEdit();
     } catch (err) {
@@ -324,6 +395,34 @@ export default function Contratos({ contratos, entidades, movimientos }) {
         onChange={(e) => setEditForm({ ...editForm, notas: e.target.value })}
         style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 10 }}
       />
+      <ReglaCorreoProveedorFields
+        mostrarMetodoPago
+        metodoPago={editForm.metodoPago}
+        tarjetaId={editForm.tarjetaId}
+        tarjetasCredito={tarjetasCreditoActivas}
+        onChangeMetodoPago={(val) =>
+          setEditForm({
+            ...editForm,
+            metodoPago: val,
+            tarjetaId: val === "Tarjeta de crédito" ? editForm.tarjetaId : "",
+          })
+        }
+        onChangeTarjetaId={(val) => setEditForm({ ...editForm, tarjetaId: val })}
+        activo={editForm.autoPagoActivo}
+        remitente={editForm.autoPagoRemitente}
+        palabrasClave={editForm.autoPagoPalabrasClave}
+        usarMontoCorreo={editForm.autoPagoUsarMontoCorreo}
+        montoReferencia={editForm.montoEstimado}
+        onChangeRegla={(r) =>
+          setEditForm({
+            ...editForm,
+            autoPagoActivo: r.activo,
+            autoPagoRemitente: r.remitente,
+            autoPagoPalabrasClave: r.palabrasClave,
+            autoPagoUsarMontoCorreo: r.usarMontoCorreo,
+          })
+        }
+      />
       <div style={{ display: "flex", gap: 8 }}>
         <button
           onClick={saveEdit}
@@ -353,25 +452,53 @@ export default function Contratos({ contratos, entidades, movimientos }) {
       )}
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-        <button
-          onClick={() => setShowForm((s) => !s)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 14px",
-            fontSize: 13,
-            fontWeight: 500,
-            background: "var(--ink)",
-            color: "var(--paper)",
-            border: "none",
-            borderRadius: 8,
-            cursor: "pointer",
-          }}
-        >
-          {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? "Cancelar" : "Agregar contrato"}
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            onClick={() => setShowForm((s) => !s)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 14px",
+              fontSize: 13,
+              fontWeight: 500,
+              background: "var(--ink)",
+              color: "var(--paper)",
+              border: "none",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            {showForm ? <X size={14} /> : <Plus size={14} />}
+            {showForm ? "Cancelar" : "Agregar contrato"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowGmailSync(true)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 13px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: "var(--card)",
+              color: "var(--ink)",
+              border: "1px solid var(--line)",
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+            title="Buscar recibos de pago enviados por tus proveedores en Gmail"
+          >
+            <Mail size={14} style={{ color: "var(--sage)" }} />
+            Sincronizar Gmail
+            {reglasGmailActivasCount > 0 && (
+              <span className="despensa-mono" style={{ fontSize: 11, color: "var(--sage)" }}>
+                ({reglasGmailActivasCount})
+              </span>
+            )}
+          </button>
+        </div>
         <CrudViewToggle mode={vistaModo} onChange={cambiarVistaModo} />
       </div>
 
@@ -482,6 +609,35 @@ export default function Contratos({ contratos, entidades, movimientos }) {
             style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 10 }}
           />
 
+          <ReglaCorreoProveedorFields
+            mostrarMetodoPago
+            metodoPago={form.metodoPago}
+            tarjetaId={form.tarjetaId}
+            tarjetasCredito={tarjetasCreditoActivas}
+            onChangeMetodoPago={(val) =>
+              setForm({
+                ...form,
+                metodoPago: val,
+                tarjetaId: val === "Tarjeta de crédito" ? form.tarjetaId : "",
+              })
+            }
+            onChangeTarjetaId={(val) => setForm({ ...form, tarjetaId: val })}
+            activo={form.autoPagoActivo}
+            remitente={form.autoPagoRemitente}
+            palabrasClave={form.autoPagoPalabrasClave}
+            usarMontoCorreo={form.autoPagoUsarMontoCorreo}
+            montoReferencia={form.montoEstimado}
+            onChangeRegla={(r) =>
+              setForm({
+                ...form,
+                autoPagoActivo: r.activo,
+                autoPagoRemitente: r.remitente,
+                autoPagoPalabrasClave: r.palabrasClave,
+                autoPagoUsarMontoCorreo: r.usarMontoCorreo,
+              })
+            }
+          />
+
           <button
             onClick={handleAdd}
             disabled={saving}
@@ -525,6 +681,20 @@ export default function Contratos({ contratos, entidades, movimientos }) {
               render: (c) => (
                 <div>
                   <div style={{ fontWeight: 600, color: "var(--ink)" }}>{c.nombre}</div>
+                  {(c.autoPagoCorreo?.activo || c.tarjetaNombre || c.metodoPago) && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2, fontSize: 10.5, color: "var(--ink-soft)" }}>
+                      {c.autoPagoCorreo?.activo && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "var(--sage)", fontWeight: 600 }}>
+                          <Mail size={10} /> Gmail ({c.autoPagoCorreo.remitente || "activo"})
+                        </span>
+                      )}
+                      {(c.tarjetaNombre || c.metodoPago) && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                          <CreditCard size={10} /> {c.tarjetaNombre || c.metodoPago}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {c.notas && <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>{c.notas}</div>}
                 </div>
               ),
@@ -633,6 +803,21 @@ export default function Contratos({ contratos, entidades, movimientos }) {
                     </div>
                   )}
 
+                  {(c.autoPagoCorreo?.activo || c.tarjetaNombre || c.metodoPago) && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--line-soft)", fontSize: 11.5, color: "var(--ink-soft)" }}>
+                      {c.autoPagoCorreo?.activo && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--sage)", fontWeight: 600 }}>
+                          <Mail size={12} /> Detección Gmail: {c.autoPagoCorreo.remitente || "activa"}
+                        </span>
+                      )}
+                      {(c.tarjetaNombre || c.metodoPago) && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <CreditCard size={12} /> {c.tarjetaNombre || c.metodoPago}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {c.notas && (
                     <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 8, borderTop: "1px solid var(--line-soft)", paddingTop: 8 }}>
                       {c.notas}
@@ -644,6 +829,16 @@ export default function Contratos({ contratos, entidades, movimientos }) {
           ))}
         </div>
       )}
+
+      <GmailPagosSyncModal
+        open={showGmailSync}
+        onClose={() => setShowGmailSync(false)}
+        contratos={contratos}
+        seguros={seguros}
+        movimientos={movimientos}
+        tarjetas={tarjetas}
+        diasCobro={diasCobro}
+      />
     </div>
   );
 }

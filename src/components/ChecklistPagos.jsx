@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Check, X, Landmark, Wallet, Banknote, CreditCard, ArrowLeftRight, HelpCircle, Briefcase, Mail, Send, Trash2, ChevronDown, ChevronUp, BarChart3, Copy, RotateCcw, Calendar, Clock, MapPin, AlertTriangle, Lock, PiggyBank, ShoppingCart, ArrowRight, ExternalLink, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Droplets, Shield, User, RefreshCw } from "lucide-react";
 import ModalEnviarReporteEmail from "./ModalEnviarReporteEmail.jsx";
 import ModalReportarIngresoQuincena from "./ModalReportarIngresoQuincena.jsx";
+import GmailPagosSyncModal from "./GmailPagosSyncModal.jsx";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
@@ -808,6 +809,16 @@ export default function ChecklistPagos({
 
   const [confirmandoKey, setConfirmandoKey] = useState(null);
   const [showEmailModal, setShowEmailModal] = useState(false);
+  const [showGmailSyncModal, setShowGmailSyncModal] = useState(false);
+  const reglasGmailActivasCount = useMemo(() => {
+    const cCount = (contratos || []).filter(
+      (c) => c.estado === "Activo" && c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente
+    ).length;
+    const sCount = (seguros || []).filter(
+      (s) => s.estado !== "Cancelado" && s.autoPagoCorreo?.activo && s.autoPagoCorreo?.remitente
+    ).length;
+    return cCount + sCount;
+  }, [contratos, seguros]);
   const [editandoMontoKey, setEditandoMontoKey] = useState(null);
   const [montoEditado, setMontoEditado] = useState("");
   const [modoSeleccion, setModoSeleccion] = useState(false);
@@ -2257,7 +2268,33 @@ export default function ChecklistPagos({
             </div>
           </div>
 
-          <div style={{ marginBottom: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8, marginBottom: 12 }}>
+            <button
+              type="button"
+              onClick={() => setShowGmailSyncModal(true)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "8px 14px",
+                fontSize: 12,
+                fontWeight: 700,
+                background: "var(--sage-bg)",
+                color: "var(--sage)",
+                border: "1px solid color-mix(in srgb, var(--sage) 45%, var(--line))",
+                borderRadius: 10,
+                cursor: "pointer",
+                boxShadow: "none",
+                width: "100%",
+                justifyContent: "center",
+              }}
+              title="Buscar recibos de pago de tus proveedores (CORAASAN, Claro, seguros, etc.) en Gmail y marcarlos como pagados"
+            >
+              <Mail size={15} />
+              <span>
+                Detectar pagos Gmail{reglasGmailActivasCount > 0 ? ` (${reglasGmailActivasCount})` : ""}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setShowEmailModal(true)}
@@ -5273,6 +5310,16 @@ export default function ChecklistPagos({
         overridesLocales={overridesLocales}
         eventos={eventos}
         contratos={contratos}
+      />
+
+      <GmailPagosSyncModal
+        open={showGmailSyncModal}
+        onClose={() => setShowGmailSyncModal(false)}
+        contratos={contratos}
+        seguros={seguros}
+        movimientos={movimientos}
+        tarjetas={tarjetas}
+        diasCobro={diasCobro}
       />
 
       {showReportarIngresoModal &&
