@@ -4,7 +4,7 @@
 const crypto = require("crypto");
 
 const ALLOWED_EMAIL = "iventuramena@gmail.com";
-const MCP_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
+const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hora
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 días
 const AUTH_CODE_TTL_MS = 5 * 60 * 1000; // 5 minutos
@@ -71,7 +71,7 @@ function isAllowedRedirectUri(uri) {
     if (
       parsed.protocol === "https:" &&
       (parsed.hostname === "claude.ai" || parsed.hostname === "claude.com") &&
-      parsed.pathname === "/api/mcp/auth_callback"
+      (parsed.pathname === "/api/mcp/auth_callback" || parsed.pathname.startsWith("/api/mcp/"))
     ) {
       return true;
     }
