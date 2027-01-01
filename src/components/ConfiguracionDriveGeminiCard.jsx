@@ -94,6 +94,7 @@ export default function ConfiguracionDriveGeminiCard({
   const [sincronizando, setSincronizando] = useState(false);
   const [mensajeOk, setMensajeOk] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [errorEnableUrl, setErrorEnableUrl] = useState("");
   const [mostrarPreview, setMostrarPreview] = useState(false);
   const [mostrarGuiaJob, setMostrarGuiaJob] = useState(false);
 
@@ -191,6 +192,7 @@ export default function ConfiguracionDriveGeminiCard({
   const handleConectarDrive = async () => {
     setConectando(true);
     setErrorMsg("");
+    setErrorEnableUrl("");
     setMensajeOk("");
     try {
       const token = await getOrRequestDriveAccessToken(true);
@@ -218,6 +220,7 @@ export default function ConfiguracionDriveGeminiCard({
 
   const handleSincronizarAhora = async () => {
     setErrorMsg("");
+    setErrorEnableUrl("");
     setMensajeOk("");
 
     const nombreDoc = (draft.nombreDocumento || "").trim() || DRIVE_GEMINI_SYNC_DEFAULT.nombreDocumento;
@@ -291,6 +294,7 @@ export default function ConfiguracionDriveGeminiCard({
         setConectadoDrive(false);
       }
       setErrorMsg(err?.message || "No se pudo sincronizar con Google Drive.");
+      setErrorEnableUrl(err?.enableUrl || "");
     } finally {
       setSincronizando(false);
     }
@@ -631,15 +635,42 @@ export default function ConfiguracionDriveGeminiCard({
             fontSize: 12,
             color: "var(--stamp)",
             background: "var(--stamp-bg)",
-            padding: "8px 11px",
+            padding: "9px 12px",
             borderRadius: 8,
             display: "flex",
-            alignItems: "center",
-            gap: 6,
+            flexDirection: "column",
+            gap: 8,
           }}
         >
-          <AlertTriangle size={14} style={{ flexShrink: 0 }} />
-          <span>{errorMsg}</span>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 6, lineHeight: 1.45 }}>
+            <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>{errorMsg}</span>
+          </div>
+          {errorEnableUrl && (
+            <div>
+              <a
+                href={errorEnableUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "6px 11px",
+                  borderRadius: 6,
+                  background: "var(--paper)",
+                  border: "1px solid var(--line)",
+                  color: "var(--blue)",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textDecoration: "none",
+                }}
+              >
+                <ExternalLink size={12} />
+                Habilitar Google Drive API en Google Cloud
+              </a>
+            </div>
+          )}
         </div>
       )}
 

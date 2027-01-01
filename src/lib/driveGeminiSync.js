@@ -331,6 +331,40 @@ export function construirResumenFinancieroParaGemini({
   return lineas.join("\n");
 }
 
+function crearErrorDriveApi(errData, fallbackMsg, status) {
+  const rawMessage = String(errData?.error?.message || "");
+  const isApiDisabled =
+    /has not been used in project|is disabled/i.test(rawMessage) ||
+    (Array.isArray(errData?.error?.details) &&
+      errData.error.details.some((d) => d?.reason === "SERVICE_DISABLED"));
+
+  if (isApiDisabled) {
+    const projectMatch = rawMessage.match(/project\s+(\d+)/i);
+    const projectNumber = projectMatch ? projectMatch[1] : "";
+    const urlMatch = rawMessage.match(/https:\/\/console\.[^\s"']+/i);
+    const enableUrl =
+      urlMatch?.[0] ||
+      (projectNumber
+        ? `https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=${projectNumber}`
+        : "https://console.cloud.google.com/apis/library/drive.googleapis.com");
+
+    const err = new Error(
+      projectNumber
+        ? `La API de Google Drive aún no está activada en tu proyecto de Google Cloud (${projectNumber}). Actívala en el enlace de abajo, espera 1–2 minutos y vuelve a sincronizar.`
+        : "La API de Google Drive aún no está activada en tu proyecto de Google Cloud. Actívala en el enlace de abajo, espera 1–2 minutos y vuelve a sincronizar."
+    );
+    err.code = "DRIVE_API_DISABLED";
+    err.status = status;
+    err.enableUrl = enableUrl;
+    err.projectNumber = projectNumber;
+    return err;
+  }
+
+  const err = new Error(rawMessage || fallbackMsg);
+  err.status = status;
+  return err;
+}
+
 async function crearDocumentoDriveMultipart(accessToken, nombreDocumento, contenidoTexto) {
   const boundary = `-------smartfinance_${Date.now()}`;
   const metadata = {
@@ -370,7 +404,11 @@ async function crearDocumentoDriveMultipart(accessToken, nombreDocumento, conten
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error?.message || `Error al crear documento en Google Drive (HTTP ${res.status})`);
+    throw crearErrorDriveApi(
+      data,
+      `Error al crear documento en Google Drive (HTTP ${res.status})`,
+      res.status
+    );
   }
 
   return {
@@ -427,12 +465,19 @@ export async function sincronizarResumenConGoogleDrive({
       };
     }
 
+    const errData = await patchRes.json().catch(() => ({}));
+    const parsedErr = crearErrorDriveApi(
+      errData,
+      `Error al actualizar el documento en Drive (HTTP ${patchRes.status})`,
+      patchRes.status
+    );
+    if (parsedErr.code === "DRIVE_API_DISABLED") {
+      throw parsedErr;
+    }
+
     // Si el archivo no existe o no es editable con drive.file (404 / 403), creamos uno nuevo gestionado por esta app
     if (patchRes.status !== 404 && patchRes.status !== 403) {
-      const errData = await patchRes.json().catch(() => ({}));
-      throw new Error(
-        errData?.error?.message || `Error al actualizar el documento en Drive (HTTP ${patchRes.status})`
-      );
+      throw parsedErr;
     }
   }
 
