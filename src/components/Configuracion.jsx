@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck, LayoutGrid, RefreshCw, Bell, BellOff, Smartphone, Share, CreditCard } from "lucide-react";
+import { Sun, Moon, Mail, LineChart, User as UserIcon, LogOut, Check, HandCoins, PiggyBank, Trophy, Gauge, Bot, Palette, Heart, Sparkles, AlertTriangle, Trash2, Lock, Phone, Landmark, MessageSquare, Send, Loader2, Eye, EyeOff, ShieldCheck, LayoutGrid, RefreshCw, Bell, BellOff, Smartphone, Share, CreditCard, FileText } from "lucide-react";
 import { watchNotifConfig, saveNotifConfig, watchAccionesConfig, saveAccionesConfig, watchDiezmoConfig, saveDiezmoConfig, watchAhorroAutoConfig, saveAhorroAutoConfig, watchLiquidezTarjetaConfig, saveLiquidezTarjetaConfig, watchCategoriasPuntosConfig, saveCategoriasPuntosConfig, watchTopesAjusteConfig, saveTopeAjuste, watchDiasCobroConfig, saveDiasCobroConfig, watchIntegracionCorreoConfig, saveIntegracionCorreoConfig, watchIntegracionCorreoEstado, watchPerfilPersonal, savePerfilPersonal, watchActualizacionPreciosAutoConfig, saveActualizacionPreciosAutoConfig, watchReportesQuincenaConfig, saveReportesQuincenaConfig, registrarEnvioReporteEmail, encolarCorreoPresupuestoQuincena, getPresupuestoAnualOnce, getChecklistPeriodoOnce, watchUsuariosRegistrados, eliminarCuentaUsuario, watchWhatsappNotifConfig, saveWhatsappNotifConfig, watchPushNotifConfig, savePushNotifConfig, updateEntidad, updatePrestamo, watchInicioOrden, saveInicioOrden } from "../lib/db";
 import { confirm } from "../lib/confirm";
 import { GASTO_CATS_FIJO } from "../lib/categorias";
@@ -19,8 +19,9 @@ import { MODULOS_INFO, SECTION_IDS_DEFAULT } from "./Inicio.jsx";
 import UserAvatar, { useUserAvatar } from "./UserAvatar.jsx";
 import AvatarEditorModal from "./AvatarEditorModal.jsx";
 import ApplePayShortcutConfig from "./ApplePayShortcutConfig.jsx";
+import ConfiguracionDriveGeminiCard from "./ConfiguracionDriveGeminiCard.jsx";
 
-export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], eventos = [], movimientos = [], fuentesIngreso = [], ingresosPuntuales = [], ingresosReportados = [], vacaciones = [], metasAhorro = [], renovaciones = [], cuentas = [], ordenesCompra = [], products = [], checklistTodos = {}, presupuesto = {}, presupuestoYear, tipoCambio, onNavigate, onSyncApplePay }) {
+export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], activos = [], eventos = [], movimientos = [], fuentesIngreso = [], ingresosPuntuales = [], ingresosReportados = [], vacaciones = [], metasAhorro = [], renovaciones = [], cuentas = [], ordenesCompra = [], products = [], checklistTodos = {}, presupuesto = {}, presupuestoYear, tipoCambio, planCombustible = null, onNavigate, onSyncApplePay }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
   const [showAvatarEditor, setShowAvatarEditor] = useState(false);
   const liveAvatarConfig = useUserAvatar();
@@ -2208,6 +2209,22 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
             )}
           </div>
         )}
+      </Section>
+
+      <Section icon={FileText} title="Sincronización diaria con Google Drive (para Gemini)">
+        <ConfiguracionDriveGeminiCard
+          cuentas={cuentas}
+          tarjetas={tarjetas}
+          movimientos={movimientos}
+          prestamos={prestamos}
+          contratos={contratos}
+          membresias={membresias}
+          seguros={seguros}
+          activos={activos}
+          fuentesIngreso={fuentesIngreso}
+          planCombustible={planCombustible}
+          diasCobro={diasCobro}
+        />
       </Section>
 
       <Section icon={PiggyBank} title="Modo Ahorro">

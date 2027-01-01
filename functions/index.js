@@ -1720,3 +1720,428 @@ Datos reales del usuario:
     }
   }
 );
+
+// ---- Sincronización diaria a Google Drive para consultas desde Gemini ----
+// Corre cada hora en punto (America/Santo_Domingo) y compara con la hora
+// editable guardada en config/driveGeminiSync (por defecto 05:00 AM),
+// permitiendo cambiar la hora o desactivarla desde Configuración sin redesplegar.
+
+function horaActualEnRD(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Santo_Domingo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t)?.value || "00";
+  const year = get("year");
+  const month = get("month");
+  const day = get("day");
+  const hourNum = Number(get("hour")) % 24;
+  const minNum = Number(get("minute"));
+  return {
+    fechaStr: `${year}-${month}-${day}`,
+    mesPrefix: `${year}-${month}`,
+    hourNum,
+    minNum,
+    hhmm: `${pad2Mail(hourNum)}:${pad2Mail(minNum)}`,
+  };
+}
+
+function fmtRDDoc(n) {
+  const v = Number.isFinite(Number(n)) ? Number(n) : 0;
+  return `RD$${v.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+async function construirResumenFinancieroFirestore(cfg = {}) {
+  const sec = {
+    cuentas: true,
+    tarjetas: true,
+    combustible: true,
+    serviciosYContratos: true,
+    prestamos: true,
+    segurosYActivos: true,
+    movimientosRecientes: true,
+    ...(cfg.secciones || {}),
+  };
+
+  const ahora = new Date();
+  const rd = horaActualEnRD(ahora);
+  const [
+    cuentas,
+    tarjetas,
+    movimientos,
+    prestamos,
+    contratos,
+    membresias,
+    seguros,
+    activos,
+    fuentesIngreso,
+    planCombSnap,
+    diasCobroSnap,
+  ] = await Promise.all([
+    getAll("cuentas"),
+    getAll("tarjetas"),
+    getAll("movimientos"),
+    getAll("prestamos"),
+    getAll("contratos"),
+    getAll("membresias"),
+    getAll("seguros"),
+    getAll("activos"),
+    getAll("fuentesIngreso"),
+    db.collection("config").doc("planCombustible").get(),
+    db.collection("config").doc("diasCobro").get(),
+  ]);
+
+  const planComb = planCombSnap.exists ? planCombSnap.data() : null;
+  const diasCobro = diasCobroSnap.exists && Array.isArray(diasCobroSnap.data()?.dias)
+    ? diasCobroSnap.data().dias
+    : [15, 30];
+
+  const movsMes = movimientos.filter((m) => String(m.date || "").startsWith(rd.mesPrefix));
+  const totalGastosMes = movsMes
+    .filter((m) => m.type === "Gasto")
+    .reduce((acc, m) => acc + (Number(m.amount) || 0), 0);
+  const totalIngresosMes = movsMes
+    .filter((m) => m.type === "Ingreso")
+    .reduce((acc, m) => acc + (Number(m.amount) || 0), 0);
+
+  const fechaLegible = new Intl.DateTimeFormat("es-DO", {
+    timeZone: "America/Santo_Domingo",
+    dateStyle: "full",
+    timeStyle: "short",
+  }).format(ahora);
+
+  const lineas = [];
+  lineas.push("SMARTFINANCE — RESUMEN FINANCIERO PARA CONSULTAS GEMINI");
+  lineas.push(`Actualizado: ${fechaLegible} (Hora República Dominicana)`);
+  lineas.push(`Sincronización programada: ${cfg.activo !== false ? `Activa diariamente a las ${cfg.hora || "05:00"}` : "Pausada"}`);
+  lineas.push(`Fecha de referencia: ${rd.fechaStr}`);
+  lineas.push("");
+
+  lineas.push("=== RESUMEN DEL MES ACTUAL ===");
+  lineas.push(`- Total gastos registrados este mes (${rd.mesPrefix}): ${fmtRDDoc(totalGastosMes)}`);
+  lineas.push(`- Total ingresos registrados este mes: ${fmtRDDoc(totalIngresosMes)}`);
+  lineas.push(`- Días de cobro configurados: ${diasCobro.join(" y ")}`);
+  const fuentesActivas = fuentesIngreso.filter((f) => f.activo !== false);
+  if (fuentesActivas.length > 0) {
+    lineas.push(
+      `- Fuentes de ingreso activas: ${fuentesActivas
+        .map((f) => `${f.nombre || f.tipo || "Ingreso"} (${fmtRDDoc(f.montoNeto || f.monto || 0)})`)
+        .join(", ")}`
+    );
+  }
+  lineas.push("");
+
+  if (sec.cuentas) {
+    lineas.push("=== CUENTAS Y SALDOS ===");
+    if (cuentas.length === 0) {
+      lineas.push("- No hay cuentas registradas.");
+    } else {
+      for (const c of cuentas) {
+        let saldo = Number(c.saldoInicial) || 0;
+        for (const m of movimientos) {
+          const monto = Number(m.amount) || 0;
+          if (m.cuentaDestinoId === c.id && m.type === "Ingreso") saldo += monto;
+          if (m.cuentaOrigenId === c.id && m.type === "Gasto") saldo -= monto;
+          if (m.cuentaDestinoId === c.id && m.type === "Transferencia") saldo += monto;
+          if (m.cuentaOrigenId === c.id && m.type === "Transferencia") saldo -= monto;
+        }
+        lineas.push(`- ${c.nombre || "Cuenta"} (${c.entidadName || c.banco || c.tipo || "Banco"}): ${fmtRDDoc(saldo)}`);
+      }
+    }
+    lineas.push("");
+  }
+
+  if (sec.tarjetas) {
+    lineas.push("=== TARJETAS DE CRÉDITO, CORTES Y PAGOS ===");
+    const tarjetasActivas = tarjetas.filter((t) => t.estado !== "Cancelada");
+    if (tarjetasActivas.length === 0) {
+      lineas.push("- No hay tarjetas activas.");
+    } else {
+      for (const t of tarjetasActivas) {
+        const nombre = t.alias || t.nombre || "Tarjeta";
+        const consumosMes = movsMes
+          .filter((m) => m.type === "Gasto" && m.tarjetaId === t.id)
+          .reduce((acc, m) => acc + (Number(m.amount) || 0), 0);
+        lineas.push(
+          `- ${nombre} (${t.entidadName || t.banco || "Banco"}): corte día ${t.fechaCorte || "N/D"}, pago día ${t.fechaPago || "N/D"}, consumos mes ${fmtRDDoc(consumosMes)}${t.limite ? `, límite ${fmtRDDoc(t.limite)}` : ""}.`
+        );
+      }
+    }
+    lineas.push("");
+  }
+
+  if (sec.combustible) {
+    lineas.push("=== PLAN SEMANAL DE COMBUSTIBLE (TRABAJO) ===");
+    if (!planComb?.activo) {
+      lineas.push("- Plan semanal de combustible no activado.");
+    } else {
+      const catNom = String(planComb.categoriaNombre || "Combustible").toLowerCase();
+      const movsComb = movsMes.filter((m) => {
+        if (m.type !== "Gasto") return false;
+        const c = String(m.category || "").toLowerCase();
+        return c === catNom || /^(combustible|gasolina|gasoil|di[eé]sel)$/.test(c);
+      });
+      const gastadoTrabajo = movsComb
+        .filter((m) => m.combustibleTipo !== "extra")
+        .reduce((acc, m) => acc + (Number(m.amount) || 0), 0);
+      const gastadoExtra = movsComb
+        .filter((m) => m.combustibleTipo === "extra")
+        .reduce((acc, m) => acc + (Number(m.amount) || 0), 0);
+      const presup = Number(planComb.presupuestoMensual) || 0;
+      const restante = Math.max(0, presup - gastadoTrabajo);
+      const cargas = Number(planComb.cargasPorMes) || 4;
+      lineas.push(`- Presupuesto mensual rutina trabajo: ${fmtRDDoc(presup)} (${cargas} cargas de ${fmtRDDoc(presup / cargas)}).`);
+      lineas.push(`- Gastado trabajo este mes: ${fmtRDDoc(gastadoTrabajo)}.`);
+      lineas.push(`- Disponible trabajo este mes: ${fmtRDDoc(restante)}.`);
+      if (gastadoExtra > 0) {
+        lineas.push(`- Viajes extra (fuera de rutina): ${fmtRDDoc(gastadoExtra)}.`);
+      }
+    }
+    lineas.push("");
+  }
+
+  if (sec.serviciosYContratos) {
+    lineas.push("=== SERVICIOS, CONTRATOS Y MEMBRESÍAS ===");
+    const contratosAct = contratos.filter((c) => c.estado !== "Cancelado" && c.activo !== false);
+    const membAct = membresias.filter((m) => m.estado !== "Cancelada" && m.activo !== false);
+    if (contratosAct.length === 0 && membAct.length === 0) {
+      lineas.push("- Sin servicios ni membresías activas.");
+    } else {
+      for (const c of contratosAct) {
+        lineas.push(`- Servicio: ${c.nombre || c.proveedor || "Servicio"} — ${fmtRDDoc(c.monto || c.montoEstimado || 0)}, día de pago ${c.diaPago || "N/D"}.`);
+      }
+      for (const m of membAct) {
+        lineas.push(`- Membresía: ${m.nombre || "Suscripción"} — ${fmtRDDoc(m.monto || m.costo || 0)}, día de pago ${m.diaPago || "N/D"}.`);
+      }
+    }
+    lineas.push("");
+  }
+
+  if (sec.prestamos) {
+    lineas.push("=== PRÉSTAMOS ACTIVOS ===");
+    const prestAct = prestamos.filter((p) => p.estado === "Activo");
+    if (prestAct.length === 0) {
+      lineas.push("- Sin préstamos activos.");
+    } else {
+      for (const p of prestAct) {
+        lineas.push(`- ${p.nombre || p.entidadName || "Préstamo"}: cuota ${fmtRDDoc(p.cuotaMensual || p.cuota || 0)}, día de pago ${p.diaPago || "N/D"}.`);
+      }
+    }
+    lineas.push("");
+  }
+
+  if (sec.segurosYActivos) {
+    lineas.push("=== SEGUROS Y ACTIVOS ===");
+    const segAct = seguros.filter((s) => s.estado !== "Cancelado" && s.activo !== false);
+    for (const s of segAct) {
+      lineas.push(`- Seguro: ${s.nombre || s.aseguradora || "Póliza"} — cuota ${fmtRDDoc(s.cuota || s.prima || 0)}, vence ${s.fechaVencimiento || "N/D"}.`);
+    }
+    for (const a of activos) {
+      lineas.push(`- Activo: ${a.nombre || [a.marca, a.modelo].filter(Boolean).join(" ") || "Bien"} (${a.tipo || "General"}).`);
+    }
+    if (segAct.length === 0 && activos.length === 0) {
+      lineas.push("- Sin seguros ni activos registrados.");
+    }
+    lineas.push("");
+  }
+
+  if (sec.movimientosRecientes) {
+    lineas.push("=== ÚLTIMOS 15 MOVIMIENTOS ===");
+    const recientes = [...movimientos]
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
+      .slice(0, 15);
+    for (const m of recientes) {
+      lineas.push(
+        `- ${m.date || "S/F"} | ${m.type || "Gasto"} | ${m.category || "General"} | ${fmtRDDoc(m.amount || 0)}${m.metodoPago ? ` | ${m.metodoPago}` : ""}${m.description ? ` | ${m.description}` : ""}`
+      );
+    }
+    lineas.push("");
+  }
+
+  return { contenido: lineas.join("\n"), rd };
+}
+
+async function obtenerAccessTokenServiceAccountDrive() {
+  try {
+    const resp = await fetch(
+      "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+      { headers: { "Metadata-Flavor": "Google" } }
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return data?.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
+exports.sincronizarResumenDriveGemini = onSchedule(
+  { schedule: "0 * * * *", timeZone: "America/Santo_Domingo" },
+  async () => {
+    const cfgRef = db.collection("config").doc("driveGeminiSync");
+    const snap = await cfgRef.get();
+    const cfg = snap.exists ? snap.data() : { activo: true, hora: "05:00" };
+
+    if (cfg?.activo === false) {
+      console.log("Sincronización Drive/Gemini pausada por configuración.");
+      return;
+    }
+
+    const rd = horaActualEnRD(new Date());
+    const horaObjetivo = Number(String(cfg?.hora || "05:00").split(":")[0]);
+    if (!Number.isFinite(horaObjetivo) || rd.hourNum !== horaObjetivo) {
+      return;
+    }
+    if (cfg?.ultimaFechaProgramada === rd.fechaStr) {
+      return;
+    }
+
+    const { contenido } = await construirResumenFinancieroFirestore(cfg);
+    await db.collection("config").doc("driveGeminiSyncSnapshot").set({
+      contenido,
+      fechaStr: rd.fechaStr,
+      horaEjecutada: rd.hhmm,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    const fileId = String(cfg?.fileId || "").trim();
+    if (!fileId) {
+      await cfgRef.set(
+        {
+          ultimaSincronizacion: new Date().toISOString(),
+          ultimaFechaProgramada: rd.fechaStr,
+          ultimoOrigen: "programado_cloud_function",
+          ultimoEstado: "snapshot_sin_documento",
+          ultimoError: "Falta vincular un Google Doc en Configuración para escribir directo en Drive.",
+        },
+        { merge: true }
+      );
+      return;
+    }
+
+    const token = await obtenerAccessTokenServiceAccountDrive();
+    if (!token) {
+      await cfgRef.set(
+        {
+          ultimaSincronizacion: new Date().toISOString(),
+          ultimaFechaProgramada: rd.fechaStr,
+          ultimoOrigen: "programado_cloud_function",
+          ultimoEstado: "snapshot_listo",
+          ultimoError: "Snapshot generado; comparte el Google Doc con la cuenta de servicio o usa Apps Script.",
+        },
+        { merge: true }
+      );
+      return;
+    }
+
+    const patchRes = await fetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name,webViewLink`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "text/plain; charset=UTF-8",
+        },
+        body: contenido,
+      }
+    );
+
+    if (!patchRes.ok) {
+      const errBody = await patchRes.text().catch(() => "");
+      console.error("Error actualizando Google Doc desde Cloud Function:", patchRes.status, errBody.slice(0, 400));
+      await cfgRef.set(
+        {
+          ultimaSincronizacion: new Date().toISOString(),
+          ultimaFechaProgramada: rd.fechaStr,
+          ultimoOrigen: "programado_cloud_function",
+          ultimoEstado: "error",
+          ultimoError: `Google Drive respondió HTTP ${patchRes.status}. Comparte el documento como Editor con la cuenta de servicio del proyecto o usa el Apps Script.`,
+        },
+        { merge: true }
+      );
+      return;
+    }
+
+    await cfgRef.set(
+      {
+        ultimaSincronizacion: new Date().toISOString(),
+        ultimaFechaProgramada: rd.fechaStr,
+        ultimoOrigen: "programado_cloud_function",
+        ultimoEstado: "ok",
+        ultimoError: null,
+      },
+      { merge: true }
+    );
+    console.log(`Resumen financiero sincronizado a Google Drive (${fileId}) a las ${rd.hhmm} RD.`);
+  }
+);
+
+exports.obtenerResumenFinancieroGemini = onRequest(
+  { secrets: [emailWebhookSecret], cors: false },
+  async (req, res) => {
+    const provided = String(req.get("x-webhook-secret") || "");
+    const expected = String(emailWebhookSecret.value() || "");
+    if (!expected || provided.length !== expected.length || provided !== expected) {
+      res.status(401).json({ ok: false, error: "No autorizado" });
+      return;
+    }
+
+    const cfgRef = db.collection("config").doc("driveGeminiSync");
+    const snap = await cfgRef.get();
+    const cfg = snap.exists ? snap.data() : { activo: true, hora: "05:00", nombreDocumento: "SmartFinance - Resumen Financiero" };
+
+    const force = String(req.query.force || "") === "1";
+    const markSynced = String(req.query.markSynced || "") === "1";
+    const rd = horaActualEnRD(new Date());
+    const horaObjetivo = Number(String(cfg?.hora || "05:00").split(":")[0]);
+    const activo = cfg?.activo !== false;
+    const debeSincronizar = force || (activo && rd.hourNum === horaObjetivo && cfg?.ultimaFechaProgramada !== rd.fechaStr);
+
+    if (!debeSincronizar) {
+      res.json({
+        ok: true,
+        activo,
+        debeSincronizar: false,
+        horaConfigurada: cfg?.hora || "05:00",
+        horaActualRD: rd.hhmm,
+      });
+      return;
+    }
+
+    const { contenido } = await construirResumenFinancieroFirestore(cfg);
+    if (markSynced) {
+      const fileIdOverride = typeof req.body?.fileId === "string" && req.body.fileId.trim() ? req.body.fileId.trim() : null;
+      const fileUrlOverride = typeof req.body?.fileUrl === "string" && req.body.fileUrl.trim() ? req.body.fileUrl.trim() : null;
+      await cfgRef.set(
+        {
+          ...(fileIdOverride ? { fileId: fileIdOverride } : {}),
+          ...(fileUrlOverride ? { fileUrl: fileUrlOverride } : {}),
+          ultimaSincronizacion: new Date().toISOString(),
+          ultimaFechaProgramada: rd.fechaStr,
+          ultimoOrigen: "apps_script",
+          ultimoEstado: "ok",
+          ultimoError: null,
+        },
+        { merge: true }
+      );
+    }
+
+    res.json({
+      ok: true,
+      activo,
+      debeSincronizar: true,
+      horaConfigurada: cfg?.hora || "05:00",
+      horaActualRD: rd.hhmm,
+      nombreDocumento: cfg?.nombreDocumento || "SmartFinance - Resumen Financiero",
+      fileId: cfg?.fileId || "",
+      contenido,
+      fechaStr: rd.fechaStr,
+    });
+  }
+);
+

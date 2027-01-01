@@ -2671,12 +2671,14 @@ export default function App() {
             membresias={membresias}
             contratos={contratos}
             seguros={seguros}
+            activos={activos}
             eventos={eventos}
             movimientos={movimientos}
             fuentesIngreso={fuentesIngreso}
             presupuesto={presupuestoAnual}
             presupuestoYear={presupuestoYear}
             tipoCambio={tipoCambio}
+            planCombustible={planCombustible}
             ingresosPuntuales={ingresosPuntuales}
             ingresosReportados={ingresosReportados}
             vacaciones={vacaciones}
