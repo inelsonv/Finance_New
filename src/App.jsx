@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, getRedirectResult, GoogleAuthProvider } from "firebase/auth";
-import { auth, workspaceAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
+import { auth, workspaceAuth, financeOAuthAuth, ALLOWED_EMAIL, isOwnerUser, setCachedAccessToken, setCachedGmailAccessToken, setCachedContactsAccessToken, setCachedSheetsAccessToken, getCachedSheetsAccessToken, getOrRequestSheetsAccessToken, clearCachedAccessToken, clearCachedGmailAccessToken, clearCachedContactsAccessToken, clearCachedSheetsAccessToken } from "./firebase";
 import { watchProducts, watchList, watchEntidades, watchContactos, watchConnectionStatus, watchMovimientos, watchPrestamos, watchCuentas, watchTarjetas, watchMembresias, watchFuentesIngreso, watchCategoriasGasto, watchPresupuestoAnual, watchContratos, watchTiposEntidad, watchCalendario, watchReportesSupermercado, watchActivos, watchMantenimientos, watchMetasAhorro, watchSeguros, watchHistorialCompras, watchOrdenesCompra, watchListaDeseos, watchListaRegalos, watchListaDeseosSheetConfig, saveListaDeseosSheetConfig, updateDeseo, importarDeseosBatch, watchVacaciones, watchDiezmoConfig, watchAhorroAutoConfig, watchRenovaciones, watchPuntos, watchPuntosHistorial, watchChecklistTodos, watchCategoriasPuntosConfig, watchIngresosPuntuales, watchAsignacionesExtraordinarias, evaluarCumplimientoQuincena, watchTopesAjusteConfig, evaluarAjustesPresupuesto, watchAjustesPresupuestoHistorial, evaluarInteresYMoraTarjeta, watchComprasProrateadas, evaluarExcedenteQuincena, watchSugerenciasInversion, watchDiasCobroConfig, watchHabitos, watchHabitosRegistro, evaluarPenalizacionHabito, watchHabitosPenalizaciones, evaluarVersiculoDiario, watchVersiculoHoy, setCurrentDbUser, inicializarEspacioUsuarioNuevo, watchUsuariosRegistrados, saveUserThemePreference, getUserThemePreference, watchPlanSuscripcion, sincronizarEstadoDuoUsuario, getDuoTitularEmail, setDuoSharedMemberStatus } from "./lib/db";
 import { cargarConfigSheetDeseos, guardarConfigSheetDeseos, fetchDeseosFromGoogleSheet, fetchDeseosPublicoCSV, sincronizarItemsListaDeseos } from "./lib/googleSheetsDeseos";
 import { DESEOS_INICIALES, STORAGE_KEY_DESEOS_SYNC_V2 } from "./lib/listaDeseos";
@@ -608,26 +608,33 @@ export default function App() {
         }
       });
 
-    getRedirectResult(workspaceAuth)
-      .then((result) => {
-        if (result) {
-          const cred = GoogleAuthProvider.credentialFromResult(result);
-          if (cred?.accessToken) {
-            setCachedContactsAccessToken(cred.accessToken);
-            setCachedGmailAccessToken(cred.accessToken);
-            setCachedSheetsAccessToken(cred.accessToken);
-          }
-          try {
-            const redirectTab = sessionStorage.getItem("smart-finance-redirect-tab");
-            if (redirectTab) {
-              sessionStorage.removeItem("smart-finance-redirect-tab");
-              setTab(redirectTab);
-            }
-          } catch {}
+    const procesarRedirectWorkspace = (result) => {
+      if (!result) return;
+      const cred = GoogleAuthProvider.credentialFromResult(result);
+      if (cred?.accessToken) {
+        setCachedContactsAccessToken(cred.accessToken);
+        setCachedGmailAccessToken(cred.accessToken, true);
+        setCachedSheetsAccessToken(cred.accessToken);
+      }
+      try {
+        const redirectTab = sessionStorage.getItem("smart-finance-redirect-tab");
+        if (redirectTab) {
+          sessionStorage.removeItem("smart-finance-redirect-tab");
+          setTab(redirectTab);
         }
-      })
+      } catch {}
+    };
+
+    getRedirectResult(workspaceAuth)
+      .then(procesarRedirectWorkspace)
       .catch((err) => {
         console.warn("Redirección de Workspace Auth no completada:", err?.code || err?.message);
+      });
+
+    getRedirectResult(financeOAuthAuth)
+      .then(procesarRedirectWorkspace)
+      .catch((err) => {
+        console.warn("Redirección de Finance OAuth no completada:", err?.code || err?.message);
       });
 
     const unsub = onAuthStateChanged(auth, async (user) => {

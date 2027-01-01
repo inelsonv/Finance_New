@@ -4,7 +4,13 @@ import {
   initializeFirestore,
   memoryLocalCache,
 } from "firebase/firestore";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect } from "firebase/auth";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  browserPopupRedirectResolver,
+} from "firebase/auth";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 import firebaseAppletConfig from "../firebase-applet-config.json";
@@ -67,6 +73,83 @@ export const workspaceApp =
   getApps().find((a) => a.name === "workspace-app") ||
   initializeApp(firebaseAppletConfig, "workspace-app");
 export const workspaceAuth = getAuth(workspaceApp);
+
+// Instancia OAuth dedicada sobre finance-6e127 para dominios desplegados (GitHub Pages, Firebase Hosting, localhost)
+// sin alterar la sesión principal de auth.currentUser.
+export const financeOAuthApp =
+  getApps().find((a) => a.name === "finance-oauth-app") ||
+  initializeApp(firebaseConfig, "finance-oauth-app");
+export const financeOAuthAuth = getAuth(financeOAuthApp);
+
+let workspaceAuthorizedDomains = [
+  "gen-lang-client-0148312900.firebaseapp.com",
+  "gen-lang-client-0148312900.web.app",
+  "ais-dev-nsnglsrvjcjrir3xhyp2xb-491920075623.us-east1.run.app",
+  "ais-pre-nsnglsrvjcjrir3xhyp2xb-491920075623.us-east1.run.app",
+  "ais-mob-nsnglsrvjcjrir3xhyp2xb-491920075623.us-east1.run.app",
+];
+
+let financeAuthorizedDomains = [
+  "localhost",
+  "finance-6e127.firebaseapp.com",
+  "finance-6e127.web.app",
+  "inelsonv.github.io",
+  "ais-dev-nsnglsrvjcjrir3xhyp2xb-491920075623.us-east1.run.app",
+  "ais-pre-nsnglsrvjcjrir3xhyp2xb-491920075623.us-east1.run.app",
+  "ais-mob-nsnglsrvjcjrir3xhyp2xb-491920075623.us-east1.run.app",
+];
+
+if (typeof window !== "undefined" && typeof fetch === "function") {
+  fetch(`https://identitytoolkit.googleapis.com/v1/projects?key=${encodeURIComponent(firebaseAppletConfig.apiKey)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (Array.isArray(data?.authorizedDomains) && data.authorizedDomains.length > 0) {
+        workspaceAuthorizedDomains = data.authorizedDomains;
+      }
+    })
+    .catch(() => {});
+
+  fetch(`https://identitytoolkit.googleapis.com/v1/projects?key=${encodeURIComponent(firebaseConfig.apiKey)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (Array.isArray(data?.authorizedDomains) && data.authorizedDomains.length > 0) {
+        financeAuthorizedDomains = data.authorizedDomains;
+      }
+    })
+    .catch(() => {});
+}
+
+function hostMatchesAuthorizedDomains(hostname, domains) {
+  if (!hostname || !Array.isArray(domains)) return false;
+  const host = String(hostname).toLowerCase().trim();
+  return domains.some((d) => {
+    const dom = String(d || "").toLowerCase().trim();
+    if (!dom) return false;
+    return host === dom || host.endsWith(`.${dom}`);
+  });
+}
+
+function resolveWorkspaceAuthInstance() {
+  const hostname = typeof window !== "undefined" ? window.location.hostname : "";
+  if (!hostname || hostMatchesAuthorizedDomains(hostname, workspaceAuthorizedDomains)) {
+    return { authInstance: workspaceAuth, source: "workspace", hostname };
+  }
+  if (hostMatchesAuthorizedDomains(hostname, financeAuthorizedDomains)) {
+    return { authInstance: financeOAuthAuth, source: "finance", hostname };
+  }
+  return { authInstance: null, source: "unauthorized", hostname };
+}
+
+export const getWorkspaceOAuthDomainStatus = () => {
+  const resolved = resolveWorkspaceAuthInstance();
+  return {
+    authorized: Boolean(resolved.authInstance),
+    source: resolved.source,
+    hostname: resolved.hostname,
+    workspaceProjectId: firebaseAppletConfig.projectId,
+  };
+};
+
 export const workspaceProvider = new GoogleAuthProvider();
 WORKSPACE_SCOPES.forEach((scope) => workspaceProvider.addScope(scope));
 workspaceProvider.setCustomParameters({
@@ -155,15 +238,29 @@ auth.onAuthStateChanged((u) => {
   }
 });
 
+function crearErrorDominioNoAutorizado(hostname) {
+  const err = new Error(
+    `El dominio actual (${hostname || "desconocido"}) no está autorizado en Firebase Authentication para conectar Google. Agrégalo en Firebase Console > Authentication > Settings > Authorized domains.`
+  );
+  err.code = "auth/unauthorized-domain";
+  err.hostname = hostname;
+  return err;
+}
+
 // Obtiene o solicita un token OAuth específico para enviar correos con Gmail
 export const getOrRequestGmailAccessToken = async (forcePrompt = false) => {
   if (cachedGmailAccessToken && !forcePrompt) {
     return cachedGmailAccessToken;
   }
 
+  const { authInstance, hostname } = resolveWorkspaceAuthInstance();
+  if (!authInstance) {
+    throw crearErrorDominioNoAutorizado(hostname);
+  }
+
   // Llamar signInWithPopup directamente dentro del gesto del usuario (sin awaits previos)
   try {
-    const result = await signInWithPopup(workspaceAuth, workspaceProvider);
+    const result = await signInWithPopup(authInstance, workspaceProvider, browserPopupRedirectResolver);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (credential?.accessToken) {
       cachedGmailAccessToken = credential.accessToken;
@@ -187,8 +284,13 @@ export const getOrRequestGmailReadAccessToken = async (forcePrompt = false) => {
     return cachedGmailAccessToken;
   }
 
+  const { authInstance, hostname } = resolveWorkspaceAuthInstance();
+  if (!authInstance) {
+    throw crearErrorDominioNoAutorizado(hostname);
+  }
+
   try {
-    const result = await signInWithPopup(workspaceAuth, workspaceGmailReadProvider);
+    const result = await signInWithPopup(authInstance, workspaceGmailReadProvider, browserPopupRedirectResolver);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (credential?.accessToken) {
       cachedGmailAccessToken = credential.accessToken;
@@ -206,15 +308,32 @@ export const getOrRequestGmailReadAccessToken = async (forcePrompt = false) => {
   throw new Error("No se pudo obtener el permiso de lectura de Gmail.");
 };
 
+// Respaldo explícito por redirección para Gmail cuando el navegador bloquea ventanas emergentes o el popup falla
+export const triggerGmailReadRedirectAuth = async (returnTab = "") => {
+  const { authInstance, hostname } = resolveWorkspaceAuthInstance();
+  if (!authInstance) {
+    throw crearErrorDominioNoAutorizado(hostname);
+  }
+  try {
+    if (returnTab) sessionStorage.setItem("smart-finance-redirect-tab", returnTab);
+  } catch {}
+  await signInWithRedirect(authInstance, workspaceGmailReadProvider, browserPopupRedirectResolver);
+};
+
 // Obtiene o solicita un token OAuth específico para Google Contacts (People API)
 export const getOrRequestContactsAccessToken = async (forcePrompt = false) => {
   if (cachedContactsAccessToken && !forcePrompt) {
     return cachedContactsAccessToken;
   }
 
+  const { authInstance, hostname } = resolveWorkspaceAuthInstance();
+  if (!authInstance) {
+    throw crearErrorDominioNoAutorizado(hostname);
+  }
+
   // Llamar signInWithPopup directamente dentro del clic del usuario para evitar auth/popup-blocked
   try {
-    const result = await signInWithPopup(workspaceAuth, workspaceContactsProvider);
+    const result = await signInWithPopup(authInstance, workspaceContactsProvider, browserPopupRedirectResolver);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (credential?.accessToken) {
       cachedContactsAccessToken = credential.accessToken;
@@ -233,10 +352,14 @@ export const getOrRequestContactsAccessToken = async (forcePrompt = false) => {
 
 // Respaldo explícito por redirección cuando el navegador bloquea ventanas emergentes
 export const triggerContactsRedirectAuth = async () => {
+  const { authInstance, hostname } = resolveWorkspaceAuthInstance();
+  if (!authInstance) {
+    throw crearErrorDominioNoAutorizado(hostname);
+  }
   try {
     sessionStorage.setItem("smart-finance-redirect-tab", "contactos");
   } catch {}
-  await signInWithRedirect(workspaceAuth, workspaceContactsProvider);
+  await signInWithRedirect(authInstance, workspaceContactsProvider, browserPopupRedirectResolver);
 };
 
 // Caché en memoria exclusivo para el token de acceso de Google Sheets (https://www.googleapis.com/auth/spreadsheets.readonly)
@@ -260,9 +383,14 @@ export const getOrRequestSheetsAccessToken = async (forcePrompt = false) => {
     return cachedSheetsAccessToken;
   }
 
+  const { authInstance, hostname } = resolveWorkspaceAuthInstance();
+  if (!authInstance) {
+    throw crearErrorDominioNoAutorizado(hostname);
+  }
+
   // Llamar signInWithPopup directamente dentro del clic del usuario para evitar auth/popup-blocked
   try {
-    const result = await signInWithPopup(workspaceAuth, workspaceSheetsProvider);
+    const result = await signInWithPopup(authInstance, workspaceSheetsProvider, browserPopupRedirectResolver);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (credential?.accessToken) {
       cachedSheetsAccessToken = credential.accessToken;

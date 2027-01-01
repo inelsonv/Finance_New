@@ -20,6 +20,7 @@ import {
   getOrRequestGmailReadAccessToken,
   hasCachedGmailReadToken,
   clearCachedGmailAccessToken,
+  triggerGmailReadRedirectAuth,
 } from "../firebase";
 import {
   buscarPagosProveedoresEnGmail,
@@ -180,10 +181,23 @@ export default function GmailPagosSyncModal({
       if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
         setError("Cancelaste la ventana de acceso a Gmail. Puedes intentarlo cuando quieras.");
       } else if (code === "auth/popup-blocked") {
-        setError("El navegador bloqueó la ventana de Google. Permite ventanas emergentes e intenta de nuevo.");
+        setRequiereReauth(true);
+        setError("El navegador bloqueó la ventana emergente de Google. Permite popups o usa acceso por redirección.");
+      } else if (code === "auth/unauthorized-domain") {
+        setError(err?.message || "El dominio actual no está autorizado para conectar con Google.");
       } else {
+        setRequiereReauth(true);
         setError(err?.message || "No se pudo conectar con Gmail.");
       }
+    }
+  };
+
+  const handleConectarPorRedireccion = async () => {
+    setError("");
+    try {
+      await triggerGmailReadRedirectAuth("");
+    } catch (err) {
+      setError(err?.message || "No se pudo iniciar la conexión por redirección.");
     }
   };
 
@@ -413,7 +427,7 @@ export default function GmailPagosSyncModal({
                   Solo leeremos los correos que coincidan con tus proveedores configurados y te mostraremos el resumen para que confirmes antes de registrar cualquier pago.
                 </p>
               </div>
-              <div className="flex justify-center">
+              <div className="flex flex-col items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleConectarGmail(false)}
@@ -422,6 +436,15 @@ export default function GmailPagosSyncModal({
                   <GoogleLogoSvg />
                   <span>Conectar con Google (Gmail)</span>
                 </button>
+                {requiereReauth && (
+                  <button
+                    type="button"
+                    onClick={handleConectarPorRedireccion}
+                    className="text-xs text-[var(--ink-soft)] underline underline-offset-2 hover:text-[var(--ink)] transition cursor-pointer"
+                  >
+                    ¿Problemas con la ventana emergente? Conectar por redirección
+                  </button>
+                )}
               </div>
             </div>
           ) : (
