@@ -15,6 +15,7 @@ import {
   Loader2,
   LogOut,
   Check,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   getOrRequestGmailReadAccessToken,
@@ -25,7 +26,9 @@ import {
 import {
   buscarPagosProveedoresEnGmail,
   aplicarPagoDetectadoDesdeGmail,
+  PRESETS_PROVEEDOR_EMAIL,
 } from "../lib/gmailPagosProveedores";
+import { updateContrato, updateSeguro } from "../lib/db";
 import { formatearSaldoLealtad } from "../lib/programasLealtad";
 
 function formatMoney(n) {
@@ -63,6 +66,46 @@ const OPCIONES_DIAS = [
   { value: 90, label: "90 días" },
 ];
 
+function sugerirReglaParaItem(item, tipo) {
+  const texto = [item?.nombre, item?.proveedor, item?.aseguradora, item?.categoria]
+    .filter(Boolean)
+    .join(" ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  for (const preset of PRESETS_PROVEEDOR_EMAIL) {
+    const tokens = preset.remitente
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (tokens.some((tk) => tk.length >= 4 && texto.includes(tk))) {
+      return {
+        remitente: preset.remitente,
+        palabrasClave: preset.palabrasClave,
+        usarMontoCorreo: preset.usarMontoCorreo,
+      };
+    }
+  }
+
+  const base = String(item?.proveedor || item?.aseguradora || item?.nombre || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9@.\s-]/g, " ")
+    .trim();
+  const primeraPalabra = base.split(/\s+/).find((w) => w.length >= 3) || base;
+
+  return {
+    remitente: primeraPalabra,
+    palabrasClave:
+      tipo === "seguro"
+        ? "pago, recibo, marbete, carnet, poliza, cuota, comprobante"
+        : "pago recibido, pago aplicado, recibo, comprobante, gracias por tu pago",
+    usarMontoCorreo: tipo !== "seguro",
+  };
+}
+
 export default function GmailPagosSyncModal({
   open,
   onClose,
@@ -85,6 +128,44 @@ export default function GmailPagosSyncModal({
   const [importarCarnetMap, setImportarCarnetMap] = useState({});
   const [aplicando, setAplicando] = useState(false);
   const [resumenAplicado, setResumenAplicado] = useState(null);
+  const [mostrarConfigRapida, setMostrarConfigRapida] = useState(false);
+  const [remitentesDraft, setRemitentesDraft] = useState({});
+  const [guardandoReglaKey, setGuardandoReglaKey] = useState("");
+
+  const itemsConfigurables = useMemo(() => {
+    const lista = [];
+    for (const c of contratos || []) {
+      if (c.estado === "Cancelado") continue;
+      const sugerencia = sugerirReglaParaItem(c, "contrato");
+      lista.push({
+        key: `contrato:${c.id}`,
+        id: c.id,
+        tipo: "contrato",
+        nombre: c.nombre || "Servicio",
+        subtitulo: c.proveedor || c.categoria || "Servicio",
+        activo: Boolean(c.autoPagoCorreo?.activo && c.autoPagoCorreo?.remitente),
+        remitenteActual: c.autoPagoCorreo?.remitente || "",
+        sugerencia,
+        raw: c,
+      });
+    }
+    for (const s of seguros || []) {
+      if (s.estado === "Cancelado") continue;
+      const sugerencia = sugerirReglaParaItem(s, "seguro");
+      lista.push({
+        key: `seguro:${s.id}`,
+        id: s.id,
+        tipo: "seguro",
+        nombre: s.nombre || "Seguro",
+        subtitulo: s.aseguradora || s.tipo || "Seguro",
+        activo: Boolean(s.autoPagoCorreo?.activo && s.autoPagoCorreo?.remitente),
+        remitenteActual: s.autoPagoCorreo?.remitente || "",
+        sugerencia,
+        raw: s,
+      });
+    }
+    return lista;
+  }, [contratos, seguros]);
 
   const reglasConfiguradas = useMemo(() => {
     const cCount = (contratos || []).filter(
@@ -96,9 +177,54 @@ export default function GmailPagosSyncModal({
     return { contratos: cCount, seguros: sCount, total: cCount + sCount };
   }, [contratos, seguros]);
 
+  const handleToggleReglaRapida = async (entry, activar) => {
+    const remitenteVal = String(
+      remitentesDraft[entry.key] ?? (entry.remitenteActual || entry.sugerencia.remitente || "")
+    ).trim();
+    if (activar && !remitenteVal) {
+      setError(`Escribe el nombre o dominio del remitente para "${entry.nombre}" (ej. coraasan, claro).`);
+      return;
+    }
+    setGuardandoReglaKey(entry.key);
+    setError("");
+    try {
+      const prevCfg = entry.raw?.autoPagoCorreo || {};
+      const nextCfg = activar
+        ? {
+            ...prevCfg,
+            activo: true,
+            remitente: remitenteVal,
+            palabrasClave: prevCfg.palabrasClave || entry.sugerencia.palabrasClave,
+            usarMontoCorreo:
+              typeof prevCfg.usarMontoCorreo === "boolean"
+                ? prevCfg.usarMontoCorreo
+                : entry.sugerencia.usarMontoCorreo,
+            mensajesProcesados: Array.isArray(prevCfg.mensajesProcesados)
+              ? prevCfg.mensajesProcesados
+              : [],
+          }
+        : {
+            ...prevCfg,
+            activo: false,
+          };
+
+      if (entry.tipo === "contrato") {
+        await updateContrato(entry.id, { autoPagoCorreo: nextCfg });
+      } else {
+        await updateSeguro(entry.id, { autoPagoCorreo: nextCfg });
+      }
+      setMostrarConfigRapida(true);
+    } catch (err) {
+      setError(err?.message || "No se pudo guardar la regla de correo.");
+    } finally {
+      setGuardandoReglaKey("");
+    }
+  };
+
   const ejecutarEscaneo = useCallback(
     async (token, dias = diasAtras) => {
       if (!token) return;
+      setMostrarConfigRapida(false);
       setEscaneando(true);
       setError("");
       setRequiereReauth(false);
@@ -319,7 +445,7 @@ export default function GmailPagosSyncModal({
           <button
             type="button"
             onClick={() => !aplicando && onClose?.()}
-            className="p-1.5 rounded-lg text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--card)] transition"
+            className="p-1.5 rounded-lg !text-[var(--ink-soft)] hover:!text-[var(--ink)] hover:bg-[var(--card)] transition"
             aria-label="Cerrar"
           >
             <X className="w-4 h-4" />
@@ -341,29 +467,136 @@ export default function GmailPagosSyncModal({
                 {reglasConfiguradas.seguros} seguro{reglasConfiguradas.seguros === 1 ? "" : "s"}
               </span>
             </div>
-            {conectado && (
-              <button
-                type="button"
-                onClick={handleDesconectar}
-                className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-soft)] hover:text-[var(--ink)] transition"
-                title="Cerrar sesión de lectura de Gmail en esta pestaña"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Desconectar Gmail
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {itemsConfigurables.length > 0 && reglasConfiguradas.total > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMostrarConfigRapida((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium !text-[var(--ink)] hover:opacity-80 transition cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  {mostrarConfigRapida ? "Ocultar reglas" : "Configurar reglas"}
+                </button>
+              )}
+              {conectado && (
+                <button
+                  type="button"
+                  onClick={handleDesconectar}
+                  className="inline-flex items-center gap-1 text-[11px] !text-[var(--ink-soft)] hover:!text-[var(--ink)] transition cursor-pointer"
+                  title="Cerrar sesión de lectura de Gmail en esta pestaña"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Desconectar Gmail
+                </button>
+              )}
+            </div>
           </div>
 
-          {reglasConfiguradas.total === 0 && (
-            <div className="p-4 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs text-[var(--ink)] space-y-1.5">
-              <p className="font-semibold flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                Aún no tienes servicios ni seguros con detección por correo activada
-              </p>
-              <p className="text-[var(--ink-soft)] leading-relaxed">
-                Edita o crea un servicio en <strong>Contratos y Servicios</strong> (por ejemplo CORAASAN o Claro) o una póliza en{" "}
-                <strong>Seguros</strong>, y activa la sección <strong>“Pago automático y detección por correo (Gmail)”</strong> para indicar el remitente del proveedor.
-              </p>
+          {(reglasConfiguradas.total === 0 || mostrarConfigRapida) && (
+            <div className="p-3.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs text-[var(--ink)] space-y-2.5">
+              {reglasConfiguradas.total === 0 ? (
+                <div className="space-y-1">
+                  <p className="font-semibold flex items-center gap-1.5 text-[var(--amber)]">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    Activa la detección en al menos un servicio o seguro
+                  </p>
+                  <p className="text-[var(--ink-soft)] leading-relaxed">
+                    {itemsConfigurables.length > 0
+                      ? "Activa tus servicios o seguros aquí mismo indicando el remitente del proveedor (ej. coraasan, claro, pepin) y luego pulsa Buscar ahora."
+                      : "Crea un servicio en Contratos y Servicios (por ejemplo CORAASAN o Claro) o una póliza en Seguros y activa la detección por correo."}
+                  </p>
+                </div>
+              ) : (
+                <p className="font-semibold text-[var(--ink)]">
+                  Reglas rápidas de servicios y seguros
+                </p>
+              )}
+
+              {itemsConfigurables.length > 0 && (
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-0.5">
+                  {itemsConfigurables.map((entry) => {
+                    const valorRemitente =
+                      remitentesDraft[entry.key] ??
+                      (entry.remitenteActual || entry.sugerencia.remitente || "");
+                    const guardando = guardandoReglaKey === entry.key;
+                    return (
+                      <div
+                        key={entry.key}
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2.5 rounded-lg border border-[var(--line)] bg-[var(--card)]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            {entry.tipo === "seguro" ? (
+                              <Shield className="w-3.5 h-3.5 text-[var(--ink-soft)] shrink-0" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5 text-[var(--ink-soft)] shrink-0" />
+                            )}
+                            <span className="font-semibold text-[var(--ink)] truncate">
+                              {entry.nombre}
+                            </span>
+                            {entry.activo && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--sage-bg)] text-[var(--sage)] shrink-0">
+                                Activa
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex items-center gap-1.5">
+                            <span className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                              Remitente:
+                            </span>
+                            <input
+                              type="text"
+                              value={valorRemitente}
+                              onChange={(e) =>
+                                setRemitentesDraft((prev) => ({
+                                  ...prev,
+                                  [entry.key]: e.target.value,
+                                }))
+                              }
+                              placeholder="ej. coraasan, claro"
+                              className="w-full max-w-[200px] px-2 py-1 rounded-md border border-[var(--line)] bg-[var(--paper)] text-[11px] text-[var(--ink)]"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {entry.activo ? (
+                            <>
+                              {remitentesDraft[entry.key] !== undefined &&
+                                remitentesDraft[entry.key].trim() !== entry.remitenteActual && (
+                                  <button
+                                    type="button"
+                                    disabled={guardando}
+                                    onClick={() => handleToggleReglaRapida(entry, true)}
+                                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--sage)] !text-white hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
+                                  >
+                                    Guardar
+                                  </button>
+                                )}
+                              <button
+                                type="button"
+                                disabled={guardando}
+                                onClick={() => handleToggleReglaRapida(entry, false)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-[var(--line)] bg-[var(--paper)] !text-[var(--ink-soft)] hover:!text-[var(--ink)] disabled:opacity-50 transition cursor-pointer"
+                              >
+                                {guardando ? "…" : "Desactivar"}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={guardando}
+                              onClick={() => handleToggleReglaRapida(entry, true)}
+                              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--sage)] !text-white hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
+                            >
+                              {guardando ? "Guardando…" : "Activar"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -377,7 +610,7 @@ export default function GmailPagosSyncModal({
                 <button
                   type="button"
                   onClick={() => handleConectarGmail(true)}
-                  className="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[var(--ink)] font-medium hover:bg-[var(--paper)] transition"
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--line)] !text-[var(--ink)] font-medium hover:bg-[var(--paper)] transition"
                 >
                   Reconectar
                 </button>
@@ -431,7 +664,7 @@ export default function GmailPagosSyncModal({
                 <button
                   type="button"
                   onClick={() => handleConectarGmail(false)}
-                  className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white text-[#1f1f1f] border border-[#747775] hover:bg-[#f7f8f8] active:bg-[#eceeed] text-sm font-medium shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white !text-[#1f1f1f] border border-[#747775] hover:bg-[#f7f8f8] active:bg-[#eceeed] text-sm font-medium shadow-xs transition cursor-pointer"
                 >
                   <GoogleLogoSvg />
                   <span>Conectar con Google (Gmail)</span>
@@ -440,7 +673,7 @@ export default function GmailPagosSyncModal({
                   <button
                     type="button"
                     onClick={handleConectarPorRedireccion}
-                    className="text-xs text-[var(--ink-soft)] underline underline-offset-2 hover:text-[var(--ink)] transition cursor-pointer"
+                    className="text-xs !text-[var(--ink-soft)] underline underline-offset-2 hover:!text-[var(--ink)] transition cursor-pointer"
                   >
                     ¿Problemas con la ventana emergente? Conectar por redirección
                   </button>
@@ -459,10 +692,10 @@ export default function GmailPagosSyncModal({
                       type="button"
                       disabled={escaneando || aplicando}
                       onClick={() => handleReescanear(opt.value)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
                         diasAtras === opt.value
-                          ? "bg-[var(--ink)] text-[var(--card)] border-[var(--ink)]"
-                          : "bg-[var(--paper)] text-[var(--ink-soft)] border-[var(--line)] hover:border-[var(--ink)]/40"
+                          ? "bg-[var(--sage)] !text-white border-[var(--sage)]"
+                          : "bg-[var(--paper)] !text-[var(--ink-soft)] border-[var(--line)] hover:border-[var(--ink)]/40"
                       }`}
                     >
                       {opt.label}
@@ -473,7 +706,7 @@ export default function GmailPagosSyncModal({
                   type="button"
                   disabled={escaneando || aplicando || reglasConfiguradas.total === 0}
                   onClick={() => handleReescanear(diasAtras)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--line)] bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--card)] disabled:opacity-50 transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--line)] bg-[var(--paper)] !text-[var(--ink)] hover:bg-[var(--card)] disabled:opacity-50 transition cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${escaneando ? "animate-spin" : ""}`} />
                   {escaneando ? "Buscando…" : "Buscar ahora"}
@@ -527,7 +760,7 @@ export default function GmailPagosSyncModal({
                         }
                         setSeleccionados(next);
                       }}
-                      className="text-[var(--ink)] underline underline-offset-2 hover:opacity-80"
+                      className="!text-[var(--ink)] underline underline-offset-2 hover:opacity-80 cursor-pointer"
                     >
                       {detecciones.every((d) => seleccionados[d.key]) ? "Deseleccionar todos" : "Seleccionar todos"}
                     </button>
@@ -551,10 +784,10 @@ export default function GmailPagosSyncModal({
                             onClick={() =>
                               setSeleccionados((prev) => ({ ...prev, [d.key]: !prev[d.key] }))
                             }
-                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition ${
+                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition cursor-pointer ${
                               checked
-                                ? "bg-[var(--sage)] border-[var(--sage)] text-white"
-                                : "bg-[var(--card)] border-[var(--line)] text-transparent hover:border-[var(--ink)]/50"
+                                ? "bg-[var(--sage)] border-[var(--sage)] !text-white"
+                                : "bg-[var(--card)] border-[var(--line)] !text-transparent hover:border-[var(--ink)]/50"
                             }`}
                             aria-label={`Seleccionar ${d.nombre}`}
                           >
@@ -690,7 +923,7 @@ export default function GmailPagosSyncModal({
               type="button"
               disabled={aplicando}
               onClick={() => onClose?.()}
-              className="px-3.5 py-2 rounded-xl text-xs font-medium border border-[var(--line)] bg-[var(--card)] text-[var(--ink)] hover:bg-[var(--paper)] transition"
+              className="px-3.5 py-2 rounded-xl text-xs font-medium border border-[var(--line)] bg-[var(--card)] !text-[var(--ink)] hover:bg-[var(--paper)] transition cursor-pointer"
             >
               Cerrar
             </button>
@@ -699,7 +932,7 @@ export default function GmailPagosSyncModal({
                 type="button"
                 disabled={aplicando || cantidadSeleccionados === 0}
                 onClick={handleAplicarSeleccionados}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--sage)] text-white hover:opacity-95 disabled:opacity-50 transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--sage)] !text-white hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
               >
                 {aplicando ? (
                   <>
