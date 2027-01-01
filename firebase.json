@@ -15,35 +15,59 @@
     "rewrites": [
       {
         "source": "/.well-known/oauth-protected-resource",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "/.well-known/oauth-protected-resource/**",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "/.well-known/oauth-authorization-server",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "/.well-known/oauth-authorization-server/**",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "/.well-known/openid-configuration",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "/oauth/**",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "/mcp",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "/mcp/**",
-        "function": "mcpServer"
+        "function": {
+          "functionId": "mcpServer",
+          "region": "us-central1"
+        }
       },
       {
         "source": "**",

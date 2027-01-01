@@ -2159,7 +2159,7 @@ function requireVerifiedOwner(request) {
   }
 }
 
-exports.mcpServer = onRequest({ cors: false, maxInstances: 10 }, async (req, res) => {
+exports.mcpServer = onRequest({ region: "us-central1", cors: false, maxInstances: 10 }, async (req, res) => {
   try {
     await mcpHandlers.handleRequest(req, res);
   } catch (err) {
