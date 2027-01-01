@@ -169,22 +169,53 @@ function diasHastaDiaMes(diaPago, today) {
 
 function calcularSaldoCuenta(cuenta, movimientos, prestamos) {
   let saldo = Number(cuenta?.saldoInicial) || 0;
+  const desembolsosRegistrados = new Set();
+
   for (const m of movimientos || []) {
+    if (!m) continue;
     const monto = Number(m.amount) || 0;
-    if (m.cuentaId === cuenta.id) {
-      if (m.type === "Ingreso") saldo += monto;
-      else if (m.type === "Gasto") saldo -= monto;
+    if (monto <= 0) continue;
+
+    if ((m.category === "Desembolso de préstamo" || m.type === "Desembolso") && m.prestamoId) {
+      desembolsosRegistrados.add(m.prestamoId);
     }
-    if (m.type === "Transferencia") {
-      if (m.cuentaDestinoId === cuenta.id) saldo += monto;
-      if (m.cuentaOrigenId === cuenta.id) saldo -= monto;
+
+    const esAporteTipoCuenta = m.cuentaId === cuenta.id && cuenta.tipo && m.category === cuenta.tipo;
+    const esDesembolso =
+      m.cuentaId === cuenta.id && (m.category === "Desembolso de préstamo" || m.type === "Desembolso");
+    const esIngreso = m.cuentaId === cuenta.id && m.type === "Ingreso";
+    const esTransfEntrada = m.type === "Transferencia" && m.cuentaDestinoId === cuenta.id;
+
+    if (esAporteTipoCuenta || esDesembolso || esIngreso || esTransfEntrada) {
+      saldo += monto;
+    }
+
+    const esOrigenPago = m.cuentaOrigenId === cuenta.id;
+    const esDebitoDirecto =
+      m.cuentaId === cuenta.id &&
+      m.type === "Gasto" &&
+      m.category !== cuenta.tipo &&
+      m.category !== "Desembolso de préstamo";
+
+    if (esOrigenPago || esDebitoDirecto) {
+      saldo -= monto;
     }
   }
+
   for (const p of prestamos || []) {
-    if (p?.cuentaDesembolsoId === cuenta.id && Number(p.montoAprobado || p.monto) > 0 && p.sumarDesembolsoACuenta) {
-      saldo += Number(p.montoAprobado || p.monto) || 0;
+    if (!p || desembolsosRegistrados.has(p.id)) continue;
+    const monto = Number(p.montoAprobado || p.monto) || 0;
+    if (monto <= 0) continue;
+    const apuntaPorDestino =
+      p.cuentaDestinoId === cuenta.id &&
+      p.acreditarEnCuenta !== false &&
+      !(p.estado === "Pagado" && p.acreditarEnCuenta !== true);
+    const apuntaLegacy = p.cuentaDesembolsoId === cuenta.id && p.sumarDesembolsoACuenta;
+    if (apuntaPorDestino || apuntaLegacy) {
+      saldo += monto;
     }
   }
+
   return Math.round(saldo * 100) / 100;
 }
 
@@ -194,6 +225,135 @@ function isValidYmd(str) {
 
 function isValidYm(str) {
   return typeof str === "string" && /^\d{4}-\d{2}$/.test(str);
+}
+
+function normalizarTexto(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function sanitizeText(val, maxLen = 200) {
+  return String(val ?? "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function isSafeFirestoreKey(str) {
+  if (typeof str !== "string") return false;
+  const trimmed = str.trim();
+  if (!trimmed || trimmed.length > 80) return false;
+  if (trimmed === "__proto__" || trimmed === "constructor" || trimmed === "prototype") return false;
+  if (trimmed.includes(".") || trimmed.includes("/") || trimmed.includes("~") || trimmed.includes("*")) return false;
+  return true;
+}
+
+function parsePositiveAmount(val, label = "monto") {
+  const num = typeof val === "number" ? val : Number(String(val ?? "").replace(/,/g, "").trim());
+  if (!Number.isFinite(num) || num <= 0 || num > 50000000) {
+    throw new Error(`El ${label} debe ser un número positivo válido (entre 0.01 y 50,000,000).`);
+  }
+  return Math.round(num * 100) / 100;
+}
+
+function parseNonNegativeAmount(val, label = "monto") {
+  const num = typeof val === "number" ? val : Number(String(val ?? "").replace(/,/g, "").trim());
+  if (!Number.isFinite(num) || num < 0 || num > 50000000) {
+    throw new Error(`El ${label} debe ser un número mayor o igual a 0 (máximo 50,000,000).`);
+  }
+  return Math.round(num * 100) / 100;
+}
+
+const ALLOWED_METODOS_PAGO = new Set([
+  "Efectivo",
+  "Transferencia",
+  "Tarjeta de crédito",
+  "Tarjeta de débito",
+  "Descuento Nómina",
+]);
+
+function normalizarMetodoPago(raw, fallback = "Efectivo") {
+  const t = normalizarTexto(raw);
+  if (!t) return fallback;
+  if (t.includes("credito") || t.includes("tc")) return "Tarjeta de crédito";
+  if (t.includes("debito") || t.includes("td")) return "Tarjeta de débito";
+  if (t.includes("transfer")) return "Transferencia";
+  if (t.includes("nomina")) return "Descuento Nómina";
+  if (t.includes("efectivo") || t.includes("cash")) return "Efectivo";
+  return ALLOWED_METODOS_PAGO.has(raw) ? raw : fallback;
+}
+
+function findByIdOrName(list, query, nameFields = ["nombre", "alias", "name"]) {
+  const q = sanitizeText(query, 120);
+  if (!q) return null;
+  const byId = (list || []).find((item) => item && item.id === q);
+  if (byId) return byId;
+  const qNorm = normalizarTexto(q);
+  const exact = (list || []).find((item) =>
+    nameFields.some((f) => item && item[f] && normalizarTexto(item[f]) === qNorm)
+  );
+  if (exact) return exact;
+  const partial = (list || []).find((item) => {
+    const combined = nameFields
+      .map((f) => (item && item[f] ? String(item[f]) : ""))
+      .join(" ");
+    return combined && normalizarTexto(combined).includes(qNorm);
+  });
+  return partial || null;
+}
+
+function resolverPeriodoQuincena(args, hoy, diasCobro) {
+  const dia1 = Number(diasCobro?.dia1) || 15;
+  const defaultQuincena = hoy.day <= dia1 ? "Q1" : "Q2";
+  const year = args?.anio != null ? parseInt(args.anio, 10) : hoy.year;
+  const month = args?.mes != null ? parseInt(args.mes, 10) : hoy.month;
+  const quincenaRaw = String(args?.quincena || defaultQuincena).trim().toUpperCase();
+  const quincena = quincenaRaw === "Q1" || quincenaRaw === "Q2" ? quincenaRaw : defaultQuincena;
+
+  if (!Number.isInteger(year) || year < 2020 || year > 2040) {
+    throw new Error("El año debe estar entre 2020 y 2040.");
+  }
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    throw new Error("El mes debe estar entre 1 y 12.");
+  }
+  return {
+    year,
+    month,
+    quincena,
+    periodoKey: `${year}-${month}-${quincena}`,
+  };
+}
+
+function calcularFechaPagoTarjetaSimple(tarjeta, fechaConsumoStr) {
+  const diaCorte = parseInt(tarjeta?.diaCorte, 10);
+  const diaPago = parseInt(tarjeta?.diaPago, 10);
+  if (!diaCorte || !diaPago || !isValidYmd(fechaConsumoStr)) return null;
+  const [y, m, d] = fechaConsumoStr.split("-").map(Number);
+  let corteYear = y;
+  let corteMonth = m;
+  if (d > diaCorte) {
+    corteMonth += 1;
+    if (corteMonth > 12) {
+      corteMonth = 1;
+      corteYear += 1;
+    }
+  }
+  let pagoYear = corteYear;
+  let pagoMonth = corteMonth;
+  if (diaPago <= diaCorte) {
+    pagoMonth += 1;
+    if (pagoMonth > 12) {
+      pagoMonth = 1;
+      pagoYear += 1;
+    }
+  }
+  const maxDay = new Date(pagoYear, pagoMonth, 0).getDate();
+  const day = Math.min(diaPago, maxDay);
+  return `${pagoYear}-${String(pagoMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 const MCP_TOOLS = [
@@ -312,7 +472,197 @@ const MCP_TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: "consultar_presupuesto_y_checklist",
+    description:
+      "Consulta el presupuesto de una quincena (Q1 o Q2) y el estado del checklist de pagos (qué rubros, contratos, préstamos y tarjetas están pagados o pendientes), junto con sus claves exactas para editar o marcar pagos.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        anio: { type: "integer", minimum: 2020, maximum: 2040, description: "Año (por defecto el año actual)." },
+        mes: { type: "integer", minimum: 1, maximum: 12, description: "Mes 1-12 (por defecto el mes actual)." },
+        quincena: { type: "string", enum: ["Q1", "Q2"], description: "Quincena Q1 o Q2 (por defecto la actual)." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "registrar_gasto_rapido",
+    description:
+      "Registra un gasto rápido en vivo en SmartFinance (movimientos). Permite indicar monto, categoría, descripción, fecha, método de pago y vincularlo opcionalmente a una cuenta bancaria, tarjeta de crédito o préstamo. Requiere tener activado el permiso de escritura MCP en Configuración.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        monto: { type: "number", exclusiveMinimum: 0, description: "Monto del gasto en RD$ (o USD si monedaTarjeta es USD)." },
+        categoria: { type: "string", description: "Categoría del gasto (ej. Supermercado, Comida, Transporte, Pago de tarjeta, Pago de préstamo)." },
+        descripcion: { type: "string", description: "Descripción o comercio del gasto." },
+        fecha: { type: "string", description: "Fecha YYYY-MM-DD (por defecto hoy en República Dominicana)." },
+        metodoPago: {
+          type: "string",
+          enum: ["Efectivo", "Transferencia", "Tarjeta de crédito", "Tarjeta de débito", "Descuento Nómina"],
+          description: "Método de pago (si indicas tarjeta de crédito se asigna automáticamente 'Tarjeta de crédito').",
+        },
+        cuenta: { type: "string", description: "ID o nombre de la cuenta bancaria de donde sale el dinero (opcional)." },
+        tarjeta: { type: "string", description: "ID o nombre/alias de la tarjeta de crédito utilizada (opcional)." },
+        monedaTarjeta: { type: "string", enum: ["RDS", "USD"], description: "Moneda del consumo en tarjeta (por defecto RDS)." },
+        clasificacion: { type: "string", enum: ["Fijo", "Variable"], description: "Clasificación del gasto (opcional)." },
+        prestamo: { type: "string", description: "ID, número o concepto del préstamo si es un pago de préstamo (opcional)." },
+      },
+      required: ["monto", "categoria"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "registrar_ingreso",
+    description:
+      "Registra un ingreso en vivo en SmartFinance y lo acredita opcionalmente a una cuenta bancaria. Requiere tener activado el permiso de escritura MCP en Configuración.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        monto: { type: "number", exclusiveMinimum: 0, description: "Monto del ingreso en RD$." },
+        categoria: { type: "string", description: "Categoría del ingreso (por defecto 'Salario')." },
+        descripcion: { type: "string", description: "Descripción o concepto del ingreso." },
+        fecha: { type: "string", description: "Fecha YYYY-MM-DD (por defecto hoy en RD)." },
+        cuenta: { type: "string", description: "ID o nombre de la cuenta bancaria donde entra el dinero (opcional)." },
+      },
+      required: ["monto"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "registrar_carga_combustible",
+    description:
+      "Registra una carga de combustible dentro del plan semanal de SmartFinance (trabajo o viaje extra), usando automáticamente la tarjeta vinculada al plan si no se especifica otro método. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        monto: { type: "number", exclusiveMinimum: 0, description: "Monto de la carga en RD$." },
+        tipo: {
+          type: "string",
+          enum: ["trabajo", "extra"],
+          description: "'trabajo' (rutina laboral, por defecto) o 'extra' (viaje personal/extra).",
+        },
+        fecha: { type: "string", description: "Fecha YYYY-MM-DD (por defecto hoy en RD)." },
+        descripcion: { type: "string", description: "Nota opcional (ej. 'Combustible trabajo · Texaco')." },
+        tarjeta: { type: "string", description: "ID o nombre de tarjeta (opcional; por defecto usa la tarjeta del plan de combustible)." },
+        cuenta: { type: "string", description: "ID o nombre de cuenta si se pagó por transferencia/débito (opcional)." },
+        metodoPago: {
+          type: "string",
+          enum: ["Efectivo", "Transferencia", "Tarjeta de crédito", "Tarjeta de débito"],
+          description: "Método de pago (opcional).",
+        },
+      },
+      required: ["monto"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "actualizar_presupuesto",
+    description:
+      "Coloca o actualiza montos en el presupuesto anual de SmartFinance por año, mes (1-12) y quincena (Q1 o Q2). Soporta actualizar una categoría o varios rubros en lote, así como sobrescribir el presupuesto de una tarjeta, contrato o préstamo. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        anio: { type: "integer", minimum: 2020, maximum: 2040, description: "Año del presupuesto (por defecto el año actual)." },
+        mes: { type: "integer", minimum: 1, maximum: 12, description: "Mes 1-12 (por defecto el mes actual)." },
+        quincena: { type: "string", enum: ["Q1", "Q2"], description: "Quincena Q1 o Q2 (por defecto la quincena actual)." },
+        categoria: { type: "string", description: "Nombre de la categoría a actualizar (si solo actualizas un rubro)." },
+        monto: { type: "number", minimum: 0, description: "Monto presupuestado en RD$ (0 para dejarlo vacío)." },
+        tipoObjetivo: {
+          type: "string",
+          enum: ["categoria", "tarjeta", "contrato", "prestamo"],
+          description: "Tipo de rubro a presupuestar (por defecto 'categoria').",
+        },
+        moneda: { type: "string", enum: ["RD", "USD"], description: "Solo aplica si tipoObjetivo es 'tarjeta' (por defecto 'RD')." },
+        cambios: {
+          type: "array",
+          maxItems: 25,
+          description: "Lista opcional de varios cambios de categorías en lote para la misma quincena.",
+          items: {
+            type: "object",
+            properties: {
+              categoria: { type: "string" },
+              monto: { type: "number", minimum: 0 },
+              mes: { type: "integer", minimum: 1, maximum: 12 },
+              quincena: { type: "string", enum: ["Q1", "Q2"] },
+            },
+            required: ["categoria", "monto"],
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "marcar_pago_checklist",
+    description:
+      "Marca (o desmarca) un ítem como pagado en el checklist de pagos de una quincena y, por defecto, registra el movimiento de gasto vinculado exactamente igual que el botón de pago de SmartFinance. Usa consultar_presupuesto_y_checklist primero si necesitas ver los nombres/claves exactas. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nombreOClave: {
+          type: "string",
+          description: "Nombre del rubro/categoría/contrato/préstamo/tarjeta o su itemKey exacto (ej. 'Supermercado', 'Internet', 'prestamo-abc').",
+        },
+        pagado: { type: "boolean", description: "true para marcar como pagado (por defecto), false para desmarcar." },
+        monto: { type: "number", exclusiveMinimum: 0, description: "Monto pagado en RD$ (opcional; si no se indica usa el presupuestado)." },
+        anio: { type: "integer", minimum: 2020, maximum: 2040, description: "Año de la quincena (por defecto actual)." },
+        mes: { type: "integer", minimum: 1, maximum: 12, description: "Mes 1-12 (por defecto actual)." },
+        quincena: { type: "string", enum: ["Q1", "Q2"], description: "Quincena Q1 o Q2 (por defecto actual)." },
+        metodoPago: {
+          type: "string",
+          enum: ["Efectivo", "Transferencia", "Tarjeta de crédito", "Tarjeta de débito", "Descuento Nómina"],
+          description: "Método de pago (opcional).",
+        },
+        cuenta: { type: "string", description: "ID o nombre de la cuenta bancaria de origen (opcional)." },
+        tarjeta: { type: "string", description: "ID o nombre de la tarjeta de crédito usada para pagar (opcional)." },
+        fecha: { type: "string", description: "Fecha del pago YYYY-MM-DD (por defecto hoy en RD)." },
+        registrarMovimiento: {
+          type: "boolean",
+          description: "Si es true (por defecto al marcar pagado), crea también el movimiento en 'movimientos'.",
+        },
+      },
+      required: ["nombreOClave"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "crear_recordatorio_calendario",
+    description:
+      "Crea un evento o recordatorio financiero en el calendario de SmartFinance (pago, vencimiento, mantenimiento o recordatorio). Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        titulo: { type: "string", description: "Título del recordatorio o evento." },
+        fecha: { type: "string", description: "Fecha en formato YYYY-MM-DD." },
+        tipo: {
+          type: "string",
+          enum: ["Pago", "Vencimiento", "Recordatorio", "Mantenimiento", "Otro"],
+          description: "Tipo de evento (por defecto 'Pago').",
+        },
+        hora: { type: "string", description: "Hora opcional en formato HH:MM." },
+        montoEstimado: { type: "number", minimum: 0, description: "Monto estimado en RD$ (opcional)." },
+        categoriaGasto: { type: "string", description: "Categoría de gasto asociada (opcional)." },
+        diasAviso: { type: "integer", minimum: 0, maximum: 30, description: "Días de aviso previo (por defecto 1)." },
+        notas: { type: "string", description: "Notas adicionales (opcional)." },
+      },
+      required: ["titulo", "fecha"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
 ];
+
+const WRITE_TOOL_NAMES = new Set(
+  MCP_TOOLS.filter((t) => t.annotations?.readOnlyHint === false).map((t) => t.name)
+);
 
 function createMcpHandlers({ db, FieldValue }) {
   async function getAll(col) {
@@ -732,6 +1082,922 @@ function createMcpHandlers({ db, FieldValue }) {
       };
     }
 
+    if (name === "consultar_presupuesto_y_checklist") {
+      const diasSnap = await db.collection("config").doc("diasCobro").get();
+      const diasCobro = diasSnap.exists ? diasSnap.data() : {};
+      const periodo = resolverPeriodoQuincena(args, hoy, diasCobro);
+
+      const [presSnap, checkSnap, categoriasGasto, contratos, prestamos, tarjetas] = await Promise.all([
+        db.collection("presupuestos").doc(String(periodo.year)).get(),
+        db.collection("checklistPagos").doc(periodo.periodoKey).get(),
+        getAll("categoriasGasto"),
+        getAll("contratos"),
+        getAll("prestamos"),
+        getAll("tarjetas"),
+      ]);
+
+      const presupuesto = presSnap.exists ? presSnap.data() || {} : {};
+      const checkItems = checkSnap.exists ? checkSnap.data()?.items || {} : {};
+
+      const rubrosPresupuesto = [];
+      for (const [catName, mesMap] of Object.entries(presupuesto)) {
+        if (!catName || catName.startsWith("_") || !mesMap || typeof mesMap !== "object") continue;
+        const mesData = mesMap[String(periodo.month)] ?? mesMap[String(periodo.month).padStart(2, "0")];
+        const rawMonto = mesData?.[periodo.quincena];
+        const monto = Number(rawMonto) || 0;
+        if (monto <= 0) continue;
+        const saved = checkItems[catName] || {};
+        if (saved.eliminado === true) continue;
+        rubrosPresupuesto.push({
+          itemKey: catName,
+          tipo: "categoria",
+          nombre: catName,
+          montoPresupuestado: Math.round(monto * 100) / 100,
+          pagado: Boolean(saved.pagado),
+          montoPagado: saved.pagado ? Number(saved.montoPagado ?? monto) : 0,
+          metodoPago: saved.metodoPago || null,
+        });
+      }
+
+      const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+      for (const c of contratos) {
+        if (c.estado !== "Activo") continue;
+        const itemKey = `contrato-${c.id}`;
+        const saved = checkItems[itemKey] || {};
+        if (saved.eliminado === true) continue;
+        const montoOv = c.presupuestoOverrides?.[ovKey];
+        const monto = montoOv != null ? Number(montoOv) : Number(c.monto || c.cuota || 0);
+        if (monto <= 0 && !saved.pagado) continue;
+        rubrosPresupuesto.push({
+          itemKey,
+          tipo: "contrato",
+          nombre: `Contrato ${c.nombre || "Servicio"}${c.entidadName ? ` · ${c.entidadName}` : ""}`,
+          montoPresupuestado: Math.round(monto * 100) / 100,
+          pagado: Boolean(saved.pagado),
+          montoPagado: saved.pagado ? Number(saved.montoPagado ?? monto) : 0,
+          metodoPago: saved.metodoPago || c.metodoPago || null,
+        });
+      }
+
+      for (const p of prestamos) {
+        if (p.estado === "Pagado" || p.estado === "Cancelado") continue;
+        const itemKey = `prestamo-${p.id}`;
+        const saved = checkItems[itemKey] || {};
+        if (saved.eliminado === true) continue;
+        const montoOv = p.presupuestoOverrides?.[ovKey];
+        const monto = montoOv != null ? Number(montoOv) : Number(p.cuota || 0);
+        if (monto <= 0 && !saved.pagado) continue;
+        rubrosPresupuesto.push({
+          itemKey,
+          tipo: "prestamo",
+          nombre: p.concepto || p.numero || p.entidadName || "Préstamo",
+          montoPresupuestado: Math.round(monto * 100) / 100,
+          pagado: Boolean(saved.pagado),
+          montoPagado: saved.pagado ? Number(saved.montoPagado ?? monto) : 0,
+          metodoPago: saved.metodoPago || p.metodoPago || null,
+        });
+      }
+
+      for (const t of tarjetas) {
+        if (t.estado === "Cancelada" || t.estado === "Inactiva") continue;
+        const itemKey = `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`;
+        const saved = checkItems[itemKey] || {};
+        if (saved.eliminado === true) continue;
+        const montoOv = t.presupuestoOverrides?.[`${ovKey}-RD`] ?? t.presupuestoOverrides?.[ovKey];
+        const monto = montoOv != null ? Number(montoOv) : 0;
+        if (monto <= 0 && !saved.pagado) continue;
+        rubrosPresupuesto.push({
+          itemKey,
+          tipo: "tarjeta",
+          nombre: `Pago de tarjeta · ${t.alias || t.nombre || "Tarjeta"}`,
+          montoPresupuestado: Math.round(monto * 100) / 100,
+          pagado: Boolean(saved.pagado),
+          montoPagado: saved.pagado ? Number(saved.montoPagado ?? monto) : 0,
+          metodoPago: saved.metodoPago || t.metodoPago || null,
+        });
+      }
+
+      const totalPresupuestado = Math.round(
+        rubrosPresupuesto.reduce((a, r) => a + (r.montoPresupuestado || 0), 0) * 100
+      ) / 100;
+      const totalPagado = Math.round(
+        rubrosPresupuesto.filter((r) => r.pagado).reduce((a, r) => a + (r.montoPagado || r.montoPresupuestado || 0), 0) * 100
+      ) / 100;
+
+      return {
+        periodoKey: periodo.periodoKey,
+        anio: periodo.year,
+        mes: periodo.month,
+        quincena: periodo.quincena,
+        totalPresupuestado,
+        totalPresupuestadoFormateado: fmtRD(totalPresupuestado),
+        totalPagado,
+        totalPagadoFormateado: fmtRD(totalPagado),
+        totalPendiente: Math.round(Math.max(0, totalPresupuestado - totalPagado) * 100) / 100,
+        pendientes: rubrosPresupuesto.filter((r) => !r.pagado),
+        pagados: rubrosPresupuesto.filter((r) => r.pagado),
+        categoriasDisponibles: categoriasGasto.map((c) => c.nombre).filter(Boolean).sort(),
+      };
+    }
+
+    // ---- HERRAMIENTAS DE ESCRITURA (verificadas contra permitirEscritura en el servidor) ----
+    if (WRITE_TOOL_NAMES.has(name)) {
+      const cfgSnap = await db.collection("config").doc("claudeMcpAuth").get();
+      const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+      if (cfg.activo === false || cfg.permitirEscritura !== true) {
+        throw new Error(
+          "El permiso de escritura MCP está desactivado. Activa el interruptor 'Permitir acciones de escritura desde Claude' en SmartFinance → Configuración → Conector MCP para Claude."
+        );
+      }
+    }
+
+    async function registrarAuditoriaMcp(herramienta, resumen) {
+      await db
+        .collection("config")
+        .doc("claudeMcpAuth")
+        .set(
+          {
+            ultimoCambioMcp: {
+              herramienta,
+              resumen: sanitizeText(resumen, 220),
+              fecha: new Date().toISOString(),
+            },
+          },
+          { merge: true }
+        )
+        .catch(() => {});
+    }
+
+    if (name === "registrar_gasto_rapido") {
+      const amount = parsePositiveAmount(args.monto, "monto");
+      const rawCat = sanitizeText(args.categoria, 80);
+      if (!rawCat) throw new Error("Debes indicar una categoría para el gasto.");
+      const fecha = args.fecha ? String(args.fecha).trim() : hoy.fechaStr;
+      if (!isValidYmd(fecha)) throw new Error("La fecha debe tener formato YYYY-MM-DD.");
+
+      const [categoriasGasto, cuentas, tarjetas, prestamos] = await Promise.all([
+        getAll("categoriasGasto"),
+        getAll("cuentas"),
+        getAll("tarjetas"),
+        args.prestamo ? getAll("prestamos") : Promise.resolve([]),
+      ]);
+
+      const catMatch = findByIdOrName(categoriasGasto, rawCat, ["nombre"]);
+      const category = catMatch?.nombre || rawCat;
+      const cuentaSel = args.cuenta ? findByIdOrName(cuentas, args.cuenta, ["nombre", "entidadName", "banco"]) : null;
+      if (args.cuenta && !cuentaSel) {
+        throw new Error(`No encontré una cuenta que coincida con "${sanitizeText(args.cuenta, 60)}".`);
+      }
+
+      const tarjetaSel = args.tarjeta
+        ? findByIdOrName(
+            tarjetas.filter((t) => t.estado !== "Cancelada" && t.estado !== "Inactiva"),
+            args.tarjeta,
+            ["alias", "nombre", "banco", "entidadName"]
+          )
+        : null;
+      if (args.tarjeta && !tarjetaSel) {
+        throw new Error(`No encontré una tarjeta activa que coincida con "${sanitizeText(args.tarjeta, 60)}".`);
+      }
+
+      const prestamoSel = args.prestamo
+        ? findByIdOrName(prestamos, args.prestamo, ["concepto", "numero", "entidadName", "acreedor"])
+        : null;
+
+      const usaTarjeta = Boolean(tarjetaSel);
+      const metodoPago = usaTarjeta
+        ? "Tarjeta de crédito"
+        : normalizarMetodoPago(args.metodoPago, cuentaSel ? "Transferencia" : catMatch?.metodoPagoDefault || "Efectivo");
+      const monedaTarjeta = usaTarjeta ? (args.monedaTarjeta === "USD" ? "USD" : "RDS") : null;
+      const tarjetaNombre = usaTarjeta ? tarjetaSel.alias || tarjetaSel.nombre || "Tarjeta" : "";
+      const fechaPagoTarjeta = usaTarjeta ? calcularFechaPagoTarjetaSimple(tarjetaSel, fecha) : null;
+      const description = sanitizeText(args.descripcion, 240) || category;
+      const clasificacion =
+        args.clasificacion === "Fijo" || args.clasificacion === "Variable"
+          ? args.clasificacion
+          : catMatch?.clasificacion || "Variable";
+
+      const docRef = await db.collection("movimientos").add({
+        type: "Gasto",
+        category,
+        amount,
+        description,
+        date: fecha,
+        clasificacion,
+        metodoPago,
+        entidadId: catMatch?.entidadId || prestamoSel?.entidadId || null,
+        entidadName: catMatch?.entidadName || prestamoSel?.entidadName || "",
+        prestamoId: prestamoSel?.id || null,
+        prestamoNumero: prestamoSel?.numero || "",
+        cuentaId: null,
+        cuentaNombre: "",
+        cuentaOrigenId: usaTarjeta ? null : cuentaSel?.id || null,
+        cuentaOrigenNombre: usaTarjeta ? "" : cuentaSel?.nombre || "",
+        tarjetaId: usaTarjeta ? tarjetaSel.id : null,
+        tarjetaNombre,
+        monedaTarjeta,
+        fechaPagoTarjeta,
+        pagado: usaTarjeta ? false : null,
+        membresiaId: null,
+        membresiaNombre: "",
+        fuenteIngresoId: null,
+        fuenteIngresoNombre: "",
+        contratoId: null,
+        contratoNombre: "",
+        origenChecklist: null,
+        gmailMessageId: null,
+        origenGmailProveedor: false,
+        combustibleTipo: null,
+        combustibleSemanaKey: null,
+        esNoEsencial: false,
+        puntosUsados: 0,
+        origen: "mcp-claude",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      await registrarAuditoriaMcp("registrar_gasto_rapido", `Gasto ${category}: ${fmtRD(amount)} (${description})`);
+
+      return {
+        ok: true,
+        movimientoId: docRef.id,
+        tipo: "Gasto",
+        categoria: category,
+        monto: amount,
+        montoFormateado: monedaTarjeta === "USD" ? `US$${amount.toFixed(2)}` : fmtRD(amount),
+        descripcion: description,
+        fecha,
+        metodoPago,
+        cuentaOrigen: usaTarjeta ? null : cuentaSel?.nombre || null,
+        tarjeta: usaTarjeta ? tarjetaNombre : null,
+        fechaPagoTarjeta,
+      };
+    }
+
+    if (name === "registrar_ingreso") {
+      const amount = parsePositiveAmount(args.monto, "monto");
+      const category = sanitizeText(args.categoria, 80) || "Salario";
+      const description = sanitizeText(args.descripcion, 240) || category;
+      const fecha = args.fecha ? String(args.fecha).trim() : hoy.fechaStr;
+      if (!isValidYmd(fecha)) throw new Error("La fecha debe tener formato YYYY-MM-DD.");
+
+      const cuentas = args.cuenta ? await getAll("cuentas") : [];
+      const cuentaSel = args.cuenta ? findByIdOrName(cuentas, args.cuenta, ["nombre", "entidadName", "banco"]) : null;
+      if (args.cuenta && !cuentaSel) {
+        throw new Error(`No encontré una cuenta que coincida con "${sanitizeText(args.cuenta, 60)}".`);
+      }
+
+      const docRef = await db.collection("movimientos").add({
+        type: "Ingreso",
+        category,
+        amount,
+        description,
+        date: fecha,
+        clasificacion: null,
+        metodoPago: cuentaSel ? "Transferencia" : "Efectivo",
+        entidadId: cuentaSel?.entidadId || null,
+        entidadName: cuentaSel?.entidadName || "",
+        prestamoId: null,
+        prestamoNumero: "",
+        cuentaId: cuentaSel?.id || null,
+        cuentaNombre: cuentaSel?.nombre || "",
+        cuentaOrigenId: null,
+        cuentaOrigenNombre: "",
+        tarjetaId: null,
+        tarjetaNombre: "",
+        monedaTarjeta: null,
+        fechaPagoTarjeta: null,
+        pagado: null,
+        membresiaId: null,
+        membresiaNombre: "",
+        fuenteIngresoId: null,
+        fuenteIngresoNombre: "",
+        contratoId: null,
+        contratoNombre: "",
+        origenChecklist: null,
+        gmailMessageId: null,
+        origenGmailProveedor: false,
+        combustibleTipo: null,
+        combustibleSemanaKey: null,
+        esNoEsencial: false,
+        puntosUsados: 0,
+        origen: "mcp-claude",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      await registrarAuditoriaMcp("registrar_ingreso", `Ingreso ${category}: ${fmtRD(amount)} (${description})`);
+
+      return {
+        ok: true,
+        movimientoId: docRef.id,
+        tipo: "Ingreso",
+        categoria: category,
+        monto: amount,
+        montoFormateado: fmtRD(amount),
+        descripcion: description,
+        fecha,
+        cuentaDestino: cuentaSel?.nombre || null,
+      };
+    }
+
+    if (name === "registrar_carga_combustible") {
+      const amount = parsePositiveAmount(args.monto, "monto");
+      const tipo = args.tipo === "extra" ? "extra" : "trabajo";
+      const fecha = args.fecha ? String(args.fecha).trim() : hoy.fechaStr;
+      if (!isValidYmd(fecha)) throw new Error("La fecha debe tener formato YYYY-MM-DD.");
+
+      const [planSnap, tarjetas, cuentas] = await Promise.all([
+        db.collection("config").doc("planCombustible").get(),
+        getAll("tarjetas"),
+        args.cuenta ? getAll("cuentas") : Promise.resolve([]),
+      ]);
+
+      const plan = planSnap.exists ? planSnap.data() : {};
+      const categoriaNombre = sanitizeText(plan.categoriaNombre, 80) || "Combustible";
+      const tarjetasActivas = tarjetas.filter((t) => t.estado !== "Cancelada" && t.estado !== "Inactiva");
+
+      let tarjetaSel = null;
+      if (args.tarjeta) {
+        tarjetaSel = findByIdOrName(tarjetasActivas, args.tarjeta, ["alias", "nombre", "banco", "entidadName"]);
+        if (!tarjetaSel) {
+          throw new Error(`No encontré una tarjeta activa que coincida con "${sanitizeText(args.tarjeta, 60)}".`);
+        }
+      } else if (!args.cuenta && (!args.metodoPago || args.metodoPago === "Tarjeta de crédito") && plan.tarjetaId) {
+        tarjetaSel = tarjetasActivas.find((t) => t.id === plan.tarjetaId) || null;
+      }
+
+      const cuentaSel = args.cuenta ? findByIdOrName(cuentas, args.cuenta, ["nombre", "entidadName", "banco"]) : null;
+      if (args.cuenta && !cuentaSel) {
+        throw new Error(`No encontré una cuenta que coincida con "${sanitizeText(args.cuenta, 60)}".`);
+      }
+
+      const usaTarjeta = Boolean(tarjetaSel) && !cuentaSel;
+      const metodoPago = usaTarjeta
+        ? "Tarjeta de crédito"
+        : normalizarMetodoPago(args.metodoPago, cuentaSel ? "Transferencia" : "Efectivo");
+      const tarjetaNombre = usaTarjeta ? tarjetaSel.alias || tarjetaSel.nombre || "Tarjeta" : "";
+      const fechaPagoTarjeta = usaTarjeta ? calcularFechaPagoTarjetaSimple(tarjetaSel, fecha) : null;
+      const description =
+        sanitizeText(args.descripcion, 240) ||
+        (tipo === "trabajo" ? "Combustible trabajo (rutina)" : "Combustible viaje extra");
+
+      const docRef = await db.collection("movimientos").add({
+        type: "Gasto",
+        category: categoriaNombre,
+        amount,
+        description,
+        date: fecha,
+        clasificacion: tipo === "trabajo" ? "Fijo" : "Variable",
+        metodoPago,
+        entidadId: null,
+        entidadName: "",
+        prestamoId: null,
+        prestamoNumero: "",
+        cuentaId: null,
+        cuentaNombre: "",
+        cuentaOrigenId: usaTarjeta ? null : cuentaSel?.id || null,
+        cuentaOrigenNombre: usaTarjeta ? "" : cuentaSel?.nombre || "",
+        tarjetaId: usaTarjeta ? tarjetaSel.id : null,
+        tarjetaNombre,
+        monedaTarjeta: usaTarjeta ? "RDS" : null,
+        fechaPagoTarjeta,
+        pagado: usaTarjeta ? false : null,
+        membresiaId: null,
+        membresiaNombre: "",
+        fuenteIngresoId: null,
+        fuenteIngresoNombre: "",
+        contratoId: null,
+        contratoNombre: "",
+        origenChecklist: null,
+        gmailMessageId: null,
+        origenGmailProveedor: false,
+        combustibleTipo: tipo,
+        combustibleSemanaKey: null,
+        esNoEsencial: false,
+        puntosUsados: 0,
+        origen: "mcp-claude",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      await registrarAuditoriaMcp("registrar_carga_combustible", `Combustible (${tipo}): ${fmtRD(amount)}`);
+
+      return {
+        ok: true,
+        movimientoId: docRef.id,
+        categoria: categoriaNombre,
+        tipoCombustible: tipo,
+        monto: amount,
+        montoFormateado: fmtRD(amount),
+        fecha,
+        descripcion: description,
+        metodoPago,
+        tarjeta: usaTarjeta ? tarjetaNombre : null,
+        cuentaOrigen: usaTarjeta ? null : cuentaSel?.nombre || null,
+        fechaPagoTarjeta,
+      };
+    }
+
+    if (name === "actualizar_presupuesto") {
+      const diasSnap = await db.collection("config").doc("diasCobro").get();
+      const diasCobro = diasSnap.exists ? diasSnap.data() : {};
+      const periodoBase = resolverPeriodoQuincena(args, hoy, diasCobro);
+      const tipoObjetivo = String(args.tipoObjetivo || "categoria").trim().toLowerCase();
+
+      if (tipoObjetivo === "tarjeta" || tipoObjetivo === "contrato" || tipoObjetivo === "prestamo") {
+        const nombreObj = sanitizeText(args.categoria, 100);
+        if (!nombreObj) throw new Error(`Debes indicar el nombre o ID de la ${tipoObjetivo} en el campo 'categoria'.`);
+        const amount = parseNonNegativeAmount(args.monto, "monto");
+        const colName =
+          tipoObjetivo === "tarjeta" ? "tarjetas" : tipoObjetivo === "contrato" ? "contratos" : "prestamos";
+        const docs = await getAll(colName);
+        const target = findByIdOrName(docs, nombreObj, ["alias", "nombre", "concepto", "numero", "entidadName"]);
+        if (!target) {
+          throw new Error(`No encontré ${tipoObjetivo} que coincida con "${nombreObj}".`);
+        }
+        const monKey = args.moneda === "USD" ? "USD" : "RD";
+        const ovKey =
+          tipoObjetivo === "tarjeta"
+            ? `${periodoBase.year}-${periodoBase.month}-${periodoBase.quincena}-${monKey}`
+            : `${periodoBase.year}-${periodoBase.month}-${periodoBase.quincena}`;
+
+        await db
+          .collection(colName)
+          .doc(target.id)
+          .set({ presupuestoOverrides: { [ovKey]: amount } }, { merge: true });
+
+        const label = target.alias || target.nombre || target.concepto || target.numero || target.id;
+        await registrarAuditoriaMcp("actualizar_presupuesto", `Presupuesto ${tipoObjetivo} ${label} (${ovKey}): ${fmtRD(amount)}`);
+
+        return {
+          ok: true,
+          tipoObjetivo,
+          nombre: label,
+          periodoKey: periodoBase.periodoKey,
+          overrideKey: ovKey,
+          monto: amount,
+          montoFormateado: fmtRD(amount),
+        };
+      }
+
+      const listaCambios =
+        Array.isArray(args.cambios) && args.cambios.length > 0
+          ? args.cambios.slice(0, 25)
+          : args.categoria != null && args.monto != null
+            ? [{ categoria: args.categoria, monto: args.monto, mes: periodoBase.month, quincena: periodoBase.quincena }]
+            : [];
+
+      if (listaCambios.length === 0) {
+        throw new Error("Debes enviar 'categoria' y 'monto', o una lista en 'cambios'.");
+      }
+
+      const [categoriasGasto, presSnap] = await Promise.all([
+        getAll("categoriasGasto"),
+        db.collection("presupuestos").doc(String(periodoBase.year)).get(),
+      ]);
+      const presExistente = presSnap.exists ? presSnap.data() || {} : {};
+      const existingBudgetKeys = Object.keys(presExistente).filter((k) => !k.startsWith("_"));
+
+      const patch = {};
+      const aplicados = [];
+
+      for (const item of listaCambios) {
+        const rawCat = sanitizeText(item.categoria, 80);
+        if (!isSafeFirestoreKey(rawCat)) {
+          throw new Error(`Nombre de categoría inválido: "${rawCat}".`);
+        }
+        const catMatch = findByIdOrName(categoriasGasto, rawCat, ["nombre"]);
+        const budgetKeyMatch = existingBudgetKeys.find((k) => normalizarTexto(k) === normalizarTexto(rawCat));
+        const finalCat = catMatch?.nombre || budgetKeyMatch || rawCat;
+        const mNum = item.mes != null ? parseInt(item.mes, 10) : periodoBase.month;
+        const qStr = String(item.quincena || periodoBase.quincena).trim().toUpperCase();
+        if (!Number.isInteger(mNum) || mNum < 1 || mNum > 12) {
+          throw new Error(`Mes inválido para "${finalCat}": debe estar entre 1 y 12.`);
+        }
+        if (qStr !== "Q1" && qStr !== "Q2") {
+          throw new Error(`Quincena inválida para "${finalCat}": usa Q1 o Q2.`);
+        }
+        const amount = parseNonNegativeAmount(item.monto, `monto para ${finalCat}`);
+        if (!patch[finalCat]) patch[finalCat] = {};
+        if (!patch[finalCat][String(mNum)]) patch[finalCat][String(mNum)] = {};
+        patch[finalCat][String(mNum)][qStr] = amount;
+
+        aplicados.push({
+          categoria: finalCat,
+          anio: periodoBase.year,
+          mes: mNum,
+          quincena: qStr,
+          monto: amount,
+          montoFormateado: fmtRD(amount),
+        });
+      }
+
+      await db.collection("presupuestos").doc(String(periodoBase.year)).set(patch, { merge: true });
+
+      const resumenLog =
+        aplicados.length === 1
+          ? `Presupuesto ${aplicados[0].categoria} (${aplicados[0].mes}/${aplicados[0].quincena}): ${aplicados[0].montoFormateado}`
+          : `Presupuesto actualizado (${aplicados.length} rubros en ${periodoBase.year})`;
+      await registrarAuditoriaMcp("actualizar_presupuesto", resumenLog);
+
+      return {
+        ok: true,
+        anio: periodoBase.year,
+        actualizados: aplicados,
+      };
+    }
+
+    if (name === "marcar_pago_checklist") {
+      const query = sanitizeText(args.nombreOClave, 120);
+      if (!query) throw new Error("Debes indicar el nombre o clave del ítem del checklist.");
+
+      const pagado = args.pagado !== false;
+      const registrarMovimiento = args.registrarMovimiento !== false && pagado;
+      const fecha = args.fecha ? String(args.fecha).trim() : hoy.fechaStr;
+      if (!isValidYmd(fecha)) throw new Error("La fecha debe tener formato YYYY-MM-DD.");
+
+      const diasSnap = await db.collection("config").doc("diasCobro").get();
+      const diasCobro = diasSnap.exists ? diasSnap.data() : {};
+      const periodo = resolverPeriodoQuincena(args, hoy, diasCobro);
+
+      const [presSnap, checkSnap, categoriasGasto, contratos, prestamos, tarjetas, cuentas] = await Promise.all([
+        db.collection("presupuestos").doc(String(periodo.year)).get(),
+        db.collection("checklistPagos").doc(periodo.periodoKey).get(),
+        getAll("categoriasGasto"),
+        getAll("contratos"),
+        getAll("prestamos"),
+        getAll("tarjetas"),
+        getAll("cuentas"),
+      ]);
+
+      const presupuesto = presSnap.exists ? presSnap.data() || {} : {};
+      const checkItems = checkSnap.exists ? checkSnap.data()?.items || {} : {};
+      const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
+
+      let resolved = null;
+
+      // 1) Coincidencia exacta por itemKey existente o por prefijo
+      if (query.startsWith("contrato-")) {
+        const c = contratos.find((x) => `contrato-${x.id}` === query);
+        if (c) {
+          resolved = {
+            itemKey: query,
+            tipo: "contrato",
+            nombre: `Contrato ${c.nombre || "Servicio"}${c.entidadName ? ` · ${c.entidadName}` : ""}`,
+            montoDefault: Number(c.presupuestoOverrides?.[ovKey] ?? c.monto ?? c.cuota ?? 0),
+            category: "Pago de servicio",
+            contratoId: c.id,
+            contratoNombre: c.nombre || "",
+            entidadId: c.entidadId || null,
+            entidadName: c.entidadName || "",
+            metodoDefault: c.metodoPago || "Transferencia",
+          };
+        }
+      } else if (query.startsWith("prestamo-")) {
+        const p = prestamos.find((x) => `prestamo-${x.id}` === query || query.startsWith(`prestamo-${x.id}-`));
+        if (p) {
+          resolved = {
+            itemKey: query,
+            tipo: "prestamo",
+            nombre: p.concepto || p.numero || p.entidadName || "Préstamo",
+            montoDefault: Number(p.presupuestoOverrides?.[ovKey] ?? p.cuota ?? 0),
+            category: "Pago de préstamo",
+            prestamoId: p.id,
+            prestamoNumero: p.numero || "",
+            entidadId: p.entidadId || null,
+            entidadName: p.entidadName || "",
+            metodoDefault: p.metodoPago || "Transferencia",
+          };
+        }
+      } else if (query.startsWith("tarjeta-")) {
+        const t = tarjetas.find((x) => query.startsWith(`tarjeta-${x.id}-`));
+        if (t) {
+          resolved = {
+            itemKey: query,
+            tipo: "tarjeta",
+            nombre: `Pago de tarjeta · ${t.alias || t.nombre || "Tarjeta"}`,
+            montoDefault: Number(t.presupuestoOverrides?.[`${ovKey}-RD`] ?? t.presupuestoOverrides?.[ovKey] ?? t.saldoActual ?? 0),
+            category: "Pago de tarjeta",
+            esTarjetaObjetivo: true,
+            tarjetaObjetivoId: t.id,
+            tarjetaObjetivoNombre: t.alias || t.nombre || "Tarjeta",
+            metodoDefault: t.metodoPago || "Transferencia",
+          };
+        }
+      }
+
+      // 2) Buscar por categoría en presupuesto o categoriasGasto
+      if (!resolved) {
+        const budgetKey = Object.keys(presupuesto).find(
+          (k) => !k.startsWith("_") && normalizarTexto(k) === normalizarTexto(query)
+        );
+        const catMatch = findByIdOrName(categoriasGasto, query, ["nombre"]);
+        const finalCat = budgetKey || catMatch?.nombre || null;
+        if (finalCat) {
+          const mesData =
+            presupuesto[finalCat]?.[String(periodo.month)] ??
+            presupuesto[finalCat]?.[String(periodo.month).padStart(2, "0")];
+          const montoPres = Number(mesData?.[periodo.quincena]) || 0;
+          resolved = {
+            itemKey: finalCat,
+            tipo: "categoria",
+            nombre: finalCat,
+            montoDefault: montoPres,
+            category: finalCat,
+            clasificacion: catMatch?.clasificacion || "Fijo",
+            entidadId: catMatch?.entidadId || null,
+            entidadName: catMatch?.entidadName || "",
+            metodoDefault: catMatch?.metodoPagoDefault || "Efectivo",
+          };
+        }
+      }
+
+      // 3) Buscar contrato, préstamo o tarjeta por nombre
+      if (!resolved) {
+        const c = findByIdOrName(
+          contratos.filter((x) => x.estado === "Activo"),
+          query,
+          ["nombre", "entidadName"]
+        );
+        if (c) {
+          resolved = {
+            itemKey: `contrato-${c.id}`,
+            tipo: "contrato",
+            nombre: `Contrato ${c.nombre || "Servicio"}${c.entidadName ? ` · ${c.entidadName}` : ""}`,
+            montoDefault: Number(c.presupuestoOverrides?.[ovKey] ?? c.monto ?? c.cuota ?? 0),
+            category: "Pago de servicio",
+            contratoId: c.id,
+            contratoNombre: c.nombre || "",
+            entidadId: c.entidadId || null,
+            entidadName: c.entidadName || "",
+            metodoDefault: c.metodoPago || "Transferencia",
+          };
+        }
+      }
+      if (!resolved) {
+        const p = findByIdOrName(
+          prestamos.filter((x) => x.estado !== "Pagado" && x.estado !== "Cancelado"),
+          query,
+          ["concepto", "numero", "entidadName", "acreedor"]
+        );
+        if (p) {
+          resolved = {
+            itemKey: `prestamo-${p.id}`,
+            tipo: "prestamo",
+            nombre: p.concepto || p.numero || p.entidadName || "Préstamo",
+            montoDefault: Number(p.presupuestoOverrides?.[ovKey] ?? p.cuota ?? 0),
+            category: "Pago de préstamo",
+            prestamoId: p.id,
+            prestamoNumero: p.numero || "",
+            entidadId: p.entidadId || null,
+            entidadName: p.entidadName || "",
+            metodoDefault: p.metodoPago || "Transferencia",
+          };
+        }
+      }
+      if (!resolved) {
+        const t = findByIdOrName(
+          tarjetas.filter((x) => x.estado !== "Cancelada" && x.estado !== "Inactiva"),
+          query,
+          ["alias", "nombre", "banco", "entidadName"]
+        );
+        if (t) {
+          resolved = {
+            itemKey: `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`,
+            tipo: "tarjeta",
+            nombre: `Pago de tarjeta · ${t.alias || t.nombre || "Tarjeta"}`,
+            montoDefault: Number(t.presupuestoOverrides?.[`${ovKey}-RD`] ?? t.presupuestoOverrides?.[ovKey] ?? t.saldoActual ?? 0),
+            category: "Pago de tarjeta",
+            esTarjetaObjetivo: true,
+            tarjetaObjetivoId: t.id,
+            tarjetaObjetivoNombre: t.alias || t.nombre || "Tarjeta",
+            metodoDefault: t.metodoPago || "Transferencia",
+          };
+        }
+      }
+      if (!resolved) {
+        if (!isSafeFirestoreKey(query)) {
+          throw new Error(`Clave o nombre de ítem inválido: "${query}".`);
+        }
+        resolved = {
+          itemKey: query,
+          tipo: "categoria",
+          nombre: query,
+          montoDefault: 0,
+          category: query,
+          clasificacion: "Variable",
+          metodoDefault: "Efectivo",
+        };
+      }
+
+      const prevItem = checkItems[resolved.itemKey] || {};
+
+      if (!pagado) {
+        await db
+          .collection("checklistPagos")
+          .doc(periodo.periodoKey)
+          .set(
+            {
+              items: {
+                [resolved.itemKey]: {
+                  ...prevItem,
+                  pagado: false,
+                },
+              },
+            },
+            { merge: true }
+          );
+
+        await registrarAuditoriaMcp("marcar_pago_checklist", `Desmarcado en checklist (${periodo.periodoKey}): ${resolved.nombre}`);
+
+        return {
+          ok: true,
+          periodoKey: periodo.periodoKey,
+          itemKey: resolved.itemKey,
+          nombre: resolved.nombre,
+          pagado: false,
+          movimientoId: null,
+        };
+      }
+
+      const montoFinal =
+        args.monto != null
+          ? parsePositiveAmount(args.monto, "monto")
+          : resolved.montoDefault > 0
+            ? Math.round(resolved.montoDefault * 100) / 100
+            : Number(prevItem.montoPagado) > 0
+              ? Number(prevItem.montoPagado)
+              : null;
+
+      if (!montoFinal) {
+        throw new Error(
+          `El ítem "${resolved.nombre}" no tiene monto presupuestado en ${periodo.periodoKey}. Indica el 'monto' para marcarlo como pagado.`
+        );
+      }
+
+      const cuentaSel = args.cuenta ? findByIdOrName(cuentas, args.cuenta, ["nombre", "entidadName", "banco"]) : null;
+      if (args.cuenta && !cuentaSel) {
+        throw new Error(`No encontré una cuenta que coincida con "${sanitizeText(args.cuenta, 60)}".`);
+      }
+
+      const tarjetaPagoSel =
+        args.tarjeta && !resolved.esTarjetaObjetivo
+          ? findByIdOrName(
+              tarjetas.filter((t) => t.estado !== "Cancelada" && t.estado !== "Inactiva"),
+              args.tarjeta,
+              ["alias", "nombre", "banco", "entidadName"]
+            )
+          : null;
+      if (args.tarjeta && !resolved.esTarjetaObjetivo && !tarjetaPagoSel) {
+        throw new Error(`No encontré una tarjeta activa que coincida con "${sanitizeText(args.tarjeta, 60)}".`);
+      }
+
+      const usaTarjetaCredito = Boolean(tarjetaPagoSel);
+      const metodoPago = usaTarjetaCredito
+        ? "Tarjeta de crédito"
+        : normalizarMetodoPago(args.metodoPago, cuentaSel ? "Transferencia" : prevItem.metodoPago || resolved.metodoDefault || "Efectivo");
+      const tarjetaPagoNombre = usaTarjetaCredito ? tarjetaPagoSel.alias || tarjetaPagoSel.nombre || "Tarjeta" : "";
+      const fechaPagoTarjeta = usaTarjetaCredito ? calcularFechaPagoTarjetaSimple(tarjetaPagoSel, fecha) : null;
+
+      let movimientoId = null;
+      if (registrarMovimiento) {
+        const movRef = await db.collection("movimientos").add({
+          type: "Gasto",
+          category: resolved.category,
+          amount: montoFinal,
+          description: resolved.nombre,
+          date: fecha,
+          clasificacion: resolved.clasificacion || "Fijo",
+          metodoPago,
+          entidadId: resolved.entidadId || null,
+          entidadName: resolved.entidadName || "",
+          prestamoId: resolved.prestamoId || null,
+          prestamoNumero: resolved.prestamoNumero || "",
+          cuentaId: null,
+          cuentaNombre: "",
+          cuentaOrigenId: usaTarjetaCredito ? null : cuentaSel?.id || null,
+          cuentaOrigenNombre: usaTarjetaCredito ? "" : cuentaSel?.nombre || "",
+          tarjetaId: resolved.esTarjetaObjetivo
+            ? resolved.tarjetaObjetivoId
+            : usaTarjetaCredito
+              ? tarjetaPagoSel.id
+              : null,
+          tarjetaNombre: resolved.esTarjetaObjetivo
+            ? resolved.tarjetaObjetivoNombre
+            : usaTarjetaCredito
+              ? tarjetaPagoNombre
+              : "",
+          monedaTarjeta: usaTarjetaCredito ? "RDS" : null,
+          fechaPagoTarjeta,
+          pagado: usaTarjetaCredito ? false : null,
+          membresiaId: null,
+          membresiaNombre: "",
+          fuenteIngresoId: null,
+          fuenteIngresoNombre: "",
+          contratoId: resolved.contratoId || null,
+          contratoNombre: resolved.contratoNombre || "",
+          origenChecklist: { periodoKey: periodo.periodoKey, itemKey: resolved.itemKey },
+          gmailMessageId: null,
+          origenGmailProveedor: false,
+          combustibleTipo: null,
+          combustibleSemanaKey: null,
+          esNoEsencial: false,
+          puntosUsados: 0,
+          origen: "mcp-claude",
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        movimientoId = movRef.id;
+      }
+
+      await db
+        .collection("checklistPagos")
+        .doc(periodo.periodoKey)
+        .set(
+          {
+            items: {
+              [resolved.itemKey]: {
+                ...prevItem,
+                pagado: true,
+                metodoPago,
+                montoPagado: montoFinal,
+                nombre: resolved.nombre,
+                cuentaOrigenId: usaTarjetaCredito ? null : cuentaSel?.id || null,
+                cuentaOrigenNombre: usaTarjetaCredito ? "" : cuentaSel?.nombre || "",
+                tarjetaId: usaTarjetaCredito ? tarjetaPagoSel.id : prevItem.tarjetaId || null,
+                tarjetaNombre: usaTarjetaCredito ? tarjetaPagoNombre : prevItem.tarjetaNombre || "",
+                fechaPagoTarjeta: usaTarjetaCredito ? fechaPagoTarjeta : null,
+              },
+            },
+          },
+          { merge: true }
+        );
+
+      await registrarAuditoriaMcp(
+        "marcar_pago_checklist",
+        `Pagado en checklist (${periodo.periodoKey}): ${resolved.nombre} (${fmtRD(montoFinal)})`
+      );
+
+      return {
+        ok: true,
+        periodoKey: periodo.periodoKey,
+        itemKey: resolved.itemKey,
+        nombre: resolved.nombre,
+        pagado: true,
+        montoPagado: montoFinal,
+        montoFormateado: fmtRD(montoFinal),
+        metodoPago,
+        cuentaOrigen: usaTarjetaCredito ? null : cuentaSel?.nombre || null,
+        tarjeta: usaTarjetaCredito ? tarjetaPagoNombre : null,
+        movimientoId,
+      };
+    }
+
+    if (name === "crear_recordatorio_calendario") {
+      const titulo = sanitizeText(args.titulo, 140);
+      if (!titulo) throw new Error("Debes indicar un título para el recordatorio.");
+      const fecha = String(args.fecha || "").trim();
+      if (!isValidYmd(fecha)) throw new Error("La fecha debe tener formato YYYY-MM-DD.");
+      const allowedTipos = new Set(["Pago", "Vencimiento", "Recordatorio", "Mantenimiento", "Otro"]);
+      const tipo = allowedTipos.has(args.tipo) ? args.tipo : "Pago";
+      const hora = args.hora && /^\d{2}:\d{2}$/.test(String(args.hora).trim()) ? String(args.hora).trim() : "";
+      const montoEstimado = args.montoEstimado != null ? parseNonNegativeAmount(args.montoEstimado, "montoEstimado") : null;
+      const diasAviso =
+        args.diasAviso != null ? Math.min(30, Math.max(0, parseInt(args.diasAviso, 10) || 0)) : 1;
+      const notas = sanitizeText(args.notas, 400);
+      const categoriaGasto = sanitizeText(args.categoriaGasto, 80) || null;
+
+      const docRef = await db.collection("calendario").add({
+        titulo,
+        tipo,
+        fecha,
+        hora,
+        entidadId: null,
+        entidadName: "",
+        diasAviso,
+        estado: "Pendiente",
+        notas,
+        categoriaGasto,
+        montoEstimado,
+        tipoMantenimiento: null,
+        activoId: null,
+        activoNombre: null,
+        kilometraje: null,
+        origen: "mcp-claude",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      await registrarAuditoriaMcp("crear_recordatorio_calendario", `Recordatorio ${fecha}: ${titulo}`);
+
+      return {
+        ok: true,
+        eventoId: docRef.id,
+        titulo,
+        tipo,
+        fecha,
+        hora: hora || null,
+        montoEstimado,
+        diasAviso,
+      };
+    }
+
     throw new Error(`Herramienta desconocida: ${name}`);
   }
 
@@ -774,7 +2040,17 @@ function createMcpHandlers({ db, FieldValue }) {
     csrfNonce,
     errorMsg = "",
     notConfigured = false,
+    permitirEscritura = false,
   }) {
+    const modoBadge = permitirEscritura ? "LECTURA Y ESCRITURA CONTROLADA · OAUTH 2.1" : "SOLO LECTURA · OAUTH 2.1";
+    const modoDesc = permitirEscritura
+      ? "solicita acceso en tiempo real a SmartFinance para consultar y registrar movimientos, presupuesto y checklist."
+      : "solicita acceso de <strong>solo lectura</strong> a tus cuentas, tarjetas, combustible y movimientos de SmartFinance.";
+    const modoNota = permitirEscritura
+      ? "• Escritura activada por ti en Configuración (sin borrados; puedes pausarla en cualquier momento)."
+      : "• Nunca podrá modificar ni borrar tus datos.";
+    const btnTexto = permitirEscritura ? "Autorizar acceso a SmartFinance" : "Autorizar acceso de solo lectura";
+
     return `<!doctype html>
 <html lang="es">
 <head>
@@ -798,13 +2074,13 @@ function createMcpHandlers({ db, FieldValue }) {
 </head>
 <body>
   <div class="card">
-    <div class="badge">SOLO LECTURA · OAUTH 2.1</div>
+    <div class="badge">${escapeHtml(modoBadge)}</div>
     <h1>Conectar SmartFinance con ${escapeHtml(clientName || "Claude")}</h1>
-    <p><strong>${escapeHtml(clientName || "Claude")}</strong> solicita acceso de <strong>solo lectura</strong> a tus cuentas, tarjetas, combustible y movimientos de SmartFinance.</p>
+    <p><strong>${escapeHtml(clientName || "Claude")}</strong> ${modoDesc}</p>
     <div class="box">
       • Cuenta propietaria: <strong>${escapeHtml(ALLOWED_EMAIL)}</strong><br />
       • Permiso solicitado: <strong>${escapeHtml(scope || "finance:read")}</strong><br />
-      • Nunca podrá modificar ni borrar tus datos.
+      ${modoNota}
     </div>
     ${errorMsg ? `<div class="err">${escapeHtml(errorMsg)}</div>` : ""}
     ${
@@ -820,10 +2096,10 @@ function createMcpHandlers({ db, FieldValue }) {
       <input type="hidden" name="csrf_nonce" value="${escapeHtml(csrfNonce)}" />
       <label for="passcode">Clave de acceso MCP (definida en SmartFinance → Configuración)</label>
       <input id="passcode" name="passcode" type="password" autocomplete="current-password" required autofocus placeholder="Ingresa tu clave MCP" />
-      <button type="submit">Autorizar acceso de solo lectura</button>
+      <button type="submit">${escapeHtml(btnTexto)}</button>
     </form>`
     }
-    <div class="foot">Puedes revocar el acceso en cualquier momento desde Configuración.</div>
+    <div class="foot">Puedes pausar la escritura o revocar el acceso en cualquier momento desde Configuración.</div>
   </div>
 </body>
 </html>`;
@@ -895,7 +2171,7 @@ function createMcpHandlers({ db, FieldValue }) {
       res.json({
         resource: `${baseUrl}/mcp`,
         authorization_servers: [baseUrl],
-        scopes_supported: ["finance:read"],
+        scopes_supported: ["finance:read", "finance:write"],
         bearer_methods_supported: ["header"],
       });
       return;
@@ -917,7 +2193,7 @@ function createMcpHandlers({ db, FieldValue }) {
         grant_types_supported: ["authorization_code", "refresh_token"],
         token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
         code_challenge_methods_supported: ["S256"],
-        scopes_supported: ["finance:read"],
+        scopes_supported: ["finance:read", "finance:write"],
       });
       return;
     }
@@ -992,6 +2268,7 @@ function createMcpHandlers({ db, FieldValue }) {
       const cfgSnap = await db.collection("config").doc("claudeMcpAuth").get();
       const cfg = cfgSnap.exists ? cfgSnap.data() : null;
       const notConfigured = !cfg || !cfg.passcodeHash || !cfg.passcodeSalt || cfg.activo === false;
+      const permitirEscritura = Boolean(cfg?.permitirEscritura === true);
 
       if (req.method === "GET") {
         if (String(src.response_type || "") !== "code") {
@@ -1011,6 +2288,7 @@ function createMcpHandlers({ db, FieldValue }) {
             scope,
             csrfNonce,
             notConfigured,
+            permitirEscritura,
           })
         );
         return;
@@ -1343,10 +2621,10 @@ function createMcpHandlers({ db, FieldValue }) {
               },
               serverInfo: {
                 name: "smartfinance-mcp",
-                version: "1.0.0",
+                version: "1.1.0",
               },
               instructions:
-                "Servidor de solo lectura de SmartFinance (moneda principal DOP / RD$, zona horaria America/Santo_Domingo). Usa estas herramientas para responder preguntas financieras en tiempo real con cifras exactas.",
+                "Servidor MCP de SmartFinance (moneda principal DOP / RD$, zona horaria America/Santo_Domingo). Permite consultar en tiempo real saldos, tarjetas, presupuesto, checklist y movimientos; y cuando el usuario activa la escritura en Configuración, también permite registrar gastos rápidos, ingresos, combustible, actualizar el presupuesto, marcar pagos en el checklist y crear recordatorios. Nunca elimina datos. Antes de marcar un pago en el checklist o editar presupuesto, consulta primero consultar_presupuesto_y_checklist si tienes dudas sobre el nombre exacto.",
             },
           };
         }
@@ -1439,6 +2717,9 @@ function createMcpHandlers({ db, FieldValue }) {
     if (typeof data?.activo === "boolean") {
       update.activo = data.activo;
     }
+    if (typeof data?.permitirEscritura === "boolean") {
+      update.permitirEscritura = data.permitirEscritura;
+    }
     if (typeof data?.passcode === "string" && data.passcode.trim().length > 0) {
       const limpio = data.passcode.trim();
       if (limpio.length < 8 || limpio.length > 128) {
@@ -1470,11 +2751,17 @@ function createMcpHandlers({ db, FieldValue }) {
     }
     return {
       activo: cfg.activo !== false,
+      permitirEscritura: Boolean(cfg.permitirEscritura === true),
       tieneClave: Boolean(cfg.passcodeHash && cfg.passcodeSalt),
       sesionesActivas: sessions.size,
       ultimoUso: cfg.ultimoUso || null,
+      ultimoCambioMcp: cfg.ultimoCambioMcp || null,
       passcodeUpdatedAt: cfg.passcodeUpdatedAt || null,
-      herramientas: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
+      herramientas: MCP_TOOLS.map((t) => ({
+        name: t.name,
+        description: t.description,
+        readOnly: t.annotations?.readOnlyHint !== false,
+      })),
     };
   }
 

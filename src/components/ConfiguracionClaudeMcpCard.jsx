@@ -13,13 +13,14 @@ import {
   ChevronUp,
   Unplug,
   Sparkles,
+  PencilLine,
 } from "lucide-react";
 import { functions } from "../firebase";
 import { confirm } from "../lib/confirm";
 
 const MCP_ENDPOINT_URL = "https://finance-6e127.web.app/mcp";
 
-const HERRAMIENTAS_DEFAULT = [
+const HERRAMIENTAS_LECTURA = [
   { name: "obtener_resumen_financiero", desc: "Resumen en vivo del mes, liquidez total, tarjetas y combustible" },
   { name: "consultar_cuentas_y_saldos", desc: "Saldo exacto de cada cuenta bancaria y efectivo" },
   { name: "consultar_tarjetas_credito", desc: "Cortes, pagos, límites y consumos del mes por tarjeta" },
@@ -27,6 +28,16 @@ const HERRAMIENTAS_DEFAULT = [
   { name: "buscar_movimientos", desc: "Búsqueda y suma de movimientos por fecha, categoría, método o texto" },
   { name: "consultar_gastos_por_categoria", desc: "Desglose ordenado de gastos por categoría y porcentaje" },
   { name: "consultar_obligaciones_y_pagos", desc: "Préstamos, servicios, membresías, seguros y próximos pagos" },
+  { name: "consultar_presupuesto_y_checklist", desc: "Presupuesto y checklist de pagos de cualquier quincena (pendientes y pagados)" },
+];
+
+const HERRAMIENTAS_ESCRITURA = [
+  { name: "registrar_gasto_rapido", desc: "Registra gastos rápidos con categoría, cuenta bancaria o tarjeta de crédito" },
+  { name: "registrar_ingreso", desc: "Registra ingresos y los acredita a la cuenta bancaria elegida" },
+  { name: "registrar_carga_combustible", desc: "Registra cargas de combustible (trabajo o viaje extra) en tu plan semanal" },
+  { name: "actualizar_presupuesto", desc: "Coloca o ajusta montos en el presupuesto anual (categorías, tarjetas, contratos o préstamos)" },
+  { name: "marcar_pago_checklist", desc: "Marca o desmarca pagos en el checklist de la quincena y registra el movimiento" },
+  { name: "crear_recordatorio_calendario", desc: "Agrega recordatorios y fechas de pago al calendario financiero" },
 ];
 
 function generarClaveAleatoria(longitud = 20) {
@@ -140,6 +151,28 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
     }
   };
 
+  const handleToggleEscritura = async () => {
+    const nuevo = !Boolean(estado?.permitirEscritura);
+    setGuardando(true);
+    setErrorMsg("");
+    setMensajeOk("");
+    try {
+      const fn = httpsCallable(functions, "guardarConfigMcpClaude");
+      const res = await fn({ permitirEscritura: nuevo });
+      setEstado(res?.data || null);
+      setNoDesplegado(false);
+      setMensajeOk(
+        nuevo
+          ? "Escritura controlada activada: Claude ya puede registrar gastos, presupuesto y checklist (sin borrados)."
+          : "Escritura pausada: Claude volvió a modo solo lectura."
+      );
+    } catch (err) {
+      setErrorMsg(err?.message || "No se pudo actualizar el permiso de escritura MCP.");
+    } finally {
+      setGuardando(false);
+    }
+  };
+
   const handleGuardarClave = async (e) => {
     e.preventDefault();
     const limpia = passcode.trim();
@@ -200,15 +233,16 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
   };
 
   const activo = estado ? estado.activo !== false : true;
+  const permitirEscritura = Boolean(estado?.permitirEscritura);
   const tieneClave = Boolean(estado?.tieneClave);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.5 }}>
-        Conecta <strong style={{ color: "var(--ink)" }}>Claude</strong> (web, escritorio o móvil — incluso en el
-        plan gratuito con tu conector personalizado) directo a SmartFinance en{" "}
-        <strong style={{ color: "var(--ink)" }}>tiempo real</strong> y en modo{" "}
-        <strong style={{ color: "var(--ink)" }}>solo lectura</strong>, sin copiar datos ni depender de horarios.
+        Conecta <strong style={{ color: "var(--ink)" }}>Claude</strong> (web, escritorio o móvil) directo a SmartFinance en{" "}
+        <strong style={{ color: "var(--ink)" }}>tiempo real</strong>. Puedes dejarlo en solo lectura o activar la{" "}
+        <strong style={{ color: "var(--ink)" }}>escritura controlada</strong> para registrar gastos rápidos, presupuesto,
+        combustible y marcar pagos del checklist (sin permisos de borrado).
       </div>
 
       {/* Estado + interruptor */}
@@ -263,6 +297,63 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
               position: "absolute",
               top: 3,
               left: activo && !noDesplegado ? 23 : 3,
+              width: 18,
+              height: 18,
+              borderRadius: "50%",
+              background: "#ffffff",
+              transition: "left 0.15s ease",
+            }}
+          />
+        </button>
+      </div>
+
+      {/* Interruptor independiente de escritura controlada */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          paddingBottom: 10,
+          borderBottom: "1px solid var(--line)",
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)", display: "flex", alignItems: "center", gap: 6 }}>
+            <PencilLine size={14} style={{ color: permitirEscritura ? "var(--amber)" : "var(--ink-soft)" }} />
+            Permitir acciones de escritura desde Claude
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+            {permitirEscritura
+              ? "Activado · Puede registrar gastos, ingresos, combustible, presupuesto y marcar checklist (sin borrados)"
+              : "Desactivado · Modo solo lectura (no puede crear ni modificar registros)"}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={permitirEscritura}
+          disabled={guardando || noDesplegado || !activo}
+          onClick={handleToggleEscritura}
+          style={{
+            width: 44,
+            height: 24,
+            borderRadius: 999,
+            border: "none",
+            background: permitirEscritura && activo && !noDesplegado ? "var(--amber)" : "var(--line)",
+            position: "relative",
+            cursor: guardando || noDesplegado || !activo ? "not-allowed" : "pointer",
+            transition: "background 0.15s ease",
+            flexShrink: 0,
+            padding: 0,
+            opacity: !activo ? 0.5 : 1,
+          }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              top: 3,
+              left: permitirEscritura && activo && !noDesplegado ? 23 : 3,
               width: 18,
               height: 18,
               borderRadius: "50%",
@@ -546,18 +637,26 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
             padding: "9px 12px",
             fontSize: 12,
             display: "flex",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 6,
+            flexDirection: "column",
+            gap: 5,
           }}
         >
-          <span style={{ color: "var(--ink-soft)" }}>
-            Última consulta de Claude:{" "}
-            <strong style={{ color: "var(--ink)" }}>{formatFechaMcp(estado.ultimoUso)}</strong>
-          </span>
-          <span style={{ color: "var(--ink-soft)" }}>
-            Sesiones activas: <strong style={{ color: "var(--ink)" }}>{estado.sesionesActivas || 0}</strong>
-          </span>
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+            <span style={{ color: "var(--ink-soft)" }}>
+              Última consulta de Claude:{" "}
+              <strong style={{ color: "var(--ink)" }}>{formatFechaMcp(estado.ultimoUso)}</strong>
+            </span>
+            <span style={{ color: "var(--ink-soft)" }}>
+              Sesiones activas: <strong style={{ color: "var(--ink)" }}>{estado.sesionesActivas || 0}</strong>
+            </span>
+          </div>
+          {estado.ultimoCambioMcp?.resumen && (
+            <div style={{ color: "var(--ink-soft)", fontSize: 11.5, borderTop: "1px solid var(--line)", paddingTop: 5 }}>
+              Último registro escrito:{" "}
+              <strong style={{ color: "var(--ink)" }}>{estado.ultimoCambioMcp.resumen}</strong>{" "}
+              <span>({formatFechaMcp(estado.ultimoCambioMcp.fecha)})</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -580,7 +679,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
           }}
         >
           {mostrarTools ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          Ver 7 herramientas de solo lectura disponibles para Claude
+          Ver 14 herramientas disponibles para Claude (8 lectura · 6 escritura)
         </button>
 
         {mostrarTools && (
@@ -592,18 +691,40 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
               background: "var(--paper)",
               display: "flex",
               flexDirection: "column",
-              gap: 6,
+              gap: 8,
               fontSize: 11.5,
             }}
           >
-            {HERRAMIENTAS_DEFAULT.map((t) => (
-              <div key={t.name} style={{ lineHeight: 1.4 }}>
-                <code className="despensa-mono" style={{ fontWeight: 700, color: "var(--ink)" }}>
-                  {t.name}
-                </code>
-                <span style={{ color: "var(--ink-soft)" }}> — {t.desc}</span>
+            <div>
+              <div style={{ fontWeight: 700, color: "var(--sage)", marginBottom: 4, fontSize: 11 }}>
+                CONSULTAS EN VIVO (8)
               </div>
-            ))}
+              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                {HERRAMIENTAS_LECTURA.map((t) => (
+                  <div key={t.name} style={{ lineHeight: 1.4 }}>
+                    <code className="despensa-mono" style={{ fontWeight: 700, color: "var(--ink)" }}>
+                      {t.name}
+                    </code>
+                    <span style={{ color: "var(--ink-soft)" }}> — {t.desc}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+              <div style={{ fontWeight: 700, color: "var(--amber)", marginBottom: 4, fontSize: 11 }}>
+                ESCRITURA CONTROLADA (6 · SIN BORRADOS)
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                {HERRAMIENTAS_ESCRITURA.map((t) => (
+                  <div key={t.name} style={{ lineHeight: 1.4 }}>
+                    <code className="despensa-mono" style={{ fontWeight: 700, color: "var(--ink)" }}>
+                      {t.name}
+                    </code>
+                    <span style={{ color: "var(--ink-soft)" }}> — {t.desc}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>
