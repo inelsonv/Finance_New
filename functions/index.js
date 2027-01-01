@@ -2145,3 +2145,48 @@ exports.obtenerResumenFinancieroGemini = onRequest(
   }
 );
 
+// --- Servidor MCP remoto de solo lectura para conectar con Claude (OAuth 2.1 + PKCE) ---
+const { createMcpHandlers } = require("./mcpServer");
+const mcpHandlers = createMcpHandlers({ db, FieldValue });
+
+function requireVerifiedOwner(request) {
+  if (
+    !request.auth ||
+    request.auth.token?.email_verified !== true ||
+    request.auth.token?.email !== ALLOWED_EMAIL
+  ) {
+    throw new HttpsError("permission-denied", "Solo el propietario verificado puede gestionar el conector MCP.");
+  }
+}
+
+exports.mcpServer = onRequest({ cors: false, maxInstances: 10 }, async (req, res) => {
+  try {
+    await mcpHandlers.handleRequest(req, res);
+  } catch (err) {
+    console.error("Error en mcpServer:", err?.message || err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "server_error", error_description: "Error interno del servidor MCP." });
+    }
+  }
+});
+
+exports.obtenerEstadoMcpClaude = onCall(async (request) => {
+  requireVerifiedOwner(request);
+  return mcpHandlers.obtenerEstadoMcp();
+});
+
+exports.guardarConfigMcpClaude = onCall(async (request) => {
+  requireVerifiedOwner(request);
+  try {
+    return await mcpHandlers.guardarConfigMcp(request.data || {});
+  } catch (err) {
+    throw new HttpsError("invalid-argument", err?.message || "No se pudo guardar la configuración MCP.");
+  }
+});
+
+exports.revocarSesionesMcpClaude = onCall(async (request) => {
+  requireVerifiedOwner(request);
+  return mcpHandlers.revocarSesionesMcp();
+});
+
+

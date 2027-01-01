@@ -20,6 +20,7 @@ import UserAvatar, { useUserAvatar } from "./UserAvatar.jsx";
 import AvatarEditorModal from "./AvatarEditorModal.jsx";
 import ApplePayShortcutConfig from "./ApplePayShortcutConfig.jsx";
 import ConfiguracionDriveGeminiCard from "./ConfiguracionDriveGeminiCard.jsx";
+import ConfiguracionClaudeMcpCard from "./ConfiguracionClaudeMcpCard.jsx";
 
 export default function Configuracion({ theme, onToggleTheme, onSelectTheme, user, onSignOut, categoriasGasto, planActual, isOwner, entidades = [], prestamos = [], tarjetas = [], membresias = [], contratos = [], seguros = [], activos = [], eventos = [], movimientos = [], fuentesIngreso = [], ingresosPuntuales = [], ingresosReportados = [], vacaciones = [], metasAhorro = [], renovaciones = [], cuentas = [], ordenesCompra = [], products = [], checklistTodos = {}, presupuesto = {}, presupuestoYear, tipoCambio, planCombustible = null, onNavigate, onSyncApplePay }) {
   const [showPlanesModal, setShowPlanesModal] = useState(false);
@@ -2210,6 +2211,12 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
           </div>
         )}
       </Section>
+
+      {isOwner && (
+        <Section icon={Bot} title="Conector MCP en vivo para Claude (solo lectura)">
+          <ConfiguracionClaudeMcpCard isOwner={isOwner} />
+        </Section>
+      )}
 
       <Section icon={FileText} title="Sincronización diaria con Google Drive (para Gemini)">
         <ConfiguracionDriveGeminiCard

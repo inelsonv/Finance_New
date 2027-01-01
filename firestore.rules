@@ -81,10 +81,16 @@ service cloud.firestore {
           (request.resource.data.ultimo4 is string && request.resource.data.ultimo4.matches('^[0-9]{4}$')));
     }
 
+    // Colecciones internas del servidor OAuth 2.1 MCP: solo accesibles desde Cloud Functions (Admin SDK).
+    function isInternalMcpDoc(col) {
+      return col in ['mcpOAuthTokens', 'mcpOAuthCodes', 'mcpOAuthClients', 'mcpOAuthNonces', 'mcpOAuthRateLimit'] ||
+        request.path == /databases/$(database)/documents/config/claudeMcpAuth;
+    }
+
     // The owner account still uses legacy root collections. Its verified email
     // is checked from the Firebase Auth token, never from a Firestore role field.
     match /{collection}/{document=**} {
-      allow read, write: if isOwner();
+      allow read, write: if isOwner() && !isInternalMcpDoc(collection);
     }
 
     // Private account data for each user. Duo sharing is intentionally excluded.
