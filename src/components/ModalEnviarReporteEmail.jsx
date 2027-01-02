@@ -1,3 +1,4 @@
+import { esGastoConTarjeta } from "../lib/gastoConTarjeta";
 import React, { useState, useEffect, useMemo } from "react";
 import { Mail, Send, CheckCircle2, AlertCircle, Loader2, Sparkles, X, Eye, EyeOff, Calendar, ChevronLeft, ChevronRight, ShieldCheck, Check } from "lucide-react";
 import { generarHtmlDashboardEmail, enviarReportePorGmail } from "../lib/emailReporteQuincena";
@@ -134,6 +135,7 @@ export default function ModalEnviarReporteEmail({
     let total = 0;
     let pagado = 0;
     for (const it of itemsCalculados) {
+      if (esGastoConTarjeta(it, checklistPeriodo?.items?.[it.key]?.metodoPago)) continue;
       total += it.monto || 0;
       if (it.pagado || it.bloqueadoPagado || it.pagadoPorMovimiento || checklistPeriodo?.items?.[it.key]?.pagado) {
         pagado += it.monto || 0;

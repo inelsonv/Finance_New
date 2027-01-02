@@ -4,6 +4,7 @@
 const crypto = require("crypto");
 const { descargarYGuardarImagenProducto } = require("./mcpCatalogoImagenes");
 const { construirFuentesIngresoMcp } = require("./fuentesIngreso");
+const { esMetodoTarjetaCredito } = require("./gastoConTarjeta");
 const {
   CAMPOS_TARJETA_MONEDA,
   MONEDAS_TARJETA,
@@ -627,7 +628,7 @@ const MCP_TOOLS = [
   {
     name: "consultar_presupuesto_y_checklist",
     description:
-      "Consulta el presupuesto de una quincena (Q1 o Q2) y el estado del checklist de pagos (qué rubros, contratos, préstamos y tarjetas están pagados o pendientes), junto con sus claves exactas para editar o marcar pagos. Incluye 'cuotasOcultas': cuotas de préstamo que aún se deben pero que un dato guardado saca de esta quincena (monto en 0, marca de eliminada o cambio a otra quincena), con préstamo, fecha, monto y motivo exacto; no suman al total y se restauran desde el checklist de la app.",
+      "Los rubros con conTarjeta: true se pagan con tarjeta de crédito: aparecen en la lista y en totalConTarjeta, pero no suman a totalPresupuestado ni a totalPendiente. Consulta el presupuesto de una quincena (Q1 o Q2) y el estado del checklist de pagos (qué rubros, contratos, préstamos y tarjetas están pagados o pendientes), junto con sus claves exactas para editar o marcar pagos. Incluye 'cuotasOcultas': cuotas de préstamo que aún se deben pero que un dato guardado saca de esta quincena (monto en 0, marca de eliminada o cambio a otra quincena), con préstamo, fecha, monto y motivo exacto; no suman al total y se restauran desde el checklist de la app.",
     inputSchema: {
       type: "object",
       properties: {
@@ -715,7 +716,7 @@ const MCP_TOOLS = [
   {
     name: "actualizar_presupuesto",
     description:
-      "Coloca o actualiza montos en el presupuesto anual de SmartFinance por año, mes (1-12) y quincena (Q1 o Q2). Soporta actualizar una categoría o varios rubros en lote, así como sobrescribir el presupuesto de una tarjeta, contrato o préstamo. Requiere permiso de escritura MCP.",
+      "Coloca o actualiza montos en el presupuesto anual de SmartFinance por año, mes (1-12) y quincena (Q1 o Q2). Soporta actualizar una categoría o varios rubros en lote, así como sobrescribir el presupuesto de una tarjeta, contrato o préstamo. Con 'metodoPago' indica cómo se pagará una categoría en esa quincena: con 'Tarjeta de crédito' sigue visible pero no suma contra el ingreso. Requiere permiso de escritura MCP.",
     inputSchema: {
       type: "object",
       properties: {
@@ -730,6 +731,11 @@ const MCP_TOOLS = [
           description: "Tipo de rubro a presupuestar (por defecto 'categoria').",
         },
         moneda: { type: "string", enum: ["RD", "USD"], description: "Solo aplica si tipoObjetivo es 'tarjeta' (por defecto 'RD')." },
+        metodoPago: {
+          type: "string",
+          enum: ["Efectivo", "Transferencia", "Tarjeta de crédito", "Descuento Nómina"],
+          description: "Opcional, solo para una categoría (sin 'cambios'): método con que se pagará en esa quincena. Se puede enviar sin 'monto' para no cambiarlo.",
+        },
         cambios: {
           type: "array",
           maxItems: 25,
@@ -4431,7 +4437,10 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
           montoPresupuestado: Math.round(monto * 100) / 100,
           pagado: Boolean(saved.pagado),
           montoPagado: saved.pagado ? Number(saved.montoPagado ?? monto) : 0,
-          metodoPago: saved.metodoPago || null,
+          metodoPago:
+            saved.metodoPago ||
+            categoriasGasto.find((c) => normalizarTexto(c.nombre) === normalizarTexto(catName))?.metodoPagoDefault ||
+            null,
         });
       }
 
@@ -4485,13 +4494,22 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const rubrosUSD = rubrosTarjetas.filter((r) => r.moneda === "USD");
       rubrosPresupuesto.push(...rubrosTarjetas.filter((r) => r.moneda !== "USD"));
       const sumarUSD = (campo) => round2Mcp(rubrosUSD.reduce((a, r) => a + r[campo], 0));
+      // Lo que se paga con tarjeta de crédito se lista, pero no suma contra el
+      // ingreso de esta quincena: se paga después en la línea de la tarjeta.
+      for (const r of rubrosPresupuesto) {
+        if ((r.tipo === "categoria" || r.tipo === "contrato") && esMetodoTarjetaCredito(r.metodoPago)) {
+          r.conTarjeta = true;
+        }
+      }
+      const rubrosConTarjeta = rubrosPresupuesto.filter((r) => r.conTarjeta);
+      const rubrosDelIngreso = rubrosPresupuesto.filter((r) => !r.conTarjeta);
       const todosLosRubros = [...rubrosPresupuesto, ...rubrosUSD];
 
       const totalPresupuestado = Math.round(
-        rubrosPresupuesto.reduce((a, r) => a + (r.montoPresupuestado || 0), 0) * 100
+        rubrosDelIngreso.reduce((a, r) => a + (r.montoPresupuestado || 0), 0) * 100
       ) / 100;
       const totalPagado = Math.round(
-        rubrosPresupuesto.reduce((a, r) => {
+        rubrosDelIngreso.reduce((a, r) => {
           if (r.pagado) return a + (r.montoPagado || r.montoPresupuestado || 0);
           if (r.esPagoParcial && Number(r.montoPagado) > 0) return a + Number(r.montoPagado);
           return a;
@@ -4508,6 +4526,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         totalPagado,
         totalPagadoFormateado: fmtRD(totalPagado),
         totalPendiente: Math.round(Math.max(0, totalPresupuestado - totalPagado) * 100) / 100,
+        totalConTarjeta: round2Mcp(rubrosConTarjeta.reduce((a, r) => a + (r.montoPresupuestado || 0), 0)),
         ...(rubrosUSD.length > 0
           ? {
               totalesEnDolares: {
@@ -4985,6 +5004,57 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const diasCobro = diasSnap.exists ? diasSnap.data() : {};
       const periodoBase = resolverPeriodoQuincena(args, hoy, diasCobro);
       const tipoObjetivo = String(args.tipoObjetivo || "categoria").trim().toLowerCase();
+
+      if (args.metodoPago !== undefined) {
+        if (tipoObjetivo !== "categoria" || args.cambios !== undefined) {
+          throw new Error("'metodoPago' solo aplica a una categoría, sin 'cambios'.");
+        }
+        if (!["Efectivo", "Transferencia", "Tarjeta de crédito", "Descuento Nómina"].includes(args.metodoPago)) {
+          throw new Error("El 'metodoPago' no es válido.");
+        }
+        const [presSnapM, checkSnapM] = await Promise.all([
+          db.collection("presupuestos").doc(String(periodoBase.year)).get(),
+          db.collection("checklistPagos").doc(periodoBase.periodoKey).get(),
+        ]);
+        const pres = presSnapM.exists ? presSnapM.data() || {} : {};
+        const buscada = normalizarTexto(sanitizeText(args.categoria, 80));
+        const cat = Object.keys(pres).find((k) => !k.startsWith("_") && normalizarTexto(k) === buscada);
+        const mesData = cat ? pres[cat]?.[String(periodoBase.month)] ?? pres[cat]?.[String(periodoBase.month).padStart(2, "0")] : null;
+        const montoActual = Number(mesData?.[periodoBase.quincena]) || 0;
+        const montoNuevo = args.monto !== undefined ? parseNonNegativeAmount(args.monto, "monto") : montoActual;
+        if (!cat || !(montoNuevo > 0)) {
+          throw new Error("Esa categoría no tiene monto presupuestado en esa quincena. Colócale primero un monto.");
+        }
+        const catDoc = (await getAll("categoriasGasto")).find((c) => normalizarTexto(c.nombre) === buscada);
+        const itemKey = catDoc?.nombre || cat;
+        const items = checkSnapM.exists ? checkSnapM.data()?.items || {} : {};
+        if (items[itemKey]?.pagado) {
+          throw new Error("Ese gasto ya está marcado como pagado; su método no se cambió.");
+        }
+        if (args.monto !== undefined) {
+          await db
+            .collection("presupuestos")
+            .doc(String(periodoBase.year))
+            .set({ [cat]: { [String(periodoBase.month)]: { [periodoBase.quincena]: montoNuevo } } }, { merge: true });
+        }
+        await db
+          .collection("checklistPagos")
+          .doc(periodoBase.periodoKey)
+          .set({ items: { [itemKey]: { metodoPago: args.metodoPago } } }, { merge: true });
+        await registrarAuditoriaMcp(
+          "actualizar_presupuesto",
+          `${itemKey} (${periodoBase.periodoKey}) se pagará con ${args.metodoPago}: ${fmtRD(montoNuevo)}`
+        );
+        return {
+          ok: true,
+          categoria: itemKey,
+          periodoKey: periodoBase.periodoKey,
+          monto: montoNuevo,
+          montoFormateado: fmtRD(montoNuevo),
+          metodoPago: args.metodoPago,
+          sumaContraElIngreso: !esMetodoTarjetaCredito(args.metodoPago),
+        };
+      }
 
       if (tipoObjetivo === "tarjeta" || tipoObjetivo === "contrato" || tipoObjetivo === "prestamo") {
         const nombreObj = sanitizeText(args.categoria, 100);

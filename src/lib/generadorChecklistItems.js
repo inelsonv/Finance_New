@@ -201,7 +201,8 @@ function compararItemsChecklist(a, b) {
   });
 }
 
-export function agruparItemsChecklist(items = []) {
+// `noSuma(it)`: ítems que se listan en su grupo sin sumar a su total.
+export function agruparItemsChecklist(items = [], noSuma = null) {
   const buckets = new Map();
   for (const g of GRUPOS_CHECKLIST) {
     buckets.set(g.id, { ...g, items: [], total: 0 });
@@ -210,7 +211,7 @@ export function agruparItemsChecklist(items = []) {
     const grupo = clasificarGrupoChecklist(it);
     const bucket = buckets.get(grupo.id) || buckets.get("gastos_variables");
     bucket.items.push(it);
-    bucket.total += Number(it?.monto) || 0;
+    if (!noSuma?.(it)) bucket.total += Number(it?.monto) || 0;
   }
   return GRUPOS_CHECKLIST
     .map((g) => buckets.get(g.id))

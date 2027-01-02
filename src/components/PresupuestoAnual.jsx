@@ -1,3 +1,4 @@
+import { esGastoConTarjeta } from "../lib/gastoConTarjeta";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { Landmark, PiggyBank, AlertTriangle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar as CalendarIcon, ClipboardList as ClipboardListIcon, Palmtree as PalmtreeIcon, HandCoins as HandCoinsIcon, ScrollText as ScrollTextIcon, CreditCard, Lock, FileText, Fuel, SquareParking, UtensilsCrossed, Coffee, Dumbbell, Church, Wrench, Car, Scissors, HeartPulse, Stethoscope, Pill, Repeat, Wifi, Home, ShoppingBag, Shirt, GraduationCap, Baby, Dog, Gift, Plane, Bus, Music, Film, Gamepad2, BookOpen, Receipt, Sliders, PieChart, Sparkles, Heart, Users, Share2, Eye, X, WashingMachine, Refrigerator, Tv, Fan, Flame, Zap, Wallet, Shield } from "lucide-react";
 import { obtenerCuotasSeguroActivas, periodoDeFechaCuota } from "../lib/seguroCuotas";
@@ -607,6 +608,7 @@ export default function PresupuestoAnual({
   onAbrirPlanes,
   onOpenChecklist,
   onOpenOrden,
+  checklistTodos = {},
 }) {
   const [configMetodologia, setConfigMetodologia] = useState({ metodologia: "50-30-20", pilares: {}, customPct: { necesidad: 50, deseo: 30, ahorro: 20 } });
   const [modalMetodologiaAbierto, setModalMetodologiaAbierto] = useState(false);
@@ -2165,9 +2167,35 @@ export default function PresupuestoAnual({
     return { count, total };
   }, [asignacionesExtraordinarias, year]);
 
+  // Parte de la quincena que se paga con tarjeta de crédito: no sale de este
+  // ingreso, así que no cuenta al compararlo (sí sigue en el total de gastos).
+  const conTarjetaQuincena = (mes, q) => {
+    const guardados = checklistTodos?.[`${year}-${mes}-${q}`]?.items || {};
+    let suma = 0;
+    for (const cat of categorias) {
+      if (desactivadasEmulacion.has(`cat:${cat.nombre}`)) continue;
+      const def = (categoriasPersonalizadas || []).find(
+        (c) => (c.nombre || "").trim().toLowerCase() === (cat.nombre || "").trim().toLowerCase()
+      );
+      if (esGastoConTarjeta({ metodoDefault: def?.metodoPagoDefault }, guardados[def?.nombre || cat.nombre]?.metodoPago)) {
+        suma += getCeldaCategoriaEfectiva(cat.nombre, mes, q);
+      }
+    }
+    for (const c of contratosActivos) {
+      if (desactivadasEmulacion.has(`contrato:${c.id}`)) continue;
+      if (esGastoConTarjeta({ metodoDefault: c.metodoPago }, guardados[`contrato-${c.id}`]?.metodoPago)) {
+        suma += getCeldaContrato(c, mes, q);
+      }
+    }
+    return suma;
+  };
+  const gastoDelIngreso = (mes, q) => (totalPorQuincenaGlobal[`${mes}-${q}`] || 0) - conTarjetaQuincena(mes, q);
+
+  const conTarjetaAnual = MESES.reduce((s, _, i) => s + conTarjetaQuincena(i + 1, "Q1") + conTarjetaQuincena(i + 1, "Q2"), 0);
+
   const excedeQuincena = (mes, q) => {
     const ingQ = getIngresoEsperadoQuincena(mes, q);
-    return ingQ > 0 && (totalPorQuincenaGlobal[`${mes}-${q}`] || 0) > ingQ;
+    return ingQ > 0 && gastoDelIngreso(mes, q) > ingQ;
   };
 
   const hoy = new Date();
@@ -2175,7 +2203,7 @@ export default function PresupuestoAnual({
   const ingresoQuincenaActualEsperado = getIngresoEsperadoQuincena(mesActual, quincenaActual);
   const excesoActual =
     yearActualConfig === year && ingresoQuincenaActualEsperado > 0
-      ? (totalPorQuincenaGlobal[`${mesActual}-${quincenaActual}`] || 0) - ingresoQuincenaActualEsperado
+      ? gastoDelIngreso(mesActual, quincenaActual) - ingresoQuincenaActualEsperado
       : 0;
   const quincenasExcedidas = useMemo(() => {
     let count = 0;
@@ -2184,7 +2212,7 @@ export default function PresupuestoAnual({
       if (excedeQuincena(m, "Q2")) count++;
     }
     return count;
-  }, [totalPorQuincenaGlobal, ingresoQuincenal, presupuestoIngresosAnual]);
+  }, [totalPorQuincenaGlobal, ingresoQuincenal, presupuestoIngresosAnual, checklistTodos, categoriasPersonalizadas]);
 
   const comparacionActual = useMemo(() => {
     if (year !== yearActualConfig) return [];
@@ -3030,7 +3058,7 @@ export default function PresupuestoAnual({
         >
           <AlertTriangle size={16} style={{ color: "var(--stamp)", flexShrink: 0, marginTop: 1 }} />
           <div style={{ fontSize: 12.5, color: "var(--stamp)", lineHeight: 1.5 }}>
-            Tu presupuesto de esta quincena ({formatMoney(totalPorQuincenaGlobal[`${mesActual}-${quincenaActual}`])}) supera tu
+            Tu presupuesto de esta quincena ({formatMoney(gastoDelIngreso(mesActual, quincenaActual))}) supera tu
             ingreso quincenal esperado ({formatMoney(ingresoQuincenaActualEsperado)}) por{" "}
             <strong>{formatMoney(excesoActual)}</strong>. Deberías reducir la distribución de esta quincena.
           </div>
@@ -3599,8 +3627,8 @@ export default function PresupuestoAnual({
           {/* Balance Neto Anual (Superávit / Déficit) */}
           <div
             style={{
-              background: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "rgba(16, 185, 129, 0.08)" : "rgba(239, 68, 68, 0.08)",
-              border: `1px solid ${(presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "rgba(16, 185, 129, 0.35)" : "rgba(239, 68, 68, 0.35)"}`,
+              background: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "rgba(16, 185, 129, 0.08)" : "rgba(239, 68, 68, 0.08)",
+              border: `1px solid ${(presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "rgba(16, 185, 129, 0.35)" : "rgba(239, 68, 68, 0.35)"}`,
               borderRadius: 10,
               padding: "8px 12px",
               display: "inline-flex",
@@ -3608,7 +3636,7 @@ export default function PresupuestoAnual({
               gap: 2,
             }}
           >
-            <span style={{ fontSize: 10.5, color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "var(--sage)" : "var(--stamp)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <span style={{ fontSize: 10.5, color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "var(--sage)" : "var(--stamp)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
               Balance neto {year}:
               <InfoTooltip
                 variant="inline"
@@ -3623,10 +3651,10 @@ export default function PresupuestoAnual({
               style={{
                 fontSize: 15,
                 fontWeight: 700,
-                color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "var(--sage)" : "var(--stamp)",
+                color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "var(--sage)" : "var(--stamp)",
               }}
             >
-              {(presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "+" : ""}${(presupuestoIngresosAnual.totalIngresoAnual - totalAnual).toLocaleString("es")}
+              {(presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "+" : ""}${(presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual).toLocaleString("es")}
             </span>
           </div>
 
@@ -6990,7 +7018,7 @@ export default function PresupuestoAnual({
                     variant="inline"
                     size={15}
                     title="Balance Neto Quincenal"
-                    content="Resultado neto de cada quincena. Verde (+) indica superávit disponible para ahorro o amortización; rojo (−) indica déficit respecto al ingreso esperado."
+                    content="Resultado neto de cada quincena. No descuenta lo que pagas con tarjeta de crédito en esa quincena, porque se paga después en la línea de la tarjeta. Verde (+) indica superávit disponible para ahorro o amortización; rojo (−) indica déficit respecto al ingreso esperado."
                     formula="Balance Q = Ingreso Q − Total Gastos Q"
                     placement="right"
                   />
@@ -7002,7 +7030,7 @@ export default function PresupuestoAnual({
                 return QUINCENAS.map((q) => {
                   const key = `${mes}-${q}`;
                   const ingresoQ = presupuestoIngresosAnual.ingresosPorQuincena[key]?.total || 0;
-                  const gastoQ = totalPorQuincenaGlobal[key] || 0;
+                  const gastoQ = gastoDelIngreso(mes, q);
                   const balanceQ = ingresoQ - gastoQ;
                   const esInicioTrimestre = i % 3 === 0 && q === "Q1";
                   const positivo = balanceQ >= 0;
@@ -7040,11 +7068,11 @@ export default function PresupuestoAnual({
                   borderLeft: "1px solid var(--line)",
                   textAlign: "right",
                   fontWeight: 800,
-                  background: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "var(--sage-bg)" : "var(--stamp-bg)",
-                  color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "var(--sage)" : "var(--stamp)",
+                  background: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "var(--sage-bg)" : "var(--stamp-bg)",
+                  color: (presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "var(--sage)" : "var(--stamp)",
                 }}
               >
-                {(presupuestoIngresosAnual.totalIngresoAnual - totalAnual) >= 0 ? "+" : ""}{(presupuestoIngresosAnual.totalIngresoAnual - totalAnual).toLocaleString("es")}
+                {(presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual) >= 0 ? "+" : ""}{(presupuestoIngresosAnual.totalIngresoAnual - totalAnual + conTarjetaAnual).toLocaleString("es")}
               </td>
             </tr>
           </tfoot>

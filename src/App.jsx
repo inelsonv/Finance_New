@@ -2486,6 +2486,7 @@ export default function App() {
         )}
         {(tab === "presupuesto-mensual" || tab === "presupuesto-metodologia" || tab === "presupuesto") && (
           <PresupuestoAnual
+            checklistTodos={checklistTodos}
             presupuesto={presupuestoAnual}
             categoriasPersonalizadas={categoriasGasto}
             year={presupuestoYear}

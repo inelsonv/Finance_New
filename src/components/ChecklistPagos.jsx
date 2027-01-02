@@ -27,6 +27,7 @@ import { evaluarCuentasParaPago, calcularSaldoPendientePrestamo } from "../lib/c
 import { pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { evaluarReglaAhorroObligatorio, esItemAhorro, esItemDeuda } from "../lib/ahorroObligatorio";
 import { normalizarUrlExterna, etiquetaDominioUrl } from "../lib/urlUtils";
+import { esGastoConTarjeta } from "../lib/gastoConTarjeta";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 // Monto de un ítem en su moneda: el corte en dólares de una tarjeta va en US$.
@@ -700,6 +701,8 @@ export default function ChecklistPagos({
     return saved !== undefined ? Boolean(saved) : Boolean(it.completadoEnCalendario);
   };
 
+  const esConTarjeta = (it) => esGastoConTarjeta(it, checklist?.items?.[it.key]?.metodoPago);
+
   const { itemsPendientes, itemsPagados } = useMemo(() => {
     const pendientes = [];
     const pagados = [];
@@ -813,11 +816,17 @@ export default function ChecklistPagos({
     let pagado = 0;
     let totalUSD = 0;
     let pagadoUSD = 0;
+    let conTarjeta = 0;
     for (const it of items) {
       if (it.montoUSD != null) {
         // Dólares aparte: nunca se suman a los pesos.
         totalUSD += it.montoUSD;
         pagadoUSD += Math.min(Number(it.montoAbonadoEnPeriodo) || 0, it.montoUSD);
+        continue;
+      }
+      if (esConTarjeta(it)) {
+        // Se paga después, en la línea de la tarjeta: no cuenta contra este ingreso.
+        conTarjeta += Number(it.monto) || 0;
         continue;
       }
       total += it.monto;
@@ -826,7 +835,7 @@ export default function ChecklistPagos({
         pagado += Math.min(Number(it.montoAbonadoEnPeriodo) || 0, Number(it.monto) || 0);
       }
     }
-    return { total, pagado, pendiente: total - pagado, totalUSD, pagadoUSD, pendienteUSD: totalUSD - pagadoUSD };
+    return { total, pagado, pendiente: total - pagado, totalUSD, pagadoUSD, pendienteUSD: totalUSD - pagadoUSD, conTarjeta };
   }, [items, checklist]);
 
   const resumenPorMetodo = useMemo(() => {
@@ -2483,6 +2492,12 @@ export default function ChecklistPagos({
               <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700, color: totales.pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>{formatMoney(totales.pendiente)}</div>
               {totales.totalUSD > 0 && <div className="despensa-mono" style={{ fontSize: 12.5 }}>{fmtUSD(totales.pendienteUSD)}</div>}
             </div>
+            {totales.conTarjeta > 0 && (
+              <div style={{ background: "var(--paper)", border: "none", borderRadius: 8, padding: "9px 11px" }} title="Gastos que pagas con tarjeta de crédito. No salen del ingreso de esta quincena: se pagan en la línea de la tarjeta.">
+                <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Con tarjeta (no suma)</div>
+                <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700 }}>{formatMoney(totales.conTarjeta)}</div>
+              </div>
+            )}
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8, marginBottom: 12 }}>
@@ -2890,6 +2905,32 @@ export default function ChecklistPagos({
                       Consumo gradual ({pct.toFixed(0)}%{excedido ? " — ¡Excedido!" : ""})
                     </span>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        onClick={() => setMetodo(it.key, esConTarjeta(it) ? "Efectivo" : "Tarjeta de crédito")}
+                        aria-pressed={esConTarjeta(it)}
+                        title={
+                          esConTarjeta(it)
+                            ? "Se paga con la tarjeta: no suma al total de esta quincena. Toca para contarlo contra el ingreso."
+                            : "Marcar que lo pagas con tarjeta de crédito, para que no cuente contra el ingreso de esta quincena"
+                        }
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          padding: "2px 8px",
+                          borderRadius: 6,
+                          border: `1px solid ${esConTarjeta(it) ? "var(--sage)" : "var(--line)"}`,
+                          background: esConTarjeta(it) ? "var(--sage-bg)" : "var(--card)",
+                          color: esConTarjeta(it) ? "var(--sage)" : "var(--ink-soft)",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <CreditCard size={11} /> {esConTarjeta(it) ? "Con tarjeta · no suma" : "Pagar con tarjeta"}
+                      </button>
                       {urlPagoItem && (
                         <a
                           href={urlPagoItem}
@@ -3918,6 +3959,14 @@ export default function ChecklistPagos({
                     )}
                   </div>
 
+                  {esConTarjeta(it) && (
+                    <span
+                      title="Se paga con la tarjeta: no suma al total de esta quincena"
+                      style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: "var(--paper)", color: "var(--ink-soft)", border: "1px solid var(--line)", whiteSpace: "nowrap" }}
+                    >
+                      Con tarjeta · no suma
+                    </span>
+                  )}
                   {/* Selector de método a la derecha */}
                   <select
                     value={estado.metodoPago || it.metodoDefault || ""}
@@ -3948,6 +3997,7 @@ export default function ChecklistPagos({
 
         if (esMovil) {
           const obtenerTagMovil = (it) => {
+            if (esConTarjeta(it)) return { label: "Con tarjeta", tone: "purple" };
             if (it.esOrdenCompra) return { label: "Supermercado", tone: "sage" };
             if (it.esPrestamo) return { label: "Préstamo", tone: "amber" };
             if (it.esTarjeta) return { label: "Tarjeta", tone: "purple" };
@@ -4313,7 +4363,7 @@ export default function ChecklistPagos({
           if (itemsPendientes.length > 0) {
             if (!esPeriodoFuturo && !bloqueaPorIngresoSinReportar && reglaAhorro.bloqueaGastosChecklist && ahorrosPendientes.length > 0) {
               bloquesMovil.push({ key: "ahorros", label: `Primero · Ahorro (${ahorrosPendientes.length})`, tone: "sage", list: ahorrosPendientes });
-              for (const grupo of agruparItemsChecklist(noAhorrosPendientes)) {
+              for (const grupo of agruparItemsChecklist(noAhorrosPendientes, esConTarjeta)) {
                 bloquesMovil.push({
                   key: `bloq-${grupo.id}`,
                   label: `${grupo.label} · ${grupo.items.length} (${fmtTotalGrupo(grupo)})`,
@@ -4322,7 +4372,7 @@ export default function ChecklistPagos({
                 });
               }
             } else {
-              for (const grupo of agruparItemsChecklist(itemsPendientes)) {
+              for (const grupo of agruparItemsChecklist(itemsPendientes, esConTarjeta)) {
                 bloquesMovil.push({
                   key: `pend-${grupo.id}`,
                   label: `${grupo.label} · ${grupo.items.length} (${fmtTotalGrupo(grupo)})`,
@@ -4529,7 +4579,7 @@ export default function ChecklistPagos({
                         >
                           <Lock size={12} /> Bloqueados hasta ahorrar ({noAhorrosPendientes.length})
                         </div>
-                        {agruparItemsChecklist(noAhorrosPendientes).map((grupo) => (
+                        {agruparItemsChecklist(noAhorrosPendientes, esConTarjeta).map((grupo) => (
                           <div key={`bloq-${grupo.id}`}>
                             <div
                               style={{
@@ -4560,7 +4610,7 @@ export default function ChecklistPagos({
                   </div>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {agruparItemsChecklist(itemsPendientes).map((grupo) => (
+                    {agruparItemsChecklist(itemsPendientes, esConTarjeta).map((grupo) => (
                       <div key={`pend-${grupo.id}`}>
                         <div
                           style={{
