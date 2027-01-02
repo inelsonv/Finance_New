@@ -17,17 +17,36 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
+      .then(() =>
+        self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+          for (const client of clients) {
+            try {
+              client.postMessage({ type: "SW_ACTIVATED", cacheName: CACHE_NAME });
+            } catch {
+              // ignore postMessage errors
+            }
+          }
+        })
+      )
   );
-  self.clients.claim();
 });
 
 // Estrategia: red primero (para no mostrar versiones viejas), con respaldo en caché
-// solo cuando no hay conexión. Nunca interceptar version.json, archivos binarios 3D,
+// solo cuando no hay conexión. Nunca interceptar version.json, sw.js, archivos binarios 3D,
 // rutas de API ni módulos Vite/desarrollo.
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
@@ -42,7 +61,9 @@ self.addEventListener("fetch", (event) => {
     pathname.startsWith("/node_modules/") ||
     pathname.startsWith("/@") ||
     pathname.endsWith("/version.json") ||
-    pathname === "/version.json"
+    pathname === "/version.json" ||
+    pathname.endsWith("/sw.js") ||
+    pathname === "/sw.js"
   ) {
     return;
   }

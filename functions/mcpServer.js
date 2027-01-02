@@ -634,7 +634,11 @@ const MCP_TOOLS = [
         fecha: { type: "string", description: "Fecha del pago YYYY-MM-DD (por defecto hoy en RD)." },
         registrarMovimiento: {
           type: "boolean",
-          description: "Si es true (por defecto al marcar pagado), crea también el movimiento en 'movimientos'.",
+          description: "Si es true (por defecto al marcar pagado), crea también el movimiento en 'movimientos'. Para cuotas de préstamo, marcar como pagada exige un movimiento real enlazado (registrarMovimiento: true o indicar movimientoId).",
+        },
+        movimientoId: {
+          type: "string",
+          description: "ID de un movimiento de pago de préstamo existente sin enlazar para vincularlo a esta cuota sin duplicar el movimiento (opcional).",
         },
       },
       required: ["nombreOClave"],
@@ -971,6 +975,17 @@ const MCP_TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "auditar_prestamos",
+    description:
+      "Auditoría de solo lectura de préstamos y cuotas del checklist. No modifica ningún dato. Devuelve: préstamos marcados como Pagado sin cobertura real de pagos, préstamos cerrados sin pago registrado, cuotas marcadas como pagadas sin movimiento enlazado, pagos de préstamo sin enlazar a una cuota, pagos enlazados a más de una cuota y diagnóstico de overrides/cuotas de préstamos activos.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
 ];
 
@@ -1355,16 +1370,38 @@ function deducirTipoPrestamoMcp(p) {
   return "cuotas";
 }
 
+function esMovimientoPagoPrestamoMcp(m) {
+  if (!m) return false;
+  if (m.category === "Desembolso de préstamo" || m.type === "Desembolso de préstamo") return false;
+  const esPago = m.category === "Pago de préstamo" || m.type === "Pago de préstamo";
+  if (!esPago) return false;
+  return (Number(m.amount ?? m.monto) || 0) > 0;
+}
+
+function movimientoPerteneceAPrestamoMcp(m, p) {
+  if (!esMovimientoPagoPrestamoMcp(m) || !p) return false;
+  if (m.prestamoId && p.id && String(m.prestamoId) === String(p.id)) return true;
+  if (m.prestamoNumero && p.numero && String(m.prestamoNumero) === String(p.numero)) return true;
+  return false;
+}
+
 function obtenerPagosDePrestamoMcp(p, movimientos) {
-  const list = (movimientos || []).filter(
-    (m) =>
-      m &&
-      m.category === "Pago de préstamo" &&
-      (m.prestamoId === p.id || (m.prestamoNumero && p.numero && String(m.prestamoNumero) === String(p.numero)))
-  );
+  const list = (movimientos || []).filter((m) => movimientoPerteneceAPrestamoMcp(m, p));
   list.sort((a, b) => String(b.date || b.fecha || "").localeCompare(String(a.date || a.fecha || "")));
   const totalPagado = round2Mcp(list.reduce((s, m) => s + (Number(m.amount ?? m.monto) || 0), 0));
   return { pagos: list, totalPagado };
+}
+
+function obtenerFechaSaldadoRealMcp(p, movimientos) {
+  if (!p || p.cerradoSinPago === true) return null;
+  const { pagos } = obtenerPagosDePrestamoMcp(p, movimientos);
+  if (pagos.length === 0) return null;
+  let ultima = null;
+  for (const m of pagos) {
+    const f = String(m.date || m.fecha || "").slice(0, 10);
+    if (f && (!ultima || f > ultima)) ultima = f;
+  }
+  return ultima;
 }
 
 function esNumeroValidoSaldoMcp(val) {
@@ -1372,6 +1409,97 @@ function esNumeroValidoSaldoMcp(val) {
   if (typeof val === "string" && val.trim() === "") return false;
   const n = Number(val);
   return Number.isFinite(n);
+}
+
+function evaluarCoberturaPagosPrestamoMcp(p, movimientos = []) {
+  const { pagos, totalPagado } = obtenerPagosDePrestamoMcp(p, movimientos);
+  const ultimoPagoFecha = obtenerFechaSaldadoRealMcp(p, movimientos);
+  const cantidadPagos = pagos.length;
+
+  if (!p) {
+    return {
+      cubierto: false,
+      totalAdeudado: null,
+      totalPagado,
+      faltante: null,
+      faltanDatos: true,
+      fuente: "sin_datos",
+      ultimoPagoFecha,
+      cantidadPagos,
+      mensajeFaltante: "No se encontró el préstamo.",
+    };
+  }
+
+  let totalAdeudado = null;
+  let fuente = "sin_datos";
+
+  const tipo = deducirTipoPrestamoMcp(p);
+  if (tipo === "pago_unico" && esNumeroValidoSaldoMcp(p.montoAPagar) && Number(p.montoAPagar) > 0) {
+    totalAdeudado = round2Mcp(Number(p.montoAPagar));
+    fuente = "montoAPagar";
+  } else if (
+    p.frecuenciaCuota === "Personalizado" &&
+    Array.isArray(p.cuotasPersonalizadas) &&
+    p.cuotasPersonalizadas.length > 0 &&
+    p.cuotasPersonalizadas.every((c) => c && esNumeroValidoSaldoMcp(c.monto) && Number(c.monto) > 0)
+  ) {
+    totalAdeudado = round2Mcp(p.cuotasPersonalizadas.reduce((s, c) => s + Number(c.monto), 0));
+    fuente = "cuotasPersonalizadas";
+  } else {
+    const cuotaNum = esNumeroValidoSaldoMcp(p.cuota) && Number(p.cuota) > 0 ? Number(p.cuota) : null;
+    const totalCuotas = obtenerTotalCuotasPrestamoMcp(p);
+    if (cuotaNum && totalCuotas && totalCuotas > 0 && tipo === "cuotas") {
+      totalAdeudado = round2Mcp(cuotaNum * totalCuotas);
+      fuente = "cuota_por_cantidad";
+    } else if (esNumeroValidoSaldoMcp(p.saldoActual) && Number(p.saldoActual) > 0) {
+      const saldoBase = Number(p.saldoActual);
+      const pagadoBase = esNumeroValidoSaldoMcp(p.pagadoAlSync) ? Math.max(0, Number(p.pagadoAlSync)) : 0;
+      totalAdeudado = round2Mcp(saldoBase + pagadoBase);
+      fuente = "saldoActual";
+    } else if (esNumeroValidoSaldoMcp(p.montoAprobado) && Number(p.montoAprobado) > 0) {
+      totalAdeudado = round2Mcp(Number(p.montoAprobado));
+      fuente = "montoAprobado";
+    }
+  }
+
+  if (totalAdeudado == null || !(totalAdeudado > 0)) {
+    return {
+      cubierto: false,
+      totalAdeudado: null,
+      totalPagado,
+      faltante: null,
+      faltanDatos: true,
+      fuente: "sin_datos",
+      ultimoPagoFecha,
+      cantidadPagos,
+      mensajeFaltante:
+        "Faltan datos para saber cuánto se debía en este préstamo (registra monto a pagar, cuota y cantidad de cuotas, o saldo pendiente).",
+    };
+  }
+
+  const faltante = round2Mcp(Math.max(totalAdeudado - totalPagado, 0));
+  const cubierto = cantidadPagos > 0 && totalPagado >= totalAdeudado - 0.01;
+
+  let mensajeFaltante = "";
+  if (!cubierto) {
+    if (cantidadPagos === 0) {
+      mensajeFaltante = `Este préstamo no tiene ningún pago registrado. Faltan RD$${faltante.toFixed(2)} para cubrir lo adeudado (RD$${totalAdeudado.toFixed(2)}).`;
+    } else {
+      mensajeFaltante = `Los pagos registrados (RD$${totalPagado.toFixed(2)}) no cubren lo adeudado (RD$${totalAdeudado.toFixed(2)}). Faltan RD$${faltante.toFixed(2)}.`;
+    }
+  }
+
+  return {
+    cubierto,
+    totalAdeudado,
+    totalPagado,
+    faltante,
+    faltanDatos: false,
+    fuente,
+    ultimoPagoFecha,
+    cantidadPagos,
+    mensajeFaltante,
+  };
 }
 
 function evaluarSaldoPrestamoMcp(p, totalPagado) {
@@ -1547,14 +1675,14 @@ function esCuotaDivididaEnMesMcp(prestamo, mes, anio) {
   return true;
 }
 
-function ajustarDiaAlMesMcp(year, month, day) {
+function ajustarDiaNumeroAlMesMcp(year, month, day) {
   const maxDia = new Date(Number(year), Number(month), 0).getDate();
   const d = Math.max(1, Math.min(Number(day) || 1, 31));
   return Math.min(d, maxDia);
 }
 
 function fechaYmdEnMesMcp(year, month, day) {
-  const d = ajustarDiaAlMesMcp(year, month, day);
+  const d = ajustarDiaNumeroAlMesMcp(year, month, day);
   return `${Number(year)}-${String(Number(month)).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
@@ -1581,6 +1709,64 @@ function obtenerDiasPagoPrestamoMcp(prestamo) {
   return [];
 }
 
+const MESES_NOMBRE_MAP_MCP = {
+  enero: 1, ene: 1,
+  febrero: 2, feb: 2,
+  marzo: 3, mar: 3,
+  abril: 4, abr: 4,
+  mayo: 5, may: 5,
+  junio: 6, jun: 6,
+  julio: 7, jul: 7,
+  agosto: 8, ago: 8,
+  septiembre: 9, setiembre: 9, sep: 9, sept: 9,
+  octubre: 10, oct: 10,
+  noviembre: 11, nov: 11,
+  diciembre: 12, dic: 12,
+};
+
+function extraerMesCuotaCubiertaEnDescripcionMcp(descripcion) {
+  if (!descripcion || typeof descripcion !== "string") return null;
+  const norm = descripcion
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  const rx = /(?:movid[ao]\s+de|adelant[ao]\s+de|correspond(?:e|iente)\s+a|cuota\s+de)\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sept|sep|oct|nov|dic)(?:\s+(?:de\s+)?(20\d{2}))?/i;
+  const match = norm.match(rx);
+  if (!match) return null;
+  const month = MESES_NOMBRE_MAP_MCP[match[1]];
+  if (!month) return null;
+  const year = match[2] ? parseInt(match[2], 10) : null;
+  return { month, year };
+}
+
+function fechaCoincideConDiaPagoPrestamoMcp(fechaMov, prestamo) {
+  if (!fechaMov || !prestamo) return null;
+  const parts = String(fechaMov).slice(0, 10).split("-").map(Number);
+  if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+  const [my, mm, md] = parts;
+
+  if (prestamo.frecuenciaCuota === "Fecha límite" && typeof prestamo.fechaLimite === "string") {
+    if (String(fechaMov).slice(0, 10) === prestamo.fechaLimite.slice(0, 10)) {
+      return { year: my, month: mm, quincena: md <= 15 ? "Q1" : "Q2" };
+    }
+  }
+
+  const dias = obtenerDiasPagoPrestamoMcp(prestamo);
+  if (dias.length === 0) return null;
+
+  for (const d of dias) {
+    const diaAjustado = ajustarDiaNumeroAlMesMcp(my, mm, d);
+    if (md === diaAjustado) {
+      if (prestamo.frecuenciaCuota === "Quincenal") {
+        const corteQ1 = dias.length >= 2 ? ajustarDiaNumeroAlMesMcp(my, mm, dias[0]) : 15;
+        return { year: my, month: mm, quincena: md <= corteQ1 ? "Q1" : "Q2" };
+      }
+      return { year: my, month: mm, quincena: d <= 15 ? "Q1" : "Q2" };
+    }
+  }
+  return null;
+}
+
 function movimientoPerteneceAPeriodoPrestamoMcp(mov, year, month, quincena, diasCobro = [15, 30], prestamo = null) {
   if (!mov) return false;
   const targetKey = `${Number(year)}-${Number(month)}-${quincena}`;
@@ -1589,6 +1775,16 @@ function movimientoPerteneceAPeriodoPrestamoMcp(mov, year, month, quincena, dias
   }
   const fechaMov = String(mov.date || mov.fecha || "").slice(0, 10);
   if (!fechaMov) return false;
+
+  const porDiaVencimiento = fechaCoincideConDiaPagoPrestamoMcp(fechaMov, prestamo);
+  if (porDiaVencimiento) {
+    return (
+      porDiaVencimiento.year === Number(year) &&
+      porDiaVencimiento.month === Number(month) &&
+      porDiaVencimiento.quincena === quincena
+    );
+  }
+
   if (prestamo?.frecuenciaCuota === "Quincenal") {
     const parts = fechaMov.split("-").map(Number);
     if (parts.length >= 3 && parts[0] && parts[1] && parts[2]) {
@@ -1668,6 +1864,12 @@ function indicePeriodoDeMovimientoPrestamoMcp(mv, diasCobro, prestamo) {
   }
   const fechaMov = String(mv.date || mv.fecha || "").slice(0, 10);
   if (!fechaMov) return null;
+
+  const porDiaVencimiento = fechaCoincideConDiaPagoPrestamoMcp(fechaMov, prestamo);
+  if (porDiaVencimiento) {
+    return indicePeriodoQMcp(porDiaVencimiento.year, porDiaVencimiento.month, porDiaVencimiento.quincena);
+  }
+
   if (prestamo?.frecuenciaCuota === "Quincenal") {
     const parts = fechaMov.split("-").map(Number);
     if (parts.length >= 3 && parts[0] && parts[1] && parts[2]) {
@@ -1678,6 +1880,41 @@ function indicePeriodoDeMovimientoPrestamoMcp(mv, diasCobro, prestamo) {
   }
   const info = clasificarFechaMcp(fechaMov, diasCobro);
   return info ? indicePeriodoQMcp(info.year, info.month, info.quincena) : null;
+}
+
+function cuotaMensualYaCubiertaEnOtroPeriodoMcp(prestamo, year, month, movimientos = [], diasCobro = [15, 30]) {
+  if (!prestamo || !Array.isArray(movimientos) || movimientos.length === 0) return null;
+  const y = Number(year);
+  const m = Number(month);
+  const targetMonthIdx = y * 12 + (m - 1);
+
+  for (const mv of movimientos) {
+    if (!movimientoPerteneceAPrestamoMcp(mv, prestamo)) continue;
+    if (mv.esAbonoCapital === true) continue;
+
+    const pIdx = indicePeriodoDeMovimientoPrestamoMcp(mv, diasCobro, prestamo);
+    const movMonthIdx = pIdx !== null ? Math.floor(pIdx / 2) : null;
+    if (movMonthIdx === targetMonthIdx) continue;
+
+    const desc = String(mv.description || mv.descripcion || "");
+    const ref = extraerMesCuotaCubiertaEnDescripcionMcp(desc);
+    if (!ref || ref.month !== m) continue;
+
+    if (ref.year != null) {
+      if (ref.year === y) return mv;
+      continue;
+    }
+
+    const fechaMov = String(mv.date || mv.fecha || "").slice(0, 10);
+    const parts = fechaMov.split("-").map(Number);
+    if (parts.length >= 2 && parts[0] && parts[1]) {
+      const movY = parts[0];
+      const movM = parts[1];
+      const impliedYear = ref.month < movM ? movY + 1 : movY;
+      if (impliedYear === y) return mv;
+    }
+  }
+  return null;
 }
 
 function estaPrestamoQuincenalActivoEnPeriodoMcp(prestamo, year, month, quincena, opciones = {}) {
@@ -1754,7 +1991,7 @@ function estaPrestamoQuincenalActivoEnPeriodoMcp(prestamo, year, month, quincena
 function obtenerDiaPagoQuincenalEnMesMcp(prestamo, year, month, quincena) {
   const dias = obtenerDiasPagoPrestamoMcp(prestamo);
   const rawDia = quincena === "Q2" ? (dias[1] ?? dias[0] ?? 30) : (dias[0] ?? 15);
-  return ajustarDiaAlMesMcp(year, month, rawDia);
+  return ajustarDiaNumeroAlMesMcp(year, month, rawDia);
 }
 
 function obtenerQuincenaMensualPrestamoMcp(prestamo, year, month, { esPasado = false } = {}) {
@@ -1765,7 +2002,7 @@ function obtenerQuincenaMensualPrestamoMcp(prestamo, year, month, { esPasado = f
     const rawDia = diasRegistrados[0];
     return {
       quincena: rawDia <= 15 ? "Q1" : "Q2",
-      dia: ajustarDiaAlMesMcp(year, month, rawDia),
+      dia: ajustarDiaNumeroAlMesMcp(year, month, rawDia),
       diaSinRegistrar: false,
       notaDiaPago: null,
     };
@@ -1779,7 +2016,7 @@ function obtenerQuincenaMensualPrestamoMcp(prestamo, year, month, { esPasado = f
   const quincenaHistorica = sd && sd >= 15 ? "Q2" : "Q1";
   return {
     quincena: quincenaHistorica,
-    dia: ajustarDiaAlMesMcp(year, month, sd || 1),
+    dia: ajustarDiaNumeroAlMesMcp(year, month, sd || 1),
     diaSinRegistrar: !esPasado && !tieneDiaRegistrado,
     notaDiaPago: !esPasado && !tieneDiaRegistrado ? "día sin registrar" : null,
   };
@@ -1970,12 +2207,22 @@ function resolverCuotasPrestamoEnPeriodoMcp(
       });
     }
 
+    const sinCuotasRestantesQ = !esPasado && totalCuotas != null && pagosCuota.length >= totalCuotas;
     for (const [oKey, destino] of Object.entries(overridesMensuales)) {
       if (!destino || typeof destino !== "object") continue;
       if (destino.year !== y || destino.month !== m || destino.quincena !== quincena) continue;
+      const movKey = `prestamo-${prestamo.id}-mov-${oKey}`;
+      if (sinCuotasRestantesQ) {
+        const hayPagoEnPeriodo = pagosCuota.some(
+          (mv) =>
+            (mv.origenChecklist?.itemKey === movKey && mv.origenChecklist?.periodoKey === `${y}-${m}-${quincena}`) ||
+            movimientoPerteneceAPeriodoPrestamoMcp(mv, y, m, quincena, diasCobro, prestamo)
+        );
+        if (!hayPagoEnPeriodo) continue;
+      }
       const diaQ = obtenerDiaPagoQuincenalEnMesMcp(prestamo, y, m, quincena);
       out.push({
-        key: `prestamo-${prestamo.id}-mov-${oKey}`,
+        key: movKey,
         monto: round2Mcp(cuotaVal),
         fechaCuota: destino.fecha || fechaYmdEnMesMcp(y, m, diaQ),
         diaCuota: diaQ,
@@ -2080,7 +2327,11 @@ function resolverCuotasPrestamoEnPeriodoMcp(
   const infoMensual = obtenerQuincenaMensualPrestamoMcp(prestamo, y, m, { esPasado });
   const out = [];
 
-  if (activo && !overrideEsteMes) {
+  const cuotaNormalCubiertaEnOtroPeriodo = !esPasado
+    ? cuotaMensualYaCubiertaEnOtroPeriodoMcp(prestamo, y, m, movimientos, diasCobro)
+    : null;
+
+  if (activo && !overrideEsteMes && !cuotaNormalCubiertaEnOtroPeriodo) {
     if (dividida) {
       const montoQ = quincena === "Q1" ? q1Monto : q2Monto;
       if (montoQ > 0) {
@@ -2120,13 +2371,23 @@ function resolverCuotasPrestamoEnPeriodoMcp(
     }
   }
 
+  const sinCuotasRestantesM = !esPasado && totalCuotas != null && pagosCuota.length >= totalCuotas;
   for (const [oKey, destino] of Object.entries(overridesMensuales)) {
     if (!destino || typeof destino !== "object") continue;
     if (destino.year !== y || destino.month !== m || destino.quincena !== quincena) continue;
+    const movKey = `prestamo-${prestamo.id}-mov-${oKey}`;
+    if (sinCuotasRestantesM) {
+      const hayPagoEnPeriodo = pagosCuota.some(
+        (mv) =>
+          (mv.origenChecklist?.itemKey === movKey && mv.origenChecklist?.periodoKey === `${y}-${m}-${quincena}`) ||
+          movimientoPerteneceAPeriodoPrestamoMcp(mv, y, m, quincena, diasCobro, prestamo)
+      );
+      if (!hayPagoEnPeriodo) continue;
+    }
     const montoMov = dividida ? (quincena === "Q1" ? q1Monto : q2Monto) : cuotaVal;
     if (!(montoMov > 0)) continue;
     out.push({
-      key: `prestamo-${prestamo.id}-mov-${oKey}`,
+      key: movKey,
       monto: round2Mcp(montoMov),
       fechaCuota: destino.fecha || fechaYmdEnMesMcp(y, m, infoMensual.dia),
       diaCuota: infoMensual.dia,
@@ -2150,113 +2411,222 @@ function calcularMontoPresupuestadoPrestamoEnPeriodoMcp(prestamo, opciones = {})
   return round2Mcp(cuotas.reduce((sum, c) => sum + (Number(c.monto) || 0), 0));
 }
 
-function construirRubrosPrestamosChecklistMcp(prestamos, movimientos, checkItems, periodo, diasCobro, periodoHoy) {
-  const rubros = [];
-  for (const p of prestamos || []) {
-    if (!p || esMicrocreditoPrestamoMcp(p)) continue;
+function asignarPagosACuotasEnPeriodoMcp(
+  prestamo,
+  cuotasProgramadas = [],
+  movimientos = [],
+  checkItems = {},
+  periodo = {},
+  diasCobro = [15, 30]
+) {
+  const porCuotaKey = {};
+  const periodoKey = periodo.periodoKey || `${Number(periodo.year)}-${Number(periodo.month)}-${periodo.quincena}`;
 
-    let montoAbonadoEnPeriodo = 0;
-    let ultimaFechaMov = "";
-    let ultimoMetodoMov = "";
+  for (const c of cuotasProgramadas) {
+    porCuotaKey[c.key] = {
+      movimientos: [],
+      montoPagado: 0,
+      montoCuota: round2Mcp(Number(c.monto) || 0),
+      montoFaltante: round2Mcp(Number(c.monto) || 0),
+      estadoPago: "pendiente",
+      esPagoParcial: false,
+      ultimaFecha: null,
+      ultimoMetodo: null,
+      enlazadoExplicitamente: false,
+    };
+  }
 
-    for (const m of movimientos || []) {
-      if (!m || (m.category !== "Pago de préstamo" && m.type !== "Pago de préstamo")) continue;
-      if (m.esAbonoCapital === true) continue;
-      const coincide =
-        m.prestamoId === p.id ||
-        (m.prestamoNumero && p.numero && String(m.prestamoNumero) === String(p.numero));
-      if (!coincide) continue;
-      if (!movimientoPerteneceAPeriodoPrestamoMcp(m, periodo.year, periodo.month, periodo.quincena, diasCobro, p)) {
-        continue;
+  const cuotasKeysSet = new Set(cuotasProgramadas.map((c) => c.key));
+
+  // Recolectar movimientos reales de pago de este préstamo que pertenecen a este periodo
+  const movsPeriodo = [];
+  for (const m of movimientos || []) {
+    if (!movimientoPerteneceAPrestamoMcp(m, prestamo)) continue;
+    if (m.esAbonoCapital === true) continue;
+    if (!movimientoPerteneceAPeriodoPrestamoMcp(m, periodo.year, periodo.month, periodo.quincena, diasCobro, prestamo)) {
+      continue;
+    }
+    movsPeriodo.push(m);
+  }
+
+  movsPeriodo.sort((a, b) => String(a.date || a.fecha || "").localeCompare(String(b.date || b.fecha || "")));
+
+  const asignadosMovIds = new Set();
+  const registrarEnCuota = (cuotaKey, m, explicito) => {
+    const slot = porCuotaKey[cuotaKey];
+    if (!slot) return;
+    const am = Number(m.amount ?? m.monto) || 0;
+    slot.movimientos.push(m);
+    slot.montoPagado = round2Mcp(slot.montoPagado + am);
+    const fechaMov = String(m.date || m.fecha || "").slice(0, 10) || null;
+    if (fechaMov && (!slot.ultimaFecha || fechaMov >= slot.ultimaFecha)) {
+      slot.ultimaFecha = fechaMov;
+      if (m.metodoPago) slot.ultimoMetodo = m.metodoPago;
+    }
+    if (explicito) slot.enlazadoExplicitamente = true;
+    asignadosMovIds.add(m.id || m);
+  };
+
+  // 1) Enlace explícito: origenChecklist.itemKey o movimientoId/movimientoIds en checkItems
+  const movIdACuotaEnCheck = new Map();
+  for (const c of cuotasProgramadas) {
+    const saved = checkItems?.[c.key];
+    if (!saved || saved.eliminado === true) continue;
+    if (typeof saved.movimientoId === "string" && saved.movimientoId && !movIdACuotaEnCheck.has(saved.movimientoId)) {
+      movIdACuotaEnCheck.set(saved.movimientoId, c.key);
+    }
+    if (Array.isArray(saved.movimientoIds)) {
+      for (const mid of saved.movimientoIds) {
+        if (typeof mid === "string" && mid && !movIdACuotaEnCheck.has(mid)) {
+          movIdACuotaEnCheck.set(mid, c.key);
+        }
       }
-      const am = Number(m.amount ?? m.monto) || 0;
-      if (am > 0) {
-        montoAbonadoEnPeriodo += am;
-        const fechaMov = String(m.date || m.fecha || "").slice(0, 10);
-        if (!ultimaFechaMov || fechaMov >= ultimaFechaMov) {
-          ultimaFechaMov = fechaMov;
-          if (m.metodoPago) ultimoMetodoMov = m.metodoPago;
+    }
+  }
+
+  for (const m of movsPeriodo) {
+    const orig = m.origenChecklist;
+    if (orig && orig.periodoKey === periodoKey && typeof orig.itemKey === "string" && cuotasKeysSet.has(orig.itemKey)) {
+      registrarEnCuota(orig.itemKey, m, true);
+      continue;
+    }
+    if (m.id && movIdACuotaEnCheck.has(m.id)) {
+      const targetKey = movIdACuotaEnCheck.get(m.id);
+      if (cuotasKeysSet.has(targetKey)) {
+        registrarEnCuota(targetKey, m, true);
+      }
+    }
+  }
+
+  // 2) Pagos sin enlace explícito: emparejar 1-a-1 con cuota aún descubierta (nunca cubrir dos cuotas con un mismo pago)
+  const sinAsignar = movsPeriodo.filter((m) => !asignadosMovIds.has(m.id || m));
+  const pagosSinCuota = [];
+
+  for (const m of sinAsignar) {
+    const orig = m.origenChecklist;
+    if (orig && typeof orig.itemKey === "string" && orig.itemKey && !cuotasKeysSet.has(orig.itemKey)) {
+      pagosSinCuota.push(m);
+      continue;
+    }
+
+    const am = Number(m.amount ?? m.monto) || 0;
+    const candidatas = cuotasProgramadas.filter((c) => {
+      const slot = porCuotaKey[c.key];
+      return slot && slot.montoPagado < slot.montoCuota - 0.01;
+    });
+
+    if (candidatas.length === 0) {
+      pagosSinCuota.push(m);
+      continue;
+    }
+
+    let elegida = null;
+    if (candidatas.length === 1) {
+      elegida = candidatas[0];
+    } else {
+      const fechaMov = String(m.date || m.fecha || "").slice(0, 10);
+      const exactFecha = candidatas.find((c) => c.fechaCuota && c.fechaCuota === fechaMov);
+      if (exactFecha) {
+        elegida = exactFecha;
+      } else {
+        const movidas = candidatas.filter((c) => c.tieneOverride || c.key.includes("-mov-"));
+        const normales = candidatas.filter((c) => !c.tieneOverride && !c.key.includes("-mov-"));
+        const savedMatch = candidatas.find((c) => checkItems?.[c.key]?.pagado === true);
+        if (savedMatch) {
+          elegida = savedMatch;
+        } else if (movidas.length === 1 && fechaMov && periodo.year && periodo.month) {
+          const [fy, fm] = fechaMov.split("-").map(Number);
+          if (fy < Number(periodo.year) || (fy === Number(periodo.year) && fm < Number(periodo.month))) {
+            elegida = movidas[0];
+          }
+        }
+        if (!elegida) {
+          const exactMonto = candidatas.find((c) => Math.abs((Number(c.monto) || 0) - am) <= 0.05);
+          elegida = exactMonto || normales[0] || candidatas[0];
         }
       }
     }
 
-    const fechaSaldadoStr = p.estado === "Pagado" && p.fechaSaldado ? String(p.fechaSaldado).slice(0, 10) : "";
-    const infoSaldado = fechaSaldadoStr ? clasificarFechaMcp(fechaSaldadoStr, diasCobro) : null;
-    const saldadoEnPeriodo = Boolean(
-      infoSaldado &&
-      infoSaldado.year === periodo.year &&
-      infoSaldado.month === periodo.month &&
-      infoSaldado.quincena === periodo.quincena
-    );
-
-    let matchedSavedKey = null;
-    let matchedSavedVal = null;
-    for (const [k, v] of Object.entries(checkItems || {})) {
-      if ((k === `prestamo-${p.id}` || k.startsWith(`prestamo-${p.id}-`)) && v?.pagado === true && !v?.eliminado) {
-        matchedSavedKey = k;
-        matchedSavedVal = v;
-        break;
-      }
+    if (elegida) {
+      registrarEnCuota(elegida.key, m, false);
+    } else {
+      pagosSinCuota.push(m);
     }
+  }
+
+  for (const c of cuotasProgramadas) {
+    const slot = porCuotaKey[c.key];
+    if (!slot) continue;
+    const saved = checkItems?.[c.key] || {};
+    const cuotaEfectiva =
+      saved.montoOverride != null && Number.isFinite(Number(saved.montoOverride))
+        ? round2Mcp(Number(saved.montoOverride))
+        : slot.montoCuota;
+    slot.montoCuota = cuotaEfectiva;
+    slot.montoFaltante = round2Mcp(Math.max(cuotaEfectiva - slot.montoPagado, 0));
+    if (slot.montoPagado <= 0.005) {
+      slot.estadoPago = "pendiente";
+      slot.esPagoParcial = false;
+    } else if (cuotaEfectiva > 0 && slot.montoPagado < cuotaEfectiva - 0.01) {
+      slot.estadoPago = "parcial";
+      slot.esPagoParcial = true;
+    } else {
+      slot.estadoPago = "pagado";
+      slot.esPagoParcial = false;
+      slot.montoFaltante = 0;
+    }
+  }
+
+  return { porCuotaKey, pagosSinCuota };
+}
+
+function construirRubrosPrestamosChecklistMcp(prestamos, movimientos, checkItems, periodo, diasCobro, periodoHoy) {
+  const rubros = [];
+  for (const p of prestamos || []) {
+    if (!p || esMicrocreditoPrestamoMcp(p)) continue;
+    if (p.cerradoSinPago === true) continue;
 
     const nombrePrestamo = p.concepto || (p.numero ? `Préstamo ${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}` : p.entidadName || "Préstamo");
+    const esActivo = p.estado === "Activo" || p.estado === "En mora";
 
-    if (montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo || matchedSavedKey) {
-      const defaultPaidKey =
-        p.frecuenciaCuota === "Quincenal" ? `prestamo-${p.id}-${periodo.quincena}` : `prestamo-${p.id}`;
-      const loanKey = matchedSavedKey || defaultPaidKey;
-      if (checkItems?.[loanKey]?.eliminado === true) continue;
+    const cuotasProgramadas = esActivo
+      ? resolverCuotasPrestamoEnPeriodoMcp(p, {
+          year: periodo.year,
+          month: periodo.month,
+          quincena: periodo.quincena,
+          movimientos,
+          diasCobro,
+          periodoHoy,
+        }).filter((c) => Number(c.monto) > 0 && checkItems?.[c.key]?.eliminado !== true)
+      : [];
 
-      const montoItem =
-        montoAbonadoEnPeriodo > 0
-          ? montoAbonadoEnPeriodo
-          : Number(matchedSavedVal?.montoPagado) > 0
-            ? Number(matchedSavedVal.montoPagado)
-            : Number(p.cuota) > 0
-              ? Number(p.cuota)
-              : Number(p.montoAPagar) > 0
-                ? Number(p.montoAPagar)
-                : Number(p.montoAprobado) || 0;
-
-      rubros.push({
-        itemKey: loanKey,
-        tipo: "prestamo",
-        prestamoId: p.id,
-        prestamoNumero: p.numero || null,
-        nombre: nombrePrestamo,
-        frecuenciaCuota: p.frecuenciaCuota || "Mensual",
-        montoPresupuestado: round2Mcp(montoItem),
-        pagado: true,
-        montoPagado: round2Mcp(montoItem),
-        metodoPago: ultimoMetodoMov || matchedSavedVal?.metodoPago || p.metodoPago || null,
-        fechaCuota: ultimaFechaMov || (saldadoEnPeriodo ? fechaSaldadoStr : null),
-        diaSinRegistrar: false,
-        notaDiaPago: null,
-      });
-      continue;
-    }
-
-    if (p.estado !== "Activo" && p.estado !== "En mora") continue;
-    const baseLoanKey = `prestamo-${p.id}`;
-    if (checkItems?.[baseLoanKey]?.eliminado === true) continue;
-
-    const cuotasProgramadas = resolverCuotasPrestamoEnPeriodoMcp(p, {
-      year: periodo.year,
-      month: periodo.month,
-      quincena: periodo.quincena,
+    const { porCuotaKey, pagosSinCuota } = asignarPagosACuotasEnPeriodoMcp(
+      p,
+      cuotasProgramadas,
       movimientos,
-      diasCobro,
-      periodoHoy,
-    });
+      checkItems,
+      periodo,
+      diasCobro
+    );
 
+    // 1) Emitir cada cuota programada de forma independiente (nunca un pago oculta ni marca otra cuota)
     for (const c of cuotasProgramadas) {
-      if (!(Number(c.monto) > 0)) continue;
-      if (checkItems?.[c.key]?.eliminado === true) continue;
       const saved = checkItems?.[c.key] || {};
-      const montoFinal = saved.montoOverride != null && Number.isFinite(Number(saved.montoOverride))
-        ? round2Mcp(Number(saved.montoOverride))
-        : round2Mcp(c.monto);
-      if (!(montoFinal > 0)) continue;
+      const slot = porCuotaKey[c.key] || {
+        movimientos: [],
+        montoPagado: 0,
+        montoCuota: round2Mcp(c.monto),
+        montoFaltante: round2Mcp(c.monto),
+        estadoPago: "pendiente",
+        esPagoParcial: false,
+        ultimaFecha: null,
+        ultimoMetodo: null,
+      };
+      const montoFinal = slot.montoCuota;
+      if (!(montoFinal > 0) && slot.montoPagado <= 0) continue;
+
+      const pagadoReal = slot.estadoPago === "pagado";
+      const esParcial = slot.esPagoParcial;
       rubros.push({
         itemKey: c.key,
         tipo: "prestamo",
@@ -2265,18 +2635,308 @@ function construirRubrosPrestamosChecklistMcp(prestamos, movimientos, checkItems
         nombre: nombrePrestamo,
         frecuenciaCuota: p.frecuenciaCuota || "Mensual",
         montoPresupuestado: montoFinal,
-        pagado: false,
-        montoPagado: 0,
-        metodoPago: saved.metodoPago || p.metodoPago || null,
-        fechaCuota: c.fechaCuota || null,
+        pagado: pagadoReal,
+        esPagoParcial: esParcial,
+        estadoPagoCuota: slot.estadoPago,
+        montoPagado: slot.montoPagado,
+        montoFaltante: slot.montoFaltante,
+        movimientoIds: slot.movimientos.map((mv) => mv.id).filter(Boolean),
+        metodoPago: slot.ultimoMetodo || saved.metodoPago || p.metodoPago || null,
+        fechaCuota: slot.ultimaFecha || c.fechaCuota || null,
         diaSinRegistrar: Boolean(c.diaSinRegistrar),
         notaDiaPago: c.notaDiaPago || null,
         esCuotaDividida: Boolean(c.esCuotaDividida),
         esCuotaQuincenal: Boolean(c.esCuotaQuincenal),
+        tieneOverride: Boolean(c.tieneOverride),
       });
+    }
+
+    // 2) Pagos reales del periodo que no correspondieron a ninguna cuota programada (incluye préstamos ya saldados en la quincena real del pago)
+    if (pagosSinCuota.length > 0) {
+      const grupos = new Map();
+      for (const mv of pagosSinCuota) {
+        const origKey = mv.origenChecklist?.periodoKey === periodo.periodoKey && mv.origenChecklist?.itemKey
+          ? mv.origenChecklist.itemKey
+          : p.frecuenciaCuota === "Quincenal"
+            ? `prestamo-${p.id}-${periodo.quincena}`
+            : `prestamo-${p.id}`;
+        if (checkItems?.[origKey]?.eliminado === true) continue;
+        if (!grupos.has(origKey)) grupos.set(origKey, []);
+        grupos.get(origKey).push(mv);
+      }
+
+      for (const [loanKey, lista] of grupos.entries()) {
+        const montoSum = round2Mcp(lista.reduce((s, mv) => s + (Number(mv.amount ?? mv.monto) || 0), 0));
+        if (!(montoSum > 0)) continue;
+        let ultimaFecha = null;
+        let ultimoMetodo = null;
+        for (const mv of lista) {
+          const fm = String(mv.date || mv.fecha || "").slice(0, 10) || null;
+          if (fm && (!ultimaFecha || fm >= ultimaFecha)) {
+            ultimaFecha = fm;
+            if (mv.metodoPago) ultimoMetodo = mv.metodoPago;
+          }
+        }
+        rubros.push({
+          itemKey: loanKey,
+          tipo: "prestamo",
+          prestamoId: p.id,
+          prestamoNumero: p.numero || null,
+          nombre: nombrePrestamo,
+          frecuenciaCuota: p.frecuenciaCuota || "Mensual",
+          montoPresupuestado: montoSum,
+          pagado: true,
+          esPagoParcial: false,
+          estadoPagoCuota: "pagado",
+          montoPagado: montoSum,
+          montoFaltante: 0,
+          movimientoIds: lista.map((mv) => mv.id).filter(Boolean),
+          metodoPago: ultimoMetodo || p.metodoPago || null,
+          fechaCuota: ultimaFecha,
+          diaSinRegistrar: false,
+          notaDiaPago: null,
+          esCuotaDividida: false,
+          esCuotaQuincenal: p.frecuenciaCuota === "Quincenal",
+          tieneOverride: loanKey.includes("-mov-"),
+        });
+      }
     }
   }
   return rubros;
+}
+
+function auditarPrestamosYCuotasMcp({ prestamos = [], movimientos = [], checklistsPorPeriodo = {}, diasCobro = [15, 30], periodoHoy = null } = {}) {
+  const prestamosById = new Map();
+  for (const p of prestamos || []) {
+    if (p?.id) prestamosById.set(p.id, p);
+  }
+
+  const prestamosPagadosSinCobertura = [];
+  const prestamosCerradosSinPago = [];
+  const diagnosticoPrestamosActivos = [];
+
+  for (const p of prestamos || []) {
+    if (!p) continue;
+    const nombre = p.concepto || (p.numero ? `${p.numero}${p.entidadName ? ` · ${p.entidadName}` : ""}` : p.entidadName || p.id);
+
+    if (p.estado === "Pagado") {
+      const cov = evaluarCoberturaPagosPrestamoMcp(p, movimientos);
+      if (p.cerradoSinPago === true) {
+        prestamosCerradosSinPago.push({
+          id: p.id,
+          numero: p.numero || null,
+          entidad: p.entidadName || p.acreedor || null,
+          nombre,
+          motivoCierreSinPago: p.motivoCierreSinPago || "",
+          cerradoSinPagoEn: p.cerradoSinPagoEn || null,
+          totalPagadoReal: cov.totalPagado,
+        });
+        continue;
+      }
+      if (!cov.cubierto) {
+        prestamosPagadosSinCobertura.push({
+          id: p.id,
+          numero: p.numero || null,
+          entidad: p.entidadName || p.acreedor || null,
+          nombre,
+          esMicrocredito: esMicrocreditoPrestamoMcp(p),
+          totalAdeudado: cov.totalAdeudado,
+          totalPagado: cov.totalPagado,
+          faltante: cov.faltante,
+          faltanDatos: cov.faltanDatos,
+          fuenteCalculo: cov.fuente,
+          cantidadPagos: cov.cantidadPagos,
+          fechaUltimoPagoReal: cov.ultimoPagoFecha,
+          fechaSaldadoGuardada: p.fechaSaldado ? String(p.fechaSaldado).slice(0, 10) : null,
+          estadoManual: Boolean(p.estadoManual || p.marcadoPagadoManual),
+          motivo: cov.mensajeFaltante,
+        });
+      }
+      continue;
+    }
+
+    if ((p.estado === "Activo" || p.estado === "En mora") && !esMicrocreditoPrestamoMcp(p)) {
+      const eliminadosEnChecklist = [];
+      for (const [pKey, docData] of Object.entries(checklistsPorPeriodo || {})) {
+        const items = docData?.items || docData || {};
+        for (const [iKey, val] of Object.entries(items)) {
+          if ((iKey === `prestamo-${p.id}` || iKey.startsWith(`prestamo-${p.id}-`)) && val?.eliminado === true) {
+            eliminadosEnChecklist.push({ periodoKey: pKey, itemKey: iKey });
+          }
+        }
+      }
+      const cuotasMesActual = periodoHoy
+        ? {
+            Q1: resolverCuotasPrestamoEnPeriodoMcp(p, {
+              year: periodoHoy.year,
+              month: periodoHoy.month,
+              quincena: "Q1",
+              movimientos,
+              diasCobro,
+              periodoHoy,
+            }).map((c) => ({ key: c.key, monto: c.monto, fechaCuota: c.fechaCuota, tieneOverride: c.tieneOverride })),
+            Q2: resolverCuotasPrestamoEnPeriodoMcp(p, {
+              year: periodoHoy.year,
+              month: periodoHoy.month,
+              quincena: "Q2",
+              movimientos,
+              diasCobro,
+              periodoHoy,
+            }).map((c) => ({ key: c.key, monto: c.monto, fechaCuota: c.fechaCuota, tieneOverride: c.tieneOverride })),
+          }
+        : null;
+      const overridesQ = p.quincenaOverrides && Object.keys(p.quincenaOverrides).length > 0 ? p.quincenaOverrides : null;
+      const overridesP = p.presupuestoOverrides && Object.keys(p.presupuestoOverrides).length > 0 ? p.presupuestoOverrides : null;
+      if (overridesQ || overridesP || eliminadosEnChecklist.length > 0 || !obtenerDiasPagoPrestamoMcp(p).length) {
+        diagnosticoPrestamosActivos.push({
+          id: p.id,
+          numero: p.numero || null,
+          nombre,
+          frecuenciaCuota: p.frecuenciaCuota || "Mensual",
+          diasPago: obtenerDiasPagoPrestamoMcp(p),
+          quincenaOverrides: overridesQ,
+          presupuestoOverrides: overridesP,
+          eliminadosEnChecklist,
+          cuotasMesActual,
+        });
+      }
+    }
+  }
+
+  const pagosSinEnlazar = [];
+  const enlacesPorMovimiento = new Map();
+  const movsByKeyPeriodo = new Map();
+  const movById = new Map();
+
+  for (const m of movimientos || []) {
+    if (!esMovimientoPagoPrestamoMcp(m)) continue;
+    if (m.id) movById.set(m.id, m);
+
+    const orig = m.origenChecklist;
+    const tieneEnlace = Boolean(orig && typeof orig.periodoKey === "string" && orig.periodoKey && typeof orig.itemKey === "string" && orig.itemKey);
+
+    if (!tieneEnlace) {
+      if (m.esAbonoCapital !== true) {
+        const p = m.prestamoId ? prestamosById.get(m.prestamoId) : null;
+        pagosSinEnlazar.push({
+          movimientoId: m.id || null,
+          prestamoId: m.prestamoId || null,
+          prestamoNumero: m.prestamoNumero || p?.numero || null,
+          entidad: m.entidadName || p?.entidadName || null,
+          fecha: String(m.date || m.fecha || "").slice(0, 10) || null,
+          monto: round2Mcp(Number(m.amount ?? m.monto) || 0),
+          descripcion: m.description || m.descripcion || "",
+        });
+      }
+    } else {
+      const refKey = `${orig.periodoKey}::${orig.itemKey}`;
+      if (!movsByKeyPeriodo.has(refKey)) movsByKeyPeriodo.set(refKey, []);
+      movsByKeyPeriodo.get(refKey).push(m);
+      if (m.id) {
+        if (!enlacesPorMovimiento.has(m.id)) enlacesPorMovimiento.set(m.id, new Set());
+        enlacesPorMovimiento.get(m.id).add(refKey);
+      }
+    }
+  }
+
+  const cuotasMarcadasSinMovimiento = [];
+  for (const [periodoKey, docData] of Object.entries(checklistsPorPeriodo || {})) {
+    const items = docData?.items || docData || {};
+    if (!items || typeof items !== "object") continue;
+
+    for (const [itemKey, val] of Object.entries(items)) {
+      if (!itemKey || !itemKey.startsWith("prestamo-")) continue;
+      if (!val || val.eliminado === true) continue;
+
+      const idsGuardados = new Set();
+      if (typeof val.movimientoId === "string" && val.movimientoId) idsGuardados.add(val.movimientoId);
+      if (Array.isArray(val.movimientoIds)) {
+        for (const mid of val.movimientoIds) {
+          if (typeof mid === "string" && mid) idsGuardados.add(mid);
+        }
+      }
+      for (const mid of idsGuardados) {
+        if (!enlacesPorMovimiento.has(mid)) enlacesPorMovimiento.set(mid, new Set());
+        enlacesPorMovimiento.get(mid).add(`${periodoKey}::${itemKey}`);
+      }
+
+      if (val.pagado !== true) continue;
+
+      const refKey = `${periodoKey}::${itemKey}`;
+      const movsEnlazados = [...(movsByKeyPeriodo.get(refKey) || [])];
+      for (const mid of idsGuardados) {
+        const m = movById.get(mid);
+        if (m && !movsEnlazados.some((x) => x.id === m.id)) {
+          movsEnlazados.push(m);
+        }
+      }
+
+      const montoEnlazado = round2Mcp(movsEnlazados.reduce((s, m) => s + (Number(m.amount ?? m.monto) || 0), 0));
+      const pMatch = (prestamos || []).find((p) => itemKey === `prestamo-${p.id}` || itemKey.startsWith(`prestamo-${p.id}-`));
+      const montoEsperado = round2Mcp(
+        Number(val.montoCuota) > 0
+          ? Number(val.montoCuota)
+          : Number(val.montoPagado) > 0
+            ? Number(val.montoPagado)
+            : Number(pMatch?.cuota) || 0
+      );
+
+      if (movsEnlazados.length === 0 || (montoEsperado > 0 && montoEnlazado < montoEsperado - 0.01)) {
+        cuotasMarcadasSinMovimiento.push({
+          periodoKey,
+          itemKey,
+          prestamoId: pMatch?.id || null,
+          prestamoNumero: pMatch?.numero || null,
+          nombre: val.nombre || pMatch?.concepto || pMatch?.numero || itemKey,
+          montoMarcado: montoEsperado,
+          montoMovimientoEnlazado: montoEnlazado,
+          faltante: montoEsperado > 0 ? round2Mcp(Math.max(montoEsperado - montoEnlazado, 0)) : null,
+          cantidadMovimientosEnlazados: movsEnlazados.length,
+          motivo:
+            movsEnlazados.length === 0
+              ? "Cuota marcada como pagada en el checklist sin ningún movimiento de pago enlazado."
+              : `El movimiento enlazado (${montoEnlazado.toFixed(2)}) no cubre el monto marcado (${montoEsperado.toFixed(2)}).`,
+        });
+      }
+    }
+  }
+
+  const pagosEnlazadosAMasDeUnaCuota = [];
+  for (const [movId, refsSet] of enlacesPorMovimiento.entries()) {
+    if (refsSet.size > 1) {
+      const m = movById.get(movId) || null;
+      const p = m?.prestamoId ? prestamosById.get(m.prestamoId) : null;
+      pagosEnlazadosAMasDeUnaCuota.push({
+        movimientoId: movId,
+        prestamoId: m?.prestamoId || null,
+        prestamoNumero: m?.prestamoNumero || p?.numero || null,
+        fecha: m ? String(m.date || m.fecha || "").slice(0, 10) : null,
+        monto: m ? round2Mcp(Number(m.amount ?? m.monto) || 0) : null,
+        descripcion: m?.description || m?.descripcion || "",
+        cuotasEnlazadas: [...refsSet].map((r) => {
+          const [periodoKey, itemKey] = r.split("::");
+          return { periodoKey, itemKey };
+        }),
+      });
+    }
+  }
+
+  return {
+    soloLectura: true,
+    resumen: {
+      prestamosPagadosSinCobertura: prestamosPagadosSinCobertura.length,
+      prestamosCerradosSinPago: prestamosCerradosSinPago.length,
+      cuotasMarcadasSinMovimiento: cuotasMarcadasSinMovimiento.length,
+      pagosSinEnlazar: pagosSinEnlazar.length,
+      pagosEnlazadosAMasDeUnaCuota: pagosEnlazadosAMasDeUnaCuota.length,
+    },
+    prestamosPagadosSinCobertura,
+    prestamosCerradosSinPago,
+    cuotasMarcadasSinMovimiento,
+    pagosSinEnlazar,
+    pagosEnlazadosAMasDeUnaCuota,
+    diagnosticoPrestamosActivos,
+  };
 }
 
 function calcularCuotasPrestamoMcp(p, pagos) {
@@ -2450,12 +3110,15 @@ function obtenerDatosFaltantesPrestamoMcp(p) {
 }
 
 function formatearPrestamoMcp(p, movimientos, hoy) {
-  const { pagos, totalPagado } = obtenerPagosDePrestamoMcp(p, movimientos);
+  const { pagos, totalPagado: totalPagadoReal } = obtenerPagosDePrestamoMcp(p, movimientos);
+  const cerradoSinPago = p?.cerradoSinPago === true;
+  const totalPagado = cerradoSinPago ? 0 : totalPagadoReal;
   const saldoEval = evaluarSaldoPrestamoMcp(p, totalPagado);
-  const cuotasInfo = calcularCuotasPrestamoMcp(p, pagos);
+  const cuotasInfo = calcularCuotasPrestamoMcp(p, cerradoSinPago ? [] : pagos);
   const proxima = calcularProximaFechaPagoPrestamoMcp(p, hoy, false);
   const tipo = deducirTipoPrestamoMcp(p);
   const datosFaltantes = obtenerDatosFaltantesPrestamoMcp(p);
+  const fechaSaldadoReal = p?.estado === "Pagado" ? obtenerFechaSaldadoRealMcp(p, movimientos) : null;
 
   const cuotaNum = p?.cuota != null && Number(p.cuota) > 0 ? round2Mcp(Number(p.cuota)) : null;
   let cuotaMensualEquivalente = null;
@@ -2476,6 +3139,10 @@ function formatearPrestamoMcp(p, movimientos, hoy) {
     esRevolvente: Boolean(p.esRevolvente),
     estado: p.estado === "Pagado" ? "saldado" : "activo",
     estadoApp: p.estado || "Activo",
+    estadoManual: Boolean(p.estadoManual || p.marcadoPagadoManual),
+    cerradoSinPago,
+    motivoCierreSinPago: cerradoSinPago ? p.motivoCierreSinPago || null : null,
+    fechaSaldado: fechaSaldadoReal,
     tipo,
     montoOriginal: p.montoAprobado != null && Number(p.montoAprobado) > 0 ? round2Mcp(Number(p.montoAprobado)) : SIN_REGISTRAR,
     fechaInicio: p.fechaInicio || SIN_REGISTRAR,
@@ -3072,7 +3739,11 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         rubrosPresupuesto.reduce((a, r) => a + (r.montoPresupuestado || 0), 0) * 100
       ) / 100;
       const totalPagado = Math.round(
-        rubrosPresupuesto.filter((r) => r.pagado).reduce((a, r) => a + (r.montoPagado || r.montoPresupuestado || 0), 0) * 100
+        rubrosPresupuesto.reduce((a, r) => {
+          if (r.pagado) return a + (r.montoPagado || r.montoPresupuestado || 0);
+          if (r.esPagoParcial && Number(r.montoPagado) > 0) return a + Number(r.montoPagado);
+          return a;
+        }, 0) * 100
       ) / 100;
 
       return {
@@ -3218,6 +3889,36 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         },
         prestamosIncompletos,
         prestamos: formateados,
+      };
+    }
+
+    if (name === "auditar_prestamos") {
+      const [prestamosRaw, movimientosRaw, checklistsRaw, diasSnap] = await Promise.all([
+        getAll("prestamos"),
+        getAll("movimientos"),
+        getAll("checklistPagos"),
+        db.collection("config").doc("diasCobro").get(),
+      ]);
+      const diasCobro = diasSnap.exists ? diasSnap.data() : {};
+      const periodoHoy = clasificarFechaMcp(hoy.fechaStr, diasCobro) || {
+        year: hoy.year,
+        month: hoy.month,
+        quincena: hoy.day <= 15 ? "Q1" : "Q2",
+      };
+      const checklistsPorPeriodo = {};
+      for (const docItem of checklistsRaw) {
+        if (docItem?.id) checklistsPorPeriodo[docItem.id] = docItem;
+      }
+      const reporte = auditarPrestamosYCuotasMcp({
+        prestamos: prestamosRaw,
+        movimientos: movimientosRaw,
+        checklistsPorPeriodo,
+        diasCobro,
+        periodoHoy,
+      });
+      return {
+        fechaReferenciaRD: hoy.fechaStr,
+        ...reporte,
       };
     }
 
@@ -3897,6 +4598,267 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         : normalizarMetodoPago(args.metodoPago, cuentaSel ? "Transferencia" : prevItem.metodoPago || resolved.metodoDefault || "Efectivo");
       const tarjetaPagoNombre = usaTarjetaCredito ? tarjetaPagoSel.alias || tarjetaPagoSel.nombre || "Tarjeta" : "";
       const fechaPagoTarjeta = usaTarjetaCredito ? calcularFechaPagoTarjetaSimple(tarjetaPagoSel, fecha) : null;
+
+      // Flujo protegido y atómico para cuotas de préstamo (Regla 2: nunca marcar sin movimiento real enlazado)
+      if (resolved.tipo === "prestamo") {
+        const prestamoObj = prestamos.find((x) => x.id === resolved.prestamoId) || null;
+        const montoCuotaObj = resolved.montoDefault > 0 ? round2Mcp(resolved.montoDefault) : montoFinal;
+
+        const movsYaEnlazados = (movimientos || []).filter(
+          (m) =>
+            esMovimientoPagoPrestamoMcp(m) &&
+            m.esAbonoCapital !== true &&
+            m.origenChecklist?.periodoKey === periodo.periodoKey &&
+            m.origenChecklist?.itemKey === resolved.itemKey
+        );
+        const idsYaEnlazados = movsYaEnlazados.map((m) => m.id).filter(Boolean);
+        const montoYaEnlazado = round2Mcp(
+          movsYaEnlazados.reduce((s, m) => s + (Number(m.amount ?? m.monto) || 0), 0)
+        );
+
+        const movimientoIdArg = typeof args.movimientoId === "string" ? args.movimientoId.trim() : "";
+
+        if (!registrarMovimiento) {
+          if (movimientoIdArg) {
+            const movExistente = movimientos.find((m) => m.id === movimientoIdArg);
+            if (!movExistente) {
+              throw new Error(`No encontré el movimiento con ID "${movimientoIdArg}". No se modificó el checklist.`);
+            }
+            if (!prestamoObj || !movimientoPerteneceAPrestamoMcp(movExistente, prestamoObj)) {
+              throw new Error(
+                `El movimiento "${movimientoIdArg}" no es un pago real de este préstamo. No se modificó el checklist.`
+              );
+            }
+            const origExist = movExistente.origenChecklist;
+            if (
+              origExist &&
+              origExist.itemKey &&
+              (origExist.periodoKey !== periodo.periodoKey || origExist.itemKey !== resolved.itemKey)
+            ) {
+              throw new Error(
+                `El movimiento "${movimientoIdArg}" ya está enlazado a otra cuota (${origExist.periodoKey} · ${origExist.itemKey}). Un mismo pago no puede cubrir dos cuotas.`
+              );
+            }
+
+            const yaContado = idsYaEnlazados.includes(movExistente.id);
+            const montoMov = round2Mcp(Number(movExistente.amount ?? movExistente.monto) || 0);
+            const montoAcumulado = yaContado ? montoYaEnlazado : round2Mcp(montoYaEnlazado + montoMov);
+            const idsFinales = yaContado ? idsYaEnlazados : [...idsYaEnlazados, movExistente.id];
+            const esCompleto = montoAcumulado >= montoCuotaObj - 0.01;
+            const montoFaltante = round2Mcp(Math.max(montoCuotaObj - montoAcumulado, 0));
+
+            const batch = db.batch();
+            batch.update(db.collection("movimientos").doc(movExistente.id), {
+              origenChecklist: { periodoKey: periodo.periodoKey, itemKey: resolved.itemKey },
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            batch.set(
+              db.collection("checklistPagos").doc(periodo.periodoKey),
+              {
+                items: {
+                  [resolved.itemKey]: {
+                    ...prevItem,
+                    pagado: esCompleto,
+                    pagoParcial: !esCompleto,
+                    metodoPago: movExistente.metodoPago || metodoPago,
+                    montoPagado: montoAcumulado,
+                    montoCuota: montoCuotaObj,
+                    montoFaltante,
+                    movimientoId: movExistente.id,
+                    movimientoIds: idsFinales,
+                    nombre: resolved.nombre,
+                  },
+                },
+              },
+              { merge: true }
+            );
+            await batch.commit();
+
+            await registrarAuditoriaMcp(
+              "marcar_pago_checklist",
+              `Enlazado movimiento ${movExistente.id} a cuota (${periodo.periodoKey}): ${resolved.nombre} (${fmtRD(montoAcumulado)})`
+            );
+
+            return {
+              ok: true,
+              periodoKey: periodo.periodoKey,
+              itemKey: resolved.itemKey,
+              nombre: resolved.nombre,
+              pagado: esCompleto,
+              esPagoParcial: !esCompleto,
+              estadoPagoCuota: esCompleto ? "pagado" : "parcial",
+              montoCuota: montoCuotaObj,
+              montoPagado: montoAcumulado,
+              montoFaltante,
+              montoFormateado: fmtRD(montoAcumulado),
+              metodoPago: movExistente.metodoPago || metodoPago,
+              movimientoId: movExistente.id,
+              movimientoIds: idsFinales,
+              enlazadoExistente: true,
+            };
+          }
+
+          if (movsYaEnlazados.length > 0 && montoYaEnlazado >= montoCuotaObj - 0.01) {
+            await db
+              .collection("checklistPagos")
+              .doc(periodo.periodoKey)
+              .set(
+                {
+                  items: {
+                    [resolved.itemKey]: {
+                      ...prevItem,
+                      pagado: true,
+                      pagoParcial: false,
+                      metodoPago: movsYaEnlazados[movsYaEnlazados.length - 1]?.metodoPago || metodoPago,
+                      montoPagado: montoYaEnlazado,
+                      montoCuota: montoCuotaObj,
+                      montoFaltante: 0,
+                      movimientoId: idsYaEnlazados[idsYaEnlazados.length - 1] || null,
+                      movimientoIds: idsYaEnlazados,
+                      nombre: resolved.nombre,
+                    },
+                  },
+                },
+                { merge: true }
+              );
+
+            await registrarAuditoriaMcp(
+              "marcar_pago_checklist",
+              `Confirmada cuota con pago ya enlazado (${periodo.periodoKey}): ${resolved.nombre} (${fmtRD(montoYaEnlazado)})`
+            );
+
+            return {
+              ok: true,
+              periodoKey: periodo.periodoKey,
+              itemKey: resolved.itemKey,
+              nombre: resolved.nombre,
+              pagado: true,
+              esPagoParcial: false,
+              estadoPagoCuota: "pagado",
+              montoCuota: montoCuotaObj,
+              montoPagado: montoYaEnlazado,
+              montoFaltante: 0,
+              montoFormateado: fmtRD(montoYaEnlazado),
+              movimientoId: idsYaEnlazados[idsYaEnlazados.length - 1] || null,
+              movimientoIds: idsYaEnlazados,
+            };
+          }
+
+          throw new Error(
+            `No se puede marcar la cuota de préstamo "${resolved.nombre}" (${resolved.itemKey}) como pagada sin un movimiento de pago real enlazado. Usa registrarMovimiento: true para crear el pago y marcar la cuota de forma atómica, o indica el 'movimientoId' de un pago existente sin enlazar.`
+          );
+        }
+
+        // registrarMovimiento === true: crear movimiento + actualizar checklist en un solo batch atómico
+        const movRef = db.collection("movimientos").doc();
+        const nuevoMovPayload = {
+          type: "Gasto",
+          category: "Pago de préstamo",
+          amount: montoFinal,
+          description: resolved.nombre,
+          date: fecha,
+          clasificacion: resolved.clasificacion || "Fijo",
+          metodoPago,
+          entidadId: resolved.entidadId || null,
+          entidadName: resolved.entidadName || "",
+          prestamoId: resolved.prestamoId || null,
+          prestamoNumero: resolved.prestamoNumero || "",
+          cuentaId: null,
+          cuentaNombre: "",
+          cuentaOrigenId: usaTarjetaCredito ? null : cuentaSel?.id || null,
+          cuentaOrigenNombre: usaTarjetaCredito ? "" : cuentaSel?.nombre || "",
+          tarjetaId: usaTarjetaCredito ? tarjetaPagoSel.id : null,
+          tarjetaNombre: usaTarjetaCredito ? tarjetaPagoNombre : "",
+          monedaTarjeta: usaTarjetaCredito ? "RDS" : null,
+          fechaPagoTarjeta,
+          pagado: usaTarjetaCredito ? false : null,
+          membresiaId: null,
+          membresiaNombre: "",
+          fuenteIngresoId: null,
+          fuenteIngresoNombre: "",
+          contratoId: null,
+          contratoNombre: "",
+          origenChecklist: { periodoKey: periodo.periodoKey, itemKey: resolved.itemKey },
+          gmailMessageId: null,
+          origenGmailProveedor: false,
+          combustibleTipo: null,
+          combustibleSemanaKey: null,
+          esNoEsencial: false,
+          puntosUsados: 0,
+          origen: "mcp-claude",
+          createdAt: FieldValue.serverTimestamp(),
+        };
+
+        const montoAcumulado = round2Mcp(montoYaEnlazado + montoFinal);
+        const idsFinales = [...idsYaEnlazados, movRef.id];
+        const esCompleto = montoAcumulado >= montoCuotaObj - 0.01;
+        const montoFaltante = round2Mcp(Math.max(montoCuotaObj - montoAcumulado, 0));
+
+        const batch = db.batch();
+        batch.set(movRef, nuevoMovPayload);
+        batch.set(
+          db.collection("checklistPagos").doc(periodo.periodoKey),
+          {
+            items: {
+              [resolved.itemKey]: {
+                ...prevItem,
+                pagado: esCompleto,
+                pagoParcial: !esCompleto,
+                metodoPago,
+                montoPagado: montoAcumulado,
+                montoCuota: montoCuotaObj,
+                montoFaltante,
+                movimientoId: movRef.id,
+                movimientoIds: idsFinales,
+                nombre: resolved.nombre,
+                cuentaOrigenId: usaTarjetaCredito ? null : cuentaSel?.id || null,
+                cuentaOrigenNombre: usaTarjetaCredito ? "" : cuentaSel?.nombre || "",
+                tarjetaId: usaTarjetaCredito ? tarjetaPagoSel.id : prevItem.tarjetaId || null,
+                tarjetaNombre: usaTarjetaCredito ? tarjetaPagoNombre : prevItem.tarjetaNombre || "",
+                fechaPagoTarjeta: usaTarjetaCredito ? fechaPagoTarjeta : null,
+              },
+            },
+          },
+          { merge: true }
+        );
+        await batch.commit();
+
+        let avisoPrestamoListoParaSaldar = null;
+        if (prestamoObj && prestamoObj.estado !== "Pagado") {
+          const covDespues = evaluarCoberturaPagosPrestamoMcp(prestamoObj, [
+            ...movimientos,
+            { id: movRef.id, ...nuevoMovPayload },
+          ]);
+          if (covDespues.cubierto) {
+            avisoPrestamoListoParaSaldar = `Los pagos registrados ya cubren el total adeudado de "${resolved.nombre}" (${fmtRD(covDespues.totalPagado)} / ${fmtRD(covDespues.totalAdeudado)}). El estado del préstamo no se cambió automáticamente; puedes marcarlo como saldado desde la app cuando lo decidas.`;
+          }
+        }
+
+        await registrarAuditoriaMcp(
+          "marcar_pago_checklist",
+          `${esCompleto ? "Pagado" : "Pago parcial"} en checklist (${periodo.periodoKey}): ${resolved.nombre} (${fmtRD(montoFinal)})`
+        );
+
+        return {
+          ok: true,
+          periodoKey: periodo.periodoKey,
+          itemKey: resolved.itemKey,
+          nombre: resolved.nombre,
+          pagado: esCompleto,
+          esPagoParcial: !esCompleto,
+          estadoPagoCuota: esCompleto ? "pagado" : "parcial",
+          montoCuota: montoCuotaObj,
+          montoPagado: montoAcumulado,
+          montoFaltante,
+          montoFormateado: fmtRD(montoAcumulado),
+          metodoPago,
+          cuentaOrigen: usaTarjetaCredito ? null : cuentaSel?.nombre || null,
+          tarjeta: usaTarjetaCredito ? tarjetaPagoNombre : null,
+          movimientoId: movRef.id,
+          movimientoIds: idsFinales,
+          avisoPrestamoListoParaSaldar,
+        };
+      }
 
       let movimientoId = null;
       if (registrarMovimiento) {
@@ -6342,7 +7304,12 @@ module.exports = {
   createMcpHandlers,
   MCP_TOOLS,
   evaluarSaldoPrestamoMcp,
+  evaluarCoberturaPagosPrestamoMcp,
+  obtenerFechaSaldadoRealMcp,
+  movimientoPerteneceAPeriodoPrestamoMcp,
   resolverCuotasPrestamoEnPeriodoMcp,
+  asignarPagosACuotasEnPeriodoMcp,
   calcularMontoPresupuestadoPrestamoEnPeriodoMcp,
   construirRubrosPrestamosChecklistMcp,
+  auditarPrestamosYCuotasMcp,
 };

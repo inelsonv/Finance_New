@@ -37,31 +37,43 @@ export async function forzarActualizacionApp() {
   }
 }
 
+let verificacionEnCurso = null;
+
 export async function verificarNuevaVersion() {
   if (!import.meta.env.PROD || typeof window === "undefined") return false;
   const currentBuildId = import.meta.env.VITE_APP_BUILD_ID;
   if (!currentBuildId) return false;
+  if (verificacionEnCurso) return verificacionEnCurso;
 
-  try {
-    const base = import.meta.env.BASE_URL || "/";
-    const versionUrl = `${base}version.json?t=${Date.now()}`;
-    const res = await fetch(versionUrl, { cache: "no-store" });
-    if (!res.ok) return false;
-    const data = await res.json();
-    const remoteBuildId = typeof data?.buildId === "string" ? data.buildId : "";
-    if (!remoteBuildId || remoteBuildId === currentBuildId) return false;
-
+  verificacionEnCurso = (async () => {
     try {
-      const lastAttempted = window.sessionStorage.getItem(AUTO_UPDATE_KEY);
-      if (lastAttempted === remoteBuildId) return false;
-      window.sessionStorage.setItem(AUTO_UPDATE_KEY, remoteBuildId);
-    } catch {
-      // sessionStorage may be unavailable
-    }
+      const base = import.meta.env.BASE_URL || "/";
+      const versionUrl = `${base}version.json?t=${Date.now()}`;
+      const res = await fetch(versionUrl, {
+        cache: "no-store",
+        headers: { "Cache-Control": "no-cache" },
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      const remoteBuildId = typeof data?.buildId === "string" ? data.buildId : "";
+      if (!remoteBuildId || remoteBuildId === currentBuildId) return false;
 
-    await forzarActualizacionApp();
-    return true;
-  } catch {
-    return false;
-  }
+      try {
+        const lastAttempted = window.sessionStorage.getItem(AUTO_UPDATE_KEY);
+        if (lastAttempted === remoteBuildId) return false;
+        window.sessionStorage.setItem(AUTO_UPDATE_KEY, remoteBuildId);
+      } catch {
+        // sessionStorage may be unavailable
+      }
+
+      await forzarActualizacionApp();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      verificacionEnCurso = null;
+    }
+  })();
+
+  return verificacionEnCurso;
 }

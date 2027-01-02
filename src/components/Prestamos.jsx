@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User, Table2, MoreVertical, Sparkles } from "lucide-react";
-import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addMovimiento, watchBankBalances } from "../lib/db";
+import { Plus, Trash2, X, Landmark, Calendar, Percent, Pencil, Check, MessageCircle, Car, RotateCcw, ChevronDown, ChevronUp, Copy, ArrowLeftRight, CreditCard, Scissors, AlertTriangle, Wallet, Vault, Clock, Zap, User, Table2, MoreVertical, Sparkles, ShieldCheck } from "lucide-react";
+import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addMovimiento, watchBankBalances, getAllChecklistsOnce } from "../lib/db";
+import { evaluarCoberturaPagosPrestamo, auditarPrestamosYCuotas, obtenerFechaSaldadoReal } from "../lib/prestamoEstado";
 import { confirm } from "../lib/confirm";
 import { calcularProyeccionPago } from "../lib/proyeccionPrestamo";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
@@ -1260,6 +1261,164 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   const [detallesAbiertos, setDetallesAbiertos] = useState({});
   const [amortizacionAbierta, setAmortizacionAbierta] = useState({});
   const [menuAcciones, setMenuAcciones] = useState(null); // { prestamo, top, right, openUp }
+  const [modalMarcarPagado, setModalMarcarPagado] = useState(null);
+  const [avisoEstadoPrestamo, setAvisoEstadoPrestamo] = useState(null);
+  const [auditoriaPanel, setAuditoriaPanel] = useState({ abierto: false, cargando: false, datos: null, error: null });
+
+  const ejecutarAuditoriaPrestamos = async () => {
+    setAuditoriaPanel((prev) => ({ ...prev, abierto: true, cargando: true, error: null }));
+    try {
+      const checklistsPorPeriodo = await getAllChecklistsOnce();
+      const datos = auditarPrestamosYCuotas({ prestamos, movimientos, checklistsPorPeriodo });
+      setAuditoriaPanel({ abierto: true, cargando: false, datos, error: null });
+    } catch (err) {
+      setAuditoriaPanel({ abierto: true, cargando: false, datos: null, error: err?.message || String(err) });
+    }
+  };
+
+  const abrirModalMarcarPagado = (p, cobertura) => {
+    const montoSug = cobertura?.faltante != null && cobertura.faltante > 0 ? String(cobertura.faltante) : "";
+    setModalMarcarPagado({
+      prestamo: p,
+      cobertura,
+      modo: "pago",
+      monto: montoSug,
+      fecha: todayStr(),
+      metodoPago: p.metodoPago || "Transferencia",
+      cuentaOrigenId: (cuentas || []).length > 0 ? null : "__SIN_CUENTA__",
+      motivoCierre: "",
+      confirmadoCierre: false,
+      guardando: false,
+      error: null,
+    });
+  };
+
+  const solicitarCambioEstadoPrestamo = async (p, nuevoEstado) => {
+    if (!p || !nuevoEstado) return;
+    if (nuevoEstado !== "Pagado") {
+      await updatePrestamoEstado(p.id, nuevoEstado);
+      return;
+    }
+    const cov = evaluarCoberturaPagosPrestamo(p, movimientos);
+    if (!cov.cubierto) {
+      abrirModalMarcarPagado(p, cov);
+      return;
+    }
+    try {
+      await updatePrestamoEstado(p.id, "Pagado");
+      setShowHistorico(true);
+      try {
+        localStorage.setItem("smart-finance-prestamos-historico-open", "1");
+      } catch {}
+    } catch (err) {
+      if (err?.code === "PAGOS_INSUFICIENTES" || err?.code === "FALTAN_DATOS_DEUDA") {
+        abrirModalMarcarPagado(p, err.cobertura || cov);
+        return;
+      }
+      setAvisoEstadoPrestamo({
+        prestamo: p,
+        tipo: "error",
+        mensaje: err?.message || String(err),
+      });
+    }
+  };
+
+  const confirmarPagoDesdeModalSaldar = async () => {
+    if (!modalMarcarPagado?.prestamo) return;
+    const p = modalMarcarPagado.prestamo;
+    const monto = parseFloat(modalMarcarPagado.monto);
+    if (!Number.isFinite(monto) || monto <= 0) {
+      setModalMarcarPagado((prev) => ({ ...prev, error: "Ingresa un monto válido mayor a 0." }));
+      return;
+    }
+    if ((cuentas || []).length > 0 && modalMarcarPagado.cuentaOrigenId == null) {
+      setModalMarcarPagado((prev) => ({ ...prev, error: "Selecciona una cuenta o elige Efectivo / Sin descontar." }));
+      return;
+    }
+    const cuentaOrigenIdReal =
+      modalMarcarPagado.cuentaOrigenId && modalMarcarPagado.cuentaOrigenId !== "__SIN_CUENTA__"
+        ? modalMarcarPagado.cuentaOrigenId
+        : null;
+    const cuentaOrigen = cuentaOrigenIdReal ? (cuentas || []).find((c) => c.id === cuentaOrigenIdReal) || null : null;
+
+    setModalMarcarPagado((prev) => ({ ...prev, guardando: true, error: null }));
+    try {
+      const esMicro = esMicrocreditoPrestamo(p);
+      const fecha = modalMarcarPagado.fecha || todayStr();
+      const nuevoMov = {
+        type: "Gasto",
+        category: "Pago de préstamo",
+        amount: monto,
+        description: esMicro
+          ? `Liquidación ${tituloPrestamo(p, { incluirPrefijo: false })}`
+          : `Pago final préstamo ${p.numero || ""}`.trim(),
+        date: fecha,
+        metodoPago: modalMarcarPagado.metodoPago || (cuentaOrigen ? "Transferencia" : "Efectivo"),
+        entidadId: p.entidadId || null,
+        entidadName: p.entidadName || p.acreedor || "",
+        prestamoId: p.id,
+        prestamoNumero: p.numero || "",
+        cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
+        cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
+      };
+      await addMovimiento(nuevoMov);
+
+      const covNueva = evaluarCoberturaPagosPrestamo(p, [...(movimientos || []), nuevoMov]);
+      if (covNueva.cubierto) {
+        await updatePrestamoEstado(p.id, "Pagado");
+        setShowHistorico(true);
+        try {
+          localStorage.setItem("smart-finance-prestamos-historico-open", "1");
+        } catch {}
+        setModalMarcarPagado(null);
+      } else {
+        setModalMarcarPagado((prev) => ({
+          ...prev,
+          cobertura: covNueva,
+          monto: covNueva.faltante != null && covNueva.faltante > 0 ? String(covNueva.faltante) : "",
+          guardando: false,
+          error: `Pago de ${formatMoney(monto)} registrado. ${covNueva.mensajeFaltante}`,
+        }));
+      }
+    } catch (err) {
+      setModalMarcarPagado((prev) => ({ ...prev, guardando: false, error: err?.message || String(err) }));
+    }
+  };
+
+  const confirmarCierreSinPago = async () => {
+    if (!modalMarcarPagado?.prestamo) return;
+    const p = modalMarcarPagado.prestamo;
+    const motivo = String(modalMarcarPagado.motivoCierre || "").trim();
+    if (motivo.length < 3) {
+      setModalMarcarPagado((prev) => ({
+        ...prev,
+        error: "Debes indicar el motivo del cierre sin pago (ej. pagado antes de usar la app o saldo condonado).",
+      }));
+      return;
+    }
+    if (!modalMarcarPagado.confirmadoCierre) {
+      setModalMarcarPagado((prev) => ({
+        ...prev,
+        error: "Marca la casilla de confirmación para cerrar este préstamo sin pago registrado.",
+      }));
+      return;
+    }
+    setModalMarcarPagado((prev) => ({ ...prev, guardando: true, error: null }));
+    try {
+      await updatePrestamoEstado(p.id, "Pagado", {
+        cerradoSinPago: true,
+        motivo,
+        confirmado: true,
+      });
+      setShowHistorico(true);
+      try {
+        localStorage.setItem("smart-finance-prestamos-historico-open", "1");
+      } catch {}
+      setModalMarcarPagado(null);
+    } catch (err) {
+      setModalMarcarPagado((prev) => ({ ...prev, guardando: false, error: err?.message || String(err) }));
+    }
+  };
   const toggleDetalles = (id) => {
     setDetallesAbiertos((prev) => {
       const nextOpen = !prev[id];
@@ -1671,6 +1830,10 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         }
         cancelEdit();
       } catch (err) {
+        if (err?.code === "PAGOS_INSUFICIENTES" || err?.code === "FALTAN_DATOS_DEUDA") {
+          const pOrig = (prestamos || []).find((x) => x.id === editingId);
+          if (pOrig) abrirModalMarcarPagado(pOrig, err.cobertura);
+        }
         setEditError(err.message || String(err));
       } finally {
         setEditSaving(false);
@@ -1878,6 +2041,10 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       }
       cancelEdit();
     } catch (err) {
+      if (err?.code === "PAGOS_INSUFICIENTES" || err?.code === "FALTAN_DATOS_DEUDA") {
+        const pOrig = (prestamos || []).find((x) => x.id === editingId);
+        if (pOrig) abrirModalMarcarPagado(pOrig, err.cobertura);
+      }
       setEditError(err.message || String(err));
     } finally {
       setEditSaving(false);
@@ -2010,7 +2177,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
     setModalPago((prev) => ({ ...prev, guardando: true, error: null }));
     try {
       const esMicro = esMicrocreditoPrestamo(p);
-      await addMovimiento({
+      const movRef = await addMovimiento({
         type: "Gasto",
         category: "Pago de préstamo",
         amount: monto,
@@ -2026,6 +2193,14 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
         cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
       });
+
+      if (movRef?.prestamoListoParaSaldar && p.estado !== "Pagado") {
+        setAvisoEstadoPrestamo({
+          prestamo: p,
+          tipo: "listo_saldar",
+          mensaje: `Los pagos registrados de ${tituloPrestamo(p)} ya cubren lo que se debía. ¿Deseas marcarlo como Pagado?`,
+        });
+      }
 
       lanzarCoheteHaciaPuntos(undefined, undefined, { puntos: Math.round(monto * 0.05) });
 
@@ -2161,12 +2336,12 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
 
       const patch = {};
       if (simulacion?.saldariaPrestamo) {
-        patch.estado = "Pagado";
-        patch.fechaSaldado = fecha;
-        setShowHistorico(true);
-        try {
-          localStorage.setItem("smart-finance-prestamos-historico-open", "1");
-        } catch {}
+        // Regla 1: Nunca cambiar estado a "Pagado" automáticamente sin decisión del usuario
+        setAvisoEstadoPrestamo({
+          prestamo: p,
+          tipo: "listo_saldar",
+          mensaje: `Abono a capital registrado para ${tituloPrestamo(p)}. Si este pago liquida el préstamo, puedes marcarlo como Pagado aquí.`,
+        });
       } else if (simulacion?.esRecalculable) {
         if (estrategia === "reducir_cuota" && simulacion.nuevaCuotaSugerida > 0) {
           if (p.cuotaOriginal == null && Number(p.cuota) > 0) {
@@ -3332,9 +3507,255 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             {showMicroForm ? <X size={14} /> : <Zap size={14} />}
             {showMicroForm ? "Cancelar microcrédito" : "+ Microcrédito (pago único)"}
           </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              auditoriaPanel.abierto
+                ? setAuditoriaPanel((prev) => ({ ...prev, abierto: false }))
+                : ejecutarAuditoriaPrestamos()
+            }
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "8px 13px",
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: auditoriaPanel.abierto ? "var(--sage-bg)" : "var(--card)",
+              color: auditoriaPanel.abierto ? "var(--sage)" : "var(--ink-soft)",
+              border: `1px solid ${auditoriaPanel.abierto ? "var(--sage)" : "var(--line)"}`,
+              borderRadius: 8,
+              cursor: "pointer",
+            }}
+          >
+            <ShieldCheck size={14} />
+            {auditoriaPanel.abierto ? "Ocultar auditoría" : "Auditar préstamos"}
+          </button>
         </div>
         <CrudViewToggle mode={vistaModo} onChange={cambiarVistaModo} />
       </div>
+
+      {avisoEstadoPrestamo && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+            padding: "10px 14px",
+            marginBottom: 12,
+            borderRadius: 10,
+            background: avisoEstadoPrestamo.tipo === "error" ? "var(--stamp-bg)" : "var(--sage-bg)",
+            border: `1px solid ${avisoEstadoPrestamo.tipo === "error" ? "var(--stamp)" : "var(--sage)"}`,
+            color: "var(--ink)",
+            fontSize: 12.5,
+          }}
+        >
+          <span>{avisoEstadoPrestamo.mensaje}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {avisoEstadoPrestamo.tipo === "listo_saldar" && avisoEstadoPrestamo.prestamo && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = avisoEstadoPrestamo.prestamo;
+                  setAvisoEstadoPrestamo(null);
+                  solicitarCambioEstadoPrestamo(target, "Pagado");
+                }}
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: 7,
+                  border: "none",
+                  background: "var(--sage)",
+                  color: "#fff",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Marcar como Pagado
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setAvisoEstadoPrestamo(null)}
+              style={{
+                padding: "5px 9px",
+                borderRadius: 7,
+                border: "1px solid var(--line)",
+                background: "var(--card)",
+                color: "var(--ink-soft)",
+                fontSize: 11.5,
+                cursor: "pointer",
+              }}
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {auditoriaPanel.abierto && (
+        <div
+          style={{
+            background: "var(--card)",
+            border: "1px solid var(--line)",
+            borderRadius: 12,
+            padding: 14,
+            marginBottom: 16,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <ShieldCheck size={15} style={{ color: "var(--sage)" }} />
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>
+                Auditoría de préstamos y cuotas (solo lectura)
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <button
+                type="button"
+                onClick={ejecutarAuditoriaPrestamos}
+                disabled={auditoriaPanel.cargando}
+                style={{
+                  padding: "4px 10px",
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  borderRadius: 6,
+                  border: "1px solid var(--line)",
+                  background: "var(--paper)",
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                }}
+              >
+                {auditoriaPanel.cargando ? "Analizando…" : "Actualizar"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuditoriaPanel((prev) => ({ ...prev, abierto: false }))}
+                style={{ background: "transparent", border: "none", color: "var(--ink-soft)", cursor: "pointer", padding: 3 }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+
+          {auditoriaPanel.error && (
+            <div style={{ fontSize: 12, color: "var(--stamp)" }}>{auditoriaPanel.error}</div>
+          )}
+
+          {auditoriaPanel.cargando && !auditoriaPanel.datos && (
+            <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>Revisando préstamos, movimientos y checklists…</div>
+          )}
+
+          {auditoriaPanel.datos && (() => {
+            const d = auditoriaPanel.datos;
+            const totalHallazgos =
+              d.resumen.prestamosPagadosSinCobertura +
+              d.resumen.cuotasMarcadasSinMovimiento +
+              d.resumen.pagosSinEnlazar +
+              d.resumen.pagosEnlazadosAMasDeUnaCuota;
+
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
+                <div style={{ color: "var(--ink-soft)" }}>
+                  Solo lectura: no modifica ningún dato.{" "}
+                  <strong style={{ color: totalHallazgos === 0 ? "var(--sage)" : "var(--amber)" }}>
+                    {totalHallazgos === 0 ? "Sin inconsistencias detectadas." : `${totalHallazgos} punto(s) para revisar.`}
+                  </strong>
+                </div>
+
+                {/* 1. Préstamos Pagado sin cobertura */}
+                <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "9px 11px" }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                    1. Préstamos en &quot;Pagado&quot; sin pagos suficientes ({d.prestamosPagadosSinCobertura.length})
+                  </div>
+                  {d.prestamosPagadosSinCobertura.length === 0 ? (
+                    <div style={{ color: "var(--sage)", fontSize: 11.5 }}>Ninguno.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      {d.prestamosPagadosSinCobertura.map((x) => (
+                        <div key={x.id} style={{ fontSize: 11.5, color: "var(--ink)" }}>
+                          <strong>{x.numero || x.nombre}</strong> ({x.entidad || "Sin entidad"}) — Pagado: {formatMoney(x.totalPagado)}
+                          {x.totalAdeudado != null ? ` / Adeudado: ${formatMoney(x.totalAdeudado)} (faltan ${formatMoney(x.faltante)})` : " (faltan datos de deuda)"}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Cuotas marcadas sin movimiento */}
+                <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "9px 11px" }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                    2. Cuotas marcadas como pagadas sin movimiento que las respalde ({d.cuotasMarcadasSinMovimiento.length})
+                  </div>
+                  {d.cuotasMarcadasSinMovimiento.length === 0 ? (
+                    <div style={{ color: "var(--sage)", fontSize: 11.5 }}>Ninguna.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 150, overflowY: "auto" }}>
+                      {d.cuotasMarcadasSinMovimiento.map((x, idx) => (
+                        <div key={`${x.periodoKey}-${x.itemKey}-${idx}`} style={{ fontSize: 11.5 }}>
+                          <span className="despensa-mono">{x.periodoKey}</span> · <strong>{x.prestamoNumero || x.nombre}</strong> ({x.itemKey}) — {x.motivo}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Pagos sin enlazar */}
+                <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "9px 11px" }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                    3. Pagos de préstamo sin enlazar a ninguna cuota ({d.pagosSinEnlazar.length})
+                  </div>
+                  {d.pagosSinEnlazar.length === 0 ? (
+                    <div style={{ color: "var(--sage)", fontSize: 11.5 }}>Ninguno.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 150, overflowY: "auto" }}>
+                      {d.pagosSinEnlazar.map((x, idx) => (
+                        <div key={`${x.movimientoId || idx}`} style={{ fontSize: 11.5 }}>
+                          <span className="despensa-mono">{x.fecha || "Sin fecha"}</span> · <strong>{x.prestamoNumero || x.entidad || "Préstamo"}</strong> · {formatMoney(x.monto)} {x.descripcion ? `— ${x.descripcion}` : ""}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. Pagos enlazados a más de una cuota */}
+                <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "9px 11px" }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                    4. Pagos enlazados a más de una cuota ({d.pagosEnlazadosAMasDeUnaCuota.length})
+                  </div>
+                  {d.pagosEnlazadosAMasDeUnaCuota.length === 0 ? (
+                    <div style={{ color: "var(--sage)", fontSize: 11.5 }}>Ninguno.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      {d.pagosEnlazadosAMasDeUnaCuota.map((x) => (
+                        <div key={x.movimientoId} style={{ fontSize: 11.5 }}>
+                          <span className="despensa-mono">{x.fecha || "Sin fecha"}</span> · <strong>{x.prestamoNumero || x.movimientoId}</strong> ({x.monto != null ? formatMoney(x.monto) : ""}) → {x.cuotasEnlazadas.map((c) => `${c.periodoKey}/${c.itemKey}`).join(", ")}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {d.prestamosCerradosSinPago.length > 0 && (
+                  <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, padding: "9px 11px" }}>
+                    <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                      Préstamos cerrados sin pago registrado ({d.prestamosCerradosSinPago.length})
+                    </div>
+                    {d.prestamosCerradosSinPago.map((x) => (
+                      <div key={x.id} style={{ fontSize: 11.5 }}>
+                        <strong>{x.numero || x.nombre}</strong> — Motivo: {x.motivoCierreSinPago || "Sin motivo"}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
 
       {entidades.length === 0 && !showForm && !showMicroForm && (
         <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 12 }}>
@@ -4152,15 +4573,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, paddingTop: 6, borderTop: "1px solid var(--line-soft)" }}>
                         <EstadoBadge
                           estado={p.estado}
-                          onChange={async (estado) => {
-                            if (estado === "Pagado") {
-                              setShowHistorico(true);
-                              try {
-                                localStorage.setItem("smart-finance-prestamos-historico-open", "1");
-                              } catch {}
-                            }
-                            await updatePrestamoEstado(p.id, estado);
-                          }}
+                          onChange={(estado) => solicitarCambioEstadoPrestamo(p, estado)}
                         />
                         <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                           {p.estado !== "Pagado" && (
@@ -4410,15 +4823,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               render: (p) => (
                 <EstadoBadge
                   estado={p.estado}
-                  onChange={async (estado) => {
-                    if (estado === "Pagado") {
-                      setShowHistorico(true);
-                      try {
-                        localStorage.setItem("smart-finance-prestamos-historico-open", "1");
-                      } catch {}
-                    }
-                    await updatePrestamoEstado(p.id, estado);
-                  }}
+                  onChange={(estado) => solicitarCambioEstadoPrestamo(p, estado)}
                 />
               ),
             },
@@ -4520,15 +4925,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                       )}
                       <EstadoBadge
                         estado={p.estado}
-                        onChange={async (estado) => {
-                          if (estado === "Pagado") {
-                            setShowHistorico(true);
-                            try {
-                              localStorage.setItem("smart-finance-prestamos-historico-open", "1");
-                            } catch {}
-                          }
-                          await updatePrestamoEstado(p.id, estado);
-                        }}
+                        onChange={(estado) => solicitarCambioEstadoPrestamo(p, estado)}
                       />
                       {p.activoNombre && (
                         <span style={{ fontSize: 11, color: "var(--ink-soft)", display: "inline-flex", alignItems: "center", gap: 3 }}>
@@ -4919,12 +5316,47 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                   },
                   {
                     key: "cuotas",
-                    label: "Cuotas saldadas",
+                    label: "Cuotas / Cierre",
                     align: "center",
                     mono: true,
                     render: (p) => {
+                      if (p.cerradoSinPago === true) {
+                        return (
+                          <div style={{ fontFamily: "inherit" }}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                fontSize: 10,
+                                fontWeight: 700,
+                                padding: "2px 7px",
+                                borderRadius: 10,
+                                background: "var(--amber-bg)",
+                                color: "var(--amber)",
+                                border: "1px solid var(--amber)",
+                              }}
+                            >
+                              Cerrado sin pago registrado
+                            </span>
+                            {p.motivoCierreSinPago && (
+                              <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 2 }}>
+                                {p.motivoCierreSinPago}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
                       const info = obtenerInfoCuotasPrestamo(p, movimientos);
-                      return info.totalCuotas ? `${info.totalCuotas} / ${info.totalCuotas}` : "Saldado";
+                      const fechaReal = obtenerFechaSaldadoReal(p, movimientos);
+                      return (
+                        <div>
+                          <div>{info.totalCuotas ? `${info.cuotasPagadas} / ${info.totalCuotas}` : "Saldado"}</div>
+                          {fechaReal && (
+                            <div style={{ fontSize: 10, color: "var(--ink-soft)", fontFamily: "inherit" }}>
+                              Último pago: {fechaReal}
+                            </div>
+                          )}
+                        </div>
+                      );
                     },
                   },
                   {
@@ -4934,7 +5366,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                     render: (p) => (
                       <EstadoBadge
                         estado={p.estado}
-                        onChange={(nuevoEstado) => updatePrestamoEstado(p.id, nuevoEstado)}
+                        onChange={(nuevoEstado) => solicitarCambioEstadoPrestamo(p, nuevoEstado)}
                       />
                     ),
                   },
@@ -5027,12 +5459,35 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                           <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
                             {esMicrocreditoPrestamo(p) ? "Microcrédito · Pago único" : (p.entidadName || "Sin entidad")}
                           </div>
-                          {(() => {
+                          {p.cerradoSinPago === true ? (
+                            <div style={{ marginTop: 3 }}>
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  padding: "1px 7px",
+                                  borderRadius: 10,
+                                  background: "var(--amber-bg)",
+                                  color: "var(--amber)",
+                                  border: "1px solid var(--amber)",
+                                }}
+                              >
+                                Cerrado sin pago registrado
+                              </span>
+                              {p.motivoCierreSinPago && (
+                                <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                                  Motivo: {p.motivoCierreSinPago}
+                                </div>
+                              )}
+                            </div>
+                          ) : (() => {
                             const info = obtenerInfoCuotasPrestamo(p, movimientos);
-                            if (!info.totalCuotas) return null;
+                            const fechaReal = obtenerFechaSaldadoReal(p, movimientos);
                             return (
                               <div style={{ fontSize: 11, color: "var(--sage)", marginTop: 2, fontWeight: 500 }}>
-                                {info.totalCuotas} de {info.totalCuotas} cuotas saldadas (0 pendientes)
+                                {info.totalCuotas ? `${info.cuotasPagadas} de ${info.totalCuotas} cuotas pagadas` : "Saldado"}
+                                {fechaReal ? ` · Último pago: ${fechaReal}` : ""}
                               </div>
                             );
                           })()}
@@ -5041,10 +5496,10 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                         <EstadoBadge
                           estado={p.estado}
-                          onChange={(nuevoEstado) => updatePrestamoEstado(p.id, nuevoEstado)}
+                          onChange={(nuevoEstado) => solicitarCambioEstadoPrestamo(p, nuevoEstado)}
                         />
                         <div className="despensa-mono" style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>
-                          {formatMoney(p.montoAprobado)}
+                          {p.cerradoSinPago === true ? formatMoney(0) : formatMoney(pagadoPorPrestamo[p.id] || 0)}
                         </div>
                         <button
                           onClick={() => startEdit(p)}
@@ -5107,6 +5562,239 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
           onConfirmar={guardarAbonoCapital}
         />
       )}
+
+      {modalMarcarPagado && (() => {
+        const p = modalMarcarPagado.prestamo;
+        const cov = modalMarcarPagado.cobertura;
+        const modo = modalMarcarPagado.modo;
+        const modalNode = (
+          <div
+            onClick={() => !modalMarcarPagado.guardando && setModalMarcarPagado(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(0,0,0,0.65)",
+              backdropFilter: "blur(3px)",
+              zIndex: 99999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "var(--card)",
+                color: "var(--ink)",
+                border: "1px solid var(--line)",
+                borderRadius: 14,
+                padding: "18px 20px",
+                width: "100%",
+                maxWidth: 460,
+                maxHeight: "90vh",
+                overflowY: "auto",
+                boxShadow: "0 20px 40px rgba(0,0,0,0.45)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <AlertTriangle size={18} style={{ color: "var(--amber)" }} />
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+                    No se puede marcar como Pagado todavía
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !modalMarcarPagado.guardando && setModalMarcarPagado(null)}
+                  style={{ background: "transparent", border: "none", color: "var(--ink-soft)", cursor: "pointer" }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div style={{ background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 9, padding: "10px 12px", fontSize: 12.5, marginBottom: 12, lineHeight: 1.45 }}>
+                <div style={{ fontWeight: 700, marginBottom: 4 }}>{tituloPrestamo(p)}</div>
+                <div>{cov?.mensajeFaltante || "Los pagos registrados aún no cubren lo adeudado."}</div>
+                {cov?.totalAdeudado != null && (
+                  <div className="despensa-mono" style={{ marginTop: 6, fontSize: 12, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                    <span>Adeudado: <strong>{formatMoney(cov.totalAdeudado)}</strong></span>
+                    <span>Pagado: <strong style={{ color: "var(--sage)" }}>{formatMoney(cov.totalPagado)}</strong></span>
+                    <span>Faltan: <strong style={{ color: "var(--stamp)" }}>{formatMoney(cov.faltante)}</strong></span>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 12 }}>
+                <button
+                  type="button"
+                  onClick={() => setModalMarcarPagado((prev) => ({ ...prev, modo: "pago", error: null }))}
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    border: `1.5px solid ${modo === "pago" ? "var(--sage)" : "var(--line)"}`,
+                    background: modo === "pago" ? "var(--sage-bg)" : "var(--paper)",
+                    color: modo === "pago" ? "var(--sage)" : "var(--ink-soft)",
+                  }}
+                >
+                  Registrar el pago ahora
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalMarcarPagado((prev) => ({ ...prev, modo: "cierre", error: null }))}
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    border: `1.5px solid ${modo === "cierre" ? "var(--amber)" : "var(--line)"}`,
+                    background: modo === "cierre" ? "var(--amber-bg)" : "var(--paper)",
+                    color: modo === "cierre" ? "var(--amber)" : "var(--ink-soft)",
+                  }}
+                >
+                  Cerrar sin pago registrado
+                </button>
+              </div>
+
+              {modo === "pago" ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>Monto (RD$) *</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={modalMarcarPagado.monto}
+                        onChange={(e) => setModalMarcarPagado((prev) => ({ ...prev, monto: e.target.value, error: null }))}
+                        className="despensa-mono"
+                        style={{ width: "100%", boxSizing: "border-box", padding: "7px 9px", borderRadius: 7, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 13 }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>Fecha *</label>
+                      <input
+                        type="date"
+                        value={modalMarcarPagado.fecha}
+                        onChange={(e) => setModalMarcarPagado((prev) => ({ ...prev, fecha: e.target.value, error: null }))}
+                        style={{ width: "100%", boxSizing: "border-box", padding: "7px 9px", borderRadius: 7, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 13 }}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>Método</label>
+                      <select
+                        value={modalMarcarPagado.metodoPago}
+                        onChange={(e) => setModalMarcarPagado((prev) => ({ ...prev, metodoPago: e.target.value }))}
+                        style={{ width: "100%", boxSizing: "border-box", padding: "7px 9px", borderRadius: 7, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 12.5 }}
+                      >
+                        {METODOS_PAGO_PRESTAMO.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>Cuenta *</label>
+                      <select
+                        value={modalMarcarPagado.cuentaOrigenId ?? ""}
+                        onChange={(e) => setModalMarcarPagado((prev) => ({ ...prev, cuentaOrigenId: e.target.value || null, error: null }))}
+                        style={{ width: "100%", boxSizing: "border-box", padding: "7px 9px", borderRadius: 7, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 12.5 }}
+                      >
+                        <option value="">Selecciona una cuenta…</option>
+                        {(cuentas || []).map((c) => (
+                          <option key={c.id} value={c.id}>{c.nombre}</option>
+                        ))}
+                        <option value="__SIN_CUENTA__">Efectivo / Sin descontar de cuentas</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                  <div style={{ fontSize: 11.5, color: "var(--ink-soft)", lineHeight: 1.4 }}>
+                    El préstamo quedará identificado como <strong>&quot;Cerrado sin pago registrado&quot;</strong>, no contará como dinero pagado y no aparecerá en ninguna quincena.
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)", marginBottom: 3 }}>
+                      Motivo obligatorio *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej. Pagado antes de usar la app, saldo condonado..."
+                      value={modalMarcarPagado.motivoCierre}
+                      onChange={(e) => setModalMarcarPagado((prev) => ({ ...prev, motivoCierre: e.target.value, error: null }))}
+                      style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px", borderRadius: 7, border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 12.5 }}
+                    />
+                  </div>
+                  <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={modalMarcarPagado.confirmadoCierre}
+                      onChange={(e) => setModalMarcarPagado((prev) => ({ ...prev, confirmadoCierre: e.target.checked, error: null }))}
+                      style={{ marginTop: 2 }}
+                    />
+                    <span>Confirmo que deseo cerrar este préstamo sin registrar movimientos de pago.</span>
+                  </label>
+                </div>
+              )}
+
+              {modalMarcarPagado.error && (
+                <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--stamp)", fontWeight: 600 }}>
+                  {modalMarcarPagado.error}
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+                <button
+                  type="button"
+                  disabled={modalMarcarPagado.guardando}
+                  onClick={() => setModalMarcarPagado(null)}
+                  style={{
+                    flex: 1,
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    border: "1px solid var(--line)",
+                    background: "var(--paper)",
+                    color: "var(--ink-soft)",
+                    fontSize: 12.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={modalMarcarPagado.guardando}
+                  onClick={modo === "pago" ? confirmarPagoDesdeModalSaldar : confirmarCierreSinPago}
+                  style={{
+                    flex: 2,
+                    padding: "9px 14px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: modo === "pago" ? "var(--sage)" : "var(--amber)",
+                    color: "#fff",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: modalMarcarPagado.guardando ? "not-allowed" : "pointer",
+                  }}
+                >
+                  {modalMarcarPagado.guardando
+                    ? "Guardando…"
+                    : modo === "pago"
+                      ? "Registrar pago y verificar"
+                      : "Confirmar cierre sin pago"}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+        return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
+      })()}
 
       {whatsappAviso && (
         <div

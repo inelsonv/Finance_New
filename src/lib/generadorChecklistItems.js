@@ -12,7 +12,7 @@ import {
   resolverTiendaOrdenCompra,
 } from "./ordenesPresupuesto";
 import {
-  movimientoPerteneceAPeriodoPrestamo,
+  asignarPagosACuotasEnPeriodo,
   resolverCuotasPrestamoEnPeriodo,
 } from "./prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
@@ -684,60 +684,12 @@ export function generarPlanChecklistPeriodo({
   }
 
   // Préstamos formales:
-  // 1) Si ya tienen abono/saldado/marca pagada en esta quincena → mostrar como pagado/abonado (bloqueado).
-  // 2) Si aún no se han pagado en esta quincena → proyectar con el motor unificado
-  //    (overrides manuales, cuotas personalizadas, fecha límite, quincenal, cuotas divididas Q1/Q2
-  //    o cuotas mensuales según diasPago / fechaInicio y movimientos manuales).
+  // - Cuotas movidas y cuota normal se evalúan siempre de forma independiente por su propia clave.
+  // - Una cuota solo queda pagada si tiene un movimiento real de pago enlazado (o emparejado en su período).
+  // - Nunca se usa `p.fechaSaldado` ni la fecha de hoy, ni una marca vieja del checklist sin movimiento.
+  // - Un préstamo ya saldado solo aparece en las quincenas donde tuvo un pago real (nunca si fue cerrado sin pago).
   for (const p of prestamos || []) {
     if (!p || esMicrocreditoPrestamo(p)) continue;
-
-    let montoAbonadoEnPeriodo = 0;
-    let ultimaFechaMov = "";
-    let ultimoMetodoMov = "";
-
-    for (const m of movimientos || []) {
-      if (!m || (m.category !== "Pago de préstamo" && m.type !== "Pago de préstamo")) continue;
-      if (m.esAbonoCapital === true) continue;
-      const coincidePrestamo =
-        m.prestamoId === p.id ||
-        (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero);
-      if (!coincidePrestamo) continue;
-
-      if (!movimientoPerteneceAPeriodoPrestamo(m, periodo.year, periodo.month, periodo.quincena, diasCobro, p)) {
-        continue;
-      }
-
-      const fechaMov = String(m.date || "").slice(0, 10);
-      const am = Number(m.amount) || 0;
-      if (am > 0) {
-        montoAbonadoEnPeriodo += am;
-        if (!ultimaFechaMov || fechaMov >= ultimaFechaMov) {
-          ultimaFechaMov = fechaMov;
-          if (m.metodoPago) ultimoMetodoMov = m.metodoPago;
-        }
-      }
-    }
-
-    const fechaSaldadoStr = p.estado === "Pagado" && p.fechaSaldado
-      ? String(p.fechaSaldado).slice(0, 10)
-      : "";
-    const infoSaldado = fechaSaldadoStr ? clasificarFecha(fechaSaldadoStr, diasCobro) : null;
-    const saldadoEnPeriodo = Boolean(
-      infoSaldado &&
-      infoSaldado.year === periodo.year &&
-      infoSaldado.month === periodo.month &&
-      infoSaldado.quincena === periodo.quincena
-    );
-
-    let matchedSavedKey = null;
-    let matchedSavedVal = null;
-    for (const [k, v] of Object.entries(checklist?.items || {})) {
-      if ((k === `prestamo-${p.id}` || k.startsWith(`prestamo-${p.id}-`)) && v?.pagado === true && !v?.eliminado) {
-        matchedSavedKey = k;
-        matchedSavedVal = v;
-        break;
-      }
-    }
 
     const pagadoTotal = pagadoDePrestamo(p, movimientos);
     const evalSaldo = evaluarSaldoPrestamo(p, pagadoTotal);
@@ -746,77 +698,59 @@ export function generarPlanChecklistPeriodo({
       0
     );
 
-    if (montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo || matchedSavedKey) {
-      const defaultPaidKey =
-        p.frecuenciaCuota === "Quincenal" ? `prestamo-${p.id}-${periodo.quincena}` : `prestamo-${p.id}`;
-      const loanKey = matchedSavedKey || defaultPaidKey;
-      if (checklist?.items?.[loanKey]?.eliminado === true) continue;
+    const cuotasProgramadas =
+      p.estado === "Activo" || p.estado === "En mora"
+        ? resolverCuotasPrestamoEnPeriodo(p, {
+            year: periodo.year,
+            month: periodo.month,
+            quincena: periodo.quincena,
+            movimientos,
+            diasCobro,
+            overridesLocales,
+            periodoHoy,
+          })
+        : [];
 
-      const esSaldado =
-        p.estado === "Pagado" ||
-        (evalSaldo.saldo !== null && evalSaldo.saldo <= 0.01 && pagadoTotal > 0.005);
-      const montoItem =
-        montoAbonadoEnPeriodo > 0
-          ? montoAbonadoEnPeriodo
-          : Number(matchedSavedVal?.montoPagado) > 0
-            ? Number(matchedSavedVal.montoPagado)
-            : Number(p.cuota) > 0
-              ? Number(p.cuota)
-              : Number(p.montoAPagar) > 0
-                ? Number(p.montoAPagar)
-                : Number(p.montoAprobado) || 0;
-
-      list.push({
-        key: loanKey,
-        nombre: tituloPrestamo(p),
-        monto: Math.round(montoItem * 100) / 100,
-        icon: Landmark,
-        metodoDefault: ultimoMetodoMov || matchedSavedVal?.metodoPago || p.metodoPago || "Transferencia",
-        esPrestamo: true,
-        prestamo: p,
-        prestamoId: p.id,
-        prestamoNumero: p.numero || "",
-        entidadId: p.entidadId || null,
-        entidadName: p.entidadName || "",
-        clasificacion: "Fijo",
-        pagadoPorMovimiento: montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo,
-        bloqueadoPagado: true,
-        esSaldado,
-        esAbonadoPrestamo: !esSaldado,
-        montoAbonadoEnPeriodo: Math.round(montoAbonadoEnPeriodo * 100) / 100,
-        saldoPendiente: Math.round(saldoPendiente * 100) / 100,
-        fechaUltimoPago: ultimaFechaMov || (saldadoEnPeriodo ? fechaSaldadoStr : null),
-        cuentaDestinoBanco: p.cuentaDestinoBanco || "",
-        cuentaDestinoNumero: p.cuentaDestinoNumero || "",
-        cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
-      });
-      continue;
-    }
-
-    // Préstamo pendiente/programado en esta quincena
-    if (p.estado !== "Activo" && p.estado !== "En mora") continue;
-    const baseLoanKey = `prestamo-${p.id}`;
-    if (checklist?.items?.[baseLoanKey]?.eliminado === true) continue;
-
-    const cuotasProgramadas = resolverCuotasPrestamoEnPeriodo(p, {
-      year: periodo.year,
-      month: periodo.month,
-      quincena: periodo.quincena,
+    const { porCuotaKey, pagosSinCuota } = asignarPagosACuotasEnPeriodo(
+      p,
       movimientos,
+      periodo,
+      cuotasProgramadas,
       diasCobro,
-      overridesLocales,
-      periodoHoy,
-    });
+      checklist
+    );
 
+    // 1) Emitir cada cuota programada de forma independiente según sus propios pagos asignados
     for (const c of cuotasProgramadas) {
       if (!(Number(c.monto) > 0)) continue;
       if (checklist?.items?.[c.key]?.eliminado === true) continue;
+
+      const estadoPago = porCuotaKey.get(c.key) || {
+        movimientos: [],
+        montoAbonado: 0,
+        ultimaFecha: null,
+        ultimoMetodo: "",
+        montoFaltante: Math.round(Number(c.monto) * 100) / 100,
+        esPagadoCompleto: false,
+        esPagoParcial: false,
+        estadoPagoCuota: "pendiente",
+      };
+
+      const montoCuota = Math.round(Number(c.monto) * 100) / 100;
+      const esPagado = Boolean(estadoPago.esPagadoCompleto);
+      const esParcial = Boolean(estadoPago.esPagoParcial);
+      const montoMostrar = esPagado ? Math.round(estadoPago.montoAbonado * 100) / 100 : montoCuota;
+      const esSaldado =
+        esPagado &&
+        (p.estado === "Pagado" ||
+          (evalSaldo.saldo !== null && evalSaldo.saldo <= 0.01 && pagadoTotal > 0.005));
+
       list.push({
         key: c.key,
         nombre: tituloPrestamo(p),
-        monto: Math.round(Number(c.monto) * 100) / 100,
+        monto: montoMostrar,
         icon: Landmark,
-        metodoDefault: p.metodoPago || "Transferencia",
+        metodoDefault: estadoPago.ultimoMetodo || p.metodoPago || "Transferencia",
         esPrestamo: true,
         prestamo: p,
         prestamoId: p.id,
@@ -824,12 +758,17 @@ export function generarPlanChecklistPeriodo({
         entidadId: p.entidadId || null,
         entidadName: p.entidadName || "",
         clasificacion: "Fijo",
-        pagadoPorMovimiento: false,
-        bloqueadoPagado: false,
-        esSaldado: false,
-        esAbonadoPrestamo: false,
-        montoAbonadoEnPeriodo: 0,
+        pagadoPorMovimiento: esPagado,
+        bloqueadoPagado: esPagado,
+        esPagoParcial: esParcial,
+        estadoPagoCuota: estadoPago.estadoPagoCuota,
+        esSaldado,
+        esAbonadoPrestamo: esPagado && !esSaldado,
+        montoAbonadoEnPeriodo: Math.round(estadoPago.montoAbonado * 100) / 100,
+        montoFaltante: Math.round(estadoPago.montoFaltante * 100) / 100,
+        movimientosEnlazados: estadoPago.movimientos.map((mv) => mv.id).filter(Boolean),
         saldoPendiente: Math.round(saldoPendiente * 100) / 100,
+        fechaUltimoPago: estadoPago.ultimaFecha || null,
         cuentaDestinoBanco: p.cuentaDestinoBanco || "",
         cuentaDestinoNumero: p.cuentaDestinoNumero || "",
         cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
@@ -844,6 +783,48 @@ export function generarPlanChecklistPeriodo({
         cuotaPersonalizada: Boolean(c.cuotaPersonalizada),
         origenKey: c.origenKey || null,
         tieneOverride: Boolean(c.tieneOverride),
+      });
+    }
+
+    // 2) Pagos reales en esta quincena que no correspondieron a una cuota programada
+    //    (ej. préstamos ya saldados en la quincena real donde ocurrió su último pago, o pagos enlazados a una clave histórica).
+    for (const extra of pagosSinCuota) {
+      if (!(extra.montoAbonado > 0)) continue;
+      if (checklist?.items?.[extra.key]?.eliminado === true) continue;
+      // Si el préstamo fue cerrado sin pago registrado, no debe aparecer en ninguna quincena
+      if (p.cerradoSinPago === true) continue;
+
+      const esSaldado =
+        p.estado === "Pagado" ||
+        (evalSaldo.saldo !== null && evalSaldo.saldo <= 0.01 && pagadoTotal > 0.005);
+
+      list.push({
+        key: extra.key,
+        nombre: tituloPrestamo(p),
+        monto: Math.round(extra.montoAbonado * 100) / 100,
+        icon: Landmark,
+        metodoDefault: extra.ultimoMetodo || p.metodoPago || "Transferencia",
+        esPrestamo: true,
+        prestamo: p,
+        prestamoId: p.id,
+        prestamoNumero: p.numero || "",
+        entidadId: p.entidadId || null,
+        entidadName: p.entidadName || "",
+        clasificacion: "Fijo",
+        pagadoPorMovimiento: true,
+        bloqueadoPagado: true,
+        esPagoParcial: false,
+        estadoPagoCuota: "pagado",
+        esSaldado,
+        esAbonadoPrestamo: !esSaldado,
+        montoAbonadoEnPeriodo: Math.round(extra.montoAbonado * 100) / 100,
+        montoFaltante: 0,
+        movimientosEnlazados: extra.movimientos.map((mv) => mv.id).filter(Boolean),
+        saldoPendiente: Math.round(saldoPendiente * 100) / 100,
+        fechaUltimoPago: extra.ultimaFecha || null,
+        cuentaDestinoBanco: p.cuentaDestinoBanco || "",
+        cuentaDestinoNumero: p.cuentaDestinoNumero || "",
+        cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
       });
     }
   }

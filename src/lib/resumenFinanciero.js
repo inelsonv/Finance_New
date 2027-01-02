@@ -157,7 +157,8 @@ export function construirResumenFinanciero({
         : tieneSaldoActual
           ? Math.max(Number(p.saldoActual), 0)
           : Math.max(montoAprobado - pagado, 0);
-    const estaSaldado = p.estado === "Pagado" || (!p.esRevolvente && pagado > 0.005 && montoAprobado > 0 && saldoPendienteReal <= 0.01);
+    const estaSaldado = p.estado === "Pagado";
+    const pagadoEfectivo = p.cerradoSinPago === true ? 0 : pagado;
 
     return {
       id: p.id,
@@ -169,14 +170,16 @@ export function construirResumenFinanciero({
       tipo: p.tipo || "Personal",
       montoAprobado: formatMoney(montoAprobado),
       montoAprobadoNumero: montoAprobado,
-      totalPagado: formatMoney(pagado),
-      totalPagadoNumero: pagado,
-      saldoPendiente: formatMoney(saldoPendienteReal),
-      saldoPendienteNumero: saldoPendienteReal,
+      totalPagado: formatMoney(pagadoEfectivo),
+      totalPagadoNumero: pagadoEfectivo,
+      saldoPendiente: formatMoney(estaSaldado ? 0 : saldoPendienteReal),
+      saldoPendienteNumero: estaSaldado ? 0 : saldoPendienteReal,
       cuotaMensual: formatMoney(p.cuota ?? p.cuotaMensual),
       cuotaMensualNumero: Number(p.cuota ?? p.cuotaMensual) || 0,
       tasaInteres: p.tasaInteres ? `${p.tasaInteres}%` : null,
       estado: estaSaldado ? "Pagado" : (p.estado || "Activo"),
+      cerradoSinPago: p.cerradoSinPago === true,
+      motivoCierreSinPago: p.motivoCierreSinPago || "",
       esRevolvente: !!p.esRevolvente,
     };
   });

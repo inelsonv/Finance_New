@@ -7,6 +7,7 @@ const { getStorage } = require("firebase-admin/storage");
 const {
   createMcpHandlers,
   resolverCuotasPrestamoEnPeriodoMcp,
+  asignarPagosACuotasEnPeriodoMcp,
   calcularMontoPresupuestadoPrestamoEnPeriodoMcp,
 } = require("./mcpServer");
 
@@ -422,9 +423,8 @@ async function construirItemsPresupuestoQuincenaServer(periodo, diasCobro) {
 
   const periodoHoyServer = clasificarFechaServer(todayInfo().fechaStr, diasCobro);
   for (const p of prestamos) {
-    if (!p || esMicrocreditoServer(p) || (p.estado !== "Activo" && p.estado !== "En mora")) continue;
-    const baseKey = `prestamo-${p.id}`;
-    if (estaEliminado([baseKey])) continue;
+    if (!p || esMicrocreditoServer(p) || p.cerradoSinPago === true) continue;
+    if (p.estado !== "Activo" && p.estado !== "En mora") continue;
 
     const cuotas = resolverCuotasPrestamoEnPeriodoMcp(p, {
       year: periodo.year,
@@ -433,23 +433,37 @@ async function construirItemsPresupuestoQuincenaServer(periodo, diasCobro) {
       movimientos,
       diasCobro,
       periodoHoy: periodoHoyServer,
-    });
+    }).filter((c) => !estaEliminado([c.key]));
+
+    if (cuotas.length === 0) continue;
+
+    const { porCuotaKey } = asignarPagosACuotasEnPeriodoMcp(
+      p,
+      cuotas,
+      movimientos,
+      checklist?.items || {},
+      periodo,
+      diasCobro
+    );
 
     for (const c of cuotas) {
-      if (estaEliminado([c.key])) continue;
-      const saved = checklist?.items?.[c.key] || checklist?.items?.[baseKey] || {};
-      const montoFinal = saved?.montoOverride != null ? Number(saved.montoOverride) : Number(c.monto) || 0;
+      const saved = checklist?.items?.[c.key] || {};
+      const slot = porCuotaKey[c.key];
+      const montoFinal = slot ? slot.montoCuota : (saved?.montoOverride != null ? Number(saved.montoOverride) : Number(c.monto) || 0);
       if (!Number.isFinite(montoFinal) || montoFinal <= 0) continue;
 
       items.push({
         key: c.key,
         nombre: `Préstamo ${p.numero || p.nombre || ""}${p.entidadName ? " · " + p.entidadName : ""}`.trim(),
         monto: Math.round(montoFinal * 100) / 100,
-        metodoDefault: saved?.metodoPago || p.metodoPago || "Transferencia",
+        metodoDefault: slot?.ultimoMetodo || saved?.metodoPago || p.metodoPago || "Transferencia",
         clasificacion: "Fijo",
         esPrestamo: true,
-        pagado: Boolean(saved?.pagado),
-        fechaCuota: c.fechaCuota || null,
+        pagado: Boolean(slot && slot.estadoPago === "pagado"),
+        esPagoParcial: Boolean(slot?.esPagoParcial),
+        montoPagado: slot?.montoPagado || 0,
+        montoFaltante: slot?.montoFaltante ?? montoFinal,
+        fechaCuota: slot?.ultimaFecha || c.fechaCuota || null,
         diaSinRegistrar: Boolean(c.diaSinRegistrar),
         notaDiaPago: c.notaDiaPago || null,
       });

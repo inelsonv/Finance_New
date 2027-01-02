@@ -25,6 +25,7 @@ import { ref as fsRef, uploadBytes, getDownloadURL, deleteObject } from "firebas
 import { deleteUser, reauthenticateWithPopup, signOut } from "firebase/auth";
 import { db, storage, functions, auth, isOwnerUser, OWNER_EMAIL, googleProvider } from "../firebase";
 import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuentasSaldo";
+import { evaluarCoberturaPagosPrestamo, esMovimientoPagoPrestamo, obtenerFechaSaldadoReal } from "./prestamoEstado";
 import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
 import { esCategoriaNoEsencial } from "./noEsenciales";
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
@@ -1078,107 +1079,72 @@ export async function addMovimiento({
     console.error("No se pudieron acumular puntos de programas de lealtad:", err);
   }
 
-  // Si este pago es de un préstamo, verifica si con él queda completamente
-  // saldado, y en ese caso marca el estado como "Pagado" automáticamente y
-  // otorga un bono de puntos por cancelar la deuda. También revisa si el
-  // pago se hizo antes de lo que tocaba (adelantado), y en ese caso otorga
-  // un bono extra sobre los puntos ya ganados por el pago.
-  // Este estado ya no se puede revertir manualmente (ver Prestamos.jsx).
+  // Si este pago es de un préstamo, evalúa el bono por adelanto y verifica si con
+  // este pago ya se cubre el total adeudado. NUNCA cambia automáticamente el estado
+  // del préstamo: solo devuelve `prestamoListoParaSaldar` para avisar al usuario.
   let prestamoRecienCancelado = null;
+  let prestamoListoParaSaldar = null;
   try {
     if (category === "Pago de préstamo" && prestamoId) {
       const prestamoSnap = await getDoc(doc(db, "prestamos", prestamoId));
       if (prestamoSnap.exists()) {
-        const p = prestamoSnap.data();
+        const p = { id: prestamoId, ...prestamoSnap.data() };
         if (p.estado !== "Pagado") {
-          let totalAPagar = 0;
-          let meses = 0;
+          const pagosSnap = await getDocs(query(collection(db, "movimientos"), where("prestamoId", "==", prestamoId)));
+          const movsPrestamo = pagosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const cov = evaluarCoberturaPagosPrestamo(p, movsPrestamo);
+
+          const hoyStr = new Date().toISOString().slice(0, 10);
+          let debidoHastaHoy = null;
           if (p.frecuenciaCuota === "Personalizado") {
-            const sumPers = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
-            totalAPagar = sumPers > 0 ? sumPers : (Number(p.saldoActual ?? p.montoAprobado) || 0);
-          } else if (p.frecuenciaCuota === "Fecha límite" || p.esMicrocredito) {
-            totalAPagar = Number(p.saldoActual ?? p.montoAPagar ?? p.montoAprobado) || 0;
-          } else if (p.frecuenciaCuota === "Quincenal") {
-            const cant =
-              p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
-                ? Number(p.cantidadCuotas)
-                : (p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0) * 2;
-            meses = cant;
-            totalAPagar = (Number(p.cuota) || 0) * cant;
-          } else {
-            meses =
+            debidoHastaHoy = (p.cuotasPersonalizadas || [])
+              .filter((c) => c.fecha && c.fecha <= hoyStr)
+              .reduce((s, c) => s + (Number(c.monto) || 0), 0);
+          } else if (p.fechaInicio && Number(p.cuota) > 0) {
+            const fechaInicioP = new Date(p.fechaInicio);
+            const hoyDate = new Date();
+            const mesesPlan =
               p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
                 ? Number(p.cantidadCuotas)
                 : p.plazoUnidad === "años"
                   ? (Number(p.plazo) || 0) * 12
                   : Number(p.plazo) || 0;
-            totalAPagar = (Number(p.cuota) || 0) * meses;
+            let mesesTranscurridos =
+              (hoyDate.getFullYear() - fechaInicioP.getFullYear()) * 12 + (hoyDate.getMonth() - fechaInicioP.getMonth()) + 1;
+            if (mesesPlan > 0) mesesTranscurridos = Math.max(0, Math.min(mesesTranscurridos, mesesPlan));
+            debidoHastaHoy = (Number(p.cuota) || 0) * Math.max(mesesTranscurridos, 0);
           }
-          if (totalAPagar > 0) {
-            const pagosSnap = await getDocs(query(collection(db, "movimientos"), where("prestamoId", "==", prestamoId)));
-            const totalPagado = pagosSnap.docs
-              .filter((d) => d.data()?.category === "Pago de préstamo")
-              .reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
-
-            // Bono por adelantar cuota: compara lo pagado ANTES de este pago
-            // contra lo que técnicamente tocaba pagar hasta hoy. Si ya
-            // estaba al día (o adelantado) antes de este pago, este pago
-            // cuenta como adelanto.
-            const hoyStr = new Date().toISOString().slice(0, 10);
-            let debidoHastaHoy = null;
-            if (p.frecuenciaCuota === "Personalizado") {
-              debidoHastaHoy = (p.cuotasPersonalizadas || [])
-                .filter((c) => c.fecha && c.fecha <= hoyStr)
-                .reduce((s, c) => s + (Number(c.monto) || 0), 0);
-            } else if (p.fechaInicio) {
-              const fechaInicioP = new Date(p.fechaInicio);
-              const hoyDate = new Date();
-              let mesesTranscurridos =
-                (hoyDate.getFullYear() - fechaInicioP.getFullYear()) * 12 + (hoyDate.getMonth() - fechaInicioP.getMonth()) + 1;
-              mesesTranscurridos = Math.max(0, Math.min(mesesTranscurridos, meses));
-              debidoHastaHoy = (Number(p.cuota) || 0) * mesesTranscurridos;
-            }
-            const etiquetaPrestamo = p.esMicrocredito || !p.numero
-              ? `microcrédito "${p.concepto || p.acreedor || p.entidadName || "Pago único"}"`
-              : `préstamo ${p.numero}`;
-            const totalPagadoAntes = totalPagado - montoNum;
-            if (debidoHastaHoy != null && totalPagadoAntes >= debidoHastaHoy && puntosGanados > 0) {
-              const bonoAdelanto = Math.round(puntosGanados * 0.2);
-              if (bonoAdelanto > 0) {
-                await otorgarPuntos(
-                  `Bono por adelantar cuota de ${etiquetaPrestamo}`.trim(),
-                  bonoAdelanto,
-                  "prestamoAdelanto",
-                  docRef.id
-                );
-              }
-            }
-
-            if (totalPagado > 0.005 && totalPagado >= totalAPagar - 0.01) {
-              await updateDoc(doc(db, "prestamos", prestamoId), {
-                estado: "Pagado",
-                fechaSaldado: date || hoyStr,
-              });
-              prestamoRecienCancelado = p.numero || p.concepto || p.acreedor || p.entidadName || "Microcrédito";
-              const bonoCancelacion = Math.round(totalAPagar * 0.08);
-              if (bonoCancelacion > 0) {
-                await otorgarPuntos(
-                  `¡Cancelaste el ${etiquetaPrestamo}! Bono por deuda saldada`.trim(),
-                  bonoCancelacion,
-                  "prestamoCancelado",
-                  docRef.id
-                );
-              }
-              await abrirCofre(docRef.id, `Cancelaste el ${etiquetaPrestamo}`.trim()).catch((err) =>
-                console.error("No se pudo abrir el cofre de recompensa:", err)
+          const etiquetaPrestamo = p.esMicrocredito || !p.numero
+            ? `microcrédito "${p.concepto || p.acreedor || p.entidadName || "Pago único"}"`
+            : `préstamo ${p.numero}`;
+          const totalPagadoAntes = cov.totalPagado - montoNum;
+          if (debidoHastaHoy != null && debidoHastaHoy > 0 && totalPagadoAntes >= debidoHastaHoy && puntosGanados > 0) {
+            const bonoAdelanto = Math.round(puntosGanados * 0.2);
+            if (bonoAdelanto > 0) {
+              await otorgarPuntos(
+                `Bono por adelantar cuota de ${etiquetaPrestamo}`.trim(),
+                bonoAdelanto,
+                "prestamoAdelanto",
+                docRef.id
               );
             }
+          }
+
+          if (cov.cubierto) {
+            prestamoListoParaSaldar = {
+              prestamoId,
+              numero: p.numero || "",
+              nombre: p.numero || p.concepto || p.acreedor || p.entidadName || "Préstamo",
+              totalPagado: cov.totalPagado,
+              totalAdeudado: cov.totalAdeudado,
+              ultimoPagoFecha: cov.ultimoPagoFecha || date || hoyStr,
+            };
           }
         }
       }
     }
   } catch (err) {
-    console.error("No se pudo verificar/actualizar el estado del préstamo:", err);
+    console.error("No se pudo verificar el estado del préstamo:", err);
   }
 
   // Si este pago es de un préstamo, refleja el nuevo saldo pendiente en Balances Banco Popular
@@ -1223,6 +1189,7 @@ export async function addMovimiento({
   }
 
   docRef.prestamoRecienCancelado = prestamoRecienCancelado;
+  docRef.prestamoListoParaSaldar = prestamoListoParaSaldar;
   docRef.esNoEsencial = Boolean(infoNoEsencial.esNoEsencial);
   docRef.puntosUsados = infoNoEsencial.puntosNecesarios || 0;
   docRef.lealtadGanada = lealtadGanada;
@@ -2743,56 +2710,45 @@ export async function deleteMovimiento(id, motivo) {
     console.error("No se pudo revertir el estado del checklist para este movimiento:", err);
   }
 
-  // Si este movimiento era un pago de préstamo y el préstamo quedó marcado
-  // "Pagado" gracias a él, al eliminarlo hay que revisar si TODAVÍA sigue
-  // saldado sin contar este pago — si no, el préstamo vuelve a "Activo"
-  // (su estado normal), para no dejarlo marcado como pagado sin serlo.
+  // Si este movimiento era un pago de préstamo y el préstamo está en "Pagado",
+  // NO se cambia el estado automáticamente: solo se calcula un aviso para que
+  // el usuario decida si desea reactivarlo.
+  let avisoPrestamoDescubierto = null;
   try {
     const movSnap = await getDoc(doc(db, "movimientos", id));
     const mov = movSnap.exists() ? movSnap.data() : null;
-    if (mov && mov.category === "Pago de préstamo" && mov.prestamoId) {
+    if (mov && esMovimientoPagoPrestamo(mov) && mov.prestamoId) {
       const prestamoRef = doc(db, "prestamos", mov.prestamoId);
       const prestamoSnap = await getDoc(prestamoRef);
-      if (prestamoSnap.exists() && prestamoSnap.data().estado === "Pagado") {
-        const p = prestamoSnap.data();
-        // Si el préstamo fue marcado Pagado manualmente o saldado fuera de la app,
-        // no revertirlo al eliminar un movimiento
-        if (p.marcadoPagadoManual) {
-          return;
-        }
-        let totalAPagar = 0;
-        if (p.frecuenciaCuota === "Personalizado") {
-          totalAPagar = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
-        } else if (p.frecuenciaCuota === "Fecha límite" || p.esMicrocredito) {
-          totalAPagar = Number(p.saldoActual ?? p.montoAPagar ?? p.montoAprobado) || 0;
-        } else if (p.frecuenciaCuota === "Quincenal") {
-          const cant =
-            p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
-              ? Number(p.cantidadCuotas)
-              : (p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0) * 2;
-          totalAPagar = (Number(p.cuota) || 0) * cant;
-        } else {
-          const meses =
-            p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
-              ? Number(p.cantidadCuotas)
-              : p.plazoUnidad === "años"
-                ? (Number(p.plazo) || 0) * 12
-                : Number(p.plazo) || 0;
-          totalAPagar = (Number(p.cuota) || 0) * meses;
-        }
-        const pagosSnap = await getDocs(
-          query(collection(db, "movimientos"), where("prestamoId", "==", mov.prestamoId))
-        );
-        const totalPagadoSinEste = pagosSnap.docs
-          .filter((d) => d.id !== id && d.data()?.category === "Pago de préstamo")
-          .reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
-        if (totalAPagar > 0 && totalPagadoSinEste < totalAPagar) {
-          await updateDoc(prestamoRef, { estado: "Activo" });
+      if (prestamoSnap.exists()) {
+        const p = { id: mov.prestamoId, ...prestamoSnap.data() };
+        if (p.estado === "Pagado" && p.cerradoSinPago !== true) {
+          const pagosSnap = await getDocs(
+            query(collection(db, "movimientos"), where("prestamoId", "==", mov.prestamoId))
+          );
+          const movsSinEste = pagosSnap.docs
+            .filter((d) => d.id !== id)
+            .map((d) => ({ id: d.id, ...d.data() }));
+          const cov = evaluarCoberturaPagosPrestamo(p, movsSinEste);
+          if (!cov.cubierto) {
+            avisoPrestamoDescubierto = {
+              prestamoId: mov.prestamoId,
+              numero: p.numero || "",
+              nombre: p.numero || p.concepto || p.entidadName || "Préstamo",
+              totalPagadoRestante: cov.totalPagado,
+              totalAdeudado: cov.totalAdeudado,
+              faltante: cov.faltante,
+              faltanDatos: cov.faltanDatos,
+              mensaje: cov.faltanDatos
+                ? `Al eliminar este pago, no se puede confirmar que "${p.numero || p.concepto || "el préstamo"}" siga cubierto. Su estado no se cambió automáticamente.`
+                : `Al eliminar este pago, "${p.numero || p.concepto || "el préstamo"}" ya no cubre el monto adeudado (faltan RD$ ${(cov.faltante || 0).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}). Su estado sigue en "Pagado" para que tú decidas si reactivarlo.`,
+            };
+          }
         }
       }
     }
   } catch (err) {
-    console.error("No se pudo revisar/revertir el estado del préstamo tras eliminar este movimiento:", err);
+    console.error("No se pudo evaluar la cobertura del préstamo tras eliminar este movimiento:", err);
   }
 
   // Si este movimiento generó un cofre de recompensa (por cancelar un
@@ -2837,103 +2793,38 @@ export async function deleteMovimiento(id, motivo) {
       console.warn("No se pudo actualizar la cuenta en Balances Banco Popular tras borrar movimiento:", err)
     );
   }
+
+  return { avisoPrestamoDescubierto };
 }
 
-// Recalcula el estado de un préstamo (marcando como "Pagado" si los pagos registrados
-// cubren o superan el total a pagar). Si un préstamo ya está marcado como "Pagado"
-// (o "En mora"), nunca se degrada automáticamente a "Activo" para respetar la decisión
-// del usuario y evitar que préstamos saldados fuera de la app o marcados manualmente
-// vuelvan a "Activo" al recargar la página.
+// Evalúa en modo SOLO LECTURA el estado de cobertura de un préstamo según sus
+// movimientos reales de pago. Nunca cambia automáticamente el estado en Firestore.
 export async function recalcularEstadoPrestamo(prestamoId) {
   const prestamoRef = doc(db, "prestamos", prestamoId);
   const prestamoSnap = await getDoc(prestamoRef);
   if (!prestamoSnap.exists()) throw new Error("No se encontró ese préstamo");
-  const p = prestamoSnap.data();
-
-  // Si ya está marcado como Pagado o En mora, o marcado manualmente como Pagado,
-  // se respeta su estado y no se sobreescribe
-  if (p.estado === "Pagado" || p.marcadoPagadoManual || p.estado === "En mora") {
-    return { estadoAnterior: p.estado, estadoNuevo: p.estado, totalPagado: 0, totalAPagar: 0 };
-  }
-
-  let totalAPagar = 0;
-  if (p.frecuenciaCuota === "Personalizado") {
-    const sumPers = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
-    totalAPagar = sumPers > 0 ? sumPers : (Number(p.saldoActual ?? p.montoAprobado) || 0);
-  } else if (p.frecuenciaCuota === "Fecha límite") {
-    totalAPagar = Number(p.saldoActual ?? p.montoAPagar ?? p.montoAprobado) || 0;
-  } else if (p.frecuenciaCuota === "Quincenal") {
-    const cant =
-      p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
-        ? Number(p.cantidadCuotas)
-        : (p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0) * 2;
-    totalAPagar = (Number(p.cuota) || 0) * cant;
-  } else {
-    const meses =
-      p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
-        ? Number(p.cantidadCuotas)
-        : p.plazoUnidad === "años"
-          ? (Number(p.plazo) || 0) * 12
-          : Number(p.plazo) || 0;
-    totalAPagar = (Number(p.cuota) || 0) * meses;
-  }
+  const p = { id: prestamoId, ...prestamoSnap.data() };
 
   const pagosSnap = await getDocs(query(collection(db, "movimientos"), where("prestamoId", "==", prestamoId)));
-  const totalPagado = pagosSnap.docs
-    .filter((d) => d.data()?.category === "Pago de préstamo")
-    .reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
+  const movs = pagosSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const cov = evaluarCoberturaPagosPrestamo(p, movs);
 
-  // Nunca pasar un préstamo a "Pagado" de forma automática sin pagos registrados
-  if (!(totalPagado > 0.005)) {
-    return { estadoAnterior: p.estado, estadoNuevo: p.estado, totalPagado: 0, totalAPagar };
-  }
-
-  const saldoActualValido =
-    p.saldoActual !== null &&
-    p.saldoActual !== undefined &&
-    !(typeof p.saldoActual === "string" && p.saldoActual.trim() === "") &&
-    Number.isFinite(Number(p.saldoActual));
-  const pagadoAlSyncValido =
-    p.pagadoAlSync !== null &&
-    p.pagadoAlSync !== undefined &&
-    !(typeof p.pagadoAlSync === "string" && p.pagadoAlSync.trim() === "") &&
-    Number.isFinite(Number(p.pagadoAlSync));
-
-  if (saldoActualValido && pagadoAlSyncValido) {
-    const pagadoPosterior = Math.max(totalPagado - Number(p.pagadoAlSync), 0);
-    const pendienteReal = calcularSaldoPendientePrestamo(p, totalPagado);
-    if (pagadoPosterior > 0.005 && pendienteReal <= 0.01) {
-      await updateDoc(prestamoRef, { estado: "Pagado" });
-      return { estadoAnterior: p.estado, estadoNuevo: "Pagado", totalPagado, totalAPagar: Number(p.saldoActual) || 0 };
-    }
-    return { estadoAnterior: p.estado, estadoNuevo: p.estado, totalPagado, totalAPagar: pendienteReal };
-  }
-
-  // Solo se promueve a "Pagado" si los pagos registrados cubren o superan el total a pagar
-  if (totalAPagar > 0 && totalPagado >= totalAPagar - 0.01) {
-    await updateDoc(prestamoRef, { estado: "Pagado" });
-    return { estadoAnterior: p.estado, estadoNuevo: "Pagado", totalPagado, totalAPagar };
-  }
-
-  return { estadoAnterior: p.estado, estadoNuevo: p.estado, totalPagado, totalAPagar };
+  return {
+    estadoAnterior: p.estado,
+    estadoNuevo: p.estado,
+    totalPagado: cov.totalPagado,
+    totalAPagar: cov.totalAdeudado || 0,
+    cubierto: cov.cubierto,
+    faltante: cov.faltante,
+    faltanDatos: cov.faltanDatos,
+    estadoManual: Boolean(p.estadoManual || p.marcadoPagadoManual),
+  };
 }
 
-// Verifica el estado de los préstamos al iniciar la app para marcar automáticamente
-// como "Pagados" aquellos cuyas cuotas o pagos ya sumen el total adeudado.
-// Omite cualquier préstamo que ya esté en "Pagado", "En mora" o marcado manualmente.
+// Al iniciar la app ya NO se cambian estados de préstamos automáticamente.
+// Se conserva la exportación para compatibilidad en App.jsx sin modificar documentos.
 export async function verificarEstadoTodosPrestamos() {
-  const prestamosSnap = await getDocs(collection(db, "prestamos"));
-  for (const prestamoDoc of prestamosSnap.docs) {
-    try {
-      const data = prestamoDoc.data();
-      if (data.estado === "Pagado" || data.estado === "En mora" || data.marcadoPagadoManual) {
-        continue;
-      }
-      await recalcularEstadoPrestamo(prestamoDoc.id);
-    } catch (err) {
-      console.error(`No se pudo verificar el préstamo ${prestamoDoc.id}:`, err);
-    }
-  }
+  return [];
 }
 
 // Arreglo puntual, de una sola vez: el préstamo PT07 quedó marcado "Pagado"
@@ -3130,29 +3021,100 @@ export async function addPrestamo({
   return prestamoRef;
 }
 
-export async function updatePrestamoEstado(id, estado) {
-  const updates = { estado };
-  if (estado === "Pagado") {
-    updates.marcadoPagadoManual = true;
-    updates.fechaSaldado = new Date().toISOString();
-  } else {
-    updates.marcadoPagadoManual = false;
+async function validarYPrepararCambioEstadoPrestamo(id, estadoNuevo, camposExtra = {}, opciones = {}) {
+  const prestamoSnap = await getDoc(doc(db, "prestamos", id));
+  if (!prestamoSnap.exists()) {
+    throw new Error("No se encontró ese préstamo.");
   }
+  const actual = { id, ...prestamoSnap.data() };
+  const candidato = { ...actual, ...camposExtra };
+  const nowIso = new Date().toISOString();
+
+  if (estadoNuevo === "Pagado") {
+    if (opciones.cerradoSinPago === true) {
+      const motivo = String(opciones.motivo || "").trim();
+      if (!motivo) {
+        throw new Error("Debes escribir un motivo obligatorio para cerrar el préstamo sin pago registrado.");
+      }
+      if (opciones.confirmado !== true) {
+        throw new Error("Debes confirmar explícitamente el cierre sin pago registrado.");
+      }
+      return {
+        estado: "Pagado",
+        cerradoSinPago: true,
+        motivoCierreSinPago: motivo,
+        cerradoSinPagoEn: nowIso,
+        fechaSaldado: null,
+        estadoManual: true,
+        estadoManualValor: "Pagado",
+        estadoManualEn: nowIso,
+        marcadoPagadoManual: true,
+      };
+    }
+
+    // Si ya estaba en "Pagado" y solo se editan otros campos, respetar sus marcas sin inventar fecha de hoy
+    if (actual.estado === "Pagado" && opciones.forzarValidacion !== true) {
+      return {
+        estado: "Pagado",
+      };
+    }
+
+    const movsSnap = await getDocs(query(collection(db, "movimientos"), where("category", "==", "Pago de préstamo")));
+    const movs = movsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const cov = evaluarCoberturaPagosPrestamo(candidato, movs);
+
+    if (cov.faltanDatos) {
+      const err = new Error(cov.mensajeFaltante);
+      err.code = "FALTAN_DATOS_DEUDA";
+      err.cobertura = cov;
+      throw err;
+    }
+    if (!cov.cubierto) {
+      const err = new Error(cov.mensajeFaltante);
+      err.code = "PAGOS_INSUFICIENTES";
+      err.cobertura = cov;
+      throw err;
+    }
+
+    return {
+      estado: "Pagado",
+      cerradoSinPago: false,
+      motivoCierreSinPago: null,
+      cerradoSinPagoEn: null,
+      fechaSaldado: cov.ultimoPagoFecha || obtenerFechaSaldadoReal(candidato, movs) || null,
+      estadoManual: true,
+      estadoManualValor: "Pagado",
+      estadoManualEn: nowIso,
+      marcadoPagadoManual: true,
+    };
+  }
+
+  return {
+    estado: estadoNuevo,
+    estadoManual: true,
+    estadoManualValor: estadoNuevo,
+    estadoManualEn: nowIso,
+    marcadoPagadoManual: false,
+    cerradoSinPago: false,
+    motivoCierreSinPago: null,
+    cerradoSinPagoEn: null,
+  };
+}
+
+export async function updatePrestamoEstado(id, estado, opciones = {}) {
+  const updates = await validarYPrepararCambioEstadoPrestamo(id, estado, {}, { ...opciones, forzarValidacion: true });
   await updateDoc(doc(db, "prestamos", id), updates);
   syncPrestamoToBankBalances(id).catch((err) =>
     console.warn("No se pudo sincronizar el estado del préstamo con Balances Banco Popular:", err)
   );
+  return updates;
 }
 
-export async function updatePrestamo(id, fields) {
+export async function updatePrestamo(id, fields, opciones = {}) {
   const updates = { ...fields };
-  if (fields.estado === "Pagado") {
-    updates.marcadoPagadoManual = true;
-    if (!updates.fechaSaldado) {
-      updates.fechaSaldado = new Date().toISOString();
-    }
-  } else if (fields.estado && fields.estado !== "Pagado") {
-    updates.marcadoPagadoManual = false;
+  if ("estado" in fields && fields.estado) {
+    const estadoUpdates = await validarYPrepararCambioEstadoPrestamo(id, fields.estado, fields, opciones);
+    Object.assign(updates, estadoUpdates);
   }
   await updateDoc(doc(db, "prestamos", id), updates);
 
@@ -3603,12 +3565,8 @@ export async function syncBankItemsToPrestamos(items = []) {
     if (cambio) {
       fields.saldoAnterior = prevPendiente;
     }
-    // No marcar automáticamente un préstamo como "Pagado" solo por sincronización
-    // si no hay pagos registrados que cubran lo adeudado.
-    if (roundedNuevo > 0.01 && matched.estado === "Pagado" && !matched.marcadoPagadoManual) {
-      fields.estado = "Activo";
-      fields.marcadoPagadoManual = false;
-    }
+    // La sincronización bancaria nunca cambia el estado de un préstamo
+    // (ni a "Pagado" ni a "Activo"); solo actualiza el saldo sincronizado.
 
     await updateDoc(matched.ref, fields);
     updatedIds.push(matched.id);
@@ -6146,6 +6104,250 @@ export function watchChecklistTodos(onChange, onError) {
 
 export async function setChecklistItem(periodoKey, itemKey, fields) {
   await setDoc(doc(db, "checklistPagos", periodoKey), { items: { [itemKey]: fields } }, { merge: true });
+}
+
+export async function getAllChecklistsOnce() {
+  const snap = await getDocs(collection(db, "checklistPagos"));
+  const map = {};
+  snap.docs.forEach((d) => {
+    map[d.id] = d.data() || {};
+  });
+  return map;
+}
+
+// Registra en una sola operación atómica (writeBatch) el movimiento real de
+// "Pago de préstamo" enlazado a la cuota del checklist Y la marca/estado de
+// la cuota (pagada completa o pago parcial). O se guardan los dos, o ninguno.
+export async function registrarPagoCuotaPrestamoAtomico({
+  periodoKey,
+  itemKey,
+  montoCuota,
+  amount,
+  date,
+  description,
+  metodoPago,
+  prestamoId,
+  prestamoNumero = "",
+  entidadId = null,
+  entidadName = "",
+  cuentaOrigenId = null,
+  cuentaOrigenNombre = "",
+  tarjetaId = null,
+  tarjetaNombre = "",
+  monedaTarjeta = null,
+  fechaPagoTarjeta = null,
+  periodoPagoTarjeta = null,
+  nombreItem = "",
+  fuenteIngresoId = null,
+  fuenteIngresoNombre = "",
+  itemActualChecklist = {},
+  montoPrevioEnlazado = 0,
+  movimientosPreviosIds = [],
+}) {
+  const montoNum = Math.round((Number(amount) || 0) * 100) / 100;
+  if (!(montoNum > 0)) throw new Error("El monto del pago debe ser mayor que 0.");
+  if (!periodoKey || !itemKey) throw new Error("Falta la clave de la cuota o del período.");
+  if (!prestamoId) throw new Error("Falta el ID del préstamo.");
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
+    throw new Error("Debes indicar una fecha válida (YYYY-MM-DD).");
+  }
+
+  const movRef = fsDoc(collection(db, "movimientos"));
+  const checklistRef = doc(db, "checklistPagos", periodoKey);
+  const cuotaObj = Math.round((Number(montoCuota) || montoNum) * 100) / 100;
+  const totalEnlazado = Math.round(((Number(montoPrevioEnlazado) || 0) + montoNum) * 100) / 100;
+  const esCompleto = totalEnlazado >= cuotaObj - 0.01;
+  const montoFaltante = esCompleto ? 0 : Math.round(Math.max(cuotaObj - totalEnlazado, 0) * 100) / 100;
+  const idsCombinados = [...new Set([...(Array.isArray(movimientosPreviosIds) ? movimientosPreviosIds : []), movRef.id])];
+
+  const batch = writeBatch(db);
+  batch.set(movRef, {
+    type: "Gasto",
+    category: "Pago de préstamo",
+    amount: montoNum,
+    description: (description || nombreItem || `Pago préstamo ${prestamoNumero}`).trim(),
+    date: String(date).trim(),
+    clasificacion: "Fijo",
+    metodoPago: metodoPago || (cuentaOrigenId ? "Transferencia" : "Efectivo"),
+    entidadId: entidadId || null,
+    entidadName: entidadName || "",
+    prestamoId,
+    prestamoNumero: prestamoNumero || "",
+    cuentaId: null,
+    cuentaNombre: "",
+    cuentaOrigenId: tarjetaId ? null : (cuentaOrigenId || null),
+    cuentaOrigenNombre: tarjetaId ? "" : (cuentaOrigenNombre || ""),
+    tarjetaId: tarjetaId || null,
+    tarjetaNombre: tarjetaNombre || "",
+    monedaTarjeta: tarjetaId ? (monedaTarjeta || "RDS") : null,
+    fechaPagoTarjeta: tarjetaId ? (fechaPagoTarjeta || null) : null,
+    pagado: tarjetaId ? false : null,
+    membresiaId: null,
+    membresiaNombre: "",
+    fuenteIngresoId: null,
+    fuenteIngresoNombre: "",
+    contratoId: null,
+    contratoNombre: "",
+    origenChecklist: { periodoKey, itemKey },
+    gmailMessageId: null,
+    origenGmailProveedor: false,
+    combustibleTipo: null,
+    combustibleSemanaKey: null,
+    esNoEsencial: false,
+    puntosUsados: 0,
+    createdAt: serverTimestamp(),
+  });
+
+  const checklistPayload = {
+    ...(itemActualChecklist || {}),
+    pagado: esCompleto,
+    pagoParcial: !esCompleto,
+    estadoPago: esCompleto ? "pagado" : "parcial",
+    metodoPago: metodoPago || (cuentaOrigenId ? "Transferencia" : "Efectivo"),
+    montoCuota: cuotaObj,
+    montoPagado: totalEnlazado,
+    montoFaltante,
+    movimientoId: movRef.id,
+    movimientoIds: idsCombinados,
+    fechaUltimoPago: String(date).trim(),
+    nombre: nombreItem || itemActualChecklist?.nombre || "",
+    cuentaOrigenId: tarjetaId ? null : (cuentaOrigenId || null),
+    cuentaOrigenNombre: tarjetaId ? "" : (cuentaOrigenNombre || ""),
+    tarjetaId: tarjetaId || itemActualChecklist?.tarjetaId || null,
+    tarjetaNombre: tarjetaId ? (tarjetaNombre || "") : (itemActualChecklist?.tarjetaNombre || ""),
+    fechaPagoTarjeta: tarjetaId ? (fechaPagoTarjeta || null) : null,
+    periodoPagoTarjeta: tarjetaId ? (periodoPagoTarjeta || null) : null,
+  };
+  if (metodoPago === "Descuento Nómina" && fuenteIngresoId) {
+    checklistPayload.fuenteIngresoId = fuenteIngresoId;
+    checklistPayload.fuenteIngresoNombre = fuenteIngresoNombre || "";
+  }
+
+  batch.set(checklistRef, { items: { [itemKey]: checklistPayload } }, { merge: true });
+  await batch.commit();
+
+  // Efectos secundarios no bloqueantes (nunca cambian estado del préstamo)
+  syncPrestamoToBankBalances(prestamoId).catch((err) =>
+    console.warn("No se pudo sincronizar el préstamo con Balances Banco Popular:", err)
+  );
+  if (cuentaOrigenId && !tarjetaId) {
+    syncCuentaToBankBalances(cuentaOrigenId).catch((err) =>
+      console.warn("No se pudo sincronizar la cuenta con Balances Banco Popular:", err)
+    );
+  }
+
+  let prestamoListoParaSaldar = null;
+  try {
+    const [pSnap, movsSnap] = await Promise.all([
+      getDoc(doc(db, "prestamos", prestamoId)),
+      getDocs(query(collection(db, "movimientos"), where("prestamoId", "==", prestamoId))),
+    ]);
+    if (pSnap.exists()) {
+      const p = { id: prestamoId, ...pSnap.data() };
+      if (p.estado !== "Pagado") {
+        const cov = evaluarCoberturaPagosPrestamo(p, movsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        if (cov.cubierto) {
+          prestamoListoParaSaldar = {
+            prestamoId,
+            numero: p.numero || "",
+            nombre: p.numero || p.concepto || p.entidadName || "Préstamo",
+            totalPagado: cov.totalPagado,
+            totalAdeudado: cov.totalAdeudado,
+            ultimoPagoFecha: cov.ultimoPagoFecha || String(date).trim(),
+          };
+        }
+      }
+    }
+  } catch {}
+
+  return {
+    movimientoId: movRef.id,
+    esCompleto,
+    pagoParcial: !esCompleto,
+    montoPagado: totalEnlazado,
+    montoFaltante,
+    prestamoListoParaSaldar,
+  };
+}
+
+// Enlaza un movimiento de pago existente (sin enlazar) a una cuota del checklist
+// en una sola operación atómica, evitando duplicar el gasto.
+export async function enlazarMovimientoACuotaChecklist({
+  movimientoId,
+  periodoKey,
+  itemKey,
+  montoCuota,
+  nombreItem = "",
+  itemActualChecklist = {},
+  montoPrevioEnlazado = 0,
+  movimientosPreviosIds = [],
+}) {
+  if (!movimientoId || !periodoKey || !itemKey) {
+    throw new Error("Faltan datos para enlazar el movimiento a la cuota.");
+  }
+  const movRef = doc(db, "movimientos", movimientoId);
+  const movSnap = await getDoc(movRef);
+  if (!movSnap.exists()) throw new Error("No se encontró el movimiento seleccionado.");
+  const mov = movSnap.data();
+  if (!esMovimientoPagoPrestamo(mov)) {
+    throw new Error("Solo se puede enlazar un movimiento real de Pago de préstamo.");
+  }
+  if (
+    mov.origenChecklist?.itemKey &&
+    (mov.origenChecklist.itemKey !== itemKey || mov.origenChecklist.periodoKey !== periodoKey)
+  ) {
+    throw new Error(
+      `Ese movimiento ya está enlazado a otra cuota (${mov.origenChecklist.periodoKey} · ${mov.origenChecklist.itemKey}). Un mismo pago no puede cubrir dos cuotas.`
+    );
+  }
+
+  const montoMov = Math.round((Number(mov.amount) || 0) * 100) / 100;
+  const cuotaObj = Math.round((Number(montoCuota) || montoMov) * 100) / 100;
+  const yaIncluido = Array.isArray(movimientosPreviosIds) && movimientosPreviosIds.includes(movimientoId);
+  const totalEnlazado = yaIncluido
+    ? Math.round((Number(montoPrevioEnlazado) || montoMov) * 100) / 100
+    : Math.round(((Number(montoPrevioEnlazado) || 0) + montoMov) * 100) / 100;
+  const esCompleto = totalEnlazado >= cuotaObj - 0.01;
+  const montoFaltante = esCompleto ? 0 : Math.round(Math.max(cuotaObj - totalEnlazado, 0) * 100) / 100;
+  const idsCombinados = [...new Set([...(Array.isArray(movimientosPreviosIds) ? movimientosPreviosIds : []), movimientoId])];
+
+  const batch = writeBatch(db);
+  batch.update(movRef, {
+    origenChecklist: { periodoKey, itemKey },
+  });
+  batch.set(
+    doc(db, "checklistPagos", periodoKey),
+    {
+      items: {
+        [itemKey]: {
+          ...(itemActualChecklist || {}),
+          pagado: esCompleto,
+          pagoParcial: !esCompleto,
+          estadoPago: esCompleto ? "pagado" : "parcial",
+          metodoPago: mov.metodoPago || itemActualChecklist?.metodoPago || "Transferencia",
+          montoCuota: cuotaObj,
+          montoPagado: totalEnlazado,
+          montoFaltante,
+          movimientoId,
+          movimientoIds: idsCombinados,
+          fechaUltimoPago: String(mov.date || "").slice(0, 10) || null,
+          nombre: nombreItem || itemActualChecklist?.nombre || "",
+          cuentaOrigenId: mov.cuentaOrigenId || null,
+          cuentaOrigenNombre: mov.cuentaOrigenNombre || "",
+        },
+      },
+    },
+    { merge: true }
+  );
+  await batch.commit();
+
+  return {
+    movimientoId,
+    esCompleto,
+    pagoParcial: !esCompleto,
+    montoPagado: totalEnlazado,
+    montoFaltante,
+  };
 }
 
 export async function setChecklistDeudaHabilitada(periodoKey, deudaId, habilitada) {

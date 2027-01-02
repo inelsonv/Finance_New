@@ -596,18 +596,27 @@ export default function EstrategiaDeudas({
           cuentaOrigenNombre: cuentaObj?.nombre || "",
         });
 
-        // 2. Si se paga completo, asegurar que el estado del préstamo cambia a 'Pagado'
+        // 2. Si se paga completo, intentar marcar como 'Pagado' solo si los pagos registrados cubren lo adeudado
+        let marcadoPagado = false;
+        let avisoCobertura = "";
         if (esCompleto) {
-          await updatePrestamoEstado(prestamo.id, "Pagado");
+          try {
+            await updatePrestamoEstado(prestamo.id, "Pagado");
+            marcadoPagado = true;
+          } catch (errEstado) {
+            avisoCobertura = errEstado?.message || "Los pagos aún no cubren el total adeudado; revisa el estado en Préstamos.";
+          }
         }
 
         setAlertaExito({
-          titulo: esCompleto
+          titulo: marcadoPagado
             ? (esMicrocreditoPrestamo(prestamo) ? "¡Microcrédito liquidado por completo!" : "¡Préstamo liquidado por completo!")
             : "Pago de préstamo registrado",
-          detalle: esCompleto
+          detalle: marcadoPagado
             ? `Se registró el pago de ${formatMoney(montoNum)} en tus movimientos y ${etiquetaPrestamo} cambió de estado a PAGADO.`
-            : `Se registró el abono de ${formatMoney(montoNum)} a ${etiquetaPrestamo} en tus movimientos.`,
+            : avisoCobertura
+              ? `Se registró el pago de ${formatMoney(montoNum)} en tus movimientos. ${avisoCobertura}`
+              : `Se registró el abono de ${formatMoney(montoNum)} a ${etiquetaPrestamo} en tus movimientos.`,
         });
       } else if (d.tipo === "tarjeta") {
         const tarjeta = d.tarjetaObj;

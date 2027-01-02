@@ -39,9 +39,9 @@ function stampPwaBuildVersion(buildId: string) {
 }
 
 export default defineConfig(() => {
-  const buildId =
-    process.env.GITHUB_SHA?.slice(0, 10) ||
-    Date.now().toString(36);
+  const sha = process.env.GITHUB_SHA?.slice(0, 8);
+  const ts = Date.now().toString(36);
+  const buildId = sha ? `${sha}-${ts}` : ts;
 
   return {
     base: process.env.GITHUB_ACTIONS ? ghBase : '/',

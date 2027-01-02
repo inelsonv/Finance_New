@@ -544,6 +544,14 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
     });
   }, [esFormGastoNoEsencial, form.category, form.amount, form.date, puntos, puntosHistorial, movimientos, diasCobro]);
 
+  const [avisoPrestamo, setAvisoPrestamo] = useState(null);
+  const eliminarMovimientoConAviso = async (id, motivo) => {
+    const res = await deleteMovimiento(id, motivo);
+    if (res?.avisoPrestamoDescubierto) {
+      setAvisoPrestamo(res.avisoPrestamoDescubierto.mensaje);
+    }
+  };
+
   const handleAdd = async () => {
     const amount = parseFloat(form.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -1135,6 +1143,42 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
           </div>
         )}
       </div>
+
+      {avisoPrestamo && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            padding: "10px 14px",
+            marginBottom: 12,
+            borderRadius: 10,
+            background: "var(--amber-bg)",
+            border: "1px solid var(--amber)",
+            color: "var(--ink)",
+            fontSize: 12.5,
+          }}
+        >
+          <span>{avisoPrestamo}</span>
+          <button
+            type="button"
+            onClick={() => setAvisoPrestamo(null)}
+            style={{
+              padding: "4px 9px",
+              borderRadius: 6,
+              border: "1px solid var(--line)",
+              background: "var(--card)",
+              color: "var(--ink-soft)",
+              fontSize: 11.5,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            Entendido
+          </button>
+        </div>
+      )}
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
         <button
@@ -2197,7 +2241,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                   requireReason: true,
                   reasonPlaceholder: "Ej. Lo registré por error",
                 });
-                if (motivo) deleteMovimiento(m.id, motivo);
+                if (motivo) await eliminarMovimientoConAviso(m.id, motivo);
               }}
               isRowExpanded={(m) => editandoMontoId === m.id || editandoFechaId === m.id}
               renderExpandedRow={(m) => (editandoMontoId === m.id ? renderEditMontoForm(m) : renderEditFechaForm(m))}
@@ -2274,7 +2318,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                         );
                         if (motivo) {
                           if (detalleMovilId === m.id) setDetalleMovilId(null);
-                          deleteMovimiento(m.id, motivo);
+                          await eliminarMovimientoConAviso(m.id, motivo);
                         }
                       }}
                     >
@@ -2475,7 +2519,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                               );
                               if (motivo) {
                                 setDetalleMovilId(null);
-                                deleteMovimiento(detalleMovil.id, motivo);
+                                await eliminarMovimientoConAviso(detalleMovil.id, motivo);
                               }
                             }}
                           >
@@ -2495,7 +2539,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         return (
           <div className="despensa-mov-list-wrap" style={{ minHeight: PAGE_SIZE * 56 }}>
             {paginated.map((m, i) => (
-              <SwipeableRow key={m.id} onDelete={async () => { const motivo = await confirm("¿Eliminar este movimiento? Escribe brevemente por qué.", { requireReason: true, reasonPlaceholder: "Ej. Lo registré por error" }); if (motivo) deleteMovimiento(m.id, motivo); }}>
+              <SwipeableRow key={m.id} onDelete={async () => { const motivo = await confirm("¿Eliminar este movimiento? Escribe brevemente por qué.", { requireReason: true, reasonPlaceholder: "Ej. Lo registré por error" }); if (motivo) await eliminarMovimientoConAviso(m.id, motivo); }}>
               <div
                 className="despensa-row"
                 style={{
@@ -2626,7 +2670,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                       requireReason: true,
                       reasonPlaceholder: "Ej. Lo registré por error",
                     });
-                    if (motivo) deleteMovimiento(m.id, motivo);
+                    if (motivo) await eliminarMovimientoConAviso(m.id, motivo);
                   }}
                   title="Eliminar movimiento"
                   style={{

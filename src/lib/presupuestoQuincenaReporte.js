@@ -1,6 +1,6 @@
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import {
-  movimientoPerteneceAPeriodoPrestamo,
+  asignarPagosACuotasEnPeriodo,
   resolverCuotasPrestamoEnPeriodo,
 } from "./prestamoDivision";
 import { esMicrocreditoPrestamo, tituloPrestamo } from "./endeudamiento";
@@ -145,86 +145,47 @@ export function construirPresupuestoDetalladoQuincena({
     });
   }
 
-  // 2. Préstamos activos presupuestados para esta quincena
+  // 2. Préstamos presupuestados o con pagos reales en esta quincena
   for (const p of prestamos || []) {
     if (!p || esMicrocreditoPrestamo(p)) continue;
-    const baseKey = `prestamo-${p.id}`;
 
-    let montoAbonado = 0;
-    let ultimoMetodo = "";
-    for (const m of movimientos || []) {
-      if (!m || (m.category !== "Pago de préstamo" && m.type !== "Pago de préstamo")) continue;
-      if (m.esAbonoCapital === true) continue;
-      const coincide =
-        m.prestamoId === p.id || (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero);
-      if (!coincide) continue;
-      if (movimientoPerteneceAPeriodoPrestamo(m, year, month, quincena, diasCobro, p)) {
-        const am = Number(m.amount) || 0;
-        if (am > 0) {
-          montoAbonado += am;
-          if (m.metodoPago) ultimoMetodo = m.metodoPago;
-        }
-      }
-    }
+    const cuotas =
+      p.estado === "Activo" || p.estado === "En mora"
+        ? resolverCuotasPrestamoEnPeriodo(p, {
+            year,
+            month,
+            quincena,
+            movimientos,
+            diasCobro,
+            periodoHoy,
+          })
+        : [];
 
-    let matchedSavedKey = null;
-    let matchedSavedVal = null;
-    for (const [k, v] of Object.entries(checklist?.items || {})) {
-      if ((k === baseKey || k.startsWith(`${baseKey}-`)) && v?.pagado === true && !v?.eliminado) {
-        matchedSavedKey = k;
-        matchedSavedVal = v;
-        break;
-      }
-    }
-
-    const cuotas = resolverCuotasPrestamoEnPeriodo(p, {
-      year,
-      month,
-      quincena,
+    const { porCuotaKey, pagosSinCuota } = asignarPagosACuotasEnPeriodo(
+      p,
       movimientos,
+      { year, month, quincena },
+      cuotas,
       diasCobro,
-      periodoHoy,
-    });
-
-    if (cuotas.length === 0) {
-      if (montoAbonado > 0 || matchedSavedKey) {
-        const loanKey =
-          matchedSavedKey ||
-          (p.frecuenciaCuota === "Quincenal" ? `${baseKey}-${quincena}` : baseKey);
-        if (estaEliminado([loanKey, baseKey])) continue;
-        const montoFinal =
-          montoAbonado > 0
-            ? montoAbonado
-            : Number(matchedSavedVal?.montoPagado) || Number(p.cuota) || 0;
-        if (montoFinal <= 0) continue;
-        items.push({
-          key: loanKey,
-          nombre: tituloPrestamo(p),
-          monto: Math.round(montoFinal * 100) / 100,
-          montoPresupuestado: Math.round(montoFinal * 100) / 100,
-          metodoDefault: ultimoMetodo || matchedSavedVal?.metodoPago || p.metodoPago || "Transferencia",
-          clasificacion: "Fijo",
-          esPrestamo: true,
-          prestamoId: p.id,
-          fechaCuota: null,
-          diaSinRegistrar: false,
-          notaDiaPago: null,
-          pagado: true,
-        });
-      }
-      continue;
-    }
+      checklist
+    );
 
     for (const c of cuotas) {
-      if (estaEliminado([c.key, baseKey])) continue;
-      const savedLoan = checklist?.items?.[c.key] || checklist?.items?.[baseKey] || {};
+      if (estaEliminado([c.key])) continue;
+      const estadoPago = porCuotaKey.get(c.key) || {
+        montoAbonado: 0,
+        ultimoMetodo: "",
+        esPagadoCompleto: false,
+        esPagoParcial: false,
+        montoFaltante: c.monto,
+      };
+      const savedLoan = checklist?.items?.[c.key] || {};
       const montoOverride = savedLoan?.montoOverride != null ? Number(savedLoan.montoOverride) : null;
-      const montoFinal =
-        montoAbonado > 0
-          ? Math.max(c.monto, montoAbonado)
-          : montoOverride != null
-            ? montoOverride
-            : c.monto;
+      const montoFinal = estadoPago.esPagadoCompleto
+        ? estadoPago.montoAbonado
+        : montoOverride != null
+          ? montoOverride
+          : c.monto;
 
       if (montoFinal <= 0) continue;
 
@@ -233,14 +194,40 @@ export function construirPresupuestoDetalladoQuincena({
         nombre: tituloPrestamo(p),
         monto: Math.round(montoFinal * 100) / 100,
         montoPresupuestado: Math.round(c.monto * 100) / 100,
-        metodoDefault: ultimoMetodo || savedLoan?.metodoPago || p.metodoPago || "Transferencia",
+        metodoDefault: estadoPago.ultimoMetodo || savedLoan?.metodoPago || p.metodoPago || "Transferencia",
         clasificacion: "Fijo",
         esPrestamo: true,
         prestamoId: p.id,
         fechaCuota: c.fechaCuota || null,
         diaSinRegistrar: Boolean(c.diaSinRegistrar),
         notaDiaPago: c.notaDiaPago || null,
-        pagado: montoAbonado > 0 || Boolean(savedLoan?.pagado),
+        pagado: Boolean(estadoPago.esPagadoCompleto),
+        esPagoParcial: Boolean(estadoPago.esPagoParcial),
+        montoAbonado: Math.round(estadoPago.montoAbonado * 100) / 100,
+        montoFaltante: Math.round(estadoPago.montoFaltante * 100) / 100,
+      });
+    }
+
+    for (const extra of pagosSinCuota) {
+      if (p.cerradoSinPago === true) continue;
+      if (!(extra.montoAbonado > 0)) continue;
+      if (estaEliminado([extra.key])) continue;
+      items.push({
+        key: extra.key,
+        nombre: tituloPrestamo(p),
+        monto: Math.round(extra.montoAbonado * 100) / 100,
+        montoPresupuestado: Math.round(extra.montoAbonado * 100) / 100,
+        metodoDefault: extra.ultimoMetodo || p.metodoPago || "Transferencia",
+        clasificacion: "Fijo",
+        esPrestamo: true,
+        prestamoId: p.id,
+        fechaCuota: extra.ultimaFecha || null,
+        diaSinRegistrar: false,
+        notaDiaPago: null,
+        pagado: true,
+        esPagoParcial: false,
+        montoAbonado: Math.round(extra.montoAbonado * 100) / 100,
+        montoFaltante: 0,
       });
     }
   }
