@@ -1140,6 +1140,39 @@ const MCP_TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
+    name: "consultar_tareas",
+    description:
+      "Lista las tareas de 'Mis tareas' (calendario de SmartFinance) con su ID, título, fecha y estado. Por defecto solo las pendientes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        incluirCompletadas: { type: "boolean", description: "Si es true, incluye también las completadas y canceladas." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "eliminar_tarea",
+    description:
+      "Elimina definitivamente UNA tarea de 'Mis tareas'. ANTES de llamarla, dile al usuario el título y la fecha de la tarea y espera su autorización explícita para esa tarea; pedir la eliminación en general no basta. Obtén los datos con consultar_tareas. Solo elimina eventos de tipo Tarea, nunca pagos, movimientos ni otros eventos. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID exacto de la tarea (de consultar_tareas)." },
+        titulo: { type: "string", description: "Título exacto de la tarea; debe coincidir con el guardado." },
+        fecha: { type: "string", description: "Fecha guardada de la tarea (YYYY-MM-DD); debe coincidir." },
+        autorizadoPorUsuario: {
+          type: "boolean",
+          description: "true solo si el usuario autorizó eliminar esta tarea después de oír su título y fecha.",
+        },
+      },
+      required: ["id", "titulo", "fecha", "autorizadoPorUsuario"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
     name: "mover_cuota_prestamo",
     description:
       "Mueve UNA sola cuota pendiente de un préstamo a otra fecha, igual que 'Mover a otra quincena' en el checklist, sin cambiar el día de pago del préstamo ni las cuotas de los demás meses. Indica el préstamo, la fechaActual de la cuota (fechaCuota en consultar_presupuesto_y_checklist) y la nuevaFecha. Para deshacerlo, vuelve a moverla a su fecha anterior. No registra pagos, no toca movimientos ni cuentas y no avisa a la entidad. Rechaza cuotas pagadas, con abono parcial o divididas en quincenas, y préstamos de pago único (usa editar_prestamo con fechaLimite). Requiere permiso de escritura MCP.",
@@ -5978,6 +6011,39 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       };
     }
 
+    if (name === "consultar_tareas") {
+      const todas = args.incluirCompletadas === true || args.incluirCompletadas === "true";
+      const snap = await db.collection("calendario").where("tipo", "==", "Tarea").get();
+      const tareas = snap.docs
+        .map((d) => {
+          const t = d.data() || {};
+          return { id: d.id, titulo: t.titulo || "", fecha: t.fecha || null, hora: t.hora || null, estado: t.estado || "Pendiente" };
+        })
+        .filter((t) => todas || t.estado === "Pendiente")
+        .sort((a, b) => String(a.fecha || "9").localeCompare(String(b.fecha || "9")));
+      return { total: tareas.length, tareas: tareas.slice(0, 200) };
+    }
+
+    if (name === "eliminar_tarea") {
+      const leer = (k) => (typeof args[k] === "string" ? args[k].trim() : "");
+      if (args.autorizadoPorUsuario !== true) {
+        throw new Error("Falta la autorización del usuario. Dile el título y la fecha de la tarea y espera su sí antes de eliminarla.");
+      }
+      const id = leer("id");
+      if (!id || id.includes("/")) throw new Error("Debes indicar el 'id' de la tarea. Consúltalo con consultar_tareas.");
+      const ref = db.collection("calendario").doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw new Error("No existe una tarea con ese ID.");
+      const tarea = snap.data() || {};
+      if (tarea.tipo !== "Tarea") throw new Error("Ese evento no es una tarea; no se puede eliminar desde aquí.");
+      if (normalizarTexto(tarea.titulo || "") !== normalizarTexto(leer("titulo")) || (tarea.fecha || "") !== leer("fecha")) {
+        throw new Error("El título o la fecha no coinciden con la tarea guardada. Vuelve a consultar consultar_tareas; no se eliminó nada.");
+      }
+      await ref.delete();
+      await registrarAuditoriaMcp("eliminar_tarea", `Tarea eliminada ${tarea.fecha || "sin fecha"}: ${tarea.titulo || ""}`);
+      return { ok: true, eliminada: { id, titulo: tarea.titulo || "", fecha: tarea.fecha || null } };
+    }
+
     if (name === "consultar_catalogo_productos") {
       const nombreQ = normalizarTexto(args.nombre || "");
       const categoriaQ = normalizarTexto(args.categoria || "");
@@ -8357,7 +8423,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
                 version: "1.1.0",
               },
               instructions:
-                "Servidor MCP de SmartFinance (moneda principal DOP / RD$, zona horaria America/Santo_Domingo). Permite consultar en tiempo real saldos, tarjetas, presupuesto, checklist y movimientos; y cuando el usuario activa la escritura en Configuración, también permite registrar gastos rápidos, ingresos, combustible, actualizar el presupuesto, marcar pagos en el checklist y crear recordatorios. Nunca elimina datos. Antes de marcar un pago en el checklist o editar presupuesto, consulta primero consultar_presupuesto_y_checklist si tienes dudas sobre el nombre exacto.",
+                "Servidor MCP de SmartFinance (moneda principal DOP / RD$, zona horaria America/Santo_Domingo). Permite consultar en tiempo real saldos, tarjetas, presupuesto, checklist y movimientos; y cuando el usuario activa la escritura en Configuración, también permite registrar gastos rápidos, ingresos, combustible, actualizar el presupuesto, marcar pagos en el checklist y crear recordatorios. Lo único que puede eliminar son tareas de 'Mis tareas', una por una y solo después de que el usuario autorice esa tarea; nunca elimina otros datos. Antes de marcar un pago en el checklist o editar presupuesto, consulta primero consultar_presupuesto_y_checklist si tienes dudas sobre el nombre exacto.",
             },
           };
         }

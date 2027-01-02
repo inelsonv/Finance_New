@@ -51,6 +51,8 @@ const HERRAMIENTAS_ESCRITURA = [
   { name: "mover_cuota_prestamo", desc: "Mueve una sola cuota pendiente a otra fecha sin cambiar las de los demás meses" },
   { name: "editar_tarjeta_credito", desc: "Edita límite, balances, pago mínimo y fechas de una tarjeta, en pesos o dólares (sin registrar pagos)" },
   { name: "crear_recordatorio_calendario", desc: "Agrega recordatorios y fechas de pago al calendario financiero" },
+  { name: "consultar_tareas", desc: "Lista las tareas de Mis tareas" },
+  { name: "eliminar_tarea", desc: "Elimina una tarea, solo con tu autorización previa" },
 ];
 
 function generarClaveAleatoria(longitud = 20) {
