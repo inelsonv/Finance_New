@@ -736,6 +736,10 @@ const MCP_TOOLS = [
           enum: ["Efectivo", "Transferencia", "Tarjeta de crédito", "Descuento Nómina"],
           description: "Opcional, solo para una categoría (sin 'cambios'): método con que se pagará en esa quincena. Se puede enviar sin 'monto' para no cambiarlo.",
         },
+        porDefecto: {
+          type: "boolean",
+          description: "Opcional. Con true, guarda 'metodoPago' como método por defecto de la categoría en todas las quincenas, en vez de una sola. No cambia montos ni las quincenas donde ya se eligió otro método.",
+        },
         cambios: {
           type: "array",
           maxItems: 25,
@@ -5005,12 +5009,34 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const periodoBase = resolverPeriodoQuincena(args, hoy, diasCobro);
       const tipoObjetivo = String(args.tipoObjetivo || "categoria").trim().toLowerCase();
 
+      if (args.porDefecto === true && args.metodoPago === undefined) {
+        throw new Error("'porDefecto' necesita un 'metodoPago'.");
+      }
       if (args.metodoPago !== undefined) {
         if (tipoObjetivo !== "categoria" || args.cambios !== undefined) {
           throw new Error("'metodoPago' solo aplica a una categoría, sin 'cambios'.");
         }
         if (!["Efectivo", "Transferencia", "Tarjeta de crédito", "Descuento Nómina"].includes(args.metodoPago)) {
           throw new Error("El 'metodoPago' no es válido.");
+        }
+        if (args.porDefecto === true) {
+          if (args.monto !== undefined) throw new Error("Con 'porDefecto' no envíes 'monto': solo cambia el método de la categoría.");
+          const nombreCat = normalizarTexto(sanitizeText(args.categoria, 80));
+          const catDef = (await getAll("categoriasGasto")).find((c) => nombreCat && normalizarTexto(c.nombre) === nombreCat);
+          if (!catDef) throw new Error("No encontré esa categoría de gasto. Revisa el nombre en categoriasDisponibles.");
+          await db.collection("categoriasGasto").doc(catDef.id).set({ metodoPagoDefault: args.metodoPago }, { merge: true });
+          await registrarAuditoriaMcp(
+            "actualizar_presupuesto",
+            `Método por defecto de ${catDef.nombre}: ${catDef.metodoPagoDefault || "sin definir"} → ${args.metodoPago}`
+          );
+          return {
+            ok: true,
+            categoria: catDef.nombre,
+            porDefecto: true,
+            metodoAnterior: catDef.metodoPagoDefault || null,
+            metodoPago: args.metodoPago,
+            sumaContraElIngreso: !esMetodoTarjetaCredito(args.metodoPago),
+          };
         }
         const [presSnapM, checkSnapM] = await Promise.all([
           db.collection("presupuestos").doc(String(periodoBase.year)).get(),
