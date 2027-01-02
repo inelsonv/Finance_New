@@ -1,0 +1,50 @@
+name: Desplegar conector y funciones en Firebase
+
+# Corre solo cuando cambia functions/ en main, o a mano desde la pestaña Actions.
+# Entra a Google sin claves guardadas: Google confía en este repositorio y en la
+# rama main (se configura una vez con scripts/configurar-despliegue.sh).
+on:
+  push:
+    branches: [main]
+    paths: ["functions/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: firebase-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Instalar dependencias de las funciones
+        working-directory: functions
+        run: npm ci
+
+      - name: Comprobar que el conector carga
+        working-directory: functions
+        run: node -e 'console.log(require("./mcpServer.js").MCP_TOOLS.length + " herramientas")'
+
+      - name: Entrar a Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: finance-6e127
+          workload_identity_provider: projects/10299682336/locations/global/workloadIdentityPools/github/providers/finance-new
+          service_account: github-despliegue@finance-6e127.iam.gserviceaccount.com
+
+      - name: Desplegar
+        run: npx --yes firebase-tools@16.0.1 deploy --only functions --project=finance-6e127 --non-interactive
