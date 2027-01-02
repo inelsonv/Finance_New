@@ -1116,7 +1116,9 @@ export async function addMovimiento({
           }
           if (totalAPagar > 0) {
             const pagosSnap = await getDocs(query(collection(db, "movimientos"), where("prestamoId", "==", prestamoId)));
-            const totalPagado = pagosSnap.docs.reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
+            const totalPagado = pagosSnap.docs
+              .filter((d) => d.data()?.category === "Pago de préstamo")
+              .reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
 
             // Bono por adelantar cuota: compara lo pagado ANTES de este pago
             // contra lo que técnicamente tocaba pagar hasta hoy. Si ya
@@ -1152,7 +1154,7 @@ export async function addMovimiento({
               }
             }
 
-            if (totalPagado >= totalAPagar) {
+            if (totalPagado > 0.005 && totalPagado >= totalAPagar - 0.01) {
               await updateDoc(doc(db, "prestamos", prestamoId), {
                 estado: "Pagado",
                 fechaSaldado: date || hoyStr,
@@ -2782,7 +2784,7 @@ export async function deleteMovimiento(id, motivo) {
           query(collection(db, "movimientos"), where("prestamoId", "==", mov.prestamoId))
         );
         const totalPagadoSinEste = pagosSnap.docs
-          .filter((d) => d.id !== id)
+          .filter((d) => d.id !== id && d.data()?.category === "Pago de préstamo")
           .reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
         if (totalAPagar > 0 && totalPagadoSinEste < totalAPagar) {
           await updateDoc(prestamoRef, { estado: "Activo" });
@@ -2877,11 +2879,30 @@ export async function recalcularEstadoPrestamo(prestamoId) {
   }
 
   const pagosSnap = await getDocs(query(collection(db, "movimientos"), where("prestamoId", "==", prestamoId)));
-  const totalPagado = pagosSnap.docs.reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
+  const totalPagado = pagosSnap.docs
+    .filter((d) => d.data()?.category === "Pago de préstamo")
+    .reduce((s, d) => s + (Number(d.data().amount) || 0), 0);
 
-  if (p.saldoActual != null && p.pagadoAlSync != null) {
+  // Nunca pasar un préstamo a "Pagado" de forma automática sin pagos registrados
+  if (!(totalPagado > 0.005)) {
+    return { estadoAnterior: p.estado, estadoNuevo: p.estado, totalPagado: 0, totalAPagar };
+  }
+
+  const saldoActualValido =
+    p.saldoActual !== null &&
+    p.saldoActual !== undefined &&
+    !(typeof p.saldoActual === "string" && p.saldoActual.trim() === "") &&
+    Number.isFinite(Number(p.saldoActual));
+  const pagadoAlSyncValido =
+    p.pagadoAlSync !== null &&
+    p.pagadoAlSync !== undefined &&
+    !(typeof p.pagadoAlSync === "string" && p.pagadoAlSync.trim() === "") &&
+    Number.isFinite(Number(p.pagadoAlSync));
+
+  if (saldoActualValido && pagadoAlSyncValido) {
+    const pagadoPosterior = Math.max(totalPagado - Number(p.pagadoAlSync), 0);
     const pendienteReal = calcularSaldoPendientePrestamo(p, totalPagado);
-    if (pendienteReal <= 0.01) {
+    if (pagadoPosterior > 0.005 && pendienteReal <= 0.01) {
       await updateDoc(prestamoRef, { estado: "Pagado" });
       return { estadoAnterior: p.estado, estadoNuevo: "Pagado", totalPagado, totalAPagar: Number(p.saldoActual) || 0 };
     }
@@ -2889,7 +2910,7 @@ export async function recalcularEstadoPrestamo(prestamoId) {
   }
 
   // Solo se promueve a "Pagado" si los pagos registrados cubren o superan el total a pagar
-  if (totalAPagar > 0 && totalPagado >= totalAPagar) {
+  if (totalAPagar > 0 && totalPagado >= totalAPagar - 0.01) {
     await updateDoc(prestamoRef, { estado: "Pagado" });
     return { estadoAnterior: p.estado, estadoNuevo: "Pagado", totalPagado, totalAPagar };
   }
@@ -3233,15 +3254,17 @@ export async function updatePrestamo(id, fields) {
 // Mueve la cuota que naturalmente cae en (origenMonth, origenYear) hacia
 // cualquier otra quincena/mes/año destino (incluso cruzando de mes), sin
 // cambiar la configuración general del préstamo.
-export async function setPrestamoQuincenaOverride(id, origenYear, origenMonth, destino) {
+export async function setPrestamoQuincenaOverride(id, origenYear, origenMonth, destino, origenQuincena = null) {
+  const clave = origenQuincena ? `${origenMonth}-${origenYear}-${origenQuincena}` : `${origenMonth}-${origenYear}`;
   await updateDoc(doc(db, "prestamos", id), {
-    [`quincenaOverrides.${origenMonth}-${origenYear}`]: destino,
+    [`quincenaOverrides.${clave}`]: destino,
   });
 }
 
-export async function quitarPrestamoQuincenaOverride(id, origenYear, origenMonth) {
+export async function quitarPrestamoQuincenaOverride(id, origenYear, origenMonth, origenQuincena = null) {
+  const clave = origenQuincena ? `${origenMonth}-${origenYear}-${origenQuincena}` : `${origenMonth}-${origenYear}`;
   await updateDoc(doc(db, "prestamos", id), {
-    [`quincenaOverrides.${origenMonth}-${origenYear}`]: deleteField(),
+    [`quincenaOverrides.${clave}`]: deleteField(),
   });
 }
 
@@ -3550,6 +3573,9 @@ export async function syncBankItemsToPrestamos(items = []) {
       findMatchingPrestamoForBankItem(item, prestamosList);
     if (!matched) continue;
 
+    if (item.saldo === null || item.saldo === undefined || (typeof item.saldo === "string" && item.saldo.trim() === "")) {
+      continue;
+    }
     const nuevoSaldo = Number(item.saldo);
     if (!Number.isFinite(nuevoSaldo) || nuevoSaldo < 0) continue;
     const roundedNuevo = Math.round(nuevoSaldo * 100) / 100;
@@ -3577,11 +3603,9 @@ export async function syncBankItemsToPrestamos(items = []) {
     if (cambio) {
       fields.saldoAnterior = prevPendiente;
     }
-    if (roundedNuevo <= 0.01 && matched.estado !== "Pagado") {
-      fields.estado = "Pagado";
-      fields.marcadoPagadoManual = true;
-      fields.fechaSaldado = new Date().toISOString();
-    } else if (roundedNuevo > 0.01 && matched.estado === "Pagado") {
+    // No marcar automáticamente un préstamo como "Pagado" solo por sincronización
+    // si no hay pagos registrados que cubran lo adeudado.
+    if (roundedNuevo > 0.01 && matched.estado === "Pagado" && !matched.marcadoPagadoManual) {
       fields.estado = "Activo";
       fields.marcadoPagadoManual = false;
     }

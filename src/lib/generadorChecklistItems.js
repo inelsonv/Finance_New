@@ -11,9 +11,12 @@ import {
   periodoProximoOrdenCompra,
   resolverTiendaOrdenCompra,
 } from "./ordenesPresupuesto";
-import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo, obtenerDiaPagoQuincenalEnMes } from "./prestamoDivision";
+import {
+  movimientoPerteneceAPeriodoPrestamo,
+  resolverCuotasPrestamoEnPeriodo,
+} from "./prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
-import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
+import { calcularSaldoPendientePrestamo, evaluarSaldoPrestamo } from "./cuentasSaldo";
 import { esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "./endeudamiento";
 
 const TIPOS_CUENTA_AHORRO_CL = ["Ahorro", "Inversión", "Corretaje"];
@@ -242,6 +245,7 @@ export function generarPlanChecklistPeriodo({
   checklist = {},
   overridesLocales = {},
   diasCobro = [15, 30],
+  periodoHoy = undefined,
 }) {
   const list = [];
   const categoriasMap = new Map();
@@ -681,9 +685,9 @@ export function generarPlanChecklistPeriodo({
 
   // Préstamos formales:
   // 1) Si ya tienen abono/saldado/marca pagada en esta quincena → mostrar como pagado/abonado (bloqueado).
-  // 2) Si aún no se han pagado en esta quincena → proyectar la cuota presupuestada/programada
-  //    (overrides manuales, cuotas personalizadas, fecha límite, cuotas divididas Q1/Q2 o cuotas mensuales,
-  //    incluyendo cuotas movidas desde/hacia otros meses) para que también aparezcan en 2027 y meses futuros.
+  // 2) Si aún no se han pagado en esta quincena → proyectar con el motor unificado
+  //    (overrides manuales, cuotas personalizadas, fecha límite, quincenal, cuotas divididas Q1/Q2
+  //    o cuotas mensuales según diasPago / fechaInicio y movimientos manuales).
   for (const p of prestamos || []) {
     if (!p || esMicrocreditoPrestamo(p)) continue;
 
@@ -699,17 +703,11 @@ export function generarPlanChecklistPeriodo({
         (m.prestamoNumero && p.numero && m.prestamoNumero === p.numero);
       if (!coincidePrestamo) continue;
 
-      const fechaMov = String(m.date || "").slice(0, 10);
-      const infoMov = fechaMov ? clasificarFecha(fechaMov, diasCobro) : null;
-      if (
-        !infoMov ||
-        infoMov.year !== periodo.year ||
-        infoMov.month !== periodo.month ||
-        infoMov.quincena !== periodo.quincena
-      ) {
+      if (!movimientoPerteneceAPeriodoPrestamo(m, periodo.year, periodo.month, periodo.quincena, diasCobro, p)) {
         continue;
       }
 
+      const fechaMov = String(m.date || "").slice(0, 10);
       const am = Number(m.amount) || 0;
       if (am > 0) {
         montoAbonadoEnPeriodo += am;
@@ -742,13 +740,21 @@ export function generarPlanChecklistPeriodo({
     }
 
     const pagadoTotal = pagadoDePrestamo(p, movimientos);
-    const saldoPendiente = Math.max(calcularSaldoPendientePrestamo(p, pagadoTotal), 0);
+    const evalSaldo = evaluarSaldoPrestamo(p, pagadoTotal);
+    const saldoPendiente = Math.max(
+      evalSaldo.saldo !== null ? evalSaldo.saldo : calcularSaldoPendientePrestamo(p, pagadoTotal),
+      0
+    );
 
     if (montoAbonadoEnPeriodo > 0 || saldadoEnPeriodo || matchedSavedKey) {
-      const loanKey = matchedSavedKey || `prestamo-${p.id}`;
+      const defaultPaidKey =
+        p.frecuenciaCuota === "Quincenal" ? `prestamo-${p.id}-${periodo.quincena}` : `prestamo-${p.id}`;
+      const loanKey = matchedSavedKey || defaultPaidKey;
       if (checklist?.items?.[loanKey]?.eliminado === true) continue;
 
-      const esSaldado = p.estado === "Pagado" || saldoPendiente <= 0.01;
+      const esSaldado =
+        p.estado === "Pagado" ||
+        (evalSaldo.saldo !== null && evalSaldo.saldo <= 0.01 && pagadoTotal > 0.005);
       const montoItem =
         montoAbonadoEnPeriodo > 0
           ? montoAbonadoEnPeriodo
@@ -756,7 +762,9 @@ export function generarPlanChecklistPeriodo({
             ? Number(matchedSavedVal.montoPagado)
             : Number(p.cuota) > 0
               ? Number(p.cuota)
-              : Number(p.montoAprobado) || 0;
+              : Number(p.montoAPagar) > 0
+                ? Number(p.montoAPagar)
+                : Number(p.montoAprobado) || 0;
 
       list.push({
         key: loanKey,
@@ -785,18 +793,28 @@ export function generarPlanChecklistPeriodo({
       continue;
     }
 
-    // Préstamo pendiente/programado en esta quincena (ej. meses futuros como 2027)
+    // Préstamo pendiente/programado en esta quincena
     if (p.estado !== "Activo" && p.estado !== "En mora") continue;
     const baseLoanKey = `prestamo-${p.id}`;
     if (checklist?.items?.[baseLoanKey]?.eliminado === true) continue;
 
-    const pushPendingLoan = (key, monto, extra = {}) => {
-      if (!(Number(monto) > 0)) return;
-      if (checklist?.items?.[key]?.eliminado === true) return;
+    const cuotasProgramadas = resolverCuotasPrestamoEnPeriodo(p, {
+      year: periodo.year,
+      month: periodo.month,
+      quincena: periodo.quincena,
+      movimientos,
+      diasCobro,
+      overridesLocales,
+      periodoHoy,
+    });
+
+    for (const c of cuotasProgramadas) {
+      if (!(Number(c.monto) > 0)) continue;
+      if (checklist?.items?.[c.key]?.eliminado === true) continue;
       list.push({
-        key,
+        key: c.key,
         nombre: tituloPrestamo(p),
-        monto: Math.round(Number(monto) * 100) / 100,
+        monto: Math.round(Number(c.monto) * 100) / 100,
         icon: Landmark,
         metodoDefault: p.metodoPago || "Transferencia",
         esPrestamo: true,
@@ -815,141 +833,18 @@ export function generarPlanChecklistPeriodo({
         cuentaDestinoBanco: p.cuentaDestinoBanco || "",
         cuentaDestinoNumero: p.cuentaDestinoNumero || "",
         cuentaDestinoBeneficiario: p.cuentaDestinoBeneficiario || "",
-        ...extra,
+        fechaCuota: c.fechaCuota,
+        diaCuota: c.diaCuota,
+        diaSinRegistrar: Boolean(c.diaSinRegistrar),
+        notaDiaPago: c.notaDiaPago || null,
+        esPresupuestoOverride: Boolean(c.esPresupuestoOverride),
+        esCuotaDividida: Boolean(c.esCuotaDividida),
+        quincenaParte: c.quincenaParte || null,
+        esCuotaQuincenal: Boolean(c.esCuotaQuincenal),
+        cuotaPersonalizada: Boolean(c.cuotaPersonalizada),
+        origenKey: c.origenKey || null,
+        tieneOverride: Boolean(c.tieneOverride),
       });
-    };
-
-    const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
-    const tieneOvPresupuesto = Boolean(
-      p.presupuestoOverrides &&
-      Object.prototype.hasOwnProperty.call(p.presupuestoOverrides, ovKey)
-    );
-    if (tieneOvPresupuesto) {
-      const ovMonto = Number(p.presupuestoOverrides[ovKey]);
-      if (Number.isFinite(ovMonto) && ovMonto > 0) {
-        pushPendingLoan(baseLoanKey, ovMonto, { esPresupuestoOverride: true });
-      }
-      continue;
-    }
-
-    if (saldoPendiente <= 0.01) continue;
-
-    if (p.frecuenciaCuota === "Personalizado") {
-      const rowsValidas = (p.cuotasPersonalizadas || []).filter((c) => c && typeof c.fecha === "string" && c.fecha);
-      const sinMontoCount = rowsValidas.filter((c) => !(Number(c.monto) > 0)).length;
-      const sumExplicit = rowsValidas.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
-      const montoFallback =
-        sinMontoCount > 0 ? Math.max(saldoPendiente - Math.max(sumExplicit - pagadoTotal, 0), 0) / sinMontoCount : 0;
-
-      const overridesPers = {
-        ...(p.cuotasPersonalizadasOverrides || {}),
-        ...(overridesLocales?.[p.id]?.personalizadas || {}),
-      };
-
-      rowsValidas.forEach((c, idx) => {
-        const fechaOverride = overridesPers[c.fecha];
-        const fechaEfectiva = typeof fechaOverride === "string" && fechaOverride ? fechaOverride : c.fecha;
-        const info = periodoDeFechaStr(fechaEfectiva);
-        if (!info || info.year !== periodo.year || info.month !== periodo.month || info.quincena !== periodo.quincena) {
-          return;
-        }
-        const montoRow = Number(c.monto) > 0 ? Number(c.monto) : Math.round(montoFallback * 100) / 100;
-        if (montoRow <= 0) return;
-        const key = rowsValidas.length > 1 ? `prestamo-${p.id}-c${idx}-${c.fecha}` : baseLoanKey;
-        pushPendingLoan(key, montoRow, {
-          cuotaPersonalizada: true,
-          origenKey: c.fecha,
-          tieneOverride: Boolean(fechaOverride),
-          fechaCuota: fechaEfectiva,
-          diaCuota: info.day,
-        });
-      });
-      continue;
-    }
-
-    if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite && typeof p.fechaLimite === "string") {
-      const info = periodoDeFechaStr(p.fechaLimite);
-      if (info && info.year === periodo.year && info.month === periodo.month && info.quincena === periodo.quincena) {
-        pushPendingLoan(baseLoanKey, saldoPendiente, {
-          fechaCuota: p.fechaLimite,
-          diaCuota: info.day,
-        });
-      }
-      continue;
-    }
-
-    if (p.frecuenciaCuota === "Quincenal") {
-      if (estaPrestamoQuincenalActivoEnPeriodo(p, periodo.year, periodo.month, periodo.quincena)) {
-        const diaQ = obtenerDiaPagoQuincenalEnMes(p, periodo.year, periodo.month, periodo.quincena);
-        pushPendingLoan(baseLoanKey, Number(p.cuota), {
-          origenKey: `${periodo.month}-${periodo.year}`,
-          tieneOverride: false,
-          fechaCuota: fechaEnMesChecklist(periodo.year, periodo.month, diaQ),
-          diaCuota: diaQ,
-        });
-      }
-      continue;
-    }
-
-    if (p.fechaInicio && typeof p.fechaInicio === "string" && Number(p.cuota) > 0) {
-      const parts = p.fechaInicio.split("-").map(Number);
-      const [sy, sm, sd] = parts;
-      const mesesTotales = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
-      if (!sy || !sm || !mesesTotales) continue;
-
-      const overridesMensuales = {
-        ...(p.quincenaOverrides || {}),
-        ...(overridesLocales?.[p.id]?.mensuales || {}),
-      };
-      const overrideEsteMesRaw = overridesMensuales[`${periodo.month}-${periodo.year}`];
-      const overrideEsteMes = overrideEsteMesRaw && typeof overrideEsteMesRaw === "object" ? overrideEsteMesRaw : null;
-
-      const offset = (periodo.year - sy) * 12 + (periodo.month - sm);
-      const activo = offset >= 0 && offset < mesesTotales;
-      const diaBase = sd || 1;
-      const quincenaCuota = diaBase >= 15 ? "Q2" : "Q1";
-      const dividida = esCuotaDivididaEnMes(p, periodo.month, periodo.year);
-      const q1Monto = p.cuotaQ1 != null ? Number(p.cuotaQ1) : Math.round((Number(p.cuota) || 0) / 2);
-      const q2Monto = p.cuotaQ2 != null ? Number(p.cuotaQ2) : (Number(p.cuota) || 0) - q1Monto;
-
-      // Cuota natural de este mes (si no fue movida a otra quincena)
-      if (activo && !overrideEsteMes) {
-        if (dividida) {
-          const montoQ = periodo.quincena === "Q1" ? q1Monto : q2Monto;
-          const fechaDef = fechaEnMesChecklist(periodo.year, periodo.month, periodo.quincena === "Q1" ? 1 : 15);
-          pushPendingLoan(`prestamo-${p.id}-${periodo.quincena}`, montoQ, {
-            origenKey: `${periodo.month}-${periodo.year}`,
-            tieneOverride: false,
-            fechaCuota: fechaDef,
-            diaCuota: periodo.quincena === "Q1" ? 1 : 15,
-          });
-        } else if (quincenaCuota === periodo.quincena) {
-          pushPendingLoan(baseLoanKey, Number(p.cuota), {
-            origenKey: `${periodo.month}-${periodo.year}`,
-            tieneOverride: false,
-            fechaCuota: fechaEnMesChecklist(periodo.year, periodo.month, diaBase),
-            diaCuota: diaBase,
-          });
-        }
-      }
-
-      // Cuotas movidas desde otros meses hacia esta quincena
-      for (const [origenKey, destino] of Object.entries(overridesMensuales)) {
-        if (!destino || typeof destino !== "object") continue;
-        if (destino.year !== periodo.year || destino.month !== periodo.month || destino.quincena !== periodo.quincena) {
-          continue;
-        }
-        const montoMov = dividida
-          ? (periodo.quincena === "Q1" ? q1Monto : q2Monto)
-          : Number(p.cuota);
-        const keyMov = `prestamo-${p.id}-mov-${origenKey}`;
-        pushPendingLoan(keyMov, montoMov, {
-          origenKey,
-          tieneOverride: true,
-          fechaCuota: destino.fecha || fechaEnMesChecklist(periodo.year, periodo.month, diaBase),
-          diaCuota: diaBase,
-        });
-      }
     }
   }
 

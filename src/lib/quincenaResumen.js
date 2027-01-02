@@ -2,16 +2,14 @@
 // fechas de una quincena específica (year, month, quincena). Reutilizado por
 // la tarjeta "Quincena actual" y por la evaluación de cumplimiento de puntos.
 import { rangoFechasQuincenaConfigurado } from "./quincenaConfig";
-import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo } from "./prestamoDivision";
-import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
-import { esMicrocreditoPrestamo, pagadoDePrestamo } from "./endeudamiento";
+import { calcularMontoPresupuestadoPrestamoEnPeriodo } from "./prestamoDivision";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 
 export function rangoFechasQuincena(year, month, quincena, diasCobro) {
   return rangoFechasQuincenaConfigurado(year, month, quincena, diasCobro);
 }
 
-export function calcularResumenQuincena({ year, month, quincena, presupuesto, categoriasGasto, prestamos, contratos, movimientos, diasCobro, eventos, tarjetas, tipoCambio }) {
+export function calcularResumenQuincena({ year, month, quincena, presupuesto, categoriasGasto, prestamos, contratos, movimientos, diasCobro, eventos, tarjetas, tipoCambio, periodoHoy = undefined }) {
   const { fechaInicio, fechaFin } = rangoFechasQuincena(year, month, quincena, diasCobro);
 
   let presupuestado = 0;
@@ -33,83 +31,16 @@ export function calcularResumenQuincena({ year, month, quincena, presupuesto, ca
     }
   }
   for (const p of prestamos || []) {
-    if (esMicrocreditoPrestamo(p)) continue;
-    if (p.estado !== "Activo") continue;
-    const ovKey = `${year}-${month}-${quincena}`;
-    if (p.presupuestoOverrides && Object.prototype.hasOwnProperty.call(p.presupuestoOverrides, ovKey)) {
-      const ovMonto = Number(p.presupuestoOverrides[ovKey]);
-      if (Number.isFinite(ovMonto)) {
-        presupuestado += ovMonto;
-        continue;
-      }
-    }
-    if (p.frecuenciaCuota === "Personalizado") {
-      const pagadoPers = pagadoDePrestamo(p, movimientos);
-      const pendPers = calcularSaldoPendientePrestamo(p, pagadoPers);
-      const rowsValidas = (p.cuotasPersonalizadas || []).filter((c) => c && c.fecha);
-      const sinMontoCount = rowsValidas.filter((c) => !(Number(c.monto) > 0)).length;
-      const sumExplicit = rowsValidas.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
-      const montoFallback = sinMontoCount > 0 ? Math.max(pendPers - Math.max(sumExplicit - pagadoPers, 0), 0) / sinMontoCount : 0;
-
-      for (const c of rowsValidas) {
-        const montoRow = Number(c.monto) > 0 ? Number(c.monto) : Math.round(montoFallback * 100) / 100;
-        if (montoRow <= 0) continue;
-        if (c.fecha >= fechaInicio && c.fecha <= fechaFin) presupuestado += montoRow;
-      }
-      continue;
-    }
-    if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite) {
-      if (p.fechaLimite >= fechaInicio && p.fechaLimite <= fechaFin) {
-        const pagadoLim = pagadoDePrestamo(p, movimientos);
-        presupuestado += calcularSaldoPendientePrestamo(p, pagadoLim);
-      }
-      continue;
-    }
-    if (p.frecuenciaCuota === "Quincenal") {
-      if (estaPrestamoQuincenalActivoEnPeriodo(p, year, month, quincena)) {
-        presupuestado += Number(p.cuota) || 0;
-      }
-      continue;
-    }
-    if (!p.fechaInicio || typeof p.fechaInicio !== "string" || !p.cuota) continue;
-    const parts = p.fechaInicio.split("-").map(Number);
-    if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) continue;
-    const [sy, sm, sd] = parts;
-    if (!sy || !sm) continue;
-    const mesesTotales = p.plazoUnidad === "años" ? (p.plazo || 0) * 12 : p.plazo || 0;
-    const offset = (year - sy) * 12 + (month - sm);
-    const activo = offset >= 0 && offset < mesesTotales;
-    const quincenaCuota = sd && sd >= 15 ? "Q2" : "Q1";
-
-    const overrides = p.quincenaOverrides || {};
-    const overrideEsteMesRaw = overrides[`${month}-${year}`];
-    const overrideEsteMes = overrideEsteMesRaw && typeof overrideEsteMesRaw === "object" ? overrideEsteMesRaw : null;
-
-    // Si la cuota está dividida entre ambas quincenas en este mes (según su escenario: anual, semestral, trimestral, etc.):
-    if (esCuotaDivididaEnMes(p, month, year)) {
-      const q1Monto = p.cuotaQ1 != null ? Number(p.cuotaQ1) : Math.round((Number(p.cuota) || 0) / 2);
-      const q2Monto = p.cuotaQ2 != null ? Number(p.cuotaQ2) : (Number(p.cuota) || 0) - q1Monto;
-      const montoQuincena = quincena === "Q1" ? q1Monto : q2Monto;
-      if (activo && !overrideEsteMes) presupuestado += montoQuincena;
-      for (const destino of Object.values(overrides)) {
-        if (!destino || typeof destino !== "object") continue;
-        if (destino.year === year && destino.month === month && destino.quincena === quincena) {
-          presupuestado += montoQuincena;
-        }
-      }
-      continue;
-    }
-
-    // Si esta cuota se movió manualmente a otra quincena ("Mover a otra
-    // quincena" en el Checklist), no debe seguir contando en su posición
-    // original — y si se movió una cuota de OTRO mes hacia esta quincena,
-    // sí debe contar aquí.
-    if (activo && !overrideEsteMes && quincenaCuota === quincena) presupuestado += Number(p.cuota) || 0;
-    for (const destino of Object.values(overrides)) {
-      if (!destino || typeof destino !== "object") continue;
-      if (destino.year === year && destino.month === month && destino.quincena === quincena) {
-        presupuestado += Number(p.cuota) || 0;
-      }
+    const montoPrestamo = calcularMontoPresupuestadoPrestamoEnPeriodo(p, {
+      year,
+      month,
+      quincena,
+      movimientos,
+      diasCobro,
+      periodoHoy,
+    });
+    if (montoPrestamo > 0) {
+      presupuestado += montoPrestamo;
     }
   }
 

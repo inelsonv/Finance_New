@@ -2640,16 +2640,14 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         <select
           value={editForm.estado}
           onChange={(e) => setEditForm({ ...editForm, estado: e.target.value })}
-          disabled={p.estado === "Pagado"}
-          title={p.estado === "Pagado" ? "Este préstamo ya está saldado y no se puede revertir" : undefined}
           style={{
             padding: "8px 10px",
             border: "1px solid var(--line)",
             borderRadius: 8,
             fontSize: 13,
-            background: p.estado === "Pagado" ? "var(--line-soft)" : "var(--card)",
-            color: p.estado === "Pagado" ? "var(--ink-soft)" : "var(--ink)",
-            cursor: p.estado === "Pagado" ? "not-allowed" : "pointer",
+            background: "var(--card)",
+            color: "var(--ink)",
+            cursor: "pointer",
           }}
         >
           {ESTADOS.map((e) => (
@@ -2659,7 +2657,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       </div>
       {p.estado === "Pagado" && (
         <div style={{ fontSize: 11, color: "var(--sage)", marginTop: -4, marginBottom: 8, display: "flex", alignItems: "center", gap: 4 }}>
-          <Check size={11} /> Préstamo saldado por completo — el estado ya no se puede cambiar.
+          <Check size={11} /> Préstamo marcado como saldado — puedes cambiar su estado manualmente si lo necesitas.
         </div>
       )}
 

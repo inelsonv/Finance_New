@@ -4,6 +4,11 @@ const { defineSecret } = require("firebase-functions/params");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
+const {
+  createMcpHandlers,
+  resolverCuotasPrestamoEnPeriodoMcp,
+  calcularMontoPresupuestadoPrestamoEnPeriodoMcp,
+} = require("./mcpServer");
 
 initializeApp();
 const db = getFirestore();
@@ -415,89 +420,40 @@ async function construirItemsPresupuestoQuincenaServer(periodo, diasCobro) {
     });
   }
 
+  const periodoHoyServer = clasificarFechaServer(todayInfo().fechaStr, diasCobro);
   for (const p of prestamos) {
-    if (!p || esMicrocreditoServer(p) || p.estado !== "Activo") continue;
+    if (!p || esMicrocreditoServer(p) || (p.estado !== "Activo" && p.estado !== "En mora")) continue;
     const baseKey = `prestamo-${p.id}`;
     if (estaEliminado([baseKey])) continue;
 
-    const ovKey = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
-    let montoPresup = 0;
-
-    if (p.presupuestoOverrides && Object.prototype.hasOwnProperty.call(p.presupuestoOverrides, ovKey)) {
-      const ovVal = Number(p.presupuestoOverrides[ovKey]);
-      if (Number.isFinite(ovVal)) montoPresup = Math.max(ovVal, 0);
-    } else if (p.frecuenciaCuota === "Personalizado") {
-      for (const c of p.cuotasPersonalizadas || []) {
-        if (!c?.fecha || c.fecha < fechaInicio || c.fecha > fechaFin) continue;
-        montoPresup += Number(c.monto) > 0 ? Number(c.monto) : Number(p.cuota) || 0;
-      }
-    } else if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite) {
-      if (p.fechaLimite >= fechaInicio && p.fechaLimite <= fechaFin) {
-        montoPresup = Number(p.saldoActual ?? p.montoAPagar ?? p.cuota ?? p.montoAprobado) || 0;
-      }
-    } else if (p.frecuenciaCuota === "Quincenal" && Number(p.cuota) > 0) {
-      let activoQ = true;
-      if (p.fechaInicio && typeof p.fechaInicio === "string") {
-        const [sy, sm, sd] = p.fechaInicio.split("-").map(Number);
-        if (sy && sm) {
-          const totalQ =
-            p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
-              ? Math.round(Number(p.cantidadCuotas))
-              : p.plazo != null && Number(p.plazo) > 0
-                ? Math.round((p.plazoUnidad === "años" ? Number(p.plazo) * 12 : Number(p.plazo)) * 2)
-                : null;
-          const startIdx = sy * 24 + (sm - 1) * 2 + (sd && sd >= 16 ? 1 : 0);
-          const targetIdx = periodo.year * 24 + (periodo.month - 1) * 2 + (periodo.quincena === "Q2" ? 1 : 0);
-          const off = targetIdx - startIdx;
-          activoQ = off >= 0 && (totalQ == null || off < totalQ);
-        }
-      }
-      if (activoQ) montoPresup = Number(p.cuota) || 0;
-    } else if (p.fechaInicio && p.cuota) {
-      const [sy, sm, sd] = p.fechaInicio.split("-").map(Number);
-      if (sy && sm) {
-        const mesesTotales = p.plazoUnidad === "años" ? (p.plazo || 0) * 12 : p.plazo || 0;
-        const offset = (periodo.year - sy) * 12 + (periodo.month - sm);
-        const activo = offset >= 0 && offset < mesesTotales;
-        const qCuota = sd && sd >= 15 ? "Q2" : "Q1";
-        const overrides = p.quincenaOverrides || {};
-        const overrideMes = overrides[`${periodo.month}-${periodo.year}`];
-        const tieneMove = overrideMes && typeof overrideMes === "object";
-
-        if (esCuotaDivididaEnMesServer(p, periodo.month, periodo.year)) {
-          const q1M = p.cuotaQ1 != null ? Number(p.cuotaQ1) : Math.round((Number(p.cuota) || 0) / 2);
-          const q2M = p.cuotaQ2 != null ? Number(p.cuotaQ2) : (Number(p.cuota) || 0) - q1M;
-          const mQ = periodo.quincena === "Q1" ? q1M : q2M;
-          if (activo && !tieneMove) montoPresup += mQ;
-          for (const dest of Object.values(overrides)) {
-            if (dest && dest.year === periodo.year && dest.month === periodo.month && dest.quincena === periodo.quincena) {
-              montoPresup += mQ;
-            }
-          }
-        } else {
-          if (activo && !tieneMove && qCuota === periodo.quincena) montoPresup += Number(p.cuota) || 0;
-          for (const dest of Object.values(overrides)) {
-            if (dest && dest.year === periodo.year && dest.month === periodo.month && dest.quincena === periodo.quincena) {
-              montoPresup += Number(p.cuota) || 0;
-            }
-          }
-        }
-      }
-    }
-
-    const saved = checklist?.items?.[baseKey] || {};
-    const montoFinal = saved?.montoOverride != null ? Number(saved.montoOverride) : montoPresup;
-    if (!Number.isFinite(montoFinal) || montoFinal <= 0) continue;
-
-    items.push({
-      key: baseKey,
-      nombre: `Préstamo ${p.numero || p.nombre || ""}${p.entidadName ? " · " + p.entidadName : ""}`.trim(),
-      monto: Math.round(montoFinal * 100) / 100,
-      metodoDefault: saved?.metodoPago || p.metodoPago || "Transferencia",
-      clasificacion: "Fijo",
-      esPrestamo: true,
-      pagado: Boolean(saved?.pagado),
+    const cuotas = resolverCuotasPrestamoEnPeriodoMcp(p, {
+      year: periodo.year,
+      month: periodo.month,
+      quincena: periodo.quincena,
+      movimientos,
+      diasCobro,
+      periodoHoy: periodoHoyServer,
     });
+
+    for (const c of cuotas) {
+      if (estaEliminado([c.key])) continue;
+      const saved = checklist?.items?.[c.key] || checklist?.items?.[baseKey] || {};
+      const montoFinal = saved?.montoOverride != null ? Number(saved.montoOverride) : Number(c.monto) || 0;
+      if (!Number.isFinite(montoFinal) || montoFinal <= 0) continue;
+
+      items.push({
+        key: c.key,
+        nombre: `Préstamo ${p.numero || p.nombre || ""}${p.entidadName ? " · " + p.entidadName : ""}`.trim(),
+        monto: Math.round(montoFinal * 100) / 100,
+        metodoDefault: saved?.metodoPago || p.metodoPago || "Transferencia",
+        clasificacion: "Fijo",
+        esPrestamo: true,
+        pagado: Boolean(saved?.pagado),
+        fechaCuota: c.fechaCuota || null,
+        diaSinRegistrar: Boolean(c.diaSinRegistrar),
+        notaDiaPago: c.notaDiaPago || null,
+      });
+    }
   }
 
   for (const c of contratos) {
@@ -754,17 +710,19 @@ async function construirResumenMensual(year, month) {
       if (typeof val === "number") presupuestado += val;
     }
   }
+  const periodoHoyMes = clasificarFechaServer(todayInfo().fechaStr, [15, 30]);
   for (const p of prestamos) {
-    if (p.estado !== "Activo") continue;
-    if (p.frecuenciaCuota === "Personalizado") {
-      for (const cuota of p.cuotasPersonalizadas || []) {
-        if (!cuota.fecha || !cuota.monto) continue;
-        if (cuota.fecha >= desde && cuota.fecha <= hasta) presupuestado += Number(cuota.monto) || 0;
-      }
-      continue;
+    if (p.estado !== "Activo" && p.estado !== "En mora") continue;
+    for (const q of ["Q1", "Q2"]) {
+      presupuestado += calcularMontoPresupuestadoPrestamoEnPeriodoMcp(p, {
+        year,
+        month,
+        quincena: q,
+        movimientos,
+        diasCobro: [15, 30],
+        periodoHoy: periodoHoyMes,
+      });
     }
-    const q = celdaPrestamoQuincena(p, year, month);
-    if (q) presupuestado += Number(p.cuota) || 0;
   }
 
   let gastado = 0;
@@ -1739,8 +1697,7 @@ Datos reales del usuario:
   }
 );
 
-// --- Servidor MCP remoto de solo lectura para conectar con Claude (OAuth 2.1 + PKCE) ---
-const { createMcpHandlers } = require("./mcpServer");
+// --- Servidor MCP remoto para conectar con Claude (OAuth 2.1 + PKCE) ---
 const mcpHandlers = createMcpHandlers({ db, FieldValue, bucket });
 
 function requireVerifiedOwner(request) {

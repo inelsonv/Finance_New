@@ -32,7 +32,7 @@ import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuest
 import { obtenerGastosNoPresupuestados } from "../lib/gastosNoPresupuestados";
 import ModalDesgloseIngresosAnual from "./ModalDesgloseIngresosAnual.jsx";
 import SegmentadorExtraordinario from "./SegmentadorExtraordinario.jsx";
-import { esCuotaDivididaEnMes, describirEscenarioDivision, estaPrestamoQuincenalActivoEnPeriodo } from "../lib/prestamoDivision";
+import { describirEscenarioDivision, calcularMontoPresupuestadoPrestamoEnPeriodo, obtenerDiasPagoPrestamo } from "../lib/prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
 import { esMovimientoConsumoTarjeta, fechaPagoEfectivaMovimientoTarjeta } from "../lib/tarjetaCiclos";
 import {
@@ -44,8 +44,7 @@ import {
 } from "../lib/ordenesPresupuesto";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { IconoSuperior } from "./CategoriaGasto.jsx";
-import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo, pagadoDePrestamo } from "../lib/endeudamiento";
-import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
+import { calcularCompromisoPrestamosEndeudamiento, esMicrocreditoPrestamo } from "../lib/endeudamiento";
 import PresupuestoPorMesChart, { PRESUPUESTO_LINE_COLORS } from "./PresupuestoPorMesChart.jsx";
 import PresupuestoMovil from "./PresupuestoMovil.jsx";
 import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
@@ -485,20 +484,6 @@ function formatMoney(n) {
   return v.toLocaleString("es", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
 
-// Calcula, para un préstamo dado, qué monto (cuota) le corresponde a un mes/quincena
-// específico del año mostrado, basándose en su fecha de inicio y plazo.
-function celdaPrestamo(prestamo, year, mes) {
-  if (!prestamo || !prestamo.fechaInicio || typeof prestamo.fechaInicio !== "string" || !prestamo.cuota) return { activo: false, quincena: null };
-  const parts = prestamo.fechaInicio.split("-").map(Number);
-  if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) return { activo: false, quincena: null };
-  const [sy, sm, sd] = parts;
-  const mesesTotales = prestamo.plazoUnidad === "años" ? (prestamo.plazo || 0) * 12 : prestamo.plazo || 0;
-  if (!mesesTotales) return { activo: false, quincena: null };
-  const offset = (year - sy) * 12 + (mes - sm);
-  const activo = offset >= 0 && offset < mesesTotales;
-  const quincena = sd && sd >= 15 ? "Q2" : "Q1";
-  return { activo, quincena };
-}
 
 // Calcula, para una meta de ahorro dada, cuánto le corresponde aportar en un mes
 // específico. Si es por porcentaje de ingreso, es un monto fijo recurrente todos los
@@ -985,7 +970,14 @@ export default function PresupuestoAnual({
         if (p.frecuenciaCuota === "Personalizado") return (p.cuotasPersonalizadas || []).length > 0;
         if (p.frecuenciaCuota === "Fecha límite") return !!p.fechaLimite;
         if (p.frecuenciaCuota === "Quincenal") return Number(p.cuota) > 0;
-        return p.fechaInicio && p.cuota && (p.plazo || p.cantidadCuotas);
+        return (
+          Number(p.cuota) > 0 &&
+          Boolean(
+            (p.fechaInicio && (p.plazo || p.cantidadCuotas)) ||
+              obtenerDiasPagoPrestamo(p).length > 0 ||
+              p.cantidadCuotas
+          )
+        );
       }),
     [prestamos]
   );
@@ -1270,90 +1262,14 @@ export default function PresupuestoAnual({
     [seguros]
   );
 
-  const getCeldaPrestamoBase = (prestamo, mes, quincena) => {
-    if (prestamo.frecuenciaCuota === "Personalizado") {
-      const pagadoPers = pagadoDePrestamo(prestamo, movimientos);
-      const pendPers = calcularSaldoPendientePrestamo(prestamo, pagadoPers);
-      const rowsValidas = (prestamo.cuotasPersonalizadas || []).filter((c) => c && typeof c.fecha === "string" && c.fecha);
-      const sinMontoCount = rowsValidas.filter((c) => !(Number(c.monto) > 0)).length;
-      const sumExplicit = rowsValidas.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
-      const montoFallback = sinMontoCount > 0 ? Math.max(pendPers - Math.max(sumExplicit - pagadoPers, 0), 0) / sinMontoCount : 0;
-
-      let total = 0;
-      for (const c of rowsValidas) {
-        const parts = c.fecha.split("-").map(Number);
-        if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) continue;
-        const [cy, cm, cd] = parts;
-        if (cy !== year || cm !== mes) continue;
-        const q = cd && cd >= 15 ? "Q2" : "Q1";
-        if (q === quincena) {
-          total += Number(c.monto) > 0 ? Number(c.monto) : Math.round(montoFallback * 100) / 100;
-        }
-      }
-      return total;
-    }
-
-    if (prestamo.frecuenciaCuota === "Fecha límite" && prestamo.fechaLimite && typeof prestamo.fechaLimite === "string") {
-      const parts = prestamo.fechaLimite.split("-").map(Number);
-      if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-        const [cy, cm, cd] = parts;
-        if (cy === year && cm === mes) {
-          const q = cd && cd >= 15 ? "Q2" : "Q1";
-          if (q === quincena) {
-            const pagadoLim = pagadoDePrestamo(prestamo, movimientos);
-            return calcularSaldoPendientePrestamo(prestamo, pagadoLim);
-          }
-        }
-      }
-      return 0;
-    }
-
-    if (prestamo.frecuenciaCuota === "Quincenal") {
-      return estaPrestamoQuincenalActivoEnPeriodo(prestamo, year, mes, quincena)
-        ? Number(prestamo.cuota) || 0
-        : 0;
-    }
-
-    // Igual que en el Checklist de pagos: una cuota puede haberse movido
-    // manualmente a otra quincena (incluso de otro mes). Revisa ambos casos:
-    // 1) la cuota natural de este mes, si no fue movida a otro lado, y
-    // 2) cuotas de otros meses que fueron movidas para caer aquí.
-    const overrides = prestamo.quincenaOverrides || {};
-    const overrideEsteMesRaw = overrides[`${mes}-${year}`];
-    const overrideEsteMes = overrideEsteMesRaw && typeof overrideEsteMesRaw === "object" ? overrideEsteMesRaw : null;
-
-    if (prestamo.cuota && esCuotaDivididaEnMes(prestamo, mes, year)) {
-      const q1Monto = prestamo.cuotaQ1 != null ? Number(prestamo.cuotaQ1) : Math.round((Number(prestamo.cuota) || 0) / 2);
-      const q2Monto = prestamo.cuotaQ2 != null ? Number(prestamo.cuotaQ2) : (Number(prestamo.cuota) || 0) - q1Monto;
-      const montoQuincena = quincena === "Q1" ? q1Monto : q2Monto;
-
-      let total = 0;
-      const { activo } = celdaPrestamo(prestamo, year, mes);
-      if (activo && !overrideEsteMes) {
-        total += montoQuincena;
-      }
-      for (const destino of Object.values(overrides)) {
-        if (!destino || typeof destino !== "object") continue;
-        if (destino.year === year && destino.month === mes && destino.quincena === quincena) {
-          total += montoQuincena;
-        }
-      }
-      return total;
-    }
-
-    let total = 0;
-    const { activo, quincena: q } = celdaPrestamo(prestamo, year, mes);
-    if (activo && !overrideEsteMes && q === quincena) {
-      total += Number(prestamo.cuota) || 0;
-    }
-    for (const destino of Object.values(overrides)) {
-      if (!destino || typeof destino !== "object") continue;
-      if (destino.year === year && destino.month === mes && destino.quincena === quincena) {
-        total += Number(prestamo.cuota) || 0;
-      }
-    }
-    return total;
-  };
+  const getCeldaPrestamoBase = (prestamo, mes, quincena) =>
+    calcularMontoPresupuestadoPrestamoEnPeriodo(prestamo, {
+      year,
+      month: mes,
+      quincena,
+      movimientos,
+      diasCobro,
+    });
 
   const getCeldaPrestamo = (prestamo, mes, quincena) => {
     const overrideKey = `${year}-${mes}-${quincena}`;
@@ -5035,7 +4951,7 @@ export default function PresupuestoAnual({
                       >
                         {labelPrestamo}
                       </span>
-                      {p.dividirEnQuincenas && !desactivada && (
+                      {p.dividirEnQuincenas && p.frecuenciaCuota !== "Quincenal" && !desactivada && (
                         <span
                           title={`Cuota dividida en 2 quincenas (${describirEscenarioDivision(p)}): Q1 RD$ ${(p.cuotaQ1 != null ? Number(p.cuotaQ1) : (Number(p.cuota) || 0) / 2).toLocaleString("es")} / Q2 RD$ ${(p.cuotaQ2 != null ? Number(p.cuotaQ2) : (Number(p.cuota) || 0) / 2).toLocaleString("es")}`}
                           style={{
@@ -5051,6 +4967,27 @@ export default function PresupuestoAnual({
                           ½+½ {p.escenarioDivision === "semestral" ? "Sem" : p.escenarioDivision === "trimestral" ? "Trim" : p.escenarioDivision === "personalizado" ? "Meses" : "Anual"}
                         </span>
                       )}
+                      {!desactivada &&
+                        p.frecuenciaCuota !== "Quincenal" &&
+                        p.frecuenciaCuota !== "Fecha límite" &&
+                        p.frecuenciaCuota !== "Personalizado" &&
+                        !p.dividirEnQuincenas &&
+                        obtenerDiasPagoPrestamo(p).length === 0 && (
+                          <span
+                            title="Este préstamo mensual aún no tiene día de pago registrado; se ubica usando su fecha de inicio."
+                            style={{
+                              fontSize: 8.5,
+                              fontWeight: 600,
+                              padding: "1px 4px",
+                              borderRadius: 3,
+                              background: "rgba(217, 119, 6, 0.14)",
+                              color: "var(--amber)",
+                              flexShrink: 0,
+                            }}
+                          >
+                            día sin registrar
+                          </span>
+                        )}
                       {desactivada ? (
                         <button
                           type="button"

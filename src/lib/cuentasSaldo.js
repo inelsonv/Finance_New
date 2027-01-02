@@ -349,24 +349,35 @@ export function evaluarCuentasParaPago(
 // Calcula el saldo pendiente de un préstamo respetando el balance oficial sincronizado
 // o registrado por el usuario (descontando pagos posteriores mediante pagadoAlSync)
 // y manteniendo intacto el comportamiento de préstamos revolventes.
+function esNumeroValidoSaldo(val) {
+  if (val === null || val === undefined) return false;
+  if (typeof val === "string" && val.trim() === "") return false;
+  return Number.isFinite(Number(val));
+}
+
 export function calcularSaldoPendientePrestamo(prestamo, pagado = 0) {
   if (!prestamo) return 0;
   const pagadoNum = Number(pagado) || 0;
-  if (prestamo.saldoActual != null && prestamo.pagadoAlSync != null) {
-    const pagadoPosterior = Math.max(pagadoNum - (Number(prestamo.pagadoAlSync) || 0), 0);
-    return Math.max((Number(prestamo.saldoActual) || 0) - pagadoPosterior, 0);
+  const tieneSaldoActual = esNumeroValidoSaldo(prestamo.saldoActual);
+  const tienePagadoAlSync = esNumeroValidoSaldo(prestamo.pagadoAlSync);
+  if (tieneSaldoActual && tienePagadoAlSync) {
+    const pagadoPosterior = Math.max(pagadoNum - Number(prestamo.pagadoAlSync), 0);
+    return Math.max(Number(prestamo.saldoActual) - pagadoPosterior, 0);
   }
-  if (!prestamo.esRevolvente && prestamo.saldoActual != null) {
-    return Math.max(Number(prestamo.saldoActual) || 0, 0);
+  if (!prestamo.esRevolvente && tieneSaldoActual) {
+    return Math.max(Number(prestamo.saldoActual), 0);
   }
   if (
     prestamo.frecuenciaCuota === "Fecha límite" &&
-    prestamo.montoAPagar != null &&
+    esNumeroValidoSaldo(prestamo.montoAPagar) &&
     Number(prestamo.montoAPagar) > 0
   ) {
     return Math.max(Number(prestamo.montoAPagar) - pagadoNum, 0);
   }
-  return Math.max((Number(prestamo.montoAprobado) || 0) - pagadoNum, 0);
+  if (esNumeroValidoSaldo(prestamo.montoAprobado) && Number(prestamo.montoAprobado) > 0) {
+    return Math.max(Number(prestamo.montoAprobado) - pagadoNum, 0);
+  }
+  return 0;
 }
 
 // Evalúa el saldo pendiente de un préstamo junto con su origen y si es estimado.
@@ -378,9 +389,10 @@ export function evaluarSaldoPrestamo(prestamo, pagado = 0) {
     return { saldo: 0, origen: "saldado", estimado: false, explicacion: "El préstamo figura como saldado." };
   }
   const pagadoNum = Math.round((Number(pagado) || 0) * 100) / 100;
-  const tieneSaldoActual = prestamo.saldoActual != null && Number.isFinite(Number(prestamo.saldoActual));
+  const tieneSaldoActual = esNumeroValidoSaldo(prestamo.saldoActual);
+  const tienePagadoAlSync = esNumeroValidoSaldo(prestamo.pagadoAlSync);
 
-  if (tieneSaldoActual && prestamo.pagadoAlSync != null && Number.isFinite(Number(prestamo.pagadoAlSync))) {
+  if (tieneSaldoActual && tienePagadoAlSync) {
     const base = Number(prestamo.saldoActual);
     const pagadoPosterior = Math.round(Math.max(pagadoNum - Number(prestamo.pagadoAlSync), 0) * 100) / 100;
     const saldo = Math.round(Math.max(base - pagadoPosterior, 0) * 100) / 100;

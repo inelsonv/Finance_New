@@ -145,10 +145,19 @@ export function construirResumenFinanciero({
     const numNorm = String(p.numero || "").trim().toUpperCase();
     const pagado = (pagadoPorPrestamo[p.id] || 0) + (numNorm ? (pagadoPorPrestamo[numNorm] || 0) : 0);
     const montoAprobado = Number(p.montoAprobado) || 0;
+    const tieneSaldoActual =
+      p.saldoActual !== null &&
+      p.saldoActual !== undefined &&
+      !(typeof p.saldoActual === "string" && p.saldoActual.trim() === "") &&
+      Number.isFinite(Number(p.saldoActual));
     const saldoPendienteReal = p.esRevolvente
-      ? (Number(p.saldoActual) || 0)
-      : Math.max(montoAprobado - pagado, 0);
-    const estaSaldado = p.estado === "Pagado" || (!p.esRevolvente && montoAprobado > 0 && saldoPendienteReal <= 0);
+      ? (tieneSaldoActual ? Number(p.saldoActual) : 0)
+      : tieneSaldoActual && p.pagadoAlSync != null
+        ? Math.max(Number(p.saldoActual) - Math.max(pagado - Number(p.pagadoAlSync), 0), 0)
+        : tieneSaldoActual
+          ? Math.max(Number(p.saldoActual), 0)
+          : Math.max(montoAprobado - pagado, 0);
+    const estaSaldado = p.estado === "Pagado" || (!p.esRevolvente && pagado > 0.005 && montoAprobado > 0 && saldoPendienteReal <= 0.01);
 
     return {
       id: p.id,
@@ -172,8 +181,8 @@ export function construirResumenFinanciero({
     };
   });
 
-  const deudas = todosLosPrestamos.filter((p) => p.estado !== "Pagado" && p.saldoPendienteNumero > 0);
-  const prestamosSaldados = todosLosPrestamos.filter((p) => p.estado === "Pagado" || p.saldoPendienteNumero === 0);
+  const deudas = todosLosPrestamos.filter((p) => p.estado !== "Pagado");
+  const prestamosSaldados = todosLosPrestamos.filter((p) => p.estado === "Pagado");
 
   // Pagos recientes de deuda para que el agente reconozca amortizaciones y puntos
   const ultimosPagosDeuda = (movimientos || [])

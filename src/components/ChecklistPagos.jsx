@@ -1473,21 +1473,24 @@ export default function ChecklistPagos({
           throw error;
         }
       } else {
-        const [origenMonth, origenYear] = it.origenKey.split("-").map(Number);
+        const [origMesStr, origYearStr, origQuincenaStr] = String(it.origenKey || "").split("-");
+        const origenMonth = Number(origMesStr);
+        const origenYear = Number(origYearStr);
+        const origenQuincena = origQuincenaStr === "Q1" || origQuincenaStr === "Q2" ? origQuincenaStr : null;
         const destino = {
           year: destYear,
           month: destMonth,
-          quincena: destDay >= 15 ? "Q2" : "Q1",
+          quincena: destDay <= 15 ? "Q1" : "Q2",
           fecha: destinoFecha,
         };
         guardarOverrideLocal(it.prestamoId, "mensuales", it.origenKey, destino);
         try {
-          await setPrestamoQuincenaOverride(it.prestamoId, origenYear, origenMonth, destino);
+          await setPrestamoQuincenaOverride(it.prestamoId, origenYear, origenMonth, destino, origenQuincena);
         } catch (error) {
           const fechaAnterior = it.tieneOverride ? it.fechaCuota : null;
           const [yearAnterior, monthAnterior, dayAnterior] = (fechaAnterior || "").split("-").map(Number);
           const overrideAnterior = fechaAnterior
-            ? { year: yearAnterior, month: monthAnterior, quincena: dayAnterior >= 15 ? "Q2" : "Q1", fecha: fechaAnterior }
+            ? { year: yearAnterior, month: monthAnterior, quincena: dayAnterior <= 15 ? "Q1" : "Q2", fecha: fechaAnterior }
             : null;
           guardarOverrideLocal(it.prestamoId, "mensuales", it.origenKey, overrideAnterior);
           throw error;
@@ -1511,11 +1514,14 @@ export default function ChecklistPagos({
           throw error;
         }
       } else {
-        const [origMes, origYear] = it.origenKey.split("-").map(Number);
+        const [origMesStr, origYearStr, origQuincenaStr] = String(it.origenKey || "").split("-");
+        const origMes = Number(origMesStr);
+        const origYear = Number(origYearStr);
+        const origQuincena = origQuincenaStr === "Q1" || origQuincenaStr === "Q2" ? origQuincenaStr : null;
         const overrideAnterior = { year: periodo.year, month: periodo.month, quincena: periodo.quincena, fecha: it.fechaCuota };
         guardarOverrideLocal(it.prestamoId, "mensuales", it.origenKey, null);
         try {
-          await quitarPrestamoQuincenaOverride(it.prestamoId, origYear, origMes);
+          await quitarPrestamoQuincenaOverride(it.prestamoId, origYear, origMes, origQuincena);
         } catch (error) {
           guardarOverrideLocal(it.prestamoId, "mensuales", it.origenKey, overrideAnterior);
           throw error;
@@ -3360,9 +3366,18 @@ export default function ChecklistPagos({
                       </div>
                     )}
 
-                    {it.esPrestamo && it.fechaCuota && (
-                      <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                        Vence: <strong>{formatoFechaCuota(it.fechaCuota)}</strong>
+                    {it.esPrestamo && (it.fechaCuota || it.diaSinRegistrar) && (
+                      <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {it.fechaCuota && (
+                          <span>
+                            Vence: <strong>{formatoFechaCuota(it.fechaCuota)}</strong>
+                          </span>
+                        )}
+                        {it.diaSinRegistrar && (
+                          <span style={{ color: "var(--amber)", fontWeight: 600 }}>
+                            (día sin registrar)
+                          </span>
+                        )}
                       </div>
                     )}
 
@@ -3834,8 +3849,9 @@ export default function ChecklistPagos({
                 detallesSub.push(`Límite ${formatoFechaCuota(it.fechaVencimiento || it.fechaEvento)}`);
               } else if (it.esSeguroCuota && (it.fechaVencimiento || it.fechaEvento)) {
                 detallesSub.push(`Vence ${formatoFechaCuota(it.fechaVencimiento || it.fechaEvento)}`);
-              } else if (it.esPrestamo && it.fechaCuota) {
-                detallesSub.push(`Vence ${formatoFechaCuota(it.fechaCuota)}`);
+              } else if (it.esPrestamo && (it.fechaCuota || it.diaSinRegistrar)) {
+                if (it.fechaCuota) detallesSub.push(`Vence ${formatoFechaCuota(it.fechaCuota)}`);
+                if (it.diaSinRegistrar) detallesSub.push("día sin registrar");
               } else if (it.esEvento && it.fechaEvento) {
                 detallesSub.push(formatoFechaCuota(it.fechaEvento));
               } else if (it.bloqueadoPagado) {

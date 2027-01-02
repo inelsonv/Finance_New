@@ -3,7 +3,7 @@ import { periodoActualConfigurado } from "./quincenaConfig";
 import { ingresoMensualNeto } from "./deduccionesLey";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { pagadoDePrestamo, tituloPrestamo, esMicrocreditoPrestamo } from "./endeudamiento";
-import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo } from "./prestamoDivision";
+import { calcularMontoPresupuestadoPrestamoEnPeriodo } from "./prestamoDivision";
 import {
   calcularPresupuestoIngresosAnual,
   construirEventosExtraordinariosAnual,
@@ -148,74 +148,14 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
 
 function calcularCuotaAutomaticaPrestamo(prestamo, year, month, quincena, movimientos = []) {
   if (!prestamo || esMicrocreditoPrestamo(prestamo) || (prestamo.estado !== "Activo" && prestamo.estado !== "En mora")) return 0;
-
-  if (prestamo.frecuenciaCuota === "Fecha límite") {
-    if (prestamo.fechaLimite) {
-      const [fy, fm, fd] = String(prestamo.fechaLimite).split("-").map(Number);
-      if (fy === year && fm === month && (fd >= 15 ? "Q2" : "Q1") === quincena) {
-        const pagado = pagadoDePrestamo(prestamo, movimientos);
-        return calcularSaldoPendientePrestamo(prestamo, pagado);
-      }
-    }
-    return 0;
-  }
-
-  if (prestamo.frecuenciaCuota === "Personalizado") {
-    const pagado = pagadoDePrestamo(prestamo, movimientos);
-    const pend = calcularSaldoPendientePrestamo(prestamo, pagado);
-    const rows = (prestamo.cuotasPersonalizadas || []).filter((c) => c && c.fecha);
-    const sinMonto = rows.filter((c) => !(Number(c.monto) > 0)).length;
-    const sumExp = rows.reduce((s, c) => s + (Number(c.monto) > 0 ? Number(c.monto) : 0), 0);
-    const fallback = sinMonto > 0 ? Math.max(pend - Math.max(sumExp - pagado, 0), 0) / sinMonto : 0;
-    let sum = 0;
-    for (const c of rows) {
-      const [cy, cm, cd] = String(c.fecha).split("-").map(Number);
-      if (cy === year && cm === month && (cd >= 15 ? "Q2" : "Q1") === quincena) {
-        sum += Number(c.monto) > 0 ? Number(c.monto) : Math.round(fallback * 100) / 100;
-      }
-    }
-    return sum;
-  }
-
-  if (prestamo.frecuenciaCuota === "Quincenal") {
-    return estaPrestamoQuincenalActivoEnPeriodo(prestamo, year, month, quincena)
-      ? Number(prestamo.cuota) || 0
-      : 0;
-  }
-
-  if (!prestamo.fechaInicio || !prestamo.cuota) return 0;
-  const [sy, sm, sd] = String(prestamo.fechaInicio).split("-").map(Number);
-  if (!sy || !sm) return 0;
-  const mesesTotales = prestamo.plazoUnidad === "años" ? (prestamo.plazo || 0) * 12 : prestamo.plazo || 0;
-  const offset = (year - sy) * 12 + (month - sm);
-  const activo = offset >= 0 && offset < mesesTotales;
-  const quincenaCuota = sd && sd >= 15 ? "Q2" : "Q1";
-
-  const overrides = prestamo.quincenaOverrides || {};
-  const overrideEsteMesRaw = overrides[`${month}-${year}`];
-  const overrideEsteMes = overrideEsteMesRaw && typeof overrideEsteMesRaw === "object" ? overrideEsteMesRaw : null;
-
-  let total = 0;
-  if (esCuotaDivididaEnMes(prestamo, month, year)) {
-    const q1 = prestamo.cuotaQ1 != null ? Number(prestamo.cuotaQ1) : Math.round((Number(prestamo.cuota) || 0) / 2);
-    const q2 = prestamo.cuotaQ2 != null ? Number(prestamo.cuotaQ2) : (Number(prestamo.cuota) || 0) - q1;
-    const montoQ = quincena === "Q1" ? q1 : q2;
-    if (activo && !overrideEsteMes) total += montoQ;
-    for (const destino of Object.values(overrides)) {
-      if (destino && typeof destino === "object" && destino.year === year && destino.month === month && destino.quincena === quincena) {
-        total += montoQ;
-      }
-    }
-    return total;
-  }
-
-  if (activo && !overrideEsteMes && quincenaCuota === quincena) total += Number(prestamo.cuota) || 0;
-  for (const destino of Object.values(overrides)) {
-    if (destino && typeof destino === "object" && destino.year === year && destino.month === month && destino.quincena === quincena) {
-      total += Number(prestamo.cuota) || 0;
-    }
-  }
-  return total;
+  // Ignorar presupuestoOverrides aquí porque obtenerValorBaseDeudaEnQuincena los maneja explícitamente
+  const sinPresupuestoOv = prestamo.presupuestoOverrides ? { ...prestamo, presupuestoOverrides: null } : prestamo;
+  return calcularMontoPresupuestadoPrestamoEnPeriodo(sinPresupuestoOv, {
+    year,
+    month,
+    quincena,
+    movimientos,
+  });
 }
 
 function calcularMinimoAutomaticoTarjeta(tarjeta, year, month, quincena, moneda, factorCambio) {
