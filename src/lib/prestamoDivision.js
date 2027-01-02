@@ -345,6 +345,94 @@ export function obtenerTotalCuotasPrestamo(prestamo) {
   return null;
 }
 
+/**
+ * Primer pago explícito (`fechaPrimerPago`, opcional) de un préstamo Mensual o Quincenal.
+ * Devuelve null si está vacío o es inválido: en ese caso rige el cálculo por `fechaInicio`.
+ */
+export function obtenerPrimerPagoPrestamo(prestamo) {
+  const frecuencia = prestamo?.frecuenciaCuota || "Mensual";
+  if (frecuencia !== "Mensual" && frecuencia !== "Quincenal") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(prestamo?.fechaPrimerPago || "").trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day !== ajustarDiaAlMes(year, month, day)) return null;
+  const dias = obtenerDiasPagoPrestamo(prestamo);
+  const corteQ1 = frecuencia === "Quincenal" && dias.length >= 2 ? dias[0] : 15;
+  return { year, month, day, quincena: day <= corteQ1 ? "Q1" : "Q2", fecha: match[0] };
+}
+
+// Posición de una cuota en el calendario: quincenas corridas si es Quincenal, meses corridos si es Mensual.
+function indiceCuotaCalendario(prestamo, year, month, quincena) {
+  const idx = indicePeriodoQ(year, month, quincena);
+  return prestamo.frecuenciaCuota === "Quincenal" ? idx : Math.floor(idx / 2);
+}
+
+/**
+ * Con `fechaPrimerPago`, el calendario es fijo: empieza en esa fecha y tiene exactamente
+ * el total de cuotas del préstamo. Sin ella, no impone ningún límite.
+ */
+export function cuotaDentroDeCalendarioPrestamo(prestamo, year, month, quincena) {
+  const primer = obtenerPrimerPagoPrestamo(prestamo);
+  if (!primer) return true;
+  const offset =
+    indiceCuotaCalendario(prestamo, year, month, quincena) -
+    indiceCuotaCalendario(prestamo, primer.year, primer.month, primer.quincena);
+  const total = obtenerTotalCuotasPrestamo(prestamo);
+  return offset >= 0 && (total == null || offset < total);
+}
+
+// Origen de una cuota movida: "M-AAAA" (mensual) o "M-AAAA-Qn" (quincenal).
+function parsearOrigenCuota(origenKey) {
+  const match = /^(\d{1,2})-(\d{4})(?:-(Q[12]))?$/.exec(String(origenKey || ""));
+  return match ? { year: Number(match[2]), month: Number(match[1]), quincena: match[3] || "Q1" } : null;
+}
+
+/**
+ * Solo para préstamos con `fechaPrimerPago`: indica si la cuota existe en el calendario y sigue
+ * vigente (pendiente o pagada en su lugar). Cada pago cuenta para su cuota de origen aunque se haya
+ * movido; los pagos sin cuota propia (ej. adelantados) descuentan las últimas cuotas pendientes.
+ */
+function cuotaVigenteEnCalendario(prestamo, year, month, quincena, pagosCuota, diasCobro) {
+  if (!cuotaDentroDeCalendarioPrestamo(prestamo, year, month, quincena)) return false;
+  const total = obtenerTotalCuotasPrestamo(prestamo);
+  if (total == null) return true;
+
+  const primer = obtenerPrimerPagoPrestamo(prestamo);
+  const inicio = indiceCuotaCalendario(prestamo, primer.year, primer.month, primer.quincena);
+  const fin = inicio + total;
+  const objetivo = indiceCuotaCalendario(prestamo, year, month, quincena);
+  const montoCuota = Number(prestamo.cuota) || 0;
+
+  const abonadoPorCuota = new Map();
+  let pagosSueltos = 0;
+  for (const mv of pagosCuota) {
+    const itemKey = String(mv.origenChecklist?.itemKey || "");
+    const origen = itemKey.includes("-mov-") ? parsearOrigenCuota(itemKey.split("-mov-").pop()) : null;
+    let idx = null;
+    if (origen) {
+      idx = indiceCuotaCalendario(prestamo, origen.year, origen.month, origen.quincena);
+    } else {
+      const pIdx = indicePeriodoDeMovimientoPrestamo(mv, diasCobro, prestamo);
+      if (pIdx !== null) idx = prestamo.frecuenciaCuota === "Quincenal" ? pIdx : Math.floor(pIdx / 2);
+    }
+    const abonado = abonadoPorCuota.get(idx) || 0;
+    if (idx === null || idx < inicio || idx >= fin || abonado >= montoCuota - 0.01) {
+      pagosSueltos += 1;
+    } else {
+      abonadoPorCuota.set(idx, abonado + (Number(mv.amount ?? mv.monto) || 0));
+    }
+  }
+  if (abonadoPorCuota.has(objetivo)) return true;
+
+  let pendientesDespues = 0;
+  for (let idx = objetivo + 1; idx < fin; idx++) {
+    if (!abonadoPorCuota.has(idx)) pendientesDespues += 1;
+  }
+  return pendientesDespues >= pagosSueltos;
+}
+
 function indicePeriodoDeMovimientoPrestamo(mv, diasCobro, prestamo) {
   if (!mv) return null;
   if (mv.origenChecklist && typeof mv.origenChecklist.periodoKey === "string") {
@@ -412,6 +500,13 @@ export function estaPrestamoQuincenalActivoEnPeriodo(prestamo, year, month, quin
   const diasCobro = opciones.diasCobro || [15, 30];
   const hoyP = opciones.periodoHoy !== undefined ? opciones.periodoHoy : periodoActualConfigurado(diasCobro);
   const hoyIdx = hoyP ? indicePeriodoQ(hoyP.year, hoyP.month, hoyP.quincena) : null;
+
+  if (obtenerPrimerPagoPrestamo(prestamo)) {
+    if (!cuotaDentroDeCalendarioPrestamo(prestamo, y, m, quincena)) return false;
+    if (hoyIdx !== null && targetIdx < hoyIdx) return true;
+    const pagos = obtenerPagosCuotasPrestamo(prestamo, opciones.movimientos || []).pagosCuota;
+    return cuotaVigenteEnCalendario(prestamo, y, m, quincena, pagos, diasCobro);
+  }
 
   const totalCuotas = obtenerTotalCuotasPrestamo(prestamo);
 
@@ -481,6 +576,10 @@ export function estaPrestamoQuincenalActivoEnPeriodo(prestamo, year, month, quin
  * usando diasPago ordenados (ej. [15, 30] → 15 en Q1, 30 en Q2) y ajustando al último día real del mes.
  */
 export function obtenerDiaPagoQuincenalEnMes(prestamo, year, month, quincena) {
+  const primer = obtenerPrimerPagoPrestamo(prestamo);
+  if (primer && primer.year === Number(year) && primer.month === Number(month) && primer.quincena === quincena) {
+    return primer.day;
+  }
   const dias = obtenerDiasPagoPrestamo(prestamo);
   const rawDia = quincena === "Q2" ? (dias[1] ?? dias[0] ?? 30) : (dias[0] ?? 15);
   return ajustarDiaAlMes(year, month, rawDia);
@@ -494,6 +593,10 @@ export function obtenerDiaPagoQuincenalEnMes(prestamo, year, month, quincena) {
  *   cuando falta `diasPago`.
  */
 export function obtenerQuincenaMensualPrestamo(prestamo, year, month, { esPasado = false } = {}) {
+  const primer = obtenerPrimerPagoPrestamo(prestamo);
+  if (primer && primer.year === Number(year) && primer.month === Number(month)) {
+    return { quincena: primer.quincena, dia: primer.day, diaSinRegistrar: false, notaDiaPago: null };
+  }
   const diasRegistrados = obtenerDiasPagoPrestamo(prestamo);
   const tieneDiaRegistrado = diasRegistrados.length > 0;
 
@@ -595,6 +698,7 @@ export function resolverCuotasPrestamoEnPeriodo(
   }
 
   const totalCuotas = obtenerTotalCuotasPrestamo(prestamo);
+  const primerPago = obtenerPrimerPagoPrestamo(prestamo);
 
   // 2. Personalizado (fechas específicas)
   if (prestamo.frecuenciaCuota === "Personalizado") {
@@ -727,9 +831,22 @@ export function resolverCuotasPrestamoEnPeriodo(
     }
 
     // Cuotas movidas manualmente hacia esta quincena
+    const sinCuotasRestantesQ = !esPasado && totalCuotas != null && pagosCuota.length >= totalCuotas;
     for (const [oKey, destino] of Object.entries(overridesMensuales)) {
       if (!destino || typeof destino !== "object") continue;
       if (destino.year !== y || destino.month !== m || destino.quincena !== quincena) continue;
+      if (primerPago) {
+        const origen = parsearOrigenCuota(oKey);
+        if (origen && !cuotaVigenteEnCalendario(prestamo, origen.year, origen.month, origen.quincena, pagosCuota, diasCobro)) continue;
+      } else if (sinCuotasRestantesQ) {
+        const movKey = `prestamo-${prestamo.id}-mov-${oKey}`;
+        const tienePagoEnPeriodo = pagosCuota.some(
+          (mv) =>
+            (mv.origenChecklist?.periodoKey === ovKey && mv.origenChecklist?.itemKey === movKey) ||
+            movimientoPerteneceAPeriodoPrestamo(mv, y, m, quincena, diasCobro, prestamo)
+        );
+        if (!tienePagoEnPeriodo) continue;
+      }
       const diaQ = obtenerDiaPagoQuincenalEnMes(prestamo, y, m, quincena);
       out.push({
         key: `prestamo-${prestamo.id}-mov-${oKey}`,
@@ -766,7 +883,11 @@ export function resolverCuotasPrestamoEnPeriodo(
   }
 
   let activo = false;
-  if (esPasado) {
+  if (primerPago) {
+    activo = esPasado
+      ? cuotaDentroDeCalendarioPrestamo(prestamo, y, m, quincena)
+      : cuotaVigenteEnCalendario(prestamo, y, m, quincena, pagosCuota, diasCobro);
+  } else if (esPasado) {
     // Quincena pasada: conservar exactamente la lógica histórica de la app (fechaInicio + plazo)
     const mesesHistoricos =
       prestamo.plazo != null && Number(prestamo.plazo) > 0
@@ -836,7 +957,10 @@ export function resolverCuotasPrestamoEnPeriodo(
   const overrideEsteMesRaw = overridesMensuales[`${m}-${y}`];
   const overrideEsteMes = overrideEsteMesRaw && typeof overrideEsteMesRaw === "object" ? overrideEsteMesRaw : null;
 
-  const dividida = esCuotaDivididaEnMes(prestamo, m, y);
+  // Si el primer pago cae en la 2da quincena, ese mes no se divide: no hay cuota antes de esa fecha.
+  const primerMesSoloQ2 =
+    primerPago && primerPago.quincena === "Q2" && primerPago.year === y && primerPago.month === m;
+  const dividida = esCuotaDivididaEnMes(prestamo, m, y) && !primerMesSoloQ2;
   const q1Monto = prestamo.cuotaQ1 != null ? Number(prestamo.cuotaQ1) : Math.round(cuotaVal / 2);
   const q2Monto = prestamo.cuotaQ2 != null ? Number(prestamo.cuotaQ2) : cuotaVal - q1Monto;
 
@@ -898,7 +1022,10 @@ export function resolverCuotasPrestamoEnPeriodo(
     if (!destino || typeof destino !== "object") continue;
     if (destino.year !== y || destino.month !== m || destino.quincena !== quincena) continue;
     const movKey = `prestamo-${prestamo.id}-mov-${oKey}`;
-    if (sinCuotasRestantes) {
+    if (primerPago) {
+      const origen = parsearOrigenCuota(oKey);
+      if (origen && !cuotaVigenteEnCalendario(prestamo, origen.year, origen.month, origen.quincena, pagosCuota, diasCobro)) continue;
+    } else if (sinCuotasRestantes) {
       const tienePagoEnPeriodo = pagosCuota.some(
         (mv) =>
           (mv.origenChecklist?.periodoKey === `${y}-${m}-${quincena}` && mv.origenChecklist?.itemKey === movKey) ||
@@ -1144,4 +1271,238 @@ export function calcularMontoPresupuestadoPrestamoEnPeriodo(prestamo, opciones =
   return round2(cuotas.reduce((sum, c) => sum + (Number(c.monto) || 0), 0));
 }
 
+const NOMBRES_MESES_LARGOS = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
 
+function etiquetaQuincenaLarga(year, month, quincena) {
+  return `${quincena === "Q1" ? "1ra" : "2da"} quincena de ${NOMBRES_MESES_LARGOS[month - 1]} ${year}`;
+}
+
+function sinClave(obj, clave) {
+  const copia = { ...(obj || {}) };
+  delete copia[clave];
+  return copia;
+}
+
+function combinarOverrides(guardados, locales) {
+  return Object.fromEntries(
+    Object.entries({ ...(guardados || {}), ...(locales || {}) }).filter(([, valor]) => valor != null)
+  );
+}
+
+/**
+ * Cuotas que aún se deben pero que un dato guardado saca de (year, month, quincena):
+ * monto en 0, marca de eliminada o cambio a otra quincena. Solo informa: no suman al total
+ * ni cambian las cuotas programadas. Cada una indica el dato exacto que la oculta y cómo
+ * restaurarla (`restaurar`); `restaurable` es false si quitar el dato no la devolvería aquí.
+ */
+export function resolverCuotasOcultasPrestamoEnPeriodo(
+  prestamo,
+  {
+    year,
+    month,
+    quincena,
+    movimientos = [],
+    diasCobro = [15, 30],
+    overridesLocales = null,
+    periodoHoy = undefined,
+    checklist = null,
+    nombres = [],
+  } = {}
+) {
+  if (!prestamo || esMicrocreditoPrestamo(prestamo) || prestamo.cerradoSinPago === true) return [];
+  if (prestamo.estado !== "Activo" && prestamo.estado !== "En mora") return [];
+  const y = Number(year);
+  const m = Number(month);
+  if (!y || !m || (quincena !== "Q1" && quincena !== "Q2")) return [];
+
+  const hoyP = periodoHoy !== undefined ? periodoHoy : periodoActualConfigurado(diasCobro);
+  const esPasado = Boolean(hoyP && compararPeriodosQuincena({ year: y, month: m, quincena }, hoyP) < 0);
+  const locales = overridesLocales?.[prestamo.id];
+  const base = {
+    ...prestamo,
+    quincenaOverrides: combinarOverrides(prestamo.quincenaOverrides, locales?.mensuales),
+    cuotasPersonalizadasOverrides: combinarOverrides(prestamo.cuotasPersonalizadasOverrides, locales?.personalizadas),
+  };
+  const ovKey = `${y}-${m}-${quincena}`;
+  const aqui = etiquetaQuincenaLarga(y, m, quincena);
+  const items = checklist?.items || {};
+  const resolver = (p, per) =>
+    resolverCuotasPrestamoEnPeriodo(p, { ...per, movimientos, diasCobro, periodoHoy: hoyP });
+  const abonadoDe = (p, per, cuotas, check) => {
+    const { porCuotaKey } = asignarPagosACuotasEnPeriodo(p, movimientos, per, cuotas, diasCobro, check);
+    return (key) => porCuotaKey.get(key)?.montoAbonado || 0;
+  };
+
+  const ocultas = [];
+  const agregar = (cuota, abonado, datos) => {
+    const monto = round2(cuota.monto);
+    if (!(monto > 0) || abonado >= monto - 0.01) return;
+    ocultas.push({
+      itemKey: cuota.key,
+      fechaCuota: cuota.fechaCuota || null,
+      monto,
+      montoPagado: round2(abonado),
+      montoFaltante: round2(monto - abonado),
+      destino: null,
+      restaurable: true,
+      ...datos,
+    });
+  };
+
+  const tieneOvMonto = Object.prototype.hasOwnProperty.call(base.presupuestoOverrides || {}, ovKey);
+  const montoEnCero = tieneOvMonto && !(Number(base.presupuestoOverrides[ovKey]) > 0);
+  const sinMonto = { ...base, presupuestoOverrides: sinClave(base.presupuestoOverrides, ovKey) };
+  const periodo = { year: y, month: m, quincena };
+
+  // 1) Monto en 0 en el presupuesto, o cuota eliminada / en 0 en el checklist
+  const delPeriodo = montoEnCero ? sinMonto : base;
+  const cuotasPeriodo = resolver(delPeriodo, periodo);
+  const abonadoAqui = abonadoDe(delPeriodo, periodo, cuotasPeriodo, checklist);
+  for (const c of cuotasPeriodo) {
+    const abonado = abonadoAqui(c.key);
+    const claveEliminada = [c.key, ...nombres].find((k) => k && items[k]?.eliminado === true);
+    const montoCheck = items[c.key]?.montoOverride;
+    if (montoEnCero) {
+      agregar(c, abonado, {
+        tipoOcultamiento: "monto_en_cero",
+        motivo: `El presupuesto guarda un monto en 0 para la ${aqui}.`,
+        datoGuardado: `presupuestoOverrides["${ovKey}"]`,
+        restaurar: { tipo: "presupuesto" },
+      });
+    } else if (claveEliminada) {
+      agregar(c, abonado, {
+        tipoOcultamiento: "eliminada",
+        motivo: `La cuota está marcada como eliminada en el checklist de la ${aqui}.`,
+        datoGuardado: `checklistPagos["${ovKey}"].items["${claveEliminada}"].eliminado`,
+        restaurar: { tipo: "eliminado", clave: claveEliminada },
+      });
+    } else if (montoCheck != null && !(Number(montoCheck) > 0) && abonado <= 0.005) {
+      agregar(c, abonado, {
+        tipoOcultamiento: "monto_en_cero",
+        motivo: `El checklist guarda un monto en 0 para esta cuota en la ${aqui}.`,
+        datoGuardado: `checklistPagos["${ovKey}"].items["${c.key}"].montoOverride`,
+        restaurar: { tipo: "montoChecklist", clave: c.key },
+      });
+    }
+  }
+  // Un monto escrito a mano (> 0) ya representa la cuota de esta quincena
+  if (tieneOvMonto && !montoEnCero) return ocultas;
+
+  const frecuencia = base.frecuenciaCuota || "Mensual";
+  const { pagosCuota } = obtenerPagosCuotasPrestamo(base, movimientos);
+  const totalCuotas = obtenerTotalCuotasPrestamo(base);
+
+  const agregarMovida = ({ origenKey, destino, natural, montoBase, fechaBase, campo, tipo }) => {
+    // Fuera de quincenas pasadas, si la cuota no existe ni sin el cambio, es que ya no se debe.
+    if (!natural && (!esPasado || (totalCuotas != null && pagosCuota.length >= totalCuotas))) return;
+    const movKey =
+      tipo === "quincena" ? `prestamo-${base.id}-mov-${origenKey}` : natural?.key || `prestamo-${base.id}`;
+    let cuotaDestino = null;
+    let abonado = 0;
+    if (destino) {
+      const cuotasDestino = resolver(base, destino);
+      cuotaDestino = cuotasDestino.find((c) => c.origenKey === origenKey && c.tieneOverride) || null;
+      if (cuotaDestino) abonado = abonadoDe(base, destino, cuotasDestino, null)(cuotaDestino.key);
+    }
+    if (!cuotaDestino) {
+      abonado = pagosCuota
+        .filter((mv) => mv.origenChecklist?.itemKey === movKey)
+        .reduce((suma, mv) => suma + (Number(mv.amount ?? mv.monto) || 0), 0);
+    }
+    const fechaDestino = destino?.fecha ? ` (${destino.fecha})` : "";
+    agregar(
+      {
+        key: cuotaDestino?.key || movKey,
+        monto: cuotaDestino?.monto || natural?.monto || montoBase,
+        fechaCuota: natural?.fechaCuota || fechaBase,
+      },
+      abonado,
+      {
+        tipoOcultamiento: "movida",
+        motivo: destino
+          ? `La cuota fue movida a la ${etiquetaQuincenaLarga(destino.year, destino.month, destino.quincena)}${fechaDestino}.`
+          : "La cuota tiene guardado un cambio de quincena con un destino inválido.",
+        datoGuardado: `${campo}["${origenKey}"]`,
+        destino: destino
+          ? { periodoKey: `${destino.year}-${destino.month}-${destino.quincena}`, fecha: destino.fecha || null }
+          : null,
+        restaurable: Boolean(natural),
+        restaurar: { tipo, origenKey },
+      }
+    );
+  };
+
+  // 2) Cuota fija movida desde esta quincena hacia otra
+  if (frecuencia === "Mensual" || frecuencia === "Quincenal") {
+    const origenKey = frecuencia === "Quincenal" ? `${m}-${y}-${quincena}` : `${m}-${y}`;
+    const guardado = base.quincenaOverrides[origenKey];
+    if (guardado && typeof guardado === "object") {
+      const valido =
+        Number.isInteger(guardado.year) &&
+        Number.isInteger(guardado.month) &&
+        guardado.month >= 1 &&
+        guardado.month <= 12 &&
+        (guardado.quincena === "Q1" || guardado.quincena === "Q2");
+      const sigueAqui =
+        valido && guardado.year === y && guardado.month === m && guardado.quincena === quincena;
+      const dividida = esCuotaDivididaEnMes(base, m, y);
+      const info =
+        frecuencia === "Quincenal"
+          ? { quincena, dia: obtenerDiaPagoQuincenalEnMes(base, y, m, quincena) }
+          : obtenerQuincenaMensualPrestamo(base, y, m);
+      const inicio = String(base.fechaInicio || "").slice(0, 7);
+      const antesDelInicio = Boolean(inicio) && `${y}-${pad2(m)}` < inicio;
+      if (
+        !sigueAqui &&
+        !antesDelInicio &&
+        (dividida || info.quincena === quincena) &&
+        cuotaDentroDeCalendarioPrestamo(base, y, m, quincena)
+      ) {
+        const sinMover = { ...sinMonto, quincenaOverrides: sinClave(base.quincenaOverrides, origenKey) };
+        agregarMovida({
+          origenKey,
+          destino: valido ? guardado : null,
+          natural: resolver(sinMover, periodo).find((c) => c.origenKey === origenKey && !c.tieneOverride) || null,
+          montoBase: Number(base.cuota) || 0,
+          fechaBase: fechaYmdEnMes(y, m, info.dia),
+          campo: "quincenaOverrides",
+          tipo: "quincena",
+        });
+      }
+    }
+  }
+
+  // 3) Cuota de fecha específica movida a una fecha de otra quincena
+  if (frecuencia === "Personalizado") {
+    for (const fila of base.cuotasPersonalizadas || []) {
+      const fechaDestino = fila?.fecha ? base.cuotasPersonalizadasOverrides[fila.fecha] : null;
+      if (typeof fechaDestino !== "string" || !fechaDestino) continue;
+      const periodoDe = (fecha) => {
+        const [fy, fm, fd] = String(fecha).split("-").map(Number);
+        return fy && fm >= 1 && fm <= 12 ? { year: fy, month: fm, quincena: fd && fd <= 15 ? "Q1" : "Q2", fecha } : null;
+      };
+      const origen = periodoDe(fila.fecha);
+      if (!origen || compararPeriodosQuincena(origen, periodo) !== 0) continue;
+      const destino = periodoDe(fechaDestino);
+      if (destino && compararPeriodosQuincena(destino, periodo) === 0) continue;
+      const sinMover = {
+        ...sinMonto,
+        cuotasPersonalizadasOverrides: sinClave(base.cuotasPersonalizadasOverrides, fila.fecha),
+      };
+      agregarMovida({
+        origenKey: fila.fecha,
+        destino,
+        natural: resolver(sinMover, periodo).find((c) => c.origenKey === fila.fecha) || null,
+        montoBase: Number(fila.monto) || 0,
+        fechaBase: fila.fecha,
+        campo: "cuotasPersonalizadasOverrides",
+        tipo: "personalizada",
+      });
+    }
+  }
+
+  return ocultas;
+}

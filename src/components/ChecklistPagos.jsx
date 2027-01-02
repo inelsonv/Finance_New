@@ -8,7 +8,7 @@ import EntidadLogoBadge from "./EntidadLogoBadge.jsx";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import { inferirCategoriaSuperior, iconoParaCategoriaSuperior } from "../lib/categoriaSuperior";
 import { generarItemsPeriodo, generarPlanChecklistPeriodo, agruparItemsChecklist } from "../lib/generadorChecklistItems";
-import { watchChecklistPeriodo, setChecklistItem, addMovimiento, registrarPagoCuotaPrestamoAtomico, enlazarMovimientoACuotaChecklist, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado, updateSeguro } from "../lib/db";
+import { watchChecklistPeriodo, setChecklistItem, addMovimiento, registrarPagoCuotaPrestamoAtomico, enlazarMovimientoACuotaChecklist, setPrestamoQuincenaOverride, quitarPrestamoQuincenaOverride, setPrestamoCuotaPersonalizadaFechaOverride, quitarPrestamoCuotaPersonalizadaFechaOverride, watchPagoRapido, setPresupuestoCelda, setPresupuestoCeldaCompartida, watchTransferenciasPresupuesto, moverGastoQuincena, revertirMoverGastoQuincena, updateCategoriaGasto, addCategoriaGasto, watchWhatsappNotifConfig, watchPresupuestoAnual, watchPresupuestoCompartido, watchEstadoPresupuestoCompartido, updateEvento, updateEventoEstado, updateSeguro, quitarPrestamoPresupuestoCelda } from "../lib/db";
 import { buscarPagosSinEnlazarParaCuota } from "../lib/prestamoEstado";
 import { construirPlanCuotasActualizado } from "../lib/seguroCuotas";
 import { formatearSaldoLealtad } from "../lib/programasLealtad";
@@ -639,7 +639,7 @@ export default function ChecklistPagos({
     return () => unsub && unsub();
   }, []);
 
-  const { items } = useMemo(() => {
+  const { items, cuotasOcultas } = useMemo(() => {
     return generarPlanChecklistPeriodo({
       periodo,
       categoriasGasto,
@@ -1071,8 +1071,10 @@ export default function ChecklistPagos({
   const itemsEliminados = useMemo(() => {
     const listElim = [];
     const keysVistas = new Set();
+    // Las cuotas de préstamo eliminadas que aún se deben se muestran en "Cuotas ocultas"
+    const clavesCuotasOcultas = new Set(cuotasOcultas.map((c) => c.restaurar.clave).filter(Boolean));
     for (const [k, v] of Object.entries(checklist?.items || {})) {
-      if (v?.eliminado) {
+      if (v?.eliminado && !clavesCuotasOcultas.has(k)) {
         const identificador = (v.nombre || k).trim().toLowerCase();
         if (keysVistas.has(identificador)) continue;
         keysVistas.add(identificador);
@@ -1080,7 +1082,52 @@ export default function ChecklistPagos({
       }
     }
     return listElim;
-  }, [checklist]);
+  }, [checklist, cuotasOcultas]);
+
+  const [restaurandoCuotaKey, setRestaurandoCuotaKey] = useState(null);
+  const [errorRestaurarCuota, setErrorRestaurarCuota] = useState("");
+
+  // Quita únicamente el dato que oculta esta cuota en esta quincena; no toca pagos ni otras cuotas.
+  const restaurarCuotaOculta = async (cuota) => {
+    const periodoTxt = `${periodo.quincena === "Q1" ? "1ra" : "2da"} quincena de ${MESES[periodo.month - 1]} ${periodo.year}`;
+    const ok = await confirm(
+      `¿Restaurar la cuota de ${formatMoney(cuota.monto)} de "${cuota.nombre}" en la ${periodoTxt}? ${cuota.motivo} Solo se quita ese dato; no cambian los pagos ni otras cuotas.`,
+      { confirmLabel: "Restaurar cuota" }
+    );
+    if (!ok) return;
+
+    const { tipo, origenKey, clave } = cuota.restaurar;
+    const tipoLocal = tipo === "quincena" ? "mensuales" : tipo === "personalizada" ? "personalizadas" : null;
+    const guardados = (prestamos || []).find((p) => p.id === cuota.prestamoId) || {};
+    const valorAnterior =
+      tipoLocal &&
+      (overridesLocales[cuota.prestamoId]?.[tipoLocal]?.[origenKey] ??
+        (tipo === "quincena" ? guardados.quincenaOverrides : guardados.cuotasPersonalizadasOverrides)?.[origenKey] ??
+        null);
+    setErrorRestaurarCuota("");
+    setRestaurandoCuotaKey(cuota.itemKey);
+    try {
+      if (tipoLocal) guardarOverrideLocal(cuota.prestamoId, tipoLocal, origenKey, null);
+      if (tipo === "presupuesto") {
+        await quitarPrestamoPresupuestoCelda(cuota.prestamoId, periodo.year, periodo.month, periodo.quincena);
+      } else if (tipo === "eliminado") {
+        await setChecklistItem(periodoKey, clave, { eliminado: false });
+      } else if (tipo === "montoChecklist") {
+        await setChecklistItem(periodoKey, clave, { montoOverride: null });
+      } else if (tipo === "quincena") {
+        const [mes, anio, quincena = null] = origenKey.split("-");
+        await quitarPrestamoQuincenaOverride(cuota.prestamoId, Number(anio), Number(mes), quincena);
+      } else if (tipo === "personalizada") {
+        await quitarPrestamoCuotaPersonalizadaFechaOverride(cuota.prestamoId, origenKey);
+      }
+    } catch (err) {
+      console.error("Error al restaurar la cuota:", err);
+      if (tipoLocal) guardarOverrideLocal(cuota.prestamoId, tipoLocal, origenKey, valorAnterior);
+      setErrorRestaurarCuota("No se pudo restaurar la cuota. Intenta de nuevo.");
+    } finally {
+      setRestaurandoCuotaKey(null);
+    }
+  };
 
   const [moviendoGastoKey, setMoviendoGastoKey] = useState(null);
   const [moviendoGastoTarget, setMoviendoGastoTarget] = useState(null);
@@ -1280,7 +1327,7 @@ export default function ChecklistPagos({
 
       // 3. Si era gasto de presupuesto y tiene monto anterior, restaurar monto
       const montoARestaurar = Number(itElim?.montoEliminado) || 0;
-      if (montoARestaurar > 0 && !key.startsWith("contrato-") && !key.startsWith("evento-")) {
+      if (montoARestaurar > 0 && !key.startsWith("prestamo-") && !key.startsWith("contrato-") && !key.startsWith("evento-")) {
         const catKey = itElim?.categoriaPresupuestoKey || itElim?.nombre || key;
         await setPresupuestoCelda(periodo.year, catKey, periodo.month, periodo.quincena, montoARestaurar);
         if (infoCompartido?.tieneAcceso && infoCompartido?.titularEmail) {
@@ -4537,6 +4584,85 @@ export default function ChecklistPagos({
           </div>
         );
       })()}
+
+      {cuotasOcultas.length > 0 && (
+        <section
+          aria-label="Cuotas ocultas"
+          style={{
+            marginTop: 14,
+            padding: "12px 14px",
+            background: "var(--paper)",
+            border: "1px dashed var(--amber)",
+            borderRadius: 10,
+            minWidth: 0,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "var(--amber)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 4 }}>
+            <AlertTriangle size={13} />
+            <span>Cuotas ocultas que aún debes ({cuotasOcultas.length})</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginBottom: 8 }}>
+            No suman al total de esta quincena.
+          </div>
+          {errorRestaurarCuota && (
+            <div role="alert" style={{ fontSize: 12, color: "var(--stamp)", marginBottom: 8 }}>{errorRestaurarCuota}</div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {cuotasOcultas.map((cuota) => (
+              <div
+                key={`${cuota.itemKey}-${cuota.datoGuardado}`}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  fontSize: 12,
+                  padding: "8px 10px",
+                  background: "var(--card)",
+                  border: "1px solid var(--line)",
+                  borderRadius: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                  <div>
+                    <strong style={{ color: "var(--ink)" }}>{cuota.nombre}</strong>{" "}
+                    <span className="despensa-mono" style={{ color: "var(--ink-soft)" }}>{formatMoney(cuota.montoFaltante)}</span>
+                    {cuota.fechaCuota && (
+                      <span style={{ color: "var(--ink-soft)" }}> · vence {formatoFechaCuota(cuota.fechaCuota)}</span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: "var(--ink-soft)", marginTop: 2 }}>
+                    {cuota.tipoOcultamiento === "movida" ? "Omitida aquí" : "Oculta"}: {cuota.motivo}
+                  </div>
+                </div>
+                {cuota.restaurable && (
+                  <button
+                    type="button"
+                    onClick={() => restaurarCuotaOculta(cuota)}
+                    disabled={restaurandoCuotaKey !== null}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--sage)",
+                      background: "var(--sage-bg)",
+                      border: "1px solid var(--sage)",
+                      padding: "5px 10px",
+                      borderRadius: 6,
+                      cursor: restaurandoCuotaKey !== null ? "wait" : "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                    }}
+                  >
+                    <RotateCcw size={11} /> {restaurandoCuotaKey === cuota.itemKey ? "Restaurando…" : "Restaurar cuota"}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {(transferenciasDesdePeriodo.length > 0 || itemsEliminados.length > 0) && (
         <div className="checklist-secondary-grid">

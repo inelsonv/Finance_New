@@ -185,7 +185,8 @@ function construirCronogramaFrances(prestamo, params, pagosRegulares, abonosCapi
     if (saldo <= 0.01) break;
     if (!hayAbonos && i > nOriginal) break;
 
-    const fechaBase = prestamo.fechaInicio ? sumarMesesAFechaStr(prestamo.fechaInicio, i - 1) : "";
+    const fechaPrimera = prestamo.fechaPrimerPago || prestamo.fechaInicio;
+    const fechaBase = fechaPrimera ? sumarMesesAFechaStr(fechaPrimera, i - 1) : "";
     let fechaEfectiva = fechaBase;
     if (fechaBase) {
       const [fy, fm] = fechaBase.split("-").map(Number);

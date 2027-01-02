@@ -37,7 +37,7 @@ import {
 } from "../lib/presupuestoIngreso";
 import { evaluarCompromisoMensualPrestamo, esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
-import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo } from "../lib/prestamoDivision";
+import { cuotaDentroDeCalendarioPrestamo, esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo } from "../lib/prestamoDivision";
 import { confirm } from "../lib/confirm";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 
@@ -385,6 +385,7 @@ export default function SegmentadorExtraordinario({
         : 0;
     }
     if (!prestamo.fechaInicio || !prestamo.cuota) return 0;
+    if (!cuotaDentroDeCalendarioPrestamo(prestamo, targetYear, mes, q)) return 0;
     const [sy, sm, sd] = prestamo.fechaInicio.split("-").map(Number);
     if (!sy || !sm) return 0;
     const mesesTotales = prestamo.plazoUnidad === "años" ? (prestamo.plazo || 0) * 12 : prestamo.plazo || 0;

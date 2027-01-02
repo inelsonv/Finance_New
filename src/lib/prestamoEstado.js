@@ -345,6 +345,7 @@ export function auditarPrestamosYCuotas({ prestamos = [], movimientos = [], chec
             nombre,
             frecuenciaCuota: p.frecuenciaCuota || "Mensual",
             diasPago: diasP,
+            fechaPrimerPago: p.fechaPrimerPago || null,
             quincenaOverrides: overridesQ,
             presupuestoOverrides: overridesP,
             eliminadosEnChecklist,

@@ -1101,7 +1101,7 @@ export async function addMovimiento({
               .filter((c) => c.fecha && c.fecha <= hoyStr)
               .reduce((s, c) => s + (Number(c.monto) || 0), 0);
           } else if (p.fechaInicio && Number(p.cuota) > 0) {
-            const fechaInicioP = new Date(p.fechaInicio);
+            const fechaInicioP = new Date(p.fechaPrimerPago || p.fechaInicio);
             const hoyDate = new Date();
             const mesesPlan =
               p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
@@ -2898,6 +2898,7 @@ export async function addPrestamo({
   tasaPeriodo,
   diasPago,
   cantidadCuotas,
+  fechaPrimerPago,
   cuotasPersonalizadas,
   metodoPago,
   cuentaDestinoModo,
@@ -2949,6 +2950,7 @@ export async function addPrestamo({
     tasaPeriodo: !esMicro && tasaInteres != null && (tasaPeriodo === "mensual" || tasaPeriodo === "anual") ? tasaPeriodo : null,
     cuota: cuota ?? null,
     fechaInicio: fechaInicio || fechaConsumo || new Date().toISOString().slice(0, 10),
+    fechaPrimerPago: !esMicro && fechaPrimerPago ? fechaPrimerPago : null,
     estado: estado || "Activo",
     notas: notas || "",
     notificarWhatsapp: !!notificarWhatsapp,
