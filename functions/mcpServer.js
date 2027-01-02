@@ -658,11 +658,170 @@ const MCP_TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
+  {
+    name: "editar_movimiento",
+    description:
+      "Edita únicamente la descripción y/o la categoría de un movimiento existente en SmartFinance usando su ID (obtenido con buscar_movimientos). Nunca modifica el monto, la fecha ni la cuenta; si se envía alguno de esos campos, rechaza la solicitud. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID exacto del movimiento a editar (obligatorio)." },
+        descripcion: { type: "string", description: "Nueva descripción del movimiento (opcional si se envía categoría)." },
+        categoria: { type: "string", description: "Nueva categoría existente en SmartFinance (opcional si se envía descripción)." },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "consultar_catalogo_productos",
+    description:
+      "Consulta en modo solo lectura el catálogo de productos y precios de SmartFinance. Permite buscar por nombre (coincidencia parcial), filtrar por categoría y limitar resultados, devolviendo ID, nombre, precio, unidad, proveedor/tienda, existencia actual y demás datos guardados.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nombre: { type: "string", description: "Texto parcial para buscar por nombre, tienda, proveedor o código de barras (opcional)." },
+        categoria: { type: "string", description: "Filtrar por categoría del catálogo (opcional)." },
+        limite: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          description: "Máximo de productos a devolver (por defecto 20, máximo 50).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "consultar_ordenes_compra",
+    description:
+      "Consulta en modo solo lectura las órdenes de compra guardadas en SmartFinance. Permite listar órdenes filtrando por estado y rango de fechas, o consultar el detalle completo de una orden específica por su ID o folio (ej. OC00001), con subtotales y total.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID del documento o folio de una orden específica para ver su detalle (opcional)." },
+        estado: {
+          type: "string",
+          enum: ["Borrador", "Enviada a proveedor", "Compra presencial", "Completada", "Cancelada"],
+          description: "Filtrar por estado de la orden (opcional).",
+        },
+        desde: { type: "string", description: "Fecha inicial YYYY-MM-DD (opcional)." },
+        hasta: { type: "string", description: "Fecha final YYYY-MM-DD (opcional)." },
+        limite: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          description: "Cantidad máxima de órdenes a devolver (por defecto 20, máximo 50).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "crear_orden_compra",
+    description:
+      "Crea una nueva orden de compra en estado Borrador a partir de productos del catálogo de SmartFinance (ID y cantidad). Toma los precios reales del catálogo, calcula subtotales y total, rechaza si algún producto no existe o no tiene precio, y nunca registra gastos ni afecta cuentas o presupuesto. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        productos: {
+          type: "array",
+          minItems: 1,
+          maxItems: 50,
+          description: "Lista de productos del catálogo con su ID y cantidad.",
+          items: {
+            type: "object",
+            properties: {
+              productoId: { type: "string", description: "ID del producto en el catálogo (obtenido con consultar_catalogo_productos)." },
+              cantidad: { type: "number", exclusiveMinimum: 0, description: "Cantidad a pedir (mayor que 0)." },
+            },
+            required: ["productoId", "cantidad"],
+            additionalProperties: false,
+          },
+        },
+        proveedorNombre: { type: "string", description: "Nombre opcional del proveedor o supermercado." },
+        notas: { type: "string", description: "Notas opcionales para la orden." },
+        categoriaGasto: { type: "string", description: "Categoría de gasto sugerida (opcional)." },
+        fechaPlaneada: { type: "string", description: "Fecha planeada de compra YYYY-MM-DD (opcional)." },
+      },
+      required: ["productos"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
 ];
 
 const WRITE_TOOL_NAMES = new Set(
   MCP_TOOLS.filter((t) => t.annotations?.readOnlyHint === false).map((t) => t.name)
 );
+
+const CATEGORIAS_BASE_SMARTFINANCE = [
+  "Vivienda",
+  "Servicios",
+  "Seguro de vehículo",
+  "Otro fijo",
+  "Alimentación",
+  "Transporte",
+  "Combustible",
+  "Estacionamiento",
+  "Ropa",
+  "Entretenimiento",
+  "Salud",
+  "Compras",
+  "Otro variable",
+  "Pago de tarjeta",
+  "Pago de préstamo",
+  "Pago de servicio",
+  "Ahorro",
+  "Diezmo",
+  "Salario",
+  "Ingreso extra",
+  "Bonificación",
+  "Reembolso",
+  "Otros ingresos",
+];
+
+const CAMPOS_PROHIBIDOS_EDITAR_MOV = new Set([
+  "monto",
+  "amount",
+  "fecha",
+  "date",
+  "cuenta",
+  "cuentaid",
+  "cuentanombre",
+  "cuentaorigen",
+  "cuentaorigenid",
+  "cuentaorigennombre",
+  "cuentadestino",
+  "cuentadestinoid",
+  "tarjeta",
+  "tarjetaid",
+  "metodopago",
+  "tipo",
+  "type",
+]);
+
+function calcularExistenciaActualProducto(p, hoyStr) {
+  if (!p?.seguimiento) return null;
+  const base =
+    p.unidadesDisponibles != null
+      ? Number(p.unidadesDisponibles)
+      : p.unidadesPorPaquete != null
+        ? Number(p.unidadesPorPaquete)
+        : null;
+  if (!Number.isFinite(base)) return null;
+  const consumo = Number(p.consumoDiario) || 0;
+  if (consumo <= 0 || !isValidYmd(p.fechaInicio)) {
+    return Math.max(0, Math.round(base * 100) / 100);
+  }
+  const inicio = new Date(`${p.fechaInicio}T00:00:00Z`);
+  const hoyDate = new Date(`${hoyStr}T00:00:00Z`);
+  const dias = Math.max(0, Math.floor((hoyDate - inicio) / 86400000));
+  return Math.max(0, Math.round((base - dias * consumo) * 100) / 100);
+}
 
 function createMcpHandlers({ db, FieldValue }) {
   async function getAll(col) {
@@ -670,9 +829,13 @@ function createMcpHandlers({ db, FieldValue }) {
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
 
-  async function executeTool(name, rawArgs) {
+  async function executeTool(name, rawArgs, tokenData = null) {
     const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
     const hoy = fechaActualRD();
+    const subjectEmail = String(tokenData?.subject || ALLOWED_EMAIL).trim().toLowerCase();
+    if (subjectEmail !== ALLOWED_EMAIL.toLowerCase()) {
+      throw new Error("Acceso denegado: la sesión no pertenece al propietario autorizado.");
+    }
 
     if (name === "obtener_resumen_financiero") {
       const [cuentas, tarjetas, movimientos, prestamos, contratos, membresias, planSnap, diasSnap] = await Promise.all([
@@ -927,6 +1090,7 @@ function createMcpHandlers({ db, FieldValue }) {
         totalMontoFormateado: fmtRD(totalMonto),
         resumenPorCategoria: porCategoria,
         movimientos: filtrados.slice(0, limite).map((m) => ({
+          id: m.id,
           fecha: m.date || null,
           tipo: m.type || "Gasto",
           categoria: m.category || "General",
@@ -1998,6 +2162,399 @@ function createMcpHandlers({ db, FieldValue }) {
       };
     }
 
+    if (name === "consultar_catalogo_productos") {
+      const nombreQ = normalizarTexto(args.nombre || "");
+      const categoriaQ = normalizarTexto(args.categoria || "");
+      const limite = Math.min(Math.max(parseInt(args.limite, 10) || 20, 1), 50);
+
+      const productos = await getAll("productos");
+      productos.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "es"));
+
+      const categoriasDisponibles = Array.from(
+        new Set(productos.map((p) => String(p.category || "").trim()).filter(Boolean))
+      ).sort((a, b) => a.localeCompare(b, "es"));
+
+      const filtrados = productos.filter((p) => {
+        if (categoriaQ) {
+          const catNorm = normalizarTexto(p.category || "");
+          if (!catNorm.includes(categoriaQ)) return false;
+        }
+        if (nombreQ) {
+          const haystack = normalizarTexto(
+            `${p.name || ""} ${p.tienda || ""} ${p.entidadName || ""} ${p.codigoBarras || ""}`
+          );
+          if (!haystack.includes(nombreQ)) return false;
+        }
+        return true;
+      });
+
+      const items = filtrados.slice(0, limite).map((p) => {
+        const precioNum = p.price != null && Number.isFinite(Number(p.price)) ? Number(p.price) : null;
+        return {
+          id: p.id,
+          nombre: p.name || "",
+          categoria: p.category || null,
+          precio: precioNum,
+          precioFormateado: precioNum != null && precioNum > 0 ? fmtRD(precioNum) : "Sin precio registrado",
+          unidad: p.unit || "unidad",
+          proveedor: p.entidadName || p.tienda || null,
+          tienda: p.tienda || null,
+          entidadId: p.entidadId || null,
+          codigoBarras: p.codigoBarras || null,
+          urlReferencia: p.urlReferencia || null,
+          proteinaPor100g: p.proteinaPor100g != null ? Number(p.proteinaPor100g) : null,
+          seguimientoInventario: Boolean(p.seguimiento),
+          existenciaActual: calcularExistenciaActualProducto(p, hoy.fechaStr),
+          unidadesPorPaquete: p.unidadesPorPaquete != null ? Number(p.unidadesPorPaquete) : null,
+          consumoDiario: p.consumoDiario != null ? Number(p.consumoDiario) : null,
+          diasAviso: p.diasAviso != null ? Number(p.diasAviso) : null,
+          pedidoAutomatico: Boolean(p.pedidoAutomatico),
+        };
+      });
+
+      return {
+        fechaReferenciaRD: hoy.fechaStr,
+        filtrosAplicados: {
+          nombre: sanitizeText(args.nombre, 100) || null,
+          categoria: sanitizeText(args.categoria, 80) || null,
+          limite,
+        },
+        totalCatalogo: productos.length,
+        totalCoincidencias: filtrados.length,
+        devueltos: items.length,
+        hayMas: filtrados.length > limite,
+        categoriasDisponibles,
+        productos: items,
+      };
+    }
+
+    if (name === "consultar_ordenes_compra") {
+      const idBuscado = sanitizeText(args.id, 80);
+      const estadoFiltro = sanitizeText(args.estado, 60);
+      const desde = args.desde ? String(args.desde).trim() : null;
+      const hasta = args.hasta ? String(args.hasta).trim() : null;
+      if (desde && !isValidYmd(desde)) throw new Error("El parámetro 'desde' debe tener formato YYYY-MM-DD.");
+      if (hasta && !isValidYmd(hasta)) throw new Error("El parámetro 'hasta' debe tener formato YYYY-MM-DD.");
+      const limite = Math.min(Math.max(parseInt(args.limite, 10) || 20, 1), 50);
+
+      const ordenes = await getAll("ordenesCompra");
+
+      const formatearOrden = (o) => {
+        const rawItems = Array.isArray(o.items) ? o.items : [];
+        const itemsDetalle = rawItems.map((it) => {
+          const cantidad = Number(it.cantidad) || 0;
+          const precioUnitario =
+            it.precioUnitario != null && Number.isFinite(Number(it.precioUnitario)) ? Number(it.precioUnitario) : null;
+          const subtotal = precioUnitario != null ? Math.round(cantidad * precioUnitario * 100) / 100 : null;
+          return {
+            productoId: it.productId || it.productoId || null,
+            nombre: it.productName || it.nombre || "",
+            cantidad,
+            precioUnitario,
+            subtotal,
+          };
+        });
+        const total = Math.round(
+          itemsDetalle.reduce((acc, it) => acc + (it.subtotal != null ? it.subtotal : 0), 0) * 100
+        ) / 100;
+        return {
+          id: o.id,
+          folio: o.folio || null,
+          fecha: o.fecha || null,
+          estado: o.estado || "Borrador",
+          modalidad: o.modalidad || null,
+          proveedorId: o.proveedorId || null,
+          proveedorNombre: o.proveedorNombre || "",
+          categoriaGasto: o.categoriaGasto || null,
+          fechaPlaneada: o.fechaPlaneada || null,
+          notas: o.notas || "",
+          cantidadProductos: itemsDetalle.length,
+          items: itemsDetalle,
+          total,
+          totalFormateado: fmtRD(total),
+        };
+      };
+
+      if (idBuscado) {
+        const idNorm = normalizarTexto(idBuscado);
+        const match = ordenes.find(
+          (o) => o.id === idBuscado || (o.folio && normalizarTexto(o.folio) === idNorm)
+        );
+        if (!match) {
+          throw new Error(`No se encontró ninguna orden de compra con ID o folio "${idBuscado}".`);
+        }
+        return {
+          fechaReferenciaRD: hoy.fechaStr,
+          orden: formatearOrden(match),
+        };
+      }
+
+      const filtradas = ordenes
+        .filter((o) => {
+          if (estadoFiltro && normalizarTexto(o.estado || "Borrador") !== normalizarTexto(estadoFiltro)) {
+            return false;
+          }
+          const f = String(o.fecha || "");
+          if (desde && (!f || f < desde)) return false;
+          if (hasta && (!f || f > hasta)) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          const cmpFolio = String(b.folio || "").localeCompare(String(a.folio || ""));
+          if (cmpFolio !== 0) return cmpFolio;
+          return String(b.fecha || "").localeCompare(String(a.fecha || ""));
+        });
+
+      const lista = filtradas.slice(0, limite).map(formatearOrden);
+      return {
+        fechaReferenciaRD: hoy.fechaStr,
+        filtrosAplicados: { estado: estadoFiltro || null, desde, hasta, limite },
+        totalCoincidencias: filtradas.length,
+        devueltos: lista.length,
+        hayMas: filtradas.length > limite,
+        ordenes: lista,
+      };
+    }
+
+    if (name === "editar_movimiento") {
+      // Rechazo explícito si intenta tocar monto, fecha, cuenta u otro campo financiero protegido
+      const camposProhibidosRecibidos = Object.keys(args).filter((k) =>
+        CAMPOS_PROHIBIDOS_EDITAR_MOV.has(String(k).toLowerCase())
+      );
+      if (camposProhibidosRecibidos.length > 0) {
+        throw new Error(
+          `No está permitido modificar el monto, la fecha ni la cuenta con editar_movimiento (campos rechazados: ${camposProhibidosRecibidos.join(", ")}). Solo se puede editar la descripción y/o la categoría.`
+        );
+      }
+
+      const id = sanitizeText(args.id, 120);
+      if (!id || !isSafeFirestoreKey(id)) {
+        throw new Error("Debes proporcionar un ID de movimiento válido.");
+      }
+
+      const tieneDescripcion = args.descripcion !== undefined && args.descripcion !== null;
+      const tieneCategoria = args.categoria !== undefined && args.categoria !== null;
+      if (!tieneDescripcion && !tieneCategoria) {
+        throw new Error("Debes indicar al menos una 'descripcion' nueva o una 'categoria' nueva para editar el movimiento.");
+      }
+
+      const movRef = db.collection("movimientos").doc(id);
+      const movSnap = await movRef.get();
+      if (!movSnap.exists) {
+        throw new Error(`No se encontró ningún movimiento con el ID "${id}".`);
+      }
+
+      const movActual = movSnap.data() || {};
+      const docOwnerEmail = movActual.ownerEmail || movActual.email || null;
+      if (docOwnerEmail && String(docOwnerEmail).trim().toLowerCase() !== subjectEmail) {
+        throw new Error("No tienes permiso para editar este movimiento.");
+      }
+
+      const patch = { updatedAt: FieldValue.serverTimestamp() };
+      let nuevaDescripcion = movActual.description || "";
+      let nuevaCategoria = movActual.category || "";
+
+      if (tieneDescripcion) {
+        const descLimpia = sanitizeText(args.descripcion, 240);
+        if (!descLimpia) {
+          throw new Error("La descripción nueva no puede estar vacía.");
+        }
+        nuevaDescripcion = descLimpia;
+        patch.description = descLimpia;
+      }
+
+      if (tieneCategoria) {
+        const catRaw = sanitizeText(args.categoria, 80);
+        if (!catRaw) {
+          throw new Error("La categoría nueva no puede estar vacía.");
+        }
+        const categoriasGasto = await getAll("categoriasGasto");
+        const mapaValidas = new Map();
+        for (const baseCat of CATEGORIAS_BASE_SMARTFINANCE) {
+          mapaValidas.set(normalizarTexto(baseCat), baseCat);
+        }
+        for (const c of categoriasGasto) {
+          if (c?.nombre) {
+            mapaValidas.set(normalizarTexto(c.nombre), c.nombre);
+          }
+        }
+        const catResuelta = mapaValidas.get(normalizarTexto(catRaw));
+        if (!catResuelta) {
+          const disponibles = Array.from(new Set(mapaValidas.values())).sort((a, b) => a.localeCompare(b, "es"));
+          throw new Error(
+            `La categoría "${catRaw}" no existe en SmartFinance. Categorías válidas: ${disponibles.slice(0, 25).join(", ")}.`
+          );
+        }
+        nuevaCategoria = catResuelta;
+        patch.category = catResuelta;
+      }
+
+      await movRef.set(patch, { merge: true });
+
+      const resumenLog = `Editado mov ${id}: "${movActual.description || ""}" -> "${nuevaDescripcion}" (${movActual.category || ""} -> ${nuevaCategoria})`;
+      await registrarAuditoriaMcp("editar_movimiento", resumenLog);
+
+      return {
+        ok: true,
+        id,
+        anterior: {
+          descripcion: movActual.description || "",
+          categoria: movActual.category || "",
+        },
+        nuevo: {
+          descripcion: nuevaDescripcion,
+          categoria: nuevaCategoria,
+        },
+        sinCambios: {
+          monto: Number(movActual.amount) || 0,
+          fecha: movActual.date || null,
+          cuenta: movActual.cuentaOrigenNombre || movActual.cuentaNombre || null,
+          metodoPago: movActual.metodoPago || null,
+        },
+      };
+    }
+
+    if (name === "crear_orden_compra") {
+      if (!Array.isArray(args.productos) || args.productos.length === 0) {
+        throw new Error("Debes enviar al menos un producto en 'productos' con productoId y cantidad.");
+      }
+      if (args.productos.length > 50) {
+        throw new Error("Una orden de compra no puede exceder 50 líneas de productos.");
+      }
+
+      const fechaPlaneada = args.fechaPlaneada ? String(args.fechaPlaneada).trim() : null;
+      if (fechaPlaneada && !isValidYmd(fechaPlaneada)) {
+        throw new Error("El campo 'fechaPlaneada' debe tener formato YYYY-MM-DD.");
+      }
+
+      // Agrupar cantidades por productoId manteniendo el orden
+      const solicitadosMap = new Map();
+      for (const linea of args.productos) {
+        const pid = sanitizeText(linea?.productoId, 120);
+        if (!pid || !isSafeFirestoreKey(pid)) {
+          throw new Error(`ID de producto inválido: "${String(linea?.productoId || "")}".`);
+        }
+        const cant = typeof linea?.cantidad === "number" ? linea.cantidad : Number(linea?.cantidad);
+        if (!Number.isFinite(cant) || cant <= 0 || cant > 10000) {
+          throw new Error(`Cantidad inválida para el producto "${pid}". Debe ser mayor que 0 y hasta 10,000.`);
+        }
+        solicitadosMap.set(pid, Math.round(((solicitadosMap.get(pid) || 0) + cant) * 1000) / 1000);
+      }
+
+      const catalogo = await getAll("productos");
+      const catalogoPorId = new Map(catalogo.map((p) => [p.id, p]));
+
+      const noEncontrados = [];
+      const sinPrecio = [];
+      const itemsGuardar = [];
+      const itemsConSubtotal = [];
+      let proveedorInferidoId = null;
+      let proveedorInferidoNombre = "";
+
+      for (const [pid, cantidad] of solicitadosMap.entries()) {
+        const prod = catalogoPorId.get(pid);
+        if (!prod) {
+          noEncontrados.push(pid);
+          continue;
+        }
+        const precioNum = prod.price != null ? Number(prod.price) : NaN;
+        if (!Number.isFinite(precioNum) || precioNum <= 0) {
+          sinPrecio.push({ id: prod.id, nombre: prod.name || prod.id });
+          continue;
+        }
+        const precioUnitario = Math.round(precioNum * 100) / 100;
+        const subtotal = Math.round(cantidad * precioUnitario * 100) / 100;
+        if (!proveedorInferidoId && prod.entidadId) proveedorInferidoId = prod.entidadId;
+        if (!proveedorInferidoNombre && (prod.entidadName || prod.tienda)) {
+          proveedorInferidoNombre = prod.entidadName || prod.tienda;
+        }
+        itemsGuardar.push({
+          productId: prod.id,
+          productName: prod.name || "",
+          cantidad,
+          precioUnitario,
+        });
+        itemsConSubtotal.push({
+          productoId: prod.id,
+          nombre: prod.name || "",
+          unidad: prod.unit || "unidad",
+          cantidad,
+          precioUnitario,
+          subtotal,
+          subtotalFormateado: fmtRD(subtotal),
+        });
+      }
+
+      if (noEncontrados.length > 0 || sinPrecio.length > 0) {
+        const partes = [];
+        if (noEncontrados.length > 0) {
+          partes.push(`Productos no encontrados en el catálogo: ${noEncontrados.join(", ")}`);
+        }
+        if (sinPrecio.length > 0) {
+          partes.push(
+            `Productos sin precio válido registrado: ${sinPrecio.map((x) => `${x.nombre} (${x.id})`).join(", ")}`
+          );
+        }
+        throw new Error(`No se creó la orden de compra porque faltan datos en el catálogo. ${partes.join(". ")}.`);
+      }
+
+      // Generar folio atómico OC00001 usando config/contadorOC (mismo formato que la app)
+      const contadorRef = db.collection("config").doc("contadorOC");
+      let numeroFolio = 1;
+      if (typeof db.runTransaction === "function") {
+        numeroFolio = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(contadorRef);
+          const actual = snap.exists ? Number(snap.data()?.ultimo) || 0 : 0;
+          const siguiente = actual + 1;
+          tx.set(contadorRef, { ultimo: siguiente });
+          return siguiente;
+        });
+      } else {
+        const snap = await contadorRef.get();
+        const actual = snap.exists ? Number(snap.data()?.ultimo) || 0 : 0;
+        numeroFolio = actual + 1;
+        await contadorRef.set({ ultimo: numeroFolio });
+      }
+      const folio = `OC${String(numeroFolio).padStart(5, "0")}`;
+
+      const total = Math.round(itemsConSubtotal.reduce((acc, it) => acc + it.subtotal, 0) * 100) / 100;
+      const proveedorNombre = sanitizeText(args.proveedorNombre, 120) || proveedorInferidoNombre || "";
+      const notas = sanitizeText(args.notas, 400);
+      const categoriaGasto = sanitizeText(args.categoriaGasto, 80) || null;
+
+      const docRef = await db.collection("ordenesCompra").add({
+        folio,
+        fecha: hoy.fechaStr,
+        estado: "Borrador",
+        modalidad: null,
+        proveedorId: proveedorInferidoId || null,
+        proveedorNombre,
+        items: itemsGuardar,
+        notas,
+        categoriaGasto,
+        fechaPlaneada,
+        origen: "mcp-claude",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      await registrarAuditoriaMcp("crear_orden_compra", `Orden ${folio} (Borrador): ${itemsGuardar.length} producto(s), ${fmtRD(total)}`);
+
+      return {
+        ok: true,
+        id: docRef.id,
+        folio,
+        estado: "Borrador",
+        fecha: hoy.fechaStr,
+        proveedorNombre: proveedorNombre || null,
+        fechaPlaneada,
+        notas: notas || null,
+        items: itemsConSubtotal,
+        total,
+        totalFormateado: fmtRD(total),
+        afectaGastosOCuentas: false,
+      };
+    }
+
     throw new Error(`Herramienta desconocida: ${name}`);
   }
 
@@ -2653,7 +3210,7 @@ function createMcpHandlers({ db, FieldValue }) {
           const toolName = String(msg.params?.name || "");
           const toolArgs = msg.params?.arguments || {};
           try {
-            const data = await executeTool(toolName, toolArgs);
+            const data = await executeTool(toolName, toolArgs, tokenData);
             return {
               jsonrpc: "2.0",
               id: msg.id,

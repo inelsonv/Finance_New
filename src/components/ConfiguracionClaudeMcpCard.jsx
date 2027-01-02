@@ -25,18 +25,22 @@ const HERRAMIENTAS_LECTURA = [
   { name: "consultar_cuentas_y_saldos", desc: "Saldo exacto de cada cuenta bancaria y efectivo" },
   { name: "consultar_tarjetas_credito", desc: "Cortes, pagos, límites y consumos del mes por tarjeta" },
   { name: "consultar_plan_combustible", desc: "Presupuesto laboral de combustible, gastado, disponible y viajes extra" },
-  { name: "buscar_movimientos", desc: "Búsqueda y suma de movimientos por fecha, categoría, método o texto" },
+  { name: "buscar_movimientos", desc: "Búsqueda y suma de movimientos por fecha, categoría, método o texto (con ID)" },
   { name: "consultar_gastos_por_categoria", desc: "Desglose ordenado de gastos por categoría y porcentaje" },
   { name: "consultar_obligaciones_y_pagos", desc: "Préstamos, servicios, membresías, seguros y próximos pagos" },
   { name: "consultar_presupuesto_y_checklist", desc: "Presupuesto y checklist de pagos de cualquier quincena (pendientes y pagados)" },
+  { name: "consultar_catalogo_productos", desc: "Catálogo de productos, precios, proveedores y existencias actuales" },
+  { name: "consultar_ordenes_compra", desc: "Listado y detalle por ID/folio de órdenes de compra" },
 ];
 
 const HERRAMIENTAS_ESCRITURA = [
   { name: "registrar_gasto_rapido", desc: "Registra gastos rápidos con categoría, cuenta bancaria o tarjeta de crédito" },
+  { name: "editar_movimiento", desc: "Edita solo la descripción y/o categoría de un movimiento existente (nunca monto, fecha ni cuenta)" },
   { name: "registrar_ingreso", desc: "Registra ingresos y los acredita a la cuenta bancaria elegida" },
   { name: "registrar_carga_combustible", desc: "Registra cargas de combustible (trabajo o viaje extra) en tu plan semanal" },
   { name: "actualizar_presupuesto", desc: "Coloca o ajusta montos en el presupuesto anual (categorías, tarjetas, contratos o préstamos)" },
   { name: "marcar_pago_checklist", desc: "Marca o desmarca pagos en el checklist de la quincena y registra el movimiento" },
+  { name: "crear_orden_compra", desc: "Crea una orden de compra en Borrador usando precios del catálogo (sin afectar cuentas ni gastos)" },
   { name: "crear_recordatorio_calendario", desc: "Agrega recordatorios y fechas de pago al calendario financiero" },
 ];
 
@@ -679,7 +683,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
           }}
         >
           {mostrarTools ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          Ver 14 herramientas disponibles para Claude (8 lectura · 6 escritura)
+          Ver 18 herramientas disponibles para Claude (10 lectura · 8 escritura)
         </button>
 
         {mostrarTools && (
@@ -697,7 +701,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
           >
             <div>
               <div style={{ fontWeight: 700, color: "var(--sage)", marginBottom: 4, fontSize: 11 }}>
-                CONSULTAS EN VIVO (8)
+                CONSULTAS EN VIVO (10)
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
                 {HERRAMIENTAS_LECTURA.map((t) => (
@@ -712,7 +716,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
             </div>
             <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
               <div style={{ fontWeight: 700, color: "var(--amber)", marginBottom: 4, fontSize: 11 }}>
-                ESCRITURA CONTROLADA (6 · SIN BORRADOS)
+                ESCRITURA CONTROLADA (8 · SIN BORRADOS)
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
                 {HERRAMIENTAS_ESCRITURA.map((t) => (
