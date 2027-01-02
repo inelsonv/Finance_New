@@ -4,6 +4,7 @@
 const crypto = require("crypto");
 const { descargarYGuardarImagenProducto } = require("./mcpCatalogoImagenes");
 const { construirFuentesIngresoMcp } = require("./fuentesIngreso");
+const { construirContactosEntidades } = require("./contactosEntidades");
 const { esMetodoTarjetaCredito } = require("./gastoConTarjeta");
 const {
   CAMPOS_TARJETA_MONEDA,
@@ -526,6 +527,26 @@ const MCP_TOOLS = [
         incluirInactivas: {
           type: "boolean",
           description: "Opcional. true para incluir también las fuentes inactivas (no suman a los totales). Por defecto false.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "consultar_contactos_entidades",
+    description:
+      "Consulta de solo lectura del contacto de las entidades registradas (bancos, financieras, comercios, ej. Ochoa Finauto): teléfono, enlace de WhatsApp, dirección, enlace de pago, si tiene activos los avisos de pago y sus préstamos activos. Úsala para preparar un aviso de pago. No envía mensajes: entrega el texto y el enlace para que el usuario lo envíe. El enlace se arma con el teléfono guardado, sin comprobar que tenga WhatsApp. Si avisosWhatsappActivos es false, el usuario pausó los avisos de esa entidad: pregúntale antes de prepararle uno. Lo que falta aparece como 'sin registrar'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nombre: {
+          type: "string",
+          description: "Opcional. Nombre o parte del nombre de la entidad (sin importar acentos ni mayúsculas).",
+        },
+        soloConTelefono: {
+          type: "boolean",
+          description: "Opcional. true para listar solo las entidades con teléfono. Por defecto false.",
         },
       },
       additionalProperties: false,
@@ -4098,6 +4119,14 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
           incluirInactivas: args.incluirInactivas === true,
         }),
       };
+    }
+
+    if (name === "consultar_contactos_entidades") {
+      const [entidades, prestamos] = await Promise.all([getAll("entidades"), getAll("prestamos")]);
+      return construirContactosEntidades(entidades, prestamos, {
+        nombre: args.nombre,
+        soloConTelefono: args.soloConTelefono === true,
+      });
     }
 
     if (name === "consultar_tarjetas_credito") {

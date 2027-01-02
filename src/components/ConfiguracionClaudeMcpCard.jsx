@@ -24,6 +24,7 @@ const HERRAMIENTAS_LECTURA = [
   { name: "obtener_resumen_financiero", desc: "Resumen en vivo del mes, liquidez total, tarjetas y combustible" },
   { name: "consultar_cuentas_y_saldos", desc: "Saldo exacto de cada cuenta bancaria y efectivo" },
   { name: "consultar_fuentes_ingreso", desc: "Nómina y otras fuentes de ingreso: bruto, deducciones de ley, neto, doble sueldo y bonificación" },
+  { name: "consultar_contactos_entidades", desc: "Teléfono, WhatsApp y dirección de tus entidades (sin notas ni tarjetas de afiliado)" },
   { name: "consultar_tarjetas_credito", desc: "Cortes, pagos, límites y consumos del mes por tarjeta" },
   { name: "consultar_plan_combustible", desc: "Presupuesto laboral de combustible, gastado, disponible y viajes extra" },
   { name: "buscar_movimientos", desc: "Búsqueda y suma de movimientos por fecha, categoría, método o texto (con ID)" },
@@ -694,7 +695,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
           }}
         >
           {mostrarTools ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          Ver 24 herramientas disponibles para Claude (11 lectura · 13 escritura)
+          Ver {HERRAMIENTAS_LECTURA.length + HERRAMIENTAS_ESCRITURA.length} herramientas disponibles para Claude ({HERRAMIENTAS_LECTURA.length} lectura · {HERRAMIENTAS_ESCRITURA.length} escritura)
         </button>
 
         {mostrarTools && (
