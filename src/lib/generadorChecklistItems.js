@@ -13,6 +13,7 @@ import {
 } from "./ordenesPresupuesto";
 import {
   asignarPagosACuotasEnPeriodo,
+  resolverCuotasOcultasPrestamoEnPeriodo,
   resolverCuotasPrestamoEnPeriodo,
 } from "./prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
@@ -688,8 +689,29 @@ export function generarPlanChecklistPeriodo({
   // - Una cuota solo queda pagada si tiene un movimiento real de pago enlazado (o emparejado en su período).
   // - Nunca se usa `p.fechaSaldado` ni la fecha de hoy, ni una marca vieja del checklist sin movimiento.
   // - Un préstamo ya saldado solo aparece en las quincenas donde tuvo un pago real (nunca si fue cerrado sin pago).
+  // - Una cuota que se debe pero que un dato guardado oculta se informa en `cuotasOcultas` (no suma al total).
+  const cuotasOcultas = [];
   for (const p of prestamos || []) {
     if (!p || esMicrocreditoPrestamo(p)) continue;
+
+    for (const oculta of resolverCuotasOcultasPrestamoEnPeriodo(p, {
+      year: periodo.year,
+      month: periodo.month,
+      quincena: periodo.quincena,
+      movimientos,
+      diasCobro,
+      overridesLocales,
+      periodoHoy,
+      checklist,
+      nombres: [tituloPrestamo(p)],
+    })) {
+      cuotasOcultas.push({
+        ...oculta,
+        prestamoId: p.id,
+        prestamoNumero: p.numero || "",
+        nombre: tituloPrestamo(p),
+      });
+    }
 
     const pagadoTotal = pagadoDePrestamo(p, movimientos);
     const evalSaldo = evaluarSaldoPrestamo(p, pagadoTotal);
@@ -735,6 +757,10 @@ export function generarPlanChecklistPeriodo({
         esPagoParcial: false,
         estadoPagoCuota: "pendiente",
       };
+
+      // Monto guardado en 0 y sin pagos: se informa en `cuotasOcultas`, no como ítem de RD$0
+      const montoGuardado = checklist?.items?.[c.key]?.montoOverride;
+      if (montoGuardado != null && !(Number(montoGuardado) > 0) && estadoPago.montoAbonado <= 0.005) continue;
 
       const montoCuota = Math.round(Number(c.monto) * 100) / 100;
       const esPagado = Boolean(estadoPago.esPagadoCompleto);
@@ -1069,6 +1095,7 @@ export function generarPlanChecklistPeriodo({
 
   return {
     items: itemsOrdenados,
+    cuotasOcultas,
     planEstrategia: null,
   };
 }

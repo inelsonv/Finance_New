@@ -1156,6 +1156,7 @@ const emptyForm = (numero, cuentas = []) => {
     modoAnioDivision: "todos",
     anioDivision: 2027,
     fechaInicio: todayStr(),
+    fechaPrimerPago: "",
     estado: "Activo",
     notas: "",
     notificarWhatsapp: false,
@@ -1222,6 +1223,28 @@ const emptyMicroForm = () => ({
   acreditarEnCuenta: false,
   cuentaDestinoId: "",
 });
+
+const aceptaPrimerPago = (frecuencia) => frecuencia === "Mensual" || frecuencia === "Quincenal";
+
+function CampoPrimerPago({ value, min, onChange }) {
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <label style={{ display: "block", fontSize: 11, color: "var(--ink-soft)" }}>
+        Fecha del primer pago (opcional):
+        <input
+          type="date"
+          value={value || ""}
+          min={min || undefined}
+          onChange={(e) => onChange(e.target.value)}
+          style={{ width: "100%", marginTop: 4, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+        />
+      </label>
+      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 4 }}>
+        No se generan cuotas antes de esta fecha. Si la dejas vacía, se calculan desde la fecha de inicio.
+      </div>
+    </div>
+  );
+}
 
 export default function Prestamos({ prestamos, entidades, movimientos, activos, cuentas = [], asignacionesExtraordinarias = [], focusPrestamoId, soloCuotasEndeudamiento = false, onClearFiltroEndeudamiento }) {
   const isMobile = useIsMobile();
@@ -1752,6 +1775,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       modoAnioDivision: p.modoAnioDivision || "todos",
       anioDivision: p.anioDivision || 2027,
       fechaInicio: p.fechaInicio || todayStr(),
+      fechaPrimerPago: p.fechaPrimerPago || "",
       estado: p.estado || "Activo",
       notas: p.notas || "",
       notificarWhatsapp: !!p.notificarWhatsapp,
@@ -1856,6 +1880,12 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
       const activoSel = activos.find((a) => a.id === editForm.activoId);
       const plazo = parseFloat(editForm.plazo);
+      const fechaPrimerPago = aceptaPrimerPago(editForm.frecuenciaCuota) ? editForm.fechaPrimerPago || null : null;
+      if (fechaPrimerPago && editForm.fechaInicio && fechaPrimerPago < editForm.fechaInicio) {
+        setEditError("La fecha del primer pago no puede ser anterior a la fecha de inicio.");
+        setEditSaving(false);
+        return;
+      }
       const cantidadCuotasRaw = String(editForm.cantidadCuotas ?? "").trim();
       const cantidadCuotasNum = cantidadCuotasRaw ? parseInt(cantidadCuotasRaw, 10) : null;
       if (cantidadCuotasRaw && (!Number.isFinite(cantidadCuotasNum) || cantidadCuotasNum <= 0)) {
@@ -2014,6 +2044,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         modoAnioDivision: dividir ? (editForm.modoAnioDivision || "todos") : "todos",
         anioDivision: dividir ? (Number(editForm.anioDivision) || 2027) : 2027,
         fechaInicio: editForm.fechaInicio,
+        fechaPrimerPago,
         estado: editForm.estado,
         notas: editForm.notas.trim(),
         notificarWhatsapp: editForm.notificarWhatsapp,
@@ -2434,6 +2465,12 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         return;
       }
 
+      const fechaPrimerPago = aceptaPrimerPago(form.frecuenciaCuota) ? form.fechaPrimerPago || null : null;
+      if (fechaPrimerPago && form.fechaInicio && fechaPrimerPago < form.fechaInicio) {
+        setFormError("La fecha del primer pago no puede ser anterior a la fecha de inicio.");
+        setSaving(false);
+        return;
+      }
       const cantidadCuotasRaw = String(form.cantidadCuotas ?? "").trim();
       const cantidadCuotasNum = cantidadCuotasRaw ? parseInt(cantidadCuotasRaw, 10) : null;
       if (cantidadCuotasRaw && (!Number.isFinite(cantidadCuotasNum) || cantidadCuotasNum <= 0)) {
@@ -2512,6 +2549,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         modoAnioDivision: dividir ? (form.modoAnioDivision || "todos") : "todos",
         anioDivision: dividir ? (Number(form.anioDivision) || 2027) : 2027,
         fechaInicio: form.fechaInicio,
+        fechaPrimerPago,
         estado: form.estado,
         notas: form.notas.trim(),
         notificarWhatsapp: form.notificarWhatsapp,
@@ -2848,6 +2886,14 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
           <option value="Fecha límite">Pago único — Sin cuota fija (fecha límite)</option>
         </select>
       </div>
+
+      {aceptaPrimerPago(editForm.frecuenciaCuota) && (
+        <CampoPrimerPago
+          value={editForm.fechaPrimerPago}
+          min={editForm.fechaInicio}
+          onChange={(val) => setEditForm({ ...editForm, fechaPrimerPago: val })}
+        />
+      )}
 
       {editForm.frecuenciaCuota === "Mensual" ? (
         <div style={{ marginBottom: 8 }}>
@@ -3287,6 +3333,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             </>
           ) : (
             <>
+              <Field label="Primer pago" value={p.fechaPrimerPago ? formatDateDisplay(p.fechaPrimerPago) : "sin registrar"} />
               <Field label="Días de pago" value={diasTexto} />
               <Field label="Cantidad cuotas" value={cantidadCuotasValor} />
             </>
@@ -4164,6 +4211,14 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               <option value="Fecha límite">Pago único — Sin cuota fija (fecha límite)</option>
             </select>
           </div>
+
+          {aceptaPrimerPago(form.frecuenciaCuota) && (
+            <CampoPrimerPago
+              value={form.fechaPrimerPago}
+              min={form.fechaInicio}
+              onChange={(val) => setForm({ ...form, fechaPrimerPago: val })}
+            />
+          )}
 
           {form.frecuenciaCuota === "Mensual" ? (
             <div style={{ marginBottom: 8 }}>

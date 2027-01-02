@@ -100,7 +100,14 @@ function construirNotificaciones({ prestamos, tarjetas, membresias, contratos, p
     const diaPago = parseInt(p.fechaInicio.split("-")[2], 10);
     if (!diaPago) continue;
     if (yaPagadoEsteMes(movimientos, "Pago de préstamo", "prestamoId", p.id, today)) continue;
-    const dias = diasHasta(diaPago, today);
+    let dias = diasHasta(diaPago, today);
+    // Antes del primer pago no hay ninguna cuota que avisar
+    if (p.fechaPrimerPago) {
+      const hastaPrimerPago = Math.round(
+        (new Date(`${p.fechaPrimerPago}T00:00:00`) - new Date(today.year, today.month - 1, today.day)) / 86400000
+      );
+      if (hastaPrimerPago >= 0) dias = hastaPrimerPago;
+    }
     if (dias <= UMBRAL_DIAS) {
       list.push({ titulo: `Cuota de préstamo ${p.numero}`, subtitulo: p.entidadName || "Sin entidad", dias });
     }

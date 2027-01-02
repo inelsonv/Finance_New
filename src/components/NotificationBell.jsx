@@ -383,7 +383,9 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       const diaPago = parseInt(p.fechaInicio.split("-")[2], 10);
       if (!diaPago) continue;
       if (yaPagadoEsteMes(movimientos, "Pago de préstamo", "prestamoId", p.id, today)) continue;
-      const dias = diasHasta(diaPago, today);
+      // Antes del primer pago no hay ninguna cuota que avisar
+      const hastaPrimerPago = diasHastaFecha(p.fechaPrimerPago);
+      const dias = hastaPrimerPago !== null && hastaPrimerPago >= 0 ? hastaPrimerPago : diasHasta(diaPago, today);
       if (dias <= UMBRAL_DIAS) {
         const esPrioridadAtrasada = dias <= 0 && idPrioridad === `p-${p.id}`;
         list.push({
