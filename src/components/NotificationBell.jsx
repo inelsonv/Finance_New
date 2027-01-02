@@ -23,6 +23,7 @@ import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
 import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
 import { generarNotificacionesCombustible } from "../lib/combustiblePlan";
+import { evaluarEfectivoQuincena } from "../lib/efectivoQuincena";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import { IconoCampana } from "./NavFlatIcons.jsx";
 
@@ -1300,6 +1301,48 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
           color: alerta.dias <= 0 ? "var(--blue)" : "var(--amber)",
         });
       }
+    }
+
+    // ── Efectivo que hay que retirar para los gastos de la quincena ───────
+    let efectivo = null;
+    try {
+      efectivo = evaluarEfectivoQuincena({
+        diasCobro,
+        presupuesto,
+        presupuestoYear,
+        checklistTodos,
+        categoriasGasto,
+        prestamos,
+        tarjetas,
+        contratos,
+        eventos,
+        movimientos,
+        renovaciones,
+        seguros,
+        entidades,
+        products,
+        fuentesIngreso,
+        ingresosPuntuales,
+        tipoCambio,
+      });
+    } catch (err) {
+      console.error("No se pudo calcular el efectivo de la quincena:", err);
+    }
+    if (efectivo) {
+      list.push({
+        id: `efectivo-quincena-${efectivo.periodoKey}`,
+        agenteId: "asistente-personal",
+        icon: Wallet,
+        icono: Wallet,
+        color: "var(--sage)",
+        tipo: "alerta",
+        tipoNotif: "recordatorio",
+        titulo: `${efectivo.esManana ? "Mañana cobras: saca" : "Saca"} ${formatMoneyNotif(efectivo.total)} en efectivo`,
+        subtitulo: `${efectivo.partidas.map((p) => `${p.nombre} ${formatMoneyNotif(p.monto)}`).join(" · ")}.`,
+        dias: efectivo.esManana ? 1 : 0,
+        tab: "checklist-pagos",
+        periodoObjetivo: efectivo.periodo,
+      });
     }
 
     const tiemposGuardados = leerTiemposNotif();

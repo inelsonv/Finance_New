@@ -12,6 +12,7 @@ import { reproducirSonidoCofre } from "./lib/sonidos";
 import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, syncTarjetaToBankBalances, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, watchPlanCombustible, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados, watchProgramasLealtad } from "./lib/db";
 import { CONTROL_LIQUIDEZ_TARJETA_DEFAULT } from "./lib/liquidezTarjetaQuincena";
 import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
+import { evaluarEfectivoQuincena } from "./lib/efectivoQuincena";
 import {
   capturarApplePayDesdeUrl,
   confirmarPendientesApplePayShortcut,
@@ -1502,6 +1503,20 @@ export default function App() {
           seguros,
           diasCobro,
           ingresosReportados,
+          efectivo: evaluarEfectivoQuincena({
+            diasCobro,
+            presupuesto: presupuestoAnual,
+            presupuestoYear,
+            checklistTodos,
+            categoriasGasto,
+            prestamos,
+            tarjetas,
+            contratos,
+            eventos,
+            movimientos,
+            renovaciones,
+            seguros,
+          }),
         });
       } catch {}
     }, 1500);
@@ -1509,7 +1524,7 @@ export default function App() {
       cancelado = true;
       clearTimeout(timer);
     };
-  }, [authorized, loading, pushNotifConfig, eventos, tarjetas, prestamos, membresias, contratos, seguros, diasCobro, ingresosReportados]);
+  }, [authorized, loading, pushNotifConfig, eventos, tarjetas, prestamos, membresias, contratos, seguros, diasCobro, ingresosReportados, presupuestoAnual, presupuestoYear, checklistTodos, categoriasGasto, movimientos, renovaciones]);
 
   // Deep link desde notificación push de Sofía (?reportarIngreso=1)
   useEffect(() => {

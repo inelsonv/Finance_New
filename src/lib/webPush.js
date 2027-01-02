@@ -385,6 +385,7 @@ export function construirResumenRecordatoriosPush({
   seguros = [],
   diasCobro = [15, 30],
   ingresosReportados = [],
+  efectivo = null,
 }) {
   const items = [];
   const hoy = new Date();
@@ -433,6 +434,16 @@ export function construirResumenRecordatoriosPush({
       }
     }
   } catch {}
+
+  if (pagosActivos && efectivo) {
+    items.push({
+      id: `efectivo-quincena-${efectivo.periodoKey}`,
+      tipo: "pago",
+      titulo: `Saca RD$${efectivo.total.toLocaleString("es")} en efectivo: ${efectivo.partidas.map((p) => p.nombre).join(", ")}`,
+      cuando: efectivo.esManana ? "mañana" : "hoy",
+      url: "./?tab=checklist-pagos",
+    });
+  }
 
   if (pagosActivos) {
     for (const t of tarjetas || []) {
