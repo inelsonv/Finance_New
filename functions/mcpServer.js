@@ -3,6 +3,7 @@
 
 const crypto = require("crypto");
 const { descargarYGuardarImagenProducto } = require("./mcpCatalogoImagenes");
+const { construirFuentesIngresoMcp } = require("./fuentesIngreso");
 const {
   CAMPOS_TARJETA_MONEDA,
   MONEDAS_TARJETA,
@@ -510,6 +511,22 @@ const MCP_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {},
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "consultar_fuentes_ingreso",
+    description:
+      "Consulta de solo lectura de la configuración de nómina y demás fuentes de ingreso: monto por pago, frecuencia, días de pago, bruto mensual, deducciones de ley (AFP, SFS, ISR), neto mensual y por pago, doble sueldo y bonificación con su fecha. Es el ingreso esperado, no el cobrado: para ingresos ya recibidos usa buscar_movimientos. Lo que falta aparece como 'sin registrar'. No modifica ningún dato.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        incluirInactivas: {
+          type: "boolean",
+          description: "Opcional. true para incluir también las fuentes inactivas (no suman a los totales). Por defecto false.",
+        },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -3921,6 +3938,18 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         totalLiquidez,
         totalLiquidezFormateado: fmtRD(totalLiquidez),
         cuentas: detalle,
+      };
+    }
+
+    if (name === "consultar_fuentes_ingreso") {
+      const fuentes = await getAll("fuentesIngreso");
+      return {
+        fechaReferenciaRD: hoy.fechaStr,
+        moneda: "DOP (RD$)",
+        ...construirFuentesIngresoMcp(fuentes, {
+          year: hoy.year,
+          incluirInactivas: args.incluirInactivas === true,
+        }),
       };
     }
 

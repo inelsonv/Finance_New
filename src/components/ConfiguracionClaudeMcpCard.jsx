@@ -23,6 +23,7 @@ const MCP_ENDPOINT_URL = "https://finance-6e127.web.app/mcp";
 const HERRAMIENTAS_LECTURA = [
   { name: "obtener_resumen_financiero", desc: "Resumen en vivo del mes, liquidez total, tarjetas y combustible" },
   { name: "consultar_cuentas_y_saldos", desc: "Saldo exacto de cada cuenta bancaria y efectivo" },
+  { name: "consultar_fuentes_ingreso", desc: "Nómina y otras fuentes de ingreso: bruto, deducciones de ley, neto, doble sueldo y bonificación" },
   { name: "consultar_tarjetas_credito", desc: "Cortes, pagos, límites y consumos del mes por tarjeta" },
   { name: "consultar_plan_combustible", desc: "Presupuesto laboral de combustible, gastado, disponible y viajes extra" },
   { name: "buscar_movimientos", desc: "Búsqueda y suma de movimientos por fecha, categoría, método o texto (con ID)" },
