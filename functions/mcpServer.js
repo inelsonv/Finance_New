@@ -815,8 +815,8 @@ const MCP_TOOLS = [
         fecha: { type: "string", description: "Fecha en formato YYYY-MM-DD." },
         tipo: {
           type: "string",
-          enum: ["Pago", "Vencimiento", "Recordatorio", "Mantenimiento", "Otro"],
-          description: "Tipo de evento (por defecto 'Pago').",
+          enum: ["Pago", "Vencimiento", "Recordatorio", "Mantenimiento", "Tarea", "Otro"],
+          description: "Tipo de evento (por defecto 'Pago'). 'Tarea' lo agrega a la lista Mis tareas del calendario, para irla marcando.",
         },
         hora: { type: "string", description: "Hora opcional en formato HH:MM." },
         montoEstimado: { type: "number", minimum: 0, description: "Monto estimado en RD$ (opcional)." },
@@ -5935,7 +5935,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       if (!titulo) throw new Error("Debes indicar un título para el recordatorio.");
       const fecha = String(args.fecha || "").trim();
       if (!isValidYmd(fecha)) throw new Error("La fecha debe tener formato YYYY-MM-DD.");
-      const allowedTipos = new Set(["Pago", "Vencimiento", "Recordatorio", "Mantenimiento", "Otro"]);
+      const allowedTipos = new Set(["Pago", "Vencimiento", "Recordatorio", "Mantenimiento", "Tarea", "Otro"]);
       const tipo = allowedTipos.has(args.tipo) ? args.tipo : "Pago";
       const hora = args.hora && /^\d{2}:\d{2}$/.test(String(args.hora).trim()) ? String(args.hora).trim() : "";
       const montoEstimado = args.montoEstimado != null ? parseNonNegativeAmount(args.montoEstimado, "montoEstimado") : null;

@@ -37,6 +37,7 @@ import {
   IconoAgendaCheck,
   IconoAgendaDestello,
 } from "./AgendaFlatIcons.jsx";
+import ListaTareasAgenda from "./ListaTareasAgenda.jsx";
 
 const TIPOS = [
   "Cita médica",
@@ -1821,6 +1822,7 @@ export default function Calendario({
         </div>
       </div>
 
+      <ListaTareasAgenda eventos={eventos} hoy={hoy} fechaSugerida={selectedDate >= hoy ? selectedDate : hoy} />
 
       {feriadosPendientes.length > 0 && (
         <div style={{ textAlign: "center", marginBottom: 16 }}>
