@@ -51,6 +51,8 @@ import { quincenaDeFecha, consumoPresupuestoConTarjeta } from "../lib/presupuest
 import { periodoActualConfigurado } from "../lib/quincenaConfig";
 import { iconoParaCategoria } from "../lib/categoriaIconos";
 import TarjetasApiladas from "./TarjetasApiladas.jsx";
+import AvisoCargaCombustible, { confirmarCargaCombustible } from "./AvisoCargaCombustible.jsx";
+import { evaluarCargaCombustible } from "../lib/combustiblePlan";
 import { calcularSaldosCuentas, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
 import { evaluarProgramasParaMovimiento, formatearSaldoLealtad } from "../lib/programasLealtad";
 
@@ -148,6 +150,7 @@ export default function QuickGasto({
   tipoCambio,
   liquidezTarjetaConfig = null,
   programasLealtad = [],
+  planCombustible = null,
 }) {
   const [modo, setModo] = useState(initialModo === "microcredito" ? "microcredito" : "gasto"); // "gasto" | "microcredito"
   const [categoria, setCategoria] = useState("");
@@ -169,6 +172,17 @@ export default function QuickGasto({
 
   const handleSelectCategoria = (cat) => {
     setCategoria(cat);
+    // Propone el método por defecto de la categoría (se puede cambiar abajo).
+    const metodoCat = (categoriasGasto || []).find((c) => c.nombre === cat)?.metodoPagoDefault;
+    if (metodoCat && METODOS.includes(metodoCat)) {
+      setMetodoPago(metodoCat);
+      if (metodoCat === "Tarjeta de crédito") {
+        const esFuel = /^(combustible|gasolina|gasoil|di[eé]sel)$/i.test(cat);
+        const delPlan = esFuel && tarjetasActivas.find((t) => t.id === planCombustible?.tarjetaId);
+        const unica = tarjetasActivas.length === 1 ? tarjetasActivas[0] : null;
+        if (!tarjetaId && (delPlan || unica)) setTarjetaId((delPlan || unica).id);
+      }
+    }
     if (error === "Elige una categoría") {
       setError(null);
     }
@@ -186,6 +200,20 @@ export default function QuickGasto({
   const esCatCombustible = /^(combustible|gasolina|gasoil|di[eé]sel)$/i.test(String(categoria || "").trim());
 
   const tarjetasActivas = (tarjetas || []).filter((t) => t.estado === "Activa" && (t.tipoTarjeta || "Crédito") === "Crédito");
+
+  const datosCarga =
+    esCatCombustible && combustibleTipo === "trabajo" && planCombustible?.activo
+      ? {
+          config: planCombustible,
+          monto: parseFloat(monto) || 0,
+          fecha: todayStr(),
+          conTarjeta: metodoPago === "Tarjeta de crédito",
+          tarjetas: tarjetas || [],
+          movimientos: movimientos || [],
+          diasCobro,
+        }
+      : null;
+  const evaluacionCarga = datosCarga ? evaluarCargaCombustible(datosCarga) : null;
 
   const requiereCuentaOrigen = metodoPago !== "Tarjeta de crédito" && (cuentas || []).length > 0;
 
@@ -407,8 +435,9 @@ export default function QuickGasto({
       }
       // No dejar que se acumule más consumo de tarjeta sin pagar en la
       // quincena donde tocará pagarlo, si eso superaría el presupuesto de
-      // esa categoría para esa quincena.
-      if (tarjetaElegida && presupuesto && presupuestoYear) {
+      // esa categoría para esa quincena. El combustible de trabajo lo controla
+      // su plan mensual: varias cargas caen en un mismo pago de tarjeta.
+      if (tarjetaElegida && presupuesto && presupuestoYear && !datosCarga) {
         const info = calcularFechaPagoTarjeta(tarjetaElegida, todayStr());
         if (info) {
           const q = quincenaDeFecha(info.fechaPagoStr, diasCobro);
@@ -438,6 +467,7 @@ export default function QuickGasto({
         return;
       }
     }
+    if (datosCarga && !(await confirmarCargaCombustible(datosCarga))) return;
     setSaving(true);
     setError(null);
     try {
@@ -825,6 +855,7 @@ export default function QuickGasto({
                     ? "Descuenta de tu presupuesto mensual rutinario de combustible para el trabajo."
                     : "Se registra aparte y no descuenta del presupuesto mensual de rutina laboral."}
                 </div>
+                <AvisoCargaCombustible evaluacion={evaluacionCarga} />
               </div>
             )}
 

@@ -21,6 +21,7 @@ import {
 import { addMovimiento, savePlanCombustible } from "../lib/db";
 import { calcularFechaPagoTarjeta } from "../lib/tarjetaCiclos";
 import { fechaStrEnZona } from "../lib/quincenaConfig";
+import { confirmarCargaCombustible } from "./AvisoCargaCombustible.jsx";
 import {
   PLAN_COMBUSTIBLE_DEFAULT,
   generarPlanMensualCombustible,
@@ -205,6 +206,20 @@ export default function PlanCombustibleCard({
     const montoNum = Number(regMonto);
     if (!Number.isFinite(montoNum) || montoNum <= 0) {
       setRegError("Ingresa un monto válido para la carga.");
+      return;
+    }
+    if (
+      regTipo === "trabajo" &&
+      !(await confirmarCargaCombustible({
+        config: planCombustible,
+        monto: montoNum,
+        fecha: regFecha || hoyStr,
+        conTarjeta: Boolean(regTarjetaId),
+        tarjetas,
+        movimientos,
+        diasCobro,
+      }))
+    ) {
       return;
     }
     setRegGuardando(true);

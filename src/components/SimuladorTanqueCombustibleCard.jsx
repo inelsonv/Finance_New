@@ -15,6 +15,7 @@ import {
   PLAN_COMBUSTIBLE_DEFAULT,
 } from "../lib/combustiblePlan";
 import { calcularFechaPagoTarjeta } from "../lib/tarjetaCiclos";
+import { confirmarCargaCombustible } from "./AvisoCargaCombustible.jsx";
 import { addMovimiento, savePlanCombustible } from "../lib/db";
 import { IconoCombustible } from "./NavFlatIcons.jsx";
 
@@ -388,6 +389,19 @@ export default function SimuladorTanqueCombustibleCard({
     const montoNum = Number(montoInput);
     if (!Number.isFinite(montoNum) || montoNum <= 0) {
       setErrorForm("Ingresa un monto válido.");
+      return;
+    }
+    if (
+      !(await confirmarCargaCombustible({
+        config: planCombustible,
+        monto: montoNum,
+        fecha: fechaInput || estado.hoy,
+        conTarjeta: Boolean(tarjetaInput),
+        tarjetas,
+        movimientos,
+        diasCobro,
+      }))
+    ) {
       return;
     }
     setGuardando(true);

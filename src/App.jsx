@@ -2397,6 +2397,7 @@ export default function App() {
             onConfirmApplePayItem={handleConfirmApplePayItem}
             onDismissApplePayItem={handleDismissApplePayItem}
             onOpenApplePayConfig={() => setTab("configuracion")}
+            planCombustible={planCombustible}
             ingresosPuntuales={ingresosPuntuales}
             ingresosReportados={ingresosReportados}
             eventos={eventos}

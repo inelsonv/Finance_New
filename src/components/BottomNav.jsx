@@ -1032,6 +1032,7 @@ export default function BottomNav({
           tipoCambio={tipoCambio}
           liquidezTarjetaConfig={liquidezTarjetaConfig}
           programasLealtad={programasLealtad}
+          planCombustible={planCombustible}
         />
       )}
     </>

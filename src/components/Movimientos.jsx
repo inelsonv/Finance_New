@@ -11,6 +11,8 @@ import { CUENTA_TIPOS } from "./Cuentas.jsx";
 import { GASTO_CATS_FIJO, GASTO_CATS_VARIABLE } from "../lib/categorias";
 
 const PAGE_SIZE = 10;
+import AvisoCargaCombustible, { confirmarCargaCombustible } from "./AvisoCargaCombustible.jsx";
+import { evaluarCargaCombustible } from "../lib/combustiblePlan";
 import { quincenaDeFecha, consumoPresupuesto, consumoPresupuestoConTarjeta } from "../lib/presupuestoConsumo";
 import { calcularFechaPagoTarjeta, categoriaPermitidaEnTarjeta } from "../lib/tarjetaCiclos";
 import { evaluarConsumoConTarjeta, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
@@ -79,7 +81,7 @@ const emptyForm = () => ({
   monedaTarjeta: "RDS",
 });
 
-export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], applePayPendientes = [], onConfirmApplePayItem, onDismissApplePayItem, onOpenApplePayConfig, ingresosPuntuales = [], ingresosReportados = [], eventos = [], renovaciones = [], checklistTodos = {}, tipoCambio, liquidezTarjetaConfig = null, programasLealtad = [] }) {
+export default function Movimientos({ movimientos, entidades, prestamos, cuentas, tarjetas, membresias, fuentesIngreso, categoriasGasto, contratos, presupuesto, presupuestoYear, diasCobro, puntos = 0, puntosHistorial = [], applePayPendientes = [], onConfirmApplePayItem, onDismissApplePayItem, onOpenApplePayConfig, ingresosPuntuales = [], ingresosReportados = [], eventos = [], renovaciones = [], checklistTodos = {}, tipoCambio, liquidezTarjetaConfig = null, programasLealtad = [], planCombustible = null }) {
   const isMobile = useIsMobile();
   const [applePayCatOverrides, setApplePayCatOverrides] = useState({});
   const [applePayBusyId, setApplePayBusyId] = useState(null);
@@ -552,6 +554,21 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
     }
   };
 
+  const datosCarga =
+    form.tipo === "Gasto" &&
+    planCombustible?.activo &&
+    /^(combustible|gasolina|gasoil|di[eé]sel)$/i.test(String(form.category || "").trim())
+      ? {
+          config: planCombustible,
+          monto: parseFloat(form.amount) || 0,
+          fecha: form.date,
+          conTarjeta: form.metodoPago === "Tarjeta de crédito",
+          tarjetas,
+          movimientos,
+          diasCobro,
+        }
+      : null;
+
   const handleAdd = async () => {
     const amount = parseFloat(form.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -586,7 +603,8 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
       // quincena donde tocará pagarlo, si eso superaría el presupuesto de
       // esa categoría para esa quincena — hay que pagar lo pendiente
       // primero para liberar espacio, en vez de seguir generando deuda.
-      if (tarjetaElegida && presupuesto && presupuestoYear) {
+      // El combustible lo controla su plan mensual.
+      if (tarjetaElegida && presupuesto && presupuestoYear && !datosCarga) {
         const montoNum = parseFloat(form.amount);
         const info = calcularFechaPagoTarjeta(tarjetaElegida, form.date);
         if (info && Number.isFinite(montoNum) && montoNum > 0) {
@@ -677,6 +695,7 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
         return;
       }
     }
+    if (datosCarga && !(await confirmarCargaCombustible(datosCarga))) return;
     setSaving(true);
     setFormError(null);
     try {
@@ -1669,10 +1688,23 @@ export default function Movimientos({ movimientos, entidades, prestamos, cuentas
                   )}
                 </div>
               )}
+              {datosCarga && <AvisoCargaCombustible evaluacion={evaluarCargaCombustible(datosCarga)} />}
               <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 <select
                   value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  onChange={(e) => {
+                    const category = e.target.value;
+                    const metodo =
+                      form.tipo === "Gasto" && categoriasGasto.find((c) => c.nombre === category)?.metodoPagoDefault;
+                    setForm({
+                      ...form,
+                      category,
+                      ...(metodo ? { metodoPago: metodo } : {}),
+                      ...(metodo === "Tarjeta de crédito" && !form.tarjetaId && planCombustible?.tarjetaId && /^combustible$/i.test(category)
+                        ? { tarjetaId: planCombustible.tarjetaId }
+                        : {}),
+                    });
+                  }}
                   style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
                 >
                   {form.tipo === "Ingreso" ? (

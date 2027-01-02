@@ -509,6 +509,76 @@ export function generarPlanMensualCombustible({
   };
 }
 
+/**
+ * Revisa una carga de trabajo ANTES de registrarla, para que el presupuesto
+ * alcance todo el mes. El ritmo es lo que suman las cargas programadas hasta esa
+ * fecha (con 1 día de margen): se puede partir en varias cargas dentro de la
+ * semana, pero si con esta se adelanta dinero de las siguientes, avisa.
+ */
+export function evaluarCargaCombustible({
+  config,
+  monto,
+  fecha,
+  conTarjeta = true,
+  tarjetas = [],
+  movimientos = [],
+  diasCobro = [15, 30],
+}) {
+  const d = parseYMD(fecha);
+  if (!config?.activo || !(Number(config.presupuestoMensual) > 0) || !d) return null;
+  const plan = generarPlanMensualCombustible({
+    config,
+    year: d.getFullYear(),
+    month: d.getMonth() + 1,
+    tarjetas,
+    movimientos,
+    diasCobro,
+    hoyStr: fecha,
+  });
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const montoNum = Math.max(0, Number(monto) || 0);
+  const limite = addDaysYMD(fecha, 1);
+  const siguientes = plan.semanas.filter((s) => s.fechaRecomendada > limite);
+  const hastaHoy = plan.semanas.length - siguientes.length;
+  // La última carga programada completa el presupuesto, sin residuos de redondeo.
+  const ritmo = siguientes.length === 0 ? plan.presupuestoMensual : r2(plan.montoBasePorCarga * hastaHoy);
+  const llevaria = r2(plan.gastadoTrabajo + montoNum);
+  const disponibleAhora = Math.max(0, r2(ritmo - plan.gastadoTrabajo));
+  const quedaria = r2(plan.presupuestoMensual - llevaria);
+  const proxima = siguientes[0] || null;
+
+  const ciclo = conTarjeta && plan.tarjeta ? calcularPeriodoPagoTarjeta(plan.tarjeta, fecha, diasCobro) : null;
+  const notas = [];
+  if (ciclo?.fechaPagoStr) {
+    notas.push(`La pagas con la tarjeta el ${formatearDiaMesRD(ciclo.fechaPagoStr)}.`);
+    const faltaCorte = ciclo.fechaCierreStr ? diffDaysYMD(ciclo.fechaCierreStr, fecha) : 999;
+    if (faltaCorte >= 0 && faltaCorte <= 3) {
+      const despues = calcularPeriodoPagoTarjeta(plan.tarjeta, addDaysYMD(ciclo.fechaCierreStr, 1), diasCobro);
+      if (despues?.fechaPagoStr) {
+        notas.push(
+          `Si cargas después del corte del ${formatearDiaMesRD(ciclo.fechaCierreStr)}, la pagas el ${formatearDiaMesRD(despues.fechaPagoStr)}.`
+        );
+      }
+    }
+  }
+
+  let alerta = null;
+  if (montoNum > 0 && quedaria < -0.01) {
+    alerta = `Con esta carga te pasas ${formatRD(-quedaria)} de los ${formatRD(plan.presupuestoMensual)} del mes.`;
+  } else if (montoNum > 0 && llevaria - ritmo > 0.01) {
+    const porCarga = Math.max(0, quedaria) / Math.max(1, siguientes.length);
+    alerta =
+      `Te adelantas ${formatRD(llevaria - ritmo)} al plan: hasta ahora te tocan ${formatRD(ritmo)} y llevarías ${formatRD(llevaria)}.` +
+      ` Te quedarían ${formatRD(quedaria)} para ${siguientes.length} ${siguientes.length === 1 ? "carga" : "cargas"}, ${formatRD(porCarga)} cada una.`;
+  }
+
+  const resumen =
+    `Puedes cargar ${formatRD(disponibleAhora)} ahora.` +
+    ` Mes: ${formatRD(plan.gastadoTrabajo)} de ${formatRD(plan.presupuestoMensual)}.` +
+    (proxima ? ` Próxima carga: ${formatearFechaCortaRD(proxima.fechaRecomendada)}.` : "");
+  return { alerta, resumen, notas, disponibleAhora, quedaria, proxima: proxima?.fechaRecomendada || null, plan };
+}
+
 function formatRD(n) {
   const v = Number.isFinite(Number(n)) ? Number(n) : 0;
   return `RD$${v.toLocaleString("es", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
