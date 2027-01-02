@@ -890,6 +890,88 @@ const MCP_TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: "consultar_prestamos",
+    description:
+      "Consulta el listado completo o el detalle de un préstamo (incluyendo microcréditos, marcados con esMicrocredito: true). Permite filtrar por entidad y por estado ('activo' o 'saldado'), o buscar uno específico por ID o código/nombre (ej. PT01). Devuelve entidad, monto original, fecha de inicio, saldo pendiente, fecha y origen del saldo (usuario, sincronizado, estimado o sin registrar), tasa y período (mensual/anual), tipo deducido (cuotas o pago_unico), cuota, frecuencia, días de pago, cantidad de cuotas, cuotas pagadas/restantes, próxima fecha de pago, últimos pagos y lista de datos faltantes. Incluye saldoPendienteTotal y totalMensualEnCuotas (quincenal cuenta 2x/mes; pago único se reporta aparte) indicando qué préstamos quedaron fuera por falta de datos.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Opcional. ID del documento o código/nombre del préstamo (ej. PT01) para consultar el detalle de un préstamo específico.",
+        },
+        entidad: {
+          type: "string",
+          description: "Opcional. Filtra préstamos por entidad financiera (coincidencia parcial sin acentos ni mayúsculas).",
+        },
+        estado: {
+          type: "string",
+          enum: ["activo", "saldado", "todos"],
+          description: "Opcional. Filtra por estado: 'activo', 'saldado' o 'todos' (por defecto 'todos').",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "editar_prestamo",
+    description:
+      "Edita únicamente los datos enviados de un préstamo existente (por ID o código ej. PT01), dejando intactos los demás campos. Permite actualizar entidad, montoOriginal, fechaInicio, saldoPendiente, fechaSaldo, tasaInteres+tasaPeriodo, frecuenciaCuota ('Mensual', 'Quincenal', 'Personalizado' o 'Fecha límite'), cuota, diasPago, cantidadCuotas, fechaLimite y montoAPagar. Al actualizar saldoPendiente guarda saldoOrigen 'usuario', fechaSaldo y pagadoAlSync para que pagos posteriores bajen el saldo sin duplicar pagos previos. Nunca crea, elimina ni marca préstamos como saldados, ni toca movimientos, cuentas, presupuestos ni checklist. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID del documento o código del préstamo (ej. PT01) (obligatorio)." },
+        entidad: { type: "string", description: "Nombre de la entidad o prestamista (opcional)." },
+        montoOriginal: { type: "number", exclusiveMinimum: 0, description: "Monto original aprobado (> 0) (opcional)." },
+        fechaInicio: { type: "string", description: "Fecha de inicio en formato YYYY-MM-DD (opcional)." },
+        saldoPendiente: {
+          type: "number",
+          minimum: 0,
+          description: "Saldo pendiente actual (>= 0). Al actualizarlo se guarda saldoOrigen 'usuario', fechaSaldo y pagadoAlSync (opcional).",
+        },
+        fechaSaldo: { type: "string", description: "Fecha del saldo pendiente en formato YYYY-MM-DD (por defecto hoy RD al actualizar saldoPendiente) (opcional)." },
+        tasaInteres: {
+          type: "number",
+          minimum: 0,
+          description: "Tasa de interés (>= 0). Si se envía, debe venir acompañada de tasaPeriodo ('mensual' o 'anual') (opcional).",
+        },
+        tasaPeriodo: {
+          type: "string",
+          enum: ["mensual", "anual"],
+          description: "Período de la tasa de interés: 'mensual' o 'anual' (obligatorio si se envía tasaInteres).",
+        },
+        frecuenciaCuota: {
+          type: "string",
+          enum: ["Mensual", "Quincenal", "Personalizado", "Fecha límite"],
+          description: "Frecuencia de pago: 'Mensual', 'Quincenal', 'Personalizado' o 'Fecha límite' (pago único) (opcional).",
+        },
+        cuota: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description: "Monto de cada cuota (> 0). En frecuencia Quincenal es el monto por quincena (opcional).",
+        },
+        diasPago: {
+          type: "array",
+          items: { type: "integer", minimum: 1, maximum: 31 },
+          minItems: 1,
+          maxItems: 2,
+          description: "Días de pago del mes (1–31): 1 día para Mensual, 2 días distintos para Quincenal (ej. [15, 30]) (opcional).",
+        },
+        cantidadCuotas: {
+          type: "integer",
+          minimum: 1,
+          description: "Cantidad total de cuotas del préstamo (entero >= 1) (opcional).",
+        },
+        fechaLimite: { type: "string", description: "Fecha límite de pago (YYYY-MM-DD) para préstamos de pago único ('Fecha límite') (opcional)." },
+        montoAPagar: { type: "number", exclusiveMinimum: 0, description: "Monto total a pagar (> 0) para préstamos de pago único ('Fecha límite') (opcional)." },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
 ];
 
 const WRITE_TOOL_NAMES = new Set(
@@ -1239,6 +1321,397 @@ function calcularExistenciaActualProducto(p, hoyStr) {
   return Math.max(0, Math.round((base - dias * consumo) * 100) / 100);
 }
 
+// ---- Helpers puros de préstamos (compartidos por consultar_prestamos, editar_prestamo y obligaciones) ----
+const SIN_REGISTRAR = "sin registrar";
+const FRECUENCIAS_PRESTAMO_VALIDAS = ["Mensual", "Quincenal", "Personalizado", "Fecha límite"];
+
+function round2Mcp(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function ajustarDiaAlMesMcp(anio, mes1a12, dia) {
+  const dNum = parseInt(dia, 10);
+  if (!Number.isFinite(dNum) || dNum < 1 || dNum > 31) return null;
+  const ultimoDia = new Date(anio, mes1a12, 0).getDate();
+  const diaReal = Math.min(dNum, ultimoDia);
+  const mm = String(mes1a12).padStart(2, "0");
+  const dd = String(diaReal).padStart(2, "0");
+  return `${anio}-${mm}-${dd}`;
+}
+
+function diffDiasYmdMcp(desdeYmd, hastaYmd) {
+  if (!isValidYmd(desdeYmd) || !isValidYmd(hastaYmd)) return null;
+  const [y1, m1, d1] = desdeYmd.split("-").map(Number);
+  const [y2, m2, d2] = hastaYmd.split("-").map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((t2 - t1) / 86400000);
+}
+
+function deducirTipoPrestamoMcp(p) {
+  if (p?.frecuenciaCuota === "Fecha límite" || Boolean(p?.esMicrocredito)) {
+    return "pago_unico";
+  }
+  return "cuotas";
+}
+
+function obtenerPagosDePrestamoMcp(p, movimientos) {
+  const list = (movimientos || []).filter(
+    (m) =>
+      m &&
+      m.category === "Pago de préstamo" &&
+      (m.prestamoId === p.id || (m.prestamoNumero && p.numero && String(m.prestamoNumero) === String(p.numero)))
+  );
+  list.sort((a, b) => String(b.date || b.fecha || "").localeCompare(String(a.date || a.fecha || "")));
+  const totalPagado = round2Mcp(list.reduce((s, m) => s + (Number(m.amount ?? m.monto) || 0), 0));
+  return { pagos: list, totalPagado };
+}
+
+function evaluarSaldoPrestamoMcp(p, totalPagado) {
+  const pg = round2Mcp(Number(totalPagado) || 0);
+  if (p?.estado === "Pagado") {
+    return {
+      saldo: 0,
+      origen: "saldado",
+      estimado: false,
+      explicacion: "El préstamo figura como saldado.",
+    };
+  }
+
+  const tieneSaldoActual = p?.saldoActual != null && Number.isFinite(Number(p.saldoActual));
+  const tienePagadoAlSync = p?.pagadoAlSync != null && Number.isFinite(Number(p.pagadoAlSync));
+
+  if (tieneSaldoActual && tienePagadoAlSync) {
+    const base = Number(p.saldoActual);
+    const origenBase =
+      p.saldoOrigen === "usuario"
+        ? "usuario"
+        : p.saldoOrigen === "sincronizado"
+          ? "sincronizado"
+          : "sincronizado";
+    const pagosDespues = round2Mcp(Math.max(0, pg - Number(p.pagadoAlSync)));
+    const saldo = round2Mcp(Math.max(0, base - pagosDespues));
+    if (pagosDespues > 0.005) {
+      return {
+        saldo,
+        origen: "estimado",
+        estimado: true,
+        explicacion:
+          origenBase === "usuario"
+            ? "Estimado restando los pagos completos registrados después de la fecha del saldo (sin separar capital de intereses)."
+            : "Estimado restando los pagos completos posteriores a la sincronización (sin separar capital de intereses).",
+      };
+    }
+    return {
+      saldo,
+      origen: origenBase,
+      estimado: false,
+      explicacion:
+        origenBase === "usuario"
+          ? "Saldo registrado directamente por el usuario sin pagos posteriores registrados."
+          : "Saldo sincronizado desde la entidad sin pagos posteriores registrados.",
+    };
+  }
+
+  if (!p?.esRevolvente && tieneSaldoActual) {
+    const base = round2Mcp(Math.max(0, Number(p.saldoActual)));
+    const origenBase = p.saldoOrigen === "usuario" ? "usuario" : "registrado";
+    return {
+      saldo: base,
+      origen: origenBase,
+      estimado: false,
+      explicacion:
+        origenBase === "usuario"
+          ? "Saldo registrado directamente por el usuario."
+          : "Saldo registrado en el préstamo.",
+    };
+  }
+
+  if (p?.frecuenciaCuota === "Fecha límite" && p?.montoAPagar != null && Number(p.montoAPagar) > 0) {
+    const saldo = round2Mcp(Math.max(0, Number(p.montoAPagar) - pg));
+    return {
+      saldo,
+      origen: pg > 0 ? "estimado" : "calculado",
+      estimado: pg > 0,
+      explicacion:
+        pg > 0
+          ? "Estimado como monto a pagar menos el total de pagos registrados (sin separar capital de intereses)."
+          : "Tomado del monto a pagar registrado para préstamo de pago único.",
+    };
+  }
+
+  if (p?.montoAprobado != null && Number(p.montoAprobado) > 0) {
+    return {
+      saldo: round2Mcp(Math.max(0, Number(p.montoAprobado) - pg)),
+      origen: "estimado",
+      estimado: true,
+      explicacion: "Estimado como monto original menos el total de pagos registrados (no separa capital de intereses).",
+    };
+  }
+
+  return {
+    saldo: null,
+    origen: SIN_REGISTRAR,
+    estimado: false,
+    explicacion: "Sin saldo registrado ni monto original suficiente para calcularlo.",
+  };
+}
+
+function calcularCuotasPrestamoMcp(p, pagos) {
+  const tipo = deducirTipoPrestamoMcp(p);
+  const cuotasPagadas = Array.isArray(pagos) ? pagos.length : 0;
+  if (tipo === "pago_unico") {
+    return {
+      cuotasPagadas,
+      totalCuotas: null,
+      cuotasRestantes: p?.estado === "Pagado" ? 0 : null,
+    };
+  }
+
+  let totalCuotas = null;
+  if (p?.cantidadCuotas != null && Number(p.cantidadCuotas) > 0) {
+    totalCuotas = Math.round(Number(p.cantidadCuotas));
+  } else if (
+    p?.frecuenciaCuota === "Personalizado" &&
+    Array.isArray(p.cuotasPersonalizadas) &&
+    p.cuotasPersonalizadas.length > 0
+  ) {
+    totalCuotas = p.cuotasPersonalizadas.length;
+  } else if (p?.plazo != null && Number(p.plazo) > 0) {
+    const plazoNum = Number(p.plazo);
+    const unidad = p.plazoUnidad || "meses";
+    if (p.frecuenciaCuota === "Quincenal") {
+      if (unidad === "quincenas") totalCuotas = Math.round(plazoNum);
+      else if (unidad === "meses") totalCuotas = Math.round(plazoNum * 2);
+      else if (unidad === "años") totalCuotas = Math.round(plazoNum * 24);
+    } else if (!p.frecuenciaCuota || p.frecuenciaCuota === "Mensual") {
+      if (unidad === "años") totalCuotas = Math.round(plazoNum * 12);
+      else if (unidad === "meses") totalCuotas = Math.round(plazoNum);
+    }
+  }
+
+  const cuotasRestantes =
+    p?.estado === "Pagado" ? 0 : totalCuotas != null ? Math.max(0, totalCuotas - cuotasPagadas) : null;
+
+  return { cuotasPagadas, totalCuotas, cuotasRestantes };
+}
+
+function calcularProximaFechaPagoPrestamoMcp(p, hoy, permitirFallbackFechaInicio = false) {
+  if (p?.estado === "Pagado") {
+    return { fecha: null, diasRestantes: null, esEstimada: false, nota: "Préstamo saldado" };
+  }
+
+  const tipo = deducirTipoPrestamoMcp(p);
+  if (tipo === "pago_unico") {
+    if (p?.fechaLimite && isValidYmd(p.fechaLimite)) {
+      return {
+        fecha: p.fechaLimite,
+        diasRestantes: diffDiasYmdMcp(hoy.fechaStr, p.fechaLimite),
+        esEstimada: false,
+        nota: null,
+      };
+    }
+    return { fecha: null, diasRestantes: null, esEstimada: false, nota: SIN_REGISTRAR };
+  }
+
+  if (p?.frecuenciaCuota === "Personalizado") {
+    const list = Array.isArray(p.cuotasPersonalizadas) ? p.cuotasPersonalizadas : [];
+    const candidatas = list
+      .filter((c) => c && !c.pagada && isValidYmd(c.fecha) && c.fecha >= hoy.fechaStr)
+      .map((c) => c.fecha)
+      .sort();
+    if (candidatas.length > 0) {
+      return {
+        fecha: candidatas[0],
+        diasRestantes: diffDiasYmdMcp(hoy.fechaStr, candidatas[0]),
+        esEstimada: false,
+        nota: null,
+      };
+    }
+    return { fecha: null, diasRestantes: null, esEstimada: false, nota: SIN_REGISTRAR };
+  }
+
+  const diasRegistrados = Array.isArray(p?.diasPago)
+    ? p.diasPago.map((d) => parseInt(d, 10)).filter((d) => Number.isInteger(d) && d >= 1 && d <= 31)
+    : [];
+  const diasUsar =
+    diasRegistrados.length > 0
+      ? diasRegistrados
+      : p?.diaPago && Number.isInteger(parseInt(p.diaPago, 10)) && parseInt(p.diaPago, 10) >= 1 && parseInt(p.diaPago, 10) <= 31
+        ? [parseInt(p.diaPago, 10)]
+        : [];
+
+  if (diasUsar.length > 0) {
+    const nextMonth = hoy.month === 12 ? 1 : hoy.month + 1;
+    const nextYear = hoy.month === 12 ? hoy.year + 1 : hoy.year;
+    const candidatos = [];
+    for (const d of diasUsar) {
+      const fActual = ajustarDiaAlMesMcp(hoy.year, hoy.month, d);
+      const fSig = ajustarDiaAlMesMcp(nextYear, nextMonth, d);
+      if (fActual && fActual >= hoy.fechaStr) candidatos.push(fActual);
+      if (fSig && fSig >= hoy.fechaStr) candidatos.push(fSig);
+    }
+    candidatos.sort();
+    if (candidatos.length > 0) {
+      return {
+        fecha: candidatos[0],
+        diasRestantes: diffDiasYmdMcp(hoy.fechaStr, candidatos[0]),
+        esEstimada: false,
+        nota: null,
+      };
+    }
+  }
+
+  if (
+    permitirFallbackFechaInicio &&
+    (!p?.frecuenciaCuota || p.frecuenciaCuota === "Mensual") &&
+    typeof p?.fechaInicio === "string" &&
+    isValidYmd(p.fechaInicio)
+  ) {
+    const diaInicio = parseInt(p.fechaInicio.split("-")[2], 10);
+    if (Number.isInteger(diaInicio) && diaInicio >= 1 && diaInicio <= 31) {
+      const nextMonth = hoy.month === 12 ? 1 : hoy.month + 1;
+      const nextYear = hoy.month === 12 ? hoy.year + 1 : hoy.year;
+      const fActual = ajustarDiaAlMesMcp(hoy.year, hoy.month, diaInicio);
+      const fSig = ajustarDiaAlMesMcp(nextYear, nextMonth, diaInicio);
+      const best = fActual && fActual >= hoy.fechaStr ? fActual : fSig;
+      if (best) {
+        return {
+          fecha: best,
+          diasRestantes: diffDiasYmdMcp(hoy.fechaStr, best),
+          esEstimada: true,
+          nota: "fecha estimada",
+        };
+      }
+    }
+  }
+
+  return { fecha: null, diasRestantes: null, esEstimada: false, nota: SIN_REGISTRAR };
+}
+
+function obtenerDatosFaltantesPrestamoMcp(p) {
+  const faltantes = [];
+  const tipo = deducirTipoPrestamoMcp(p);
+
+  if (!p?.entidadName || !String(p.entidadName).trim()) faltantes.push("entidad");
+  if (p?.montoAprobado == null || !(Number(p.montoAprobado) > 0)) faltantes.push("montoOriginal");
+  if (!p?.fechaInicio) faltantes.push("fechaInicio");
+  if (p?.saldoActual == null) faltantes.push("saldoPendiente");
+  if (p?.saldoActual != null && !p?.fechaSaldo) faltantes.push("fechaSaldo");
+  if (p?.tasaInteres == null) {
+    faltantes.push("tasaInteres");
+  } else if (p.tasaPeriodo !== "mensual" && p.tasaPeriodo !== "anual") {
+    faltantes.push("tasaPeriodo");
+  }
+
+  if (tipo === "pago_unico") {
+    if (!p?.fechaLimite) faltantes.push("fechaLimite");
+    if (p?.montoAPagar == null || !(Number(p.montoAPagar) > 0)) faltantes.push("montoAPagar");
+  } else {
+    if (!p?.frecuenciaCuota) faltantes.push("frecuenciaCuota");
+    if (p?.frecuenciaCuota === "Mensual" || !p?.frecuenciaCuota) {
+      if (p?.cuota == null || !(Number(p.cuota) > 0)) faltantes.push("cuota");
+      if (!Array.isArray(p?.diasPago) || p.diasPago.length !== 1) faltantes.push("diasPago");
+      if (p?.cantidadCuotas == null && !(Number(p?.plazo) > 0)) faltantes.push("cantidadCuotas");
+    } else if (p?.frecuenciaCuota === "Quincenal") {
+      if (p?.cuota == null || !(Number(p.cuota) > 0)) faltantes.push("cuota");
+      if (!Array.isArray(p?.diasPago) || p.diasPago.length !== 2) faltantes.push("diasPago");
+      if (p?.cantidadCuotas == null && !(Number(p?.plazo) > 0)) faltantes.push("cantidadCuotas");
+    } else if (p?.frecuenciaCuota === "Personalizado") {
+      if (!Array.isArray(p?.cuotasPersonalizadas) || p.cuotasPersonalizadas.length === 0) {
+        faltantes.push("cuotasPersonalizadas");
+      }
+    }
+  }
+
+  return faltantes;
+}
+
+function formatearPrestamoMcp(p, movimientos, hoy) {
+  const { pagos, totalPagado } = obtenerPagosDePrestamoMcp(p, movimientos);
+  const saldoEval = evaluarSaldoPrestamoMcp(p, totalPagado);
+  const cuotasInfo = calcularCuotasPrestamoMcp(p, pagos);
+  const proxima = calcularProximaFechaPagoPrestamoMcp(p, hoy, false);
+  const tipo = deducirTipoPrestamoMcp(p);
+  const datosFaltantes = obtenerDatosFaltantesPrestamoMcp(p);
+
+  const cuotaNum = p?.cuota != null && Number(p.cuota) > 0 ? round2Mcp(Number(p.cuota)) : null;
+  let cuotaMensualEquivalente = null;
+  if (tipo === "cuotas" && cuotaNum != null) {
+    if (p.frecuenciaCuota === "Quincenal") cuotaMensualEquivalente = round2Mcp(cuotaNum * 2);
+    else if (!p.frecuenciaCuota || p.frecuenciaCuota === "Mensual") cuotaMensualEquivalente = cuotaNum;
+  }
+
+  const diasRegistrados =
+    Array.isArray(p?.diasPago) && p.diasPago.length > 0 ? p.diasPago.map((d) => parseInt(d, 10)).filter(Boolean) : null;
+
+  return {
+    id: p.id,
+    numero: p.numero || SIN_REGISTRAR,
+    concepto: p.concepto || SIN_REGISTRAR,
+    entidad: p.entidadName || SIN_REGISTRAR,
+    esMicrocredito: Boolean(p.esMicrocredito),
+    esRevolvente: Boolean(p.esRevolvente),
+    estado: p.estado === "Pagado" ? "saldado" : "activo",
+    estadoApp: p.estado || "Activo",
+    tipo,
+    montoOriginal: p.montoAprobado != null && Number(p.montoAprobado) > 0 ? round2Mcp(Number(p.montoAprobado)) : SIN_REGISTRAR,
+    fechaInicio: p.fechaInicio || SIN_REGISTRAR,
+    saldoPendiente: saldoEval.saldo != null ? saldoEval.saldo : SIN_REGISTRAR,
+    fechaSaldo: p.fechaSaldo || SIN_REGISTRAR,
+    origenSaldo: saldoEval.origen,
+    saldoEsEstimado: saldoEval.estimado,
+    detalleCalculoSaldo: saldoEval.explicacion,
+    tasaInteres: p.tasaInteres != null ? Number(p.tasaInteres) : SIN_REGISTRAR,
+    tasaPeriodo: p.tasaPeriodo === "mensual" || p.tasaPeriodo === "anual" ? p.tasaPeriodo : SIN_REGISTRAR,
+    frecuenciaCuota: p.frecuenciaCuota || SIN_REGISTRAR,
+    cuota: tipo === "pago_unico" ? SIN_REGISTRAR : cuotaNum != null ? cuotaNum : SIN_REGISTRAR,
+    cuotaMensualEquivalente: tipo === "pago_unico" ? null : cuotaMensualEquivalente,
+    diasPago: tipo === "pago_unico" ? SIN_REGISTRAR : diasRegistrados || SIN_REGISTRAR,
+    cantidadCuotas: tipo === "pago_unico" ? SIN_REGISTRAR : cuotasInfo.totalCuotas != null ? cuotasInfo.totalCuotas : SIN_REGISTRAR,
+    fechaLimite: tipo === "pago_unico" ? p.fechaLimite || SIN_REGISTRAR : null,
+    montoAPagar:
+      tipo === "pago_unico"
+        ? p.montoAPagar != null && Number(p.montoAPagar) > 0
+          ? round2Mcp(Number(p.montoAPagar))
+          : SIN_REGISTRAR
+        : null,
+    cuotasPagadas: cuotasInfo.cuotasPagadas,
+    cuotasRestantes: cuotasInfo.cuotasRestantes != null ? cuotasInfo.cuotasRestantes : SIN_REGISTRAR,
+    totalPagado,
+    proximaFechaPago: proxima.fecha || SIN_REGISTRAR,
+    diasHastaProximoPago: proxima.diasRestantes,
+    ultimosPagos: pagos.slice(0, 5).map((m) => ({
+      id: m.id,
+      fecha: m.date || m.fecha || null,
+      monto: round2Mcp(Number(m.amount ?? m.monto) || 0),
+      descripcion: m.description || m.descripcion || "",
+      cuenta: m.cuentaName || m.paymentMethod || "",
+    })),
+    datosFaltantes,
+    incompleto: datosFaltantes.length > 0,
+  };
+}
+
+function buscarPrestamoPorIdOCodigo(prestamos, rawQuery) {
+  const q = String(rawQuery || "").trim();
+  if (!q) return null;
+  const exactId = prestamos.find((p) => p.id === q);
+  if (exactId) return exactId;
+  const qNorm = normalizarTexto(q);
+  const exactNumero = prestamos.find((p) => p.numero && normalizarTexto(p.numero) === qNorm);
+  if (exactNumero) return exactNumero;
+  const exactConcepto = prestamos.find((p) => p.concepto && normalizarTexto(p.concepto) === qNorm);
+  if (exactConcepto) return exactConcepto;
+  const partialMatches = prestamos.filter(
+    (p) =>
+      (p.concepto && normalizarTexto(p.concepto).includes(qNorm)) ||
+      (p.entidadName && normalizarTexto(p.entidadName).includes(qNorm))
+  );
+  if (partialMatches.length === 1) return partialMatches[0];
+  return null;
+}
+
 function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
   async function getAll(col) {
     const snap = await db.collection(col).get();
@@ -1577,17 +2050,36 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const prestamosActivos = prestamos
         .filter((p) => p.estado === "Activo")
         .map((p) => {
+          const tipo = deducirTipoPrestamoMcp(p);
+          const prox = calcularProximaFechaPagoPrestamoMcp(p, hoy, true);
           const diaPago =
-            p.diaPago || (typeof p.fechaInicio === "string" && p.fechaInicio.split("-")[2] ? parseInt(p.fechaInicio.split("-")[2], 10) : null);
-          const dias = diasHastaDiaMes(diaPago, hoy);
+            Array.isArray(p.diasPago) && p.diasPago.length > 0
+              ? p.diasPago.length === 1
+                ? p.diasPago[0]
+                : p.diasPago
+              : p.diaPago ||
+                (prox.esEstimada && typeof p.fechaInicio === "string" && p.fechaInicio.split("-")[2]
+                  ? parseInt(p.fechaInicio.split("-")[2], 10)
+                  : null);
+          const cuotaMonto =
+            tipo === "pago_unico"
+              ? Number(p.montoAPagar ?? p.saldoActual ?? p.montoAprobado) || 0
+              : Number(p.cuotaMensual || p.cuota) || 0;
           const item = {
-            nombre: p.nombre || p.numero || p.entidadName || "Préstamo",
+            id: p.id,
+            numero: p.numero || null,
+            nombre: p.nombre || p.concepto || p.numero || p.entidadName || "Préstamo",
             entidad: p.entidadName || "",
-            cuota: Number(p.cuotaMensual || p.cuota) || 0,
+            tipo,
+            frecuenciaCuota: p.frecuenciaCuota || "Mensual",
+            cuota: cuotaMonto,
             diaPago,
-            diasRestantes: dias,
+            proximaFechaPago: prox.fecha,
+            diasRestantes: prox.diasRestantes,
+            fechaEstimada: prox.esEstimada,
+            ...(prox.esEstimada ? { notaFecha: "fecha estimada" } : {}),
           };
-          if (dias != null && dias <= ventanaDias) {
+          if (prox.diasRestantes != null && prox.diasRestantes >= 0 && prox.diasRestantes <= ventanaDias) {
             proximosPagos.push({ tipo: "Préstamo", ...item });
           }
           return item;
@@ -1777,6 +2269,136 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         pendientes: rubrosPresupuesto.filter((r) => !r.pagado),
         pagados: rubrosPresupuesto.filter((r) => r.pagado),
         categoriasDisponibles: categoriasGasto.map((c) => c.nombre).filter(Boolean).sort(),
+      };
+    }
+
+    if (name === "consultar_prestamos") {
+      const [prestamosRaw, movimientosRaw] = await Promise.all([
+        getAll("prestamos"),
+        getAll("movimientos"),
+      ]);
+
+      const idQuery = typeof args.id === "string" ? args.id.trim() : "";
+      const entidadQuery = typeof args.entidad === "string" ? args.entidad.trim() : "";
+      const estadoFiltro = typeof args.estado === "string" ? args.estado.trim().toLowerCase() : "todos";
+      if (!["activo", "saldado", "todos", ""].includes(estadoFiltro)) {
+        throw new Error("El filtro 'estado' debe ser 'activo', 'saldado' o 'todos'.");
+      }
+
+      if (idQuery) {
+        const encontrado = buscarPrestamoPorIdOCodigo(prestamosRaw, idQuery);
+        if (!encontrado) {
+          throw new Error(`No se encontró ningún préstamo con ID, código o nombre "${idQuery}".`);
+        }
+        const detalle = formatearPrestamoMcp(encontrado, movimientosRaw, hoy);
+        return {
+          fechaReferenciaRD: hoy.fechaStr,
+          prestamo: detalle,
+        };
+      }
+
+      let filtrados = [...prestamosRaw];
+      if (entidadQuery) {
+        const qNorm = normalizarTexto(entidadQuery);
+        filtrados = filtrados.filter((p) => normalizarTexto(p.entidadName || "").includes(qNorm));
+      }
+      if (estadoFiltro === "activo") {
+        filtrados = filtrados.filter((p) => p.estado !== "Pagado");
+      } else if (estadoFiltro === "saldado") {
+        filtrados = filtrados.filter((p) => p.estado === "Pagado");
+      }
+
+      filtrados.sort((a, b) => String(a.numero || a.id).localeCompare(String(b.numero || b.id)));
+      const formateados = filtrados.map((p) => formatearPrestamoMcp(p, movimientosRaw, hoy));
+
+      let saldoPendienteTotal = 0;
+      const excluidosDeSaldoPendienteTotal = [];
+      let totalMensualEnCuotas = 0;
+      const excluidosDeTotalMensualEnCuotas = [];
+      const prestamosPagoUnico = [];
+      const prestamosIncompletos = [];
+
+      for (const item of formateados) {
+        if (item.incompleto) {
+          prestamosIncompletos.push({
+            id: item.id,
+            numero: item.numero,
+            entidad: item.entidad,
+            datosFaltantes: item.datosFaltantes,
+          });
+        }
+
+        if (item.estado !== "activo") continue;
+
+        if (typeof item.saldoPendiente === "number") {
+          saldoPendienteTotal = round2Mcp(saldoPendienteTotal + item.saldoPendiente);
+        } else {
+          excluidosDeSaldoPendienteTotal.push({
+            id: item.id,
+            numero: item.numero,
+            entidad: item.entidad,
+            motivo: "saldoPendiente sin registrar ni monto original para calcularlo",
+          });
+        }
+
+        if (item.tipo === "pago_unico") {
+          prestamosPagoUnico.push({
+            id: item.id,
+            numero: item.numero,
+            entidad: item.entidad,
+            esMicrocredito: item.esMicrocredito,
+            saldoPendiente: item.saldoPendiente,
+            montoAPagar: item.montoAPagar,
+            fechaLimite: item.fechaLimite,
+          });
+          excluidosDeTotalMensualEnCuotas.push({
+            id: item.id,
+            numero: item.numero,
+            entidad: item.entidad,
+            tipo: item.tipo,
+            motivo: "Préstamo de pago único (reportado aparte, no suma a cuotas mensuales)",
+          });
+        } else if (typeof item.cuotaMensualEquivalente === "number" && item.cuotaMensualEquivalente > 0) {
+          totalMensualEnCuotas = round2Mcp(totalMensualEnCuotas + item.cuotaMensualEquivalente);
+        } else {
+          excluidosDeTotalMensualEnCuotas.push({
+            id: item.id,
+            numero: item.numero,
+            entidad: item.entidad,
+            tipo: item.tipo,
+            motivo:
+              item.frecuenciaCuota === "Personalizado"
+                ? "Frecuencia personalizada con cuotas irregulares"
+                : "Sin cuota registrada",
+          });
+        }
+      }
+
+      return {
+        fechaReferenciaRD: hoy.fechaStr,
+        filtrosAplicados: {
+          entidad: entidadQuery || null,
+          estado: estadoFiltro || "todos",
+        },
+        cantidad: formateados.length,
+        saldoPendienteTotal,
+        saldoPendienteTotalFormateado: fmtRD(saldoPendienteTotal),
+        excluidosDeSaldoPendienteTotal,
+        totalMensualEnCuotas,
+        totalMensualEnCuotasFormateado: fmtRD(totalMensualEnCuotas),
+        excluidosDeTotalMensualEnCuotas,
+        prestamosPagoUnico: {
+          cantidad: prestamosPagoUnico.length,
+          totalMontoAPagarConocido: round2Mcp(
+            prestamosPagoUnico.reduce(
+              (s, x) => s + (typeof x.montoAPagar === "number" ? x.montoAPagar : 0),
+              0
+            )
+          ),
+          prestamos: prestamosPagoUnico,
+        },
+        prestamosIncompletos,
+        prestamos: formateados,
       };
     }
 
@@ -3870,6 +4492,219 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         estadoNuevo: activoNuevo ? "activo" : "inactivo",
         producto: productoActualizado,
         ordenesYMovimientosAnterioresSinCambios: true,
+      };
+    }
+
+    if (name === "editar_prestamo") {
+      const idQuery = typeof args.id === "string" ? args.id.trim() : "";
+      if (!idQuery) {
+        throw new Error("Debes indicar el 'id' o código del préstamo (ej. PT01).");
+      }
+
+      const CAMPOS_PERMITIDOS = new Set([
+        "id",
+        "entidad",
+        "montoOriginal",
+        "fechaInicio",
+        "saldoPendiente",
+        "fechaSaldo",
+        "tasaInteres",
+        "tasaPeriodo",
+        "frecuenciaCuota",
+        "cuota",
+        "diasPago",
+        "cantidadCuotas",
+        "fechaLimite",
+        "montoAPagar",
+      ]);
+      const CAMPOS_PROHIBIDOS_ESTADO = new Set(["estado", "saldado", "pagado", "eliminar", "borrar"]);
+      for (const k of Object.keys(args)) {
+        if (CAMPOS_PROHIBIDOS_ESTADO.has(k)) {
+          throw new Error(
+            `editar_prestamo no permite modificar '${k}'. Esta herramienta no crea, elimina ni marca préstamos como saldados.`
+          );
+        }
+        if (k === "tipoPago") {
+          throw new Error(
+            "No envíes 'tipoPago'; usa 'frecuenciaCuota' ('Mensual', 'Quincenal', 'Personalizado' o 'Fecha límite') y el tipo se deduce automáticamente."
+          );
+        }
+        if (!CAMPOS_PERMITIDOS.has(k)) {
+          throw new Error(`Campo no permitido en editar_prestamo: '${k}'.`);
+        }
+      }
+
+      const camposEnviados = Object.keys(args).filter((k) => k !== "id" && args[k] !== undefined);
+      if (camposEnviados.length === 0) {
+        throw new Error("Debes enviar al menos un campo del préstamo para modificar.");
+      }
+
+      const [prestamosRaw, movimientosRaw, entidadesRaw] = await Promise.all([
+        getAll("prestamos"),
+        getAll("movimientos"),
+        getAll("entidades"),
+      ]);
+
+      const actual = buscarPrestamoPorIdOCodigo(prestamosRaw, idQuery);
+      if (!actual) {
+        throw new Error(`No se encontró ningún préstamo con ID o código "${idQuery}".`);
+      }
+
+      const anterior = formatearPrestamoMcp(actual, movimientosRaw, hoy);
+      const patch = {};
+
+      if (args.entidad !== undefined) {
+        const entLimpia = sanitizeText(args.entidad, 120);
+        if (!entLimpia) throw new Error("El campo 'entidad' no puede estar vacío.");
+        patch.entidadName = entLimpia;
+        const entNorm = normalizarTexto(entLimpia);
+        const entMatch = entidadesRaw.find((e) => e.name && normalizarTexto(e.name) === entNorm);
+        if (entMatch) {
+          patch.entidadId = entMatch.id;
+        }
+      }
+
+      if (args.montoOriginal !== undefined) {
+        const monto = parsePositiveAmount(args.montoOriginal, "montoOriginal");
+        patch.montoAprobado = monto;
+      }
+
+      if (args.fechaInicio !== undefined) {
+        const f = String(args.fechaInicio || "").trim();
+        if (!isValidYmd(f)) throw new Error("La 'fechaInicio' debe tener formato YYYY-MM-DD válido.");
+        patch.fechaInicio = f;
+      }
+
+      if (args.tasaInteres !== undefined) {
+        const tasa = parseNonNegativeAmount(args.tasaInteres, "tasaInteres");
+        if (args.tasaPeriodo !== "mensual" && args.tasaPeriodo !== "anual") {
+          throw new Error(
+            "Cuando envías 'tasaInteres', debes indicar también 'tasaPeriodo' como 'mensual' o 'anual'."
+          );
+        }
+        patch.tasaInteres = tasa;
+        patch.tasaPeriodo = args.tasaPeriodo;
+      } else if (args.tasaPeriodo !== undefined) {
+        if (args.tasaPeriodo !== "mensual" && args.tasaPeriodo !== "anual") {
+          throw new Error("El campo 'tasaPeriodo' debe ser 'mensual' o 'anual'.");
+        }
+        if (actual.tasaInteres == null) {
+          throw new Error(
+            "No puedes registrar 'tasaPeriodo' sin una 'tasaInteres' registrada. Envía ambos campos."
+          );
+        }
+        patch.tasaPeriodo = args.tasaPeriodo;
+      }
+
+      if (args.frecuenciaCuota !== undefined) {
+        if (!FRECUENCIAS_PRESTAMO_VALIDAS.includes(args.frecuenciaCuota)) {
+          throw new Error(
+            `frecuenciaCuota inválida. Valores permitidos: ${FRECUENCIAS_PRESTAMO_VALIDAS.join(", ")}.`
+          );
+        }
+        patch.frecuenciaCuota = args.frecuenciaCuota;
+        if (args.frecuenciaCuota !== "Mensual") {
+          patch.dividirEnQuincenas = false;
+        }
+      }
+
+      const frecuenciaEfectiva = patch.frecuenciaCuota || actual.frecuenciaCuota || "Mensual";
+
+      if (args.cuota !== undefined) {
+        const cuotaVal = parsePositiveAmount(args.cuota, "cuota");
+        if (frecuenciaEfectiva === "Fecha límite") {
+          throw new Error(
+            "Un préstamo de pago único ('Fecha límite') no lleva 'cuota'. Usa 'montoAPagar' o cambia primero 'frecuenciaCuota'."
+          );
+        }
+        patch.cuota = cuotaVal;
+      }
+
+      if (args.diasPago !== undefined) {
+        if (frecuenciaEfectiva === "Fecha límite") {
+          throw new Error("Un préstamo de pago único ('Fecha límite') no lleva 'diasPago'. Usa 'fechaLimite'.");
+        }
+        if (!Array.isArray(args.diasPago) || args.diasPago.length === 0) {
+          throw new Error("El campo 'diasPago' debe ser una lista de días enteros entre 1 y 31.");
+        }
+        const diasLimpios = args.diasPago.map((d) => Number(d));
+        if (diasLimpios.some((d) => !Number.isInteger(d) || d < 1 || d > 31)) {
+          throw new Error("Todos los valores de 'diasPago' deben ser enteros entre 1 y 31.");
+        }
+        const unicos = Array.from(new Set(diasLimpios)).sort((a, b) => a - b);
+        if (unicos.length !== diasLimpios.length) {
+          throw new Error("Los días en 'diasPago' no pueden repetirse.");
+        }
+        if (frecuenciaEfectiva === "Mensual" && unicos.length !== 1) {
+          throw new Error("Para frecuencia 'Mensual', 'diasPago' debe contener exactamente 1 día (entre 1 y 31).");
+        }
+        if (frecuenciaEfectiva === "Quincenal" && unicos.length !== 2) {
+          throw new Error(
+            "Para frecuencia 'Quincenal', 'diasPago' debe contener exactamente 2 días distintos (por ejemplo [15, 30])."
+          );
+        }
+        patch.diasPago = unicos;
+      }
+
+      if (args.cantidadCuotas !== undefined) {
+        const cant = Number(args.cantidadCuotas);
+        if (!Number.isInteger(cant) || cant < 1 || cant > 600) {
+          throw new Error("El campo 'cantidadCuotas' debe ser un número entero mayor o igual a 1.");
+        }
+        patch.cantidadCuotas = cant;
+      }
+
+      if (args.fechaLimite !== undefined) {
+        const fLim = String(args.fechaLimite || "").trim();
+        if (!isValidYmd(fLim)) throw new Error("La 'fechaLimite' debe tener formato YYYY-MM-DD válido.");
+        patch.fechaLimite = fLim;
+      }
+
+      if (args.montoAPagar !== undefined) {
+        const mPagar = parsePositiveAmount(args.montoAPagar, "montoAPagar");
+        patch.montoAPagar = mPagar;
+      }
+
+      if (args.fechaSaldo !== undefined) {
+        const fSaldo = String(args.fechaSaldo || "").trim();
+        if (!isValidYmd(fSaldo)) throw new Error("La 'fechaSaldo' debe tener formato YYYY-MM-DD válido.");
+        patch.fechaSaldo = fSaldo;
+      }
+
+      if (args.saldoPendiente !== undefined) {
+        const saldoVal = parseNonNegativeAmount(args.saldoPendiente, "saldoPendiente");
+        const { totalPagado } = obtenerPagosDePrestamoMcp(actual, movimientosRaw);
+        patch.saldoActual = saldoVal;
+        patch.saldoOrigen = "usuario";
+        patch.fechaSaldo = patch.fechaSaldo || hoy.fechaStr;
+        patch.pagadoAlSync = round2Mcp(totalPagado);
+      }
+
+      const prestamoRef = db.collection("prestamos").doc(actual.id);
+      await prestamoRef.set(
+        {
+          ...patch,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      const prestamoActualizadoRaw = { ...actual, ...patch };
+      const nuevo = formatearPrestamoMcp(prestamoActualizadoRaw, movimientosRaw, hoy);
+
+      await registrarAuditoriaMcp(
+        "editar_prestamo",
+        `Préstamo ${actual.numero || actual.id} (${prestamoActualizadoRaw.entidadName || "sin entidad"}) actualizado: ${Object.keys(patch).join(", ")}`
+      );
+
+      return {
+        ok: true,
+        id: actual.id,
+        numero: actual.numero || null,
+        camposModificados: Object.keys(patch),
+        anterior,
+        nuevo,
+        movimientosYCuentasSinCambios: true,
       };
     }
 

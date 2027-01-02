@@ -1097,9 +1097,21 @@ export async function addMovimiento({
             const sumPers = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
             totalAPagar = sumPers > 0 ? sumPers : (Number(p.saldoActual ?? p.montoAprobado) || 0);
           } else if (p.frecuenciaCuota === "Fecha límite" || p.esMicrocredito) {
-            totalAPagar = Number(p.saldoActual ?? p.montoAprobado) || 0;
+            totalAPagar = Number(p.saldoActual ?? p.montoAPagar ?? p.montoAprobado) || 0;
+          } else if (p.frecuenciaCuota === "Quincenal") {
+            const cant =
+              p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
+                ? Number(p.cantidadCuotas)
+                : (p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0) * 2;
+            meses = cant;
+            totalAPagar = (Number(p.cuota) || 0) * cant;
           } else {
-            meses = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
+            meses =
+              p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
+                ? Number(p.cantidadCuotas)
+                : p.plazoUnidad === "años"
+                  ? (Number(p.plazo) || 0) * 12
+                  : Number(p.plazo) || 0;
             totalAPagar = (Number(p.cuota) || 0) * meses;
           }
           if (totalAPagar > 0) {
@@ -2749,8 +2761,21 @@ export async function deleteMovimiento(id, motivo) {
         let totalAPagar = 0;
         if (p.frecuenciaCuota === "Personalizado") {
           totalAPagar = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
+        } else if (p.frecuenciaCuota === "Fecha límite" || p.esMicrocredito) {
+          totalAPagar = Number(p.saldoActual ?? p.montoAPagar ?? p.montoAprobado) || 0;
+        } else if (p.frecuenciaCuota === "Quincenal") {
+          const cant =
+            p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
+              ? Number(p.cantidadCuotas)
+              : (p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0) * 2;
+          totalAPagar = (Number(p.cuota) || 0) * cant;
         } else {
-          const meses = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
+          const meses =
+            p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
+              ? Number(p.cantidadCuotas)
+              : p.plazoUnidad === "años"
+                ? (Number(p.plazo) || 0) * 12
+                : Number(p.plazo) || 0;
           totalAPagar = (Number(p.cuota) || 0) * meses;
         }
         const pagosSnap = await getDocs(
@@ -2834,9 +2859,20 @@ export async function recalcularEstadoPrestamo(prestamoId) {
     const sumPers = (p.cuotasPersonalizadas || []).reduce((s, c) => s + (Number(c.monto) || 0), 0);
     totalAPagar = sumPers > 0 ? sumPers : (Number(p.saldoActual ?? p.montoAprobado) || 0);
   } else if (p.frecuenciaCuota === "Fecha límite") {
-    totalAPagar = Number(p.saldoActual ?? p.montoAprobado) || 0;
+    totalAPagar = Number(p.saldoActual ?? p.montoAPagar ?? p.montoAprobado) || 0;
+  } else if (p.frecuenciaCuota === "Quincenal") {
+    const cant =
+      p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
+        ? Number(p.cantidadCuotas)
+        : (p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0) * 2;
+    totalAPagar = (Number(p.cuota) || 0) * cant;
   } else {
-    const meses = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
+    const meses =
+      p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
+        ? Number(p.cantidadCuotas)
+        : p.plazoUnidad === "años"
+          ? (Number(p.plazo) || 0) * 12
+          : Number(p.plazo) || 0;
     totalAPagar = (Number(p.cuota) || 0) * meses;
   }
 
@@ -2940,9 +2976,16 @@ export async function addPrestamo({
   activoNombre,
   esRevolvente,
   saldoActual,
+  fechaSaldo,
+  saldoOrigen,
+  pagadoAlSync,
   montoMinimoRetiro,
   frecuenciaCuota,
   fechaLimite,
+  montoAPagar,
+  tasaPeriodo,
+  diasPago,
+  cantidadCuotas,
   cuotasPersonalizadas,
   metodoPago,
   cuentaDestinoModo,
@@ -2966,6 +3009,9 @@ export async function addPrestamo({
   const esMicro = !!esMicrocredito || tipo === "Microcrédito";
   const numeroFinal = esMicro ? "" : (numero || "");
   const debeAcreditar = !!acreditarEnCuenta && !!cuentaDestinoId && Number(montoAprobado) > 0;
+  const frecuenciaFinal = esMicro ? "Fecha límite" : (frecuenciaCuota || "Mensual");
+  const dividirFinal = !esMicro && frecuenciaFinal === "Mensual" && !!dividirEnQuincenas;
+  const saldoNum = saldoActual != null && Number.isFinite(Number(saldoActual)) ? Number(saldoActual) : null;
   const prestamoRef = await addDoc(collection(db, "prestamos"), {
     numero: numeroFinal,
     esMicrocredito: esMicro,
@@ -2978,23 +3024,30 @@ export async function addPrestamo({
     activoId: activoId || null,
     activoNombre: activoNombre || "",
     esRevolvente: esMicro ? false : !!esRevolvente,
-    saldoActual: saldoActual ?? null,
+    saldoActual: saldoNum,
+    fechaSaldo: saldoNum != null ? (fechaSaldo || new Date().toISOString().slice(0, 10)) : (fechaSaldo || null),
+    saldoOrigen: saldoNum != null ? (saldoOrigen || "usuario") : null,
+    pagadoAlSync: saldoNum != null ? (pagadoAlSync != null ? Number(pagadoAlSync) : 0) : null,
     montoMinimoRetiro: montoMinimoRetiro ?? null,
     montoAprobado,
     plazo: esMicro ? 1 : plazo,
     plazoUnidad: esMicro ? "meses" : plazoUnidad,
+    cantidadCuotas: !esMicro && cantidadCuotas != null && Number(cantidadCuotas) > 0 ? Math.round(Number(cantidadCuotas)) : null,
     tasaInteres: esMicro ? null : tasaInteres,
+    tasaPeriodo: !esMicro && tasaInteres != null && (tasaPeriodo === "mensual" || tasaPeriodo === "anual") ? tasaPeriodo : null,
     cuota: cuota ?? null,
     fechaInicio: fechaInicio || fechaConsumo || new Date().toISOString().slice(0, 10),
     estado: estado || "Activo",
     notas: notas || "",
     notificarWhatsapp: !!notificarWhatsapp,
-    frecuenciaCuota: esMicro ? "Fecha límite" : (frecuenciaCuota || "Mensual"),
+    frecuenciaCuota: frecuenciaFinal,
+    diasPago: Array.isArray(diasPago) && diasPago.length > 0 ? diasPago : null,
     fechaLimite: fechaLimite || null,
+    montoAPagar: montoAPagar != null && Number(montoAPagar) > 0 ? Number(montoAPagar) : null,
     cuotasPersonalizadas: cuotasPersonalizadas || [],
-    dividirEnQuincenas: esMicro ? false : !!dividirEnQuincenas,
-    cuotaQ1: !esMicro && cuotaQ1 != null ? Number(cuotaQ1) : null,
-    cuotaQ2: !esMicro && cuotaQ2 != null ? Number(cuotaQ2) : null,
+    dividirEnQuincenas: dividirFinal,
+    cuotaQ1: dividirFinal && cuotaQ1 != null ? Number(cuotaQ1) : null,
+    cuotaQ2: dividirFinal && cuotaQ2 != null ? Number(cuotaQ2) : null,
     escenarioDivision: escenarioDivision || "anual",
     semestresDivision: Array.isArray(semestresDivision) ? semestresDivision : [1],
     trimestresDivision: Array.isArray(trimestresDivision) ? trimestresDivision : [1],
@@ -3518,6 +3571,8 @@ export async function syncBankItemsToPrestamos(items = []) {
     const fields = {
       saldoActual: roundedNuevo,
       pagadoAlSync: Number(pagado.toFixed(2)),
+      saldoOrigen: "sincronizado",
+      fechaSaldo: new Date().toISOString().slice(0, 10),
     };
     if (cambio) {
       fields.saldoAnterior = prevPendiente;

@@ -3,7 +3,7 @@ import { periodoActualConfigurado } from "./quincenaConfig";
 import { ingresoMensualNeto } from "./deduccionesLey";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { pagadoDePrestamo, tituloPrestamo, esMicrocreditoPrestamo } from "./endeudamiento";
-import { esCuotaDivididaEnMes } from "./prestamoDivision";
+import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo } from "./prestamoDivision";
 import {
   calcularPresupuestoIngresosAnual,
   construirEventosExtraordinariosAnual,
@@ -50,6 +50,16 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
     const pagado = pagadoPorPrestamo[p.id] || 0;
     const saldo = calcularSaldoPendientePrestamo(p, pagado);
     if (saldo <= 0) continue;
+    const tasaNum = p.tasaInteres != null && Number.isFinite(Number(p.tasaInteres)) ? Number(p.tasaInteres) : null;
+    const tasaPeriodo = p.tasaPeriodo === "mensual" || p.tasaPeriodo === "anual" ? p.tasaPeriodo : null;
+    const tasaAnualEquivalente =
+      tasaNum != null ? (tasaPeriodo === "mensual" ? Math.round(tasaNum * 12 * 10000) / 10000 : tasaNum) : null;
+    const cuotaMensualEquiv =
+      p.frecuenciaCuota === "Fecha límite"
+        ? null
+        : p.frecuenciaCuota === "Quincenal" && p.cuota != null && Number(p.cuota) > 0
+          ? Math.round(Number(p.cuota) * 2 * 100) / 100
+          : p.cuota ?? null;
     list.push({
       id: `p-${p.id}`,
       tipo: "prestamo",
@@ -60,8 +70,11 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
         ? (p.acreedor || p.entidadName || "Pago único")
         : (p.entidadName || "Sin entidad"),
       saldo,
-      tasaInteres: p.tasaInteres ?? null,
-      cuotaMinima: p.cuota ?? null,
+      tasaInteres: tasaNum,
+      tasaPeriodo,
+      tasaAnualEquivalente,
+      faltaConfirmarPeriodoTasa: Boolean(tasaNum != null && !tasaPeriodo),
+      cuotaMinima: cuotaMensualEquiv,
     });
   }
 
@@ -79,6 +92,9 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
         subtitulo: t.entidadName || "Sin entidad",
         saldo: t.saldoActual,
         tasaInteres: tasaTarjeta,
+        tasaPeriodo: "anual",
+        tasaAnualEquivalente: tasaTarjeta != null && Number.isFinite(Number(tasaTarjeta)) ? Number(tasaTarjeta) : null,
+        faltaConfirmarPeriodoTasa: false,
         cuotaMinima: t.pagoMinimo ?? null,
         esUSD: false,
       });
@@ -96,6 +112,9 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
         saldo: saldoEnRDS,
         saldoOriginalUSD: t.saldoActualUSD,
         tasaInteres: tasaTarjeta,
+        tasaPeriodo: "anual",
+        tasaAnualEquivalente: tasaTarjeta != null && Number.isFinite(Number(tasaTarjeta)) ? Number(tasaTarjeta) : null,
+        faltaConfirmarPeriodoTasa: false,
         cuotaMinima: t.pagoMinimoUSD ?? null,
         esUSD: true,
       });
@@ -106,9 +125,13 @@ export function ordenarDeudasPorMetodo({ prestamos = [], tarjetas = [], movimien
     return [...list].sort((a, b) => a.saldo - b.saldo);
   }
 
-  // En método Avalancha prioriza la mayor tasa de interés; si una tarjeta de crédito
-  // aún no tiene tasa registrada, usa 60% de referencia bancaria para no quedar debajo de préstamos.
+  // En método Avalancha prioriza la mayor tasa de interés anual equivalente
+  // (tasa mensual × 12; si falta período en un préstamo, conserva el valor numérico
+  // actual sin adivinar y marca faltaConfirmarPeriodoTasa).
   const tasaParaOrden = (d) => {
+    if (d.tasaAnualEquivalente != null && Number.isFinite(Number(d.tasaAnualEquivalente))) {
+      return Number(d.tasaAnualEquivalente);
+    }
     if (d.tasaInteres != null && Number.isFinite(Number(d.tasaInteres))) {
       return Number(d.tasaInteres);
     }
@@ -152,6 +175,12 @@ function calcularCuotaAutomaticaPrestamo(prestamo, year, month, quincena, movimi
       }
     }
     return sum;
+  }
+
+  if (prestamo.frecuenciaCuota === "Quincenal") {
+    return estaPrestamoQuincenalActivoEnPeriodo(prestamo, year, month, quincena)
+      ? Number(prestamo.cuota) || 0
+      : 0;
   }
 
   if (!prestamo.fechaInicio || !prestamo.cuota) return 0;

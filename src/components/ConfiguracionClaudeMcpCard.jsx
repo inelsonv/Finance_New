@@ -31,6 +31,7 @@ const HERRAMIENTAS_LECTURA = [
   { name: "consultar_presupuesto_y_checklist", desc: "Presupuesto y checklist de pagos de cualquier quincena (pendientes y pagados)" },
   { name: "consultar_catalogo_productos", desc: "Catálogo de productos activos (o inactivos), precios, proveedores, imagen y existencias" },
   { name: "consultar_ordenes_compra", desc: "Listado y detalle por ID/folio de órdenes de compra" },
+  { name: "consultar_prestamos", desc: "Listado y detalle de préstamos (y microcréditos), saldos, cuotas, tasas, próximas fechas y datos faltantes" },
 ];
 
 const HERRAMIENTAS_ESCRITURA = [
@@ -45,6 +46,7 @@ const HERRAMIENTAS_ESCRITURA = [
   { name: "registrar_producto_catalogo", desc: "Registra productos nuevos en el catálogo con validación de duplicados, entidad e imagen propia" },
   { name: "editar_producto_catalogo", desc: "Edita nombre, precio, categoría, unidad, proveedor, código de barras, enlace o imagen de un producto" },
   { name: "cambiar_estado_producto_catalogo", desc: "Desactiva o reactiva un producto del catálogo sin eliminarlo (protege pedidos automáticos)" },
+  { name: "editar_prestamo", desc: "Edita datos de un préstamo existente (saldo, tasa+período, cuota, frecuencia, días de pago, sin crear ni saldar)" },
   { name: "crear_recordatorio_calendario", desc: "Agrega recordatorios y fechas de pago al calendario financiero" },
 ];
 
@@ -687,7 +689,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
           }}
         >
           {mostrarTools ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          Ver 22 herramientas disponibles para Claude (10 lectura · 12 escritura)
+          Ver 24 herramientas disponibles para Claude (11 lectura · 13 escritura)
         </button>
 
         {mostrarTools && (
@@ -705,7 +707,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
           >
             <div>
               <div style={{ fontWeight: 700, color: "var(--sage)", marginBottom: 4, fontSize: 11 }}>
-                CONSULTAS EN VIVO (10)
+                CONSULTAS EN VIVO (11)
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
                 {HERRAMIENTAS_LECTURA.map((t) => (
@@ -720,7 +722,7 @@ export default function ConfiguracionClaudeMcpCard({ isOwner }) {
             </div>
             <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
               <div style={{ fontWeight: 700, color: "var(--amber)", marginBottom: 4, fontSize: 11 }}>
-                ESCRITURA CONTROLADA (12 · SIN BORRADOS)
+                ESCRITURA CONTROLADA (13 · SIN BORRADOS)
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
                 {HERRAMIENTAS_ESCRITURA.map((t) => (

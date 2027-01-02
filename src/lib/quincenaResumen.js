@@ -2,7 +2,7 @@
 // fechas de una quincena específica (year, month, quincena). Reutilizado por
 // la tarjeta "Quincena actual" y por la evaluación de cumplimiento de puntos.
 import { rangoFechasQuincenaConfigurado } from "./quincenaConfig";
-import { esCuotaDivididaEnMes } from "./prestamoDivision";
+import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo } from "./prestamoDivision";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { esMicrocreditoPrestamo, pagadoDePrestamo } from "./endeudamiento";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
@@ -62,6 +62,12 @@ export function calcularResumenQuincena({ year, month, quincena, presupuesto, ca
       if (p.fechaLimite >= fechaInicio && p.fechaLimite <= fechaFin) {
         const pagadoLim = pagadoDePrestamo(p, movimientos);
         presupuestado += calcularSaldoPendientePrestamo(p, pagadoLim);
+      }
+      continue;
+    }
+    if (p.frecuenciaCuota === "Quincenal") {
+      if (estaPrestamoQuincenalActivoEnPeriodo(p, year, month, quincena)) {
+        presupuestado += Number(p.cuota) || 0;
       }
       continue;
     }

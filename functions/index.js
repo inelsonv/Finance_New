@@ -433,8 +433,26 @@ async function construirItemsPresupuestoQuincenaServer(periodo, diasCobro) {
       }
     } else if (p.frecuenciaCuota === "Fecha límite" && p.fechaLimite) {
       if (p.fechaLimite >= fechaInicio && p.fechaLimite <= fechaFin) {
-        montoPresup = Number(p.cuota) || Number(p.montoAprobado) || 0;
+        montoPresup = Number(p.saldoActual ?? p.montoAPagar ?? p.cuota ?? p.montoAprobado) || 0;
       }
+    } else if (p.frecuenciaCuota === "Quincenal" && Number(p.cuota) > 0) {
+      let activoQ = true;
+      if (p.fechaInicio && typeof p.fechaInicio === "string") {
+        const [sy, sm, sd] = p.fechaInicio.split("-").map(Number);
+        if (sy && sm) {
+          const totalQ =
+            p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0
+              ? Math.round(Number(p.cantidadCuotas))
+              : p.plazo != null && Number(p.plazo) > 0
+                ? Math.round((p.plazoUnidad === "años" ? Number(p.plazo) * 12 : Number(p.plazo)) * 2)
+                : null;
+          const startIdx = sy * 24 + (sm - 1) * 2 + (sd && sd >= 16 ? 1 : 0);
+          const targetIdx = periodo.year * 24 + (periodo.month - 1) * 2 + (periodo.quincena === "Q2" ? 1 : 0);
+          const off = targetIdx - startIdx;
+          activoQ = off >= 0 && (totalQ == null || off < totalQ);
+        }
+      }
+      if (activoQ) montoPresup = Number(p.cuota) || 0;
     } else if (p.fechaInicio && p.cuota) {
       const [sy, sm, sd] = p.fechaInicio.split("-").map(Number);
       if (sy && sm) {

@@ -346,7 +346,9 @@ export function evaluarCuentasParaPago(
   };
 }
 
-// Calcula el saldo pendiente de un préstamo respetando el balance oficial sincronizado si existe
+// Calcula el saldo pendiente de un préstamo respetando el balance oficial sincronizado
+// o registrado por el usuario (descontando pagos posteriores mediante pagadoAlSync)
+// y manteniendo intacto el comportamiento de préstamos revolventes.
 export function calcularSaldoPendientePrestamo(prestamo, pagado = 0) {
   if (!prestamo) return 0;
   const pagadoNum = Number(pagado) || 0;
@@ -357,7 +359,98 @@ export function calcularSaldoPendientePrestamo(prestamo, pagado = 0) {
   if (!prestamo.esRevolvente && prestamo.saldoActual != null) {
     return Math.max(Number(prestamo.saldoActual) || 0, 0);
   }
+  if (
+    prestamo.frecuenciaCuota === "Fecha límite" &&
+    prestamo.montoAPagar != null &&
+    Number(prestamo.montoAPagar) > 0
+  ) {
+    return Math.max(Number(prestamo.montoAPagar) - pagadoNum, 0);
+  }
   return Math.max((Number(prestamo.montoAprobado) || 0) - pagadoNum, 0);
+}
+
+// Evalúa el saldo pendiente de un préstamo junto con su origen y si es estimado.
+export function evaluarSaldoPrestamo(prestamo, pagado = 0) {
+  if (!prestamo) {
+    return { saldo: null, origen: "sin registrar", estimado: false, explicacion: "Préstamo no disponible." };
+  }
+  if (prestamo.estado === "Pagado") {
+    return { saldo: 0, origen: "saldado", estimado: false, explicacion: "El préstamo figura como saldado." };
+  }
+  const pagadoNum = Math.round((Number(pagado) || 0) * 100) / 100;
+  const tieneSaldoActual = prestamo.saldoActual != null && Number.isFinite(Number(prestamo.saldoActual));
+
+  if (tieneSaldoActual && prestamo.pagadoAlSync != null && Number.isFinite(Number(prestamo.pagadoAlSync))) {
+    const base = Number(prestamo.saldoActual);
+    const pagadoPosterior = Math.round(Math.max(pagadoNum - Number(prestamo.pagadoAlSync), 0) * 100) / 100;
+    const saldo = Math.round(Math.max(base - pagadoPosterior, 0) * 100) / 100;
+    const esUsuario = prestamo.saldoOrigen === "usuario";
+    if (pagadoPosterior > 0.005) {
+      const refTexto = esUsuario
+        ? `saldo registrado por ti${prestamo.fechaSaldo ? ` (${prestamo.fechaSaldo})` : ""}`
+        : `saldo sincronizado${prestamo.fechaSaldo ? ` (${prestamo.fechaSaldo})` : ""}`;
+      return {
+        saldo,
+        origen: "estimado",
+        estimado: true,
+        explicacion: `Estimado: ${refTexto} menos pagos registrados después, sin separar intereses del capital.`,
+      };
+    }
+    return {
+      saldo,
+      origen: esUsuario ? "usuario" : "sincronizado",
+      estimado: false,
+      explicacion: esUsuario
+        ? `Registrado por ti${prestamo.fechaSaldo ? ` el ${prestamo.fechaSaldo}` : ""}.`
+        : `Sincronizado${prestamo.fechaSaldo ? ` el ${prestamo.fechaSaldo}` : ""}.`,
+    };
+  }
+
+  if (!prestamo.esRevolvente && tieneSaldoActual) {
+    const base = Math.round(Math.max(Number(prestamo.saldoActual), 0) * 100) / 100;
+    const esUsuario = prestamo.saldoOrigen === "usuario";
+    return {
+      saldo: base,
+      origen: esUsuario ? "usuario" : "registrado",
+      estimado: false,
+      explicacion: esUsuario
+        ? `Registrado por ti${prestamo.fechaSaldo ? ` el ${prestamo.fechaSaldo}` : ""}.`
+        : "Saldo registrado en el préstamo.",
+    };
+  }
+
+  if (prestamo.frecuenciaCuota === "Fecha límite" && prestamo.montoAPagar != null && Number(prestamo.montoAPagar) > 0) {
+    const base = Number(prestamo.montoAPagar);
+    const saldo = Math.round(Math.max(base - pagadoNum, 0) * 100) / 100;
+    return {
+      saldo,
+      origen: pagadoNum > 0 ? "estimado" : "calculado",
+      estimado: pagadoNum > 0,
+      explicacion:
+        pagadoNum > 0
+          ? "Estimado como monto a pagar menos pagos registrados (sin separar intereses del capital)."
+          : "Tomado del monto a pagar registrado para préstamo de pago único.",
+    };
+  }
+
+  if (prestamo.montoAprobado != null && Number(prestamo.montoAprobado) > 0) {
+    const base = Number(prestamo.montoAprobado);
+    const saldo = Math.round(Math.max(base - pagadoNum, 0) * 100) / 100;
+    return {
+      saldo,
+      origen: "estimado",
+      estimado: true,
+      explicacion:
+        "Estimado como monto original menos total pagado; no hay saldo registrado y restar pagos completos no separa intereses del capital.",
+    };
+  }
+
+  return {
+    saldo: null,
+    origen: "sin registrar",
+    estimado: false,
+    explicacion: "No hay saldo pendiente ni monto original suficiente registrado.",
+  };
 }
 
 // Calcula el porcentaje de aumento entre valor actual y anterior (solo si hubo incremento real)

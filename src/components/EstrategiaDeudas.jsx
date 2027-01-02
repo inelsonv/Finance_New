@@ -709,12 +709,18 @@ export default function EstrategiaDeudas({
     return { saldoTotal, cuotaTotal };
   }, [deudas, tipoCambio]);
 
-  // La deuda con la tasa de interés más alta — se resalta con color de
-  // advertencia porque es la que más "sangra" en intereses con el tiempo.
+  // La deuda con la tasa de interés más alta (comparada en base anual equivalente).
   const mayorTasaInteres = useMemo(() => {
-    const tasas = deudas.map((d) => d.tasaInteres).filter((t) => t != null);
+    const tasas = deudas
+      .map((d) => d.tasaAnualEquivalente ?? d.tasaInteres)
+      .filter((t) => t != null && Number.isFinite(Number(t)));
     return tasas.length > 0 ? Math.max(...tasas) : null;
   }, [deudas]);
+
+  const deudasSinPeriodoTasa = useMemo(
+    () => deudas.filter((d) => d.faltaConfirmarPeriodoTasa),
+    [deudas]
+  );
 
   const disponibleExtra = useMemo(() => {
     if (!distribucionPreview) return null;
@@ -1121,8 +1127,31 @@ export default function EstrategiaDeudas({
             <Info size={13} style={{ flexShrink: 0, marginTop: 1 }} />
             {metodo === "bola"
               ? "Bola de nieve: ordena tus deudas de menor a mayor saldo. Paga el mínimo en todas, y todo el dinero extra que puedas destínalo a la más pequeña hasta liquidarla; luego sigue con la siguiente. Genera avances rápidos y motivación."
-              : "Avalancha: ordena tus deudas de mayor a menor tasa de interés (priorizando tarjetas de crédito). Paga el mínimo en todas, y el dinero extra destínalo a la de tasa más alta primero. Matemáticamente es la que menos intereses totales termina pagando."}
+              : "Avalancha: ordena tus deudas de mayor a menor tasa de interés anual equivalente (convierte tasas mensuales × 12 y prioriza tarjetas de crédito). Paga el mínimo en todas, y el dinero extra destínalo a la de tasa más alta primero."}
           </div>
+
+          {metodo === "avalancha" && deudasSinPeriodoTasa.length > 0 && (
+            <div
+              style={{
+                background: "var(--amber-bg)",
+                border: "1px solid var(--amber)",
+                borderRadius: 9,
+                padding: "9px 12px",
+                marginBottom: 14,
+                fontSize: 12,
+                color: "var(--ink)",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <AlertCircle size={15} style={{ color: "var(--amber)", flexShrink: 0 }} />
+              <span>
+                Falta confirmar si la tasa es mensual o anual en:{" "}
+                <strong>{deudasSinPeriodoTasa.map((d) => d.nombre).join(", ")}</strong>. Se mantiene su orden actual hasta que confirmes el período en Préstamos.
+              </span>
+            </div>
+          )}
 
           {/* Control de activación única + distribución automática en el presupuesto */}
           <div
@@ -1871,7 +1900,8 @@ export default function EstrategiaDeudas({
             {deudas.map((d, i) => {
               const Icon = d.icon;
               const esPrioridad = i === 0;
-              const esMayorInteres = mayorTasaInteres != null && d.tasaInteres === mayorTasaInteres && d.tasaInteres > 0;
+              const tasaComp = d.tasaAnualEquivalente ?? d.tasaInteres;
+              const esMayorInteres = mayorTasaInteres != null && tasaComp === mayorTasaInteres && tasaComp > 0;
               const destinoModuloLabel = d.tipo === "prestamo" ? "Préstamos" : "Tarjetas";
               const plan = planPorDeuda[d.id];
               const celdaDistribuida =
@@ -2058,10 +2088,23 @@ export default function EstrategiaDeudas({
                           </span>
                         </AppTooltip>
                       )}
+                      {d.faltaConfirmarPeriodoTasa && (
+                        <span
+                          className="despensa-tab-font"
+                          style={{ fontSize: 10, fontWeight: 600, padding: "1px 8px", borderRadius: 20, background: "var(--amber-bg)", color: "var(--amber)" }}
+                        >
+                          Falta confirmar período de tasa
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2 }}>
                       {d.subtitulo}
-                      {d.tasaInteres != null && ` · ${d.tasaInteres}% interés`}
+                      {d.tasaInteres != null &&
+                        (d.tasaPeriodo === "mensual"
+                          ? ` · ${d.tasaInteres}% mensual (${Math.round(d.tasaInteres * 12 * 100) / 100}% anual eq.)`
+                          : d.tasaPeriodo === "anual"
+                            ? ` · ${d.tasaInteres}% anual`
+                            : ` · ${d.tasaInteres}% (período sin confirmar)`)}
                       {d.cuotaMinima != null && ` · mín. ${d.esUSD ? "US$" + d.cuotaMinima.toLocaleString("es", { minimumFractionDigits: 2 }) : formatMoney(d.cuotaMinima)}`}
                       {onOpenDeuda && ` · Ir a ${destinoModuloLabel}`}
                     </div>

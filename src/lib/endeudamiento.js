@@ -231,10 +231,28 @@ export function evaluarCompromisoMensualPrestamo(prestamo, pagado = 0, hoy = new
     }
   }
 
-  // 2. Préstamos con cuota mensual fija establecida (excepto si fue marcado explícitamente como "Fecha límite")
+  // 2. Préstamos con cuota fija establecida (mensual o quincenal, excepto si es "Fecha límite")
+  if (prestamo.frecuenciaCuota === "Quincenal" && Number(prestamo.cuota) > 0) {
+    const cuotaNum = Number(prestamo.cuota);
+    const montoMensual = Math.round(cuotaNum * 2 * 100) / 100;
+    return {
+      incluido: montoMensual > 0,
+      montoMensual,
+      etiqueta: "Cuota quincenal (2×/mes)",
+      tipoCompromiso: "quincenal",
+      fechaProxima: prestamo.fechaLimite || null,
+      cuotasPeriodo: [],
+      pendiente,
+    };
+  }
+
   if (prestamo.frecuenciaCuota !== "Fecha límite" && Number(prestamo.cuota) > 0) {
     const plazoMeses =
-      prestamo.plazoUnidad === "años" ? (Number(prestamo.plazo) || 0) * 12 : Number(prestamo.plazo) || 0;
+      prestamo.cantidadCuotas != null && Number(prestamo.cantidadCuotas) > 0
+        ? Number(prestamo.cantidadCuotas)
+        : prestamo.plazoUnidad === "años"
+          ? (Number(prestamo.plazo) || 0) * 12
+          : Number(prestamo.plazo) || 0;
     const cuotaNum = Number(prestamo.cuota);
     const montoMensual = plazoMeses === 1 && pendiente > 0 ? Math.min(cuotaNum, pendiente) : cuotaNum;
     return {

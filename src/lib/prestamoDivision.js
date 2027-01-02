@@ -181,3 +181,67 @@ export function contarMesesDivision(prestamo) {
   }
   return count;
 }
+
+/**
+ * Ajusta un día del mes (1-31) al último día real del mes/año dado (ej. 30 en febrero → 28 o 29).
+ */
+export function ajustarDiaAlMes(year, month, day) {
+  const maxDia = new Date(Number(year), Number(month), 0).getDate();
+  const d = Math.max(1, Math.min(Number(day) || 1, 31));
+  return Math.min(d, maxDia);
+}
+
+/**
+ * Determina si un préstamo con frecuencia "Quincenal" tiene una cuota activa
+ * en (year, month, quincena). Cada quincena activa corresponde a exactamente
+ * 1 pago de `prestamo.cuota` (nunca se duplica ni aplica `dividirEnQuincenas`).
+ */
+export function estaPrestamoQuincenalActivoEnPeriodo(prestamo, year, month, quincena) {
+  if (!prestamo || prestamo.frecuenciaCuota !== "Quincenal") return false;
+  if (!(Number(prestamo.cuota) > 0)) return false;
+
+  const y = Number(year);
+  const m = Number(month);
+  if (!y || !m) return false;
+  const qIdx = quincena === "Q2" ? 1 : 0;
+
+  let totalCuotas = null;
+  if (prestamo.cantidadCuotas != null && Number(prestamo.cantidadCuotas) > 0) {
+    totalCuotas = Math.round(Number(prestamo.cantidadCuotas));
+  } else if (prestamo.plazo != null && Number(prestamo.plazo) > 0) {
+    const meses = prestamo.plazoUnidad === "años" ? Number(prestamo.plazo) * 12 : Number(prestamo.plazo);
+    totalCuotas = Math.round(meses * 2);
+  }
+
+  if (prestamo.fechaInicio && typeof prestamo.fechaInicio === "string") {
+    const parts = prestamo.fechaInicio.split("-").map(Number);
+    if (parts.length >= 2 && parts[0] && parts[1]) {
+      const [sy, sm, sd] = parts;
+      const startQIdx = sd && sd >= 16 ? 1 : 0;
+      const startIdx = sy * 24 + (sm - 1) * 2 + startQIdx;
+      const targetIdx = y * 24 + (m - 1) * 2 + qIdx;
+      const offset = targetIdx - startIdx;
+      if (offset < 0) return false;
+      if (totalCuotas != null && offset >= totalCuotas) return false;
+      return true;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Devuelve el día real de pago en (year, month, quincena) para un préstamo quincenal,
+ * usando diasPago ordenados y ajustando al último día real del mes si aplica.
+ */
+export function obtenerDiaPagoQuincenalEnMes(prestamo, year, month, quincena) {
+  const dias = Array.isArray(prestamo?.diasPago)
+    ? prestamo.diasPago
+        .map((d) => parseInt(d, 10))
+        .filter((d) => Number.isFinite(d) && d >= 1 && d <= 31)
+        .sort((a, b) => a - b)
+    : [];
+  const rawDia = quincena === "Q2" ? (dias[1] ?? dias[0] ?? 30) : (dias[0] ?? 15);
+  return ajustarDiaAlMes(year, month, rawDia);
+}
+

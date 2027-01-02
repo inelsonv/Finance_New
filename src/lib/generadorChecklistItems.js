@@ -11,7 +11,7 @@ import {
   periodoProximoOrdenCompra,
   resolverTiendaOrdenCompra,
 } from "./ordenesPresupuesto";
-import { esCuotaDivididaEnMes } from "./prestamoDivision";
+import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo, obtenerDiaPagoQuincenalEnMes } from "./prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "./presupuestoIngreso";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "./endeudamiento";
@@ -873,6 +873,19 @@ export function generarPlanChecklistPeriodo({
         pushPendingLoan(baseLoanKey, saldoPendiente, {
           fechaCuota: p.fechaLimite,
           diaCuota: info.day,
+        });
+      }
+      continue;
+    }
+
+    if (p.frecuenciaCuota === "Quincenal") {
+      if (estaPrestamoQuincenalActivoEnPeriodo(p, periodo.year, periodo.month, periodo.quincena)) {
+        const diaQ = obtenerDiaPagoQuincenalEnMes(p, periodo.year, periodo.month, periodo.quincena);
+        pushPendingLoan(baseLoanKey, Number(p.cuota), {
+          origenKey: `${periodo.month}-${periodo.year}`,
+          tieneOverride: false,
+          fechaCuota: fechaEnMesChecklist(periodo.year, periodo.month, diaQ),
+          diaCuota: diaQ,
         });
       }
       continue;

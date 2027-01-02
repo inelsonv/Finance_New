@@ -5,7 +5,7 @@ import { addPrestamo, deletePrestamo, updatePrestamoEstado, updatePrestamo, addM
 import { confirm } from "../lib/confirm";
 import { calcularProyeccionPago } from "../lib/proyeccionPrestamo";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
-import { calcularSaldosCuentas, evaluarCuentasParaPago, calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
+import { calcularSaldosCuentas, evaluarCuentasParaPago, calcularSaldoPendientePrestamo, evaluarSaldoPrestamo } from "../lib/cuentasSaldo";
 import {
   ESCENARIOS_DIVISION,
   MODOS_ANIO_DIVISION,
@@ -120,8 +120,11 @@ export function obtenerInfoCuotasPrestamo(p, movimientos) {
     totalCuotas = (p.cuotasPersonalizadas || []).length;
   } else if (p.frecuenciaCuota === "Fecha límite") {
     totalCuotas = 1;
+  } else if (p.cantidadCuotas != null && Number(p.cantidadCuotas) > 0) {
+    totalCuotas = Math.round(Number(p.cantidadCuotas));
   } else if (p.plazo) {
-    totalCuotas = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
+    const meses = p.plazoUnidad === "años" ? (Number(p.plazo) || 0) * 12 : Number(p.plazo) || 0;
+    totalCuotas = p.frecuenciaCuota === "Quincenal" ? meses * 2 : meses;
   }
 
   const cuotasPagadas = pagos.length;
@@ -1138,7 +1141,9 @@ const emptyForm = (numero, cuentas = []) => {
     montoAprobado: "",
     plazo: "",
     plazoUnidad: "meses",
+    cantidadCuotas: "",
     tasaInteres: "",
+    tasaPeriodo: "",
     cuota: "",
     dividirEnQuincenas: false,
     cuotaQ1: "",
@@ -1155,9 +1160,13 @@ const emptyForm = (numero, cuentas = []) => {
     notificarWhatsapp: false,
     esRevolvente: false,
     saldoActual: "",
+    fechaSaldo: "",
     montoMinimoRetiro: "",
     frecuenciaCuota: "Mensual",
+    diaPago1: "",
+    diaPago2: "",
     fechaLimite: "",
+    montoAPagar: "",
     cuotasPersonalizadas: [],
     metodoPago: "Transferencia",
     cuentaDestinoModo: esPT01 ? "tercero" : (cuentas.length > 0 ? "propia" : "tercero"),
@@ -1170,6 +1179,35 @@ const emptyForm = (numero, cuentas = []) => {
     acreditarEnCuenta: !esPT01,
   };
 };
+
+function parsearDiasPagoForm(frecuencia, d1Str, d2Str) {
+  const s1 = String(d1Str ?? "").trim();
+  const s2 = String(d2Str ?? "").trim();
+  if (frecuencia === "Mensual") {
+    if (!s1) return { ok: true, diasPago: null };
+    const n1 = parseInt(s1, 10);
+    if (!Number.isFinite(n1) || n1 < 1 || n1 > 31) {
+      return { ok: false, error: "El día de pago mensual debe estar entre 1 y 31." };
+    }
+    return { ok: true, diasPago: [n1] };
+  }
+  if (frecuencia === "Quincenal") {
+    if (!s1 && !s2) return { ok: true, diasPago: null };
+    if (!s1 || !s2) {
+      return { ok: false, error: "En frecuencia quincenal debes indicar ambos días de pago (por ejemplo 15 y 30)." };
+    }
+    const n1 = parseInt(s1, 10);
+    const n2 = parseInt(s2, 10);
+    if (!Number.isFinite(n1) || n1 < 1 || n1 > 31 || !Number.isFinite(n2) || n2 < 1 || n2 > 31) {
+      return { ok: false, error: "Los días de pago quincenales deben estar entre 1 y 31." };
+    }
+    if (n1 === n2) {
+      return { ok: false, error: "Los dos días de pago quincenales deben ser distintos." };
+    }
+    return { ok: true, diasPago: [n1, n2].sort((a, b) => a - b) };
+  }
+  return { ok: true, diasPago: null };
+}
 
 const emptyMicroForm = () => ({
   concepto: "",
@@ -1523,6 +1561,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
     }
     const fechasOverride = p.cuotasPersonalizadasOverrides || {};
     const esPT01 = p.numero === "PT01";
+    const diasPagoArr = Array.isArray(p.diasPago) ? p.diasPago : [];
     setEditForm({
       esMicrocredito: false,
       tipo: p.tipo || TIPOS_PRESTAMO[0],
@@ -1530,11 +1569,19 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       activoId: p.activoId || "",
       esRevolvente: !!p.esRevolvente,
       saldoActual: p.saldoActual != null ? String(p.saldoActual) : "",
+      saldoActualOriginal: p.saldoActual != null ? Number(p.saldoActual) : null,
+      pagadoAlSyncOriginal: p.pagadoAlSync != null ? Number(p.pagadoAlSync) : null,
+      saldoOrigenOriginal: p.saldoOrigen || null,
+      fechaSaldo: p.fechaSaldo || "",
+      fechaSaldoOriginal: p.fechaSaldo || "",
       montoMinimoRetiro: p.montoMinimoRetiro != null ? String(p.montoMinimoRetiro) : "",
       montoAprobado: p.montoAprobado != null ? String(p.montoAprobado) : "",
       plazo: p.plazo != null ? String(p.plazo) : "",
       plazoUnidad: p.plazoUnidad || "meses",
+      cantidadCuotas: p.cantidadCuotas != null ? String(p.cantidadCuotas) : "",
       tasaInteres: p.tasaInteres != null ? String(p.tasaInteres) : "",
+      tasaInteresOriginal: p.tasaInteres != null ? Number(p.tasaInteres) : null,
+      tasaPeriodo: p.tasaPeriodo || "",
       cuota: p.cuota != null ? String(p.cuota) : "",
       dividirEnQuincenas: !!p.dividirEnQuincenas,
       cuotaQ1: p.cuotaQ1 != null ? String(p.cuotaQ1) : (p.dividirEnQuincenas && p.cuota ? String(Math.round(p.cuota / 2)) : ""),
@@ -1550,7 +1597,10 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       notas: p.notas || "",
       notificarWhatsapp: !!p.notificarWhatsapp,
       frecuenciaCuota: p.frecuenciaCuota || "Mensual",
+      diaPago1: diasPagoArr[0] != null ? String(diasPagoArr[0]) : "",
+      diaPago2: diasPagoArr[1] != null ? String(diasPagoArr[1]) : "",
       fechaLimite: p.fechaLimite || "",
+      montoAPagar: p.montoAPagar != null ? String(p.montoAPagar) : "",
       metodoPago: p.metodoPago || "Transferencia",
       cuentaDestinoModo: p.cuentaDestinoModo || (p.cuentaDestinoId ? "propia" : "tercero"),
       cuentaDestinoId: p.cuentaDestinoId || "",
@@ -1643,8 +1693,110 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
       const activoSel = activos.find((a) => a.id === editForm.activoId);
       const plazo = parseFloat(editForm.plazo);
-      const tasa = parseFloat(editForm.tasaInteres);
-      const cuota = parseFloat(editForm.cuota);
+      const cantidadCuotasRaw = String(editForm.cantidadCuotas ?? "").trim();
+      const cantidadCuotasNum = cantidadCuotasRaw ? parseInt(cantidadCuotasRaw, 10) : null;
+      if (cantidadCuotasRaw && (!Number.isFinite(cantidadCuotasNum) || cantidadCuotasNum <= 0)) {
+        setEditError("La cantidad de cuotas debe ser un número entero mayor que 0.");
+        setEditSaving(false);
+        return;
+      }
+
+      const tasaRaw = String(editForm.tasaInteres ?? "").trim();
+      const tasa = tasaRaw !== "" ? parseFloat(tasaRaw) : null;
+      if (tasaRaw !== "" && (!Number.isFinite(tasa) || tasa < 0)) {
+        setEditError("La tasa de interés no puede ser negativa.");
+        setEditSaving(false);
+        return;
+      }
+      const cambioTasa =
+        tasa != null &&
+        (editForm.tasaInteresOriginal == null || Math.abs(tasa - editForm.tasaInteresOriginal) >= 0.0001);
+      if (cambioTasa && editForm.tasaPeriodo !== "mensual" && editForm.tasaPeriodo !== "anual") {
+        setEditError("Indica si la tasa de interés es mensual o anual.");
+        setEditSaving(false);
+        return;
+      }
+
+      const cuotaRaw = String(editForm.cuota ?? "").trim();
+      const cuota = cuotaRaw !== "" ? parseFloat(cuotaRaw) : null;
+      if (
+        (editForm.frecuenciaCuota === "Mensual" || editForm.frecuenciaCuota === "Quincenal") &&
+        cuotaRaw !== "" &&
+        (!Number.isFinite(cuota) || cuota <= 0)
+      ) {
+        setEditError("La cuota debe ser mayor que 0.");
+        setEditSaving(false);
+        return;
+      }
+
+      const montoAPagarRaw = String(editForm.montoAPagar ?? "").trim();
+      const montoAPagarNum = montoAPagarRaw !== "" ? parseFloat(montoAPagarRaw) : null;
+      if (editForm.frecuenciaCuota === "Fecha límite" && montoAPagarRaw !== "" && (!Number.isFinite(montoAPagarNum) || montoAPagarNum <= 0)) {
+        setEditError("El monto a pagar debe ser mayor que 0.");
+        setEditSaving(false);
+        return;
+      }
+
+      const diasRes = parsearDiasPagoForm(editForm.frecuenciaCuota, editForm.diaPago1, editForm.diaPago2);
+      if (!diasRes.ok) {
+        setEditError(diasRes.error);
+        setEditSaving(false);
+        return;
+      }
+
+      // Manejo de saldoActual sin borrarlo al editar otros campos
+      const saldoRaw = String(editForm.saldoActual ?? "").trim();
+      let saldoActualFinal = editForm.saldoActualOriginal ?? null;
+      let pagadoAlSyncFinal = editForm.pagadoAlSyncOriginal ?? null;
+      let saldoOrigenFinal = editForm.saldoOrigenOriginal ?? null;
+      let fechaSaldoFinal = editForm.fechaSaldo || editForm.fechaSaldoOriginal || null;
+
+      if (editForm.esRevolvente) {
+        saldoActualFinal = editForm.estado === "Pagado" ? 0 : (saldoRaw !== "" ? parseFloat(saldoRaw) : null);
+        if (saldoRaw !== "" && (!Number.isFinite(saldoActualFinal) || saldoActualFinal < 0)) {
+          setEditError("El saldo pendiente no puede ser negativo.");
+          setEditSaving(false);
+          return;
+        }
+        const cambioSaldoRev =
+          saldoActualFinal != null &&
+          (editForm.saldoActualOriginal == null || Math.abs(saldoActualFinal - editForm.saldoActualOriginal) >= 0.005);
+        if (cambioSaldoRev) {
+          saldoOrigenFinal = "usuario";
+          fechaSaldoFinal = editForm.fechaSaldo || todayStr();
+        } else if (saldoActualFinal == null) {
+          saldoOrigenFinal = null;
+          fechaSaldoFinal = null;
+          pagadoAlSyncFinal = null;
+        }
+      } else if (saldoRaw === "") {
+        if (editForm.saldoActualOriginal != null) {
+          saldoActualFinal = null;
+          pagadoAlSyncFinal = null;
+          saldoOrigenFinal = null;
+          fechaSaldoFinal = null;
+        }
+      } else {
+        const saldoNum = parseFloat(saldoRaw);
+        if (!Number.isFinite(saldoNum) || saldoNum < 0) {
+          setEditError("El saldo pendiente debe ser un número mayor o igual a 0.");
+          setEditSaving(false);
+          return;
+        }
+        const cambioSaldo =
+          editForm.saldoActualOriginal == null || Math.abs(saldoNum - editForm.saldoActualOriginal) >= 0.005;
+        if (cambioSaldo) {
+          saldoActualFinal = Math.round(saldoNum * 100) / 100;
+          saldoOrigenFinal = "usuario";
+          fechaSaldoFinal = editForm.fechaSaldo || todayStr();
+          pagadoAlSyncFinal = Number((pagadoPorPrestamo[editingId] || 0).toFixed(2));
+        } else {
+          saldoActualFinal = editForm.saldoActualOriginal;
+          pagadoAlSyncFinal = editForm.pagadoAlSyncOriginal;
+          saldoOrigenFinal = editForm.saldoOrigenOriginal;
+          fechaSaldoFinal = editForm.fechaSaldo || editForm.fechaSaldoOriginal || null;
+        }
+      }
 
       const dividir = !!editForm.dividirEnQuincenas && editForm.frecuenciaCuota === "Mensual";
       let cuotaQ1 = null;
@@ -1665,6 +1817,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
 
       const modoEdit = editForm.cuentaDestinoModo || (editForm.cuentaDestinoId ? "propia" : "tercero");
       const cuentaSelEdit = cuentas.find((c) => c.id === editForm.cuentaDestinoId);
+      const guardaCuota = editForm.frecuenciaCuota === "Mensual" || editForm.frecuenciaCuota === "Quincenal";
 
       await updatePrestamo(editingId, {
         tipo: editForm.tipo,
@@ -1673,13 +1826,21 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         activoId: editForm.tipo === "Vehículo" ? editForm.activoId || null : null,
         activoNombre: editForm.tipo === "Vehículo" ? activoSel?.nombre || "" : "",
         esRevolvente: editForm.esRevolvente,
-        saldoActual: editForm.esRevolvente ? (editForm.estado === "Pagado" ? 0 : parseFloat(editForm.saldoActual) || null) : null,
+        saldoActual: saldoActualFinal,
+        fechaSaldo: fechaSaldoFinal,
+        saldoOrigen: saldoOrigenFinal,
+        pagadoAlSync: pagadoAlSyncFinal,
         montoMinimoRetiro: editForm.esRevolvente ? parseFloat(editForm.montoMinimoRetiro) || null : null,
         montoAprobado: monto,
         plazo: Number.isFinite(plazo) ? plazo : null,
         plazoUnidad: editForm.plazoUnidad,
-        tasaInteres: Number.isFinite(tasa) ? tasa : null,
-        cuota: editForm.frecuenciaCuota === "Mensual" && Number.isFinite(cuota) ? cuota : null,
+        cantidadCuotas: guardaCuota && cantidadCuotasNum != null ? cantidadCuotasNum : null,
+        tasaInteres: tasa != null && Number.isFinite(tasa) ? tasa : null,
+        tasaPeriodo:
+          tasa != null && (editForm.tasaPeriodo === "mensual" || editForm.tasaPeriodo === "anual")
+            ? editForm.tasaPeriodo
+            : null,
+        cuota: guardaCuota && cuota != null && Number.isFinite(cuota) ? cuota : null,
         dividirEnQuincenas: dividir,
         cuotaQ1: dividir ? cuotaQ1 : null,
         cuotaQ2: dividir ? cuotaQ2 : null,
@@ -1694,7 +1855,9 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         notas: editForm.notas.trim(),
         notificarWhatsapp: editForm.notificarWhatsapp,
         frecuenciaCuota: editForm.frecuenciaCuota,
+        diasPago: diasRes.diasPago,
         fechaLimite: editForm.frecuenciaCuota === "Fecha límite" ? (editForm.fechaLimite || null) : null,
+        montoAPagar: editForm.frecuenciaCuota === "Fecha límite" && montoAPagarNum != null ? montoAPagarNum : null,
         metodoPago: editForm.metodoPago || "Transferencia",
         cuentaDestinoModo: modoEdit,
         cuentaDestinoId: editForm.cuentaDestinoId || null,
@@ -2074,7 +2237,58 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       const entidad = entidades.find((e) => e.docId === form.entidadId);
       const activoSel = activos.find((a) => a.id === form.activoId);
       const cuentaSel = cuentas.find((c) => c.id === form.cuentaDestinoId);
-      const cuota = parseFloat(form.cuota);
+      const cuotaRaw = String(form.cuota ?? "").trim();
+      const cuota = cuotaRaw !== "" ? parseFloat(cuotaRaw) : null;
+      const guardaCuota = form.frecuenciaCuota === "Mensual" || form.frecuenciaCuota === "Quincenal";
+      if (guardaCuota && cuotaRaw !== "" && (!Number.isFinite(cuota) || cuota <= 0)) {
+        setFormError("La cuota debe ser mayor que 0.");
+        setSaving(false);
+        return;
+      }
+
+      const tasaRaw = String(form.tasaInteres ?? "").trim();
+      const tasaNum = tasaRaw !== "" ? parseFloat(tasaRaw) : null;
+      if (tasaRaw !== "" && (!Number.isFinite(tasaNum) || tasaNum < 0)) {
+        setFormError("La tasa de interés no puede ser negativa.");
+        setSaving(false);
+        return;
+      }
+      if (tasaNum != null && form.tasaPeriodo !== "mensual" && form.tasaPeriodo !== "anual") {
+        setFormError("Indica si la tasa de interés es mensual o anual.");
+        setSaving(false);
+        return;
+      }
+
+      const cantidadCuotasRaw = String(form.cantidadCuotas ?? "").trim();
+      const cantidadCuotasNum = cantidadCuotasRaw ? parseInt(cantidadCuotasRaw, 10) : null;
+      if (cantidadCuotasRaw && (!Number.isFinite(cantidadCuotasNum) || cantidadCuotasNum <= 0)) {
+        setFormError("La cantidad de cuotas debe ser un número entero mayor que 0.");
+        setSaving(false);
+        return;
+      }
+
+      const saldoRaw = String(form.saldoActual ?? "").trim();
+      const saldoNum = saldoRaw !== "" ? parseFloat(saldoRaw) : null;
+      if (saldoRaw !== "" && (!Number.isFinite(saldoNum) || saldoNum < 0)) {
+        setFormError("El saldo pendiente debe ser mayor o igual a 0.");
+        setSaving(false);
+        return;
+      }
+
+      const montoAPagarRaw = String(form.montoAPagar ?? "").trim();
+      const montoAPagarNum = montoAPagarRaw !== "" ? parseFloat(montoAPagarRaw) : null;
+      if (form.frecuenciaCuota === "Fecha límite" && montoAPagarRaw !== "" && (!Number.isFinite(montoAPagarNum) || montoAPagarNum <= 0)) {
+        setFormError("El monto a pagar debe ser mayor que 0.");
+        setSaving(false);
+        return;
+      }
+
+      const diasRes = parsearDiasPagoForm(form.frecuenciaCuota, form.diaPago1, form.diaPago2);
+      if (!diasRes.ok) {
+        setFormError(diasRes.error);
+        setSaving(false);
+        return;
+      }
 
       const dividir = !!form.dividirEnQuincenas && form.frecuenciaCuota === "Mensual";
       let cuotaQ1 = null;
@@ -2101,13 +2315,18 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         activoId: form.tipo === "Vehículo" ? form.activoId || null : null,
         activoNombre: form.tipo === "Vehículo" ? activoSel?.nombre || "" : "",
         esRevolvente: form.esRevolvente,
-        saldoActual: form.esRevolvente ? parseFloat(form.saldoActual) || null : null,
+        saldoActual: saldoNum,
+        fechaSaldo: saldoNum != null ? (form.fechaSaldo || todayStr()) : null,
+        saldoOrigen: saldoNum != null ? "usuario" : null,
+        pagadoAlSync: !form.esRevolvente && saldoNum != null ? 0 : null,
         montoMinimoRetiro: form.esRevolvente ? parseFloat(form.montoMinimoRetiro) || null : null,
         montoAprobado: monto,
         plazo: Number.isFinite(plazo) ? plazo : null,
         plazoUnidad: form.plazoUnidad,
-        tasaInteres: Number.isFinite(tasa) ? tasa : null,
-        cuota: form.frecuenciaCuota === "Mensual" && Number.isFinite(cuota) ? cuota : null,
+        cantidadCuotas: guardaCuota && cantidadCuotasNum != null ? cantidadCuotasNum : null,
+        tasaInteres: tasaNum,
+        tasaPeriodo: tasaNum != null ? form.tasaPeriodo : null,
+        cuota: guardaCuota && cuota != null && Number.isFinite(cuota) ? cuota : null,
         dividirEnQuincenas: dividir,
         cuotaQ1: dividir ? cuotaQ1 : null,
         cuotaQ2: dividir ? cuotaQ2 : null,
@@ -2122,7 +2341,9 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         notas: form.notas.trim(),
         notificarWhatsapp: form.notificarWhatsapp,
         frecuenciaCuota: form.frecuenciaCuota,
+        diasPago: diasRes.diasPago,
         fechaLimite: form.frecuenciaCuota === "Fecha límite" ? (form.fechaLimite || null) : null,
+        montoAPagar: form.frecuenciaCuota === "Fecha límite" && montoAPagarNum != null ? montoAPagarNum : null,
         metodoPago: form.metodoPago || "Transferencia",
         cuentaDestinoModo: modo,
         cuentaDestinoId: modo === "propia" ? form.cuentaDestinoId : (form.cuentaDestinoId || null),
@@ -2308,30 +2529,47 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
         />
         Es un préstamo revolvente (al pagar, el monto queda disponible para volver a retirar)
       </label>
-      {editForm.esRevolvente && (
-        <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+      <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: editForm.esRevolvente ? "1fr 1fr 1fr" : "1fr 1fr", gap: 8, marginBottom: 8 }}>
+        <div>
+          <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 3 }}>
+            {editForm.esRevolvente ? "Saldo actual utilizado" : "Saldo pendiente (opcional)"}
+          </div>
           <input
             className="despensa-mono"
             type="number"
             step="0.01"
             min="0"
-            placeholder="Saldo actual utilizado"
+            placeholder={editForm.esRevolvente ? "Saldo actual utilizado" : "Sin registrar"}
             value={editForm.saldoActual}
             onChange={(e) => setEditForm({ ...editForm, saldoActual: e.target.value })}
-            style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-          />
-          <input
-            className="despensa-mono"
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder="Mínimo disponible para retirar"
-            value={editForm.montoMinimoRetiro}
-            onChange={(e) => setEditForm({ ...editForm, montoMinimoRetiro: e.target.value })}
-            style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
           />
         </div>
-      )}
+        <div>
+          <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 3 }}>Fecha del saldo</div>
+          <input
+            type="date"
+            value={editForm.fechaSaldo}
+            onChange={(e) => setEditForm({ ...editForm, fechaSaldo: e.target.value })}
+            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+          />
+        </div>
+        {editForm.esRevolvente && (
+          <div>
+            <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 3 }}>Mínimo para retirar</div>
+            <input
+              className="despensa-mono"
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Mínimo disponible"
+              value={editForm.montoMinimoRetiro}
+              onChange={(e) => setEditForm({ ...editForm, montoMinimoRetiro: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+          </div>
+        )}
+      </div>
 
       <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
         <input
@@ -2365,18 +2603,30 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             ))}
           </select>
         </div>
-        <div style={{ position: "relative" }}>
-          <input
-            className="despensa-mono"
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder="Tasa interés"
-            value={editForm.tasaInteres}
-            onChange={(e) => setEditForm({ ...editForm, tasaInteres: e.target.value })}
-            style={{ width: "100%", padding: "8px 22px 8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-          />
-          <Percent size={12} style={{ position: "absolute", right: 8, top: 11, color: "var(--ink-soft)" }} />
+        <div style={{ display: "flex", gap: 4 }}>
+          <div style={{ position: "relative", flex: 1 }}>
+            <input
+              className="despensa-mono"
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Tasa interés"
+              value={editForm.tasaInteres}
+              onChange={(e) => setEditForm({ ...editForm, tasaInteres: e.target.value })}
+              style={{ width: "100%", padding: "8px 22px 8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+            <Percent size={12} style={{ position: "absolute", right: 8, top: 11, color: "var(--ink-soft)" }} />
+          </div>
+          <select
+            value={editForm.tasaPeriodo}
+            onChange={(e) => setEditForm({ ...editForm, tasaPeriodo: e.target.value })}
+            style={{ padding: "8px 4px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12, background: "var(--card)" }}
+            title="Período de la tasa de interés"
+          >
+            <option value="">Período</option>
+            <option value="mensual">Mensual</option>
+            <option value="anual">Anual</option>
+          </select>
         </div>
       </div>
 
@@ -2416,27 +2666,51 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
       <div style={{ marginBottom: 8 }}>
         <select
           value={editForm.frecuenciaCuota}
-          onChange={(e) => setEditForm({ ...editForm, frecuenciaCuota: e.target.value })}
+          onChange={(e) => setEditForm({ ...editForm, frecuenciaCuota: e.target.value, dividirEnQuincenas: e.target.value === "Mensual" ? editForm.dividirEnQuincenas : false })}
           style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
         >
-          <option value="Mensual">Cuota mensual fija (se calcula sola cada mes)</option>
-          <option value="Personalizado">Fechas específicas (cuotas irregulares)</option>
-          <option value="Fecha límite">Sin cuota fija (pago al vencimiento / fecha límite)</option>
+          <option value="Mensual">En cuotas — Mensual fija (1 pago al mes)</option>
+          <option value="Quincenal">En cuotas — Quincenal fija (2 pagos al mes)</option>
+          <option value="Personalizado">En cuotas — Fechas específicas (irregulares)</option>
+          <option value="Fecha límite">Pago único — Sin cuota fija (fecha límite)</option>
         </select>
       </div>
 
       {editForm.frecuenciaCuota === "Mensual" ? (
         <div style={{ marginBottom: 8 }}>
-          <input
-            className="despensa-mono"
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder="Cuota mensual"
-            value={editForm.cuota}
-            onChange={(e) => setEditForm({ ...editForm, cuota: e.target.value })}
-            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 8 }}
-          />
+          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 0.8fr", gap: 8, marginBottom: 8 }}>
+            <input
+              className="despensa-mono"
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Cuota mensual"
+              value={editForm.cuota}
+              onChange={(e) => setEditForm({ ...editForm, cuota: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+            <input
+              className="despensa-mono"
+              type="number"
+              step="1"
+              min="1"
+              max="31"
+              placeholder="Día pago (1-31)"
+              value={editForm.diaPago1}
+              onChange={(e) => setEditForm({ ...editForm, diaPago1: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+            <input
+              className="despensa-mono"
+              type="number"
+              step="1"
+              min="1"
+              placeholder="Cant. cuotas"
+              value={editForm.cantidadCuotas}
+              onChange={(e) => setEditForm({ ...editForm, cantidadCuotas: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+          </div>
           <SeccionDividirCuota
             cuota={editForm.cuota}
             dividirEnQuincenas={editForm.dividirEnQuincenas}
@@ -2459,17 +2733,84 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             onChangeAnio={(val) => setEditForm((prev) => ({ ...prev, anioDivision: val }))}
           />
         </div>
-      ) : editForm.frecuenciaCuota === "Fecha límite" ? (
+      ) : editForm.frecuenciaCuota === "Quincenal" ? (
         <div style={{ marginBottom: 8 }}>
-          <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
-            Fecha límite de pago (sin cuota mensual fija):
+          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.4fr 0.7fr 0.7fr 0.8fr", gap: 8 }}>
+            <input
+              className="despensa-mono"
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Cuota por quincena"
+              value={editForm.cuota}
+              onChange={(e) => setEditForm({ ...editForm, cuota: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+            <input
+              className="despensa-mono"
+              type="number"
+              step="1"
+              min="1"
+              max="31"
+              placeholder="Día 1 (ej. 15)"
+              value={editForm.diaPago1}
+              onChange={(e) => setEditForm({ ...editForm, diaPago1: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+            <input
+              className="despensa-mono"
+              type="number"
+              step="1"
+              min="1"
+              max="31"
+              placeholder="Día 2 (ej. 30)"
+              value={editForm.diaPago2}
+              onChange={(e) => setEditForm({ ...editForm, diaPago2: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+            <input
+              className="despensa-mono"
+              type="number"
+              step="1"
+              min="1"
+              placeholder="Cant. cuotas"
+              value={editForm.cantidadCuotas}
+              onChange={(e) => setEditForm({ ...editForm, cantidadCuotas: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
           </div>
-          <input
-            type="date"
-            value={editForm.fechaLimite}
-            onChange={(e) => setEditForm({ ...editForm, fechaLimite: e.target.value })}
-            style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-          />
+          <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 4 }}>
+            Esta cuota corresponde a cada pago quincenal (cuenta 2 veces al mes en presupuesto y estrategias).
+          </div>
+        </div>
+      ) : editForm.frecuenciaCuota === "Fecha límite" ? (
+        <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+          <div>
+            <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
+              Fecha límite de pago (pago único):
+            </div>
+            <input
+              type="date"
+              value={editForm.fechaLimite}
+              onChange={(e) => setEditForm({ ...editForm, fechaLimite: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
+              Monto a pagar (opcional):
+            </div>
+            <input
+              className="despensa-mono"
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Monto total a pagar"
+              value={editForm.montoAPagar}
+              onChange={(e) => setEditForm({ ...editForm, montoAPagar: e.target.value })}
+              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+            />
+          </div>
         </div>
       ) : (
         <div style={{ marginBottom: 8 }}>
@@ -2703,6 +3044,19 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
   const renderDetallesPanel = (p, includeDestinoAndDividir = false) => {
     const pagado = pagadoPorPrestamo[p.id] || 0;
     const proyeccion = calcularProyeccionPago(p, movimientos);
+    const saldoEval = evaluarSaldoPrestamo(p, pagado);
+    const esPagoUnico = p.frecuenciaCuota === "Fecha límite" || Boolean(p.esMicrocredito);
+    const diasTexto = Array.isArray(p.diasPago) && p.diasPago.length > 0
+      ? `Día${p.diasPago.length > 1 ? "s" : ""} ${p.diasPago.join(" y ")}`
+      : "sin registrar";
+    const tasaTexto = p.tasaInteres != null
+      ? `${p.tasaInteres}% ${p.tasaPeriodo === "mensual" ? "mensual" : p.tasaPeriodo === "anual" ? "anual" : "(período sin registrar)"}`
+      : "sin registrar";
+    const cantidadCuotasValor = p.cantidadCuotas != null
+      ? String(p.cantidadCuotas)
+      : (p.frecuenciaCuota === "Personalizado" && Array.isArray(p.cuotasPersonalizadas) && p.cuotasPersonalizadas.length > 0
+        ? String(p.cuotasPersonalizadas.length)
+        : "sin registrar");
 
     return (
       <div>
@@ -2735,19 +3089,43 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
           </div>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 8, marginBottom: 8 }}>
-          <Field label="Plazo" value={p.plazo ? `${p.plazo} ${p.plazoUnidad || "meses"}` : "—"} />
-          <Field label="Tasa interés" value={p.tasaInteres != null ? `${p.tasaInteres}%` : "—"} />
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8, marginBottom: 8 }}>
+          <Field label="Tipo" value={esPagoUnico ? "Pago único" : "En cuotas"} />
+          <Field label="Frecuencia" value={p.frecuenciaCuota || "sin registrar"} />
+          <Field label="Tasa interés" value={tasaTexto} />
           <Field
             label="Inicio"
             value={
-              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <Calendar size={11} /> {formatDateDisplay(p.fechaInicio)}
-              </span>
+              p.fechaInicio ? (
+                <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <Calendar size={11} /> {formatDateDisplay(p.fechaInicio)}
+                </span>
+              ) : "sin registrar"
             }
           />
+          <Field
+            label="Fecha del saldo"
+            value={p.fechaSaldo ? formatDateDisplay(p.fechaSaldo) : "sin registrar"}
+          />
+          {esPagoUnico ? (
+            <>
+              <Field label="Fecha límite" value={p.fechaLimite ? formatDateDisplay(p.fechaLimite) : "sin registrar"} />
+              <Field label="Monto a pagar" value={p.montoAPagar != null ? formatMoney(p.montoAPagar) : "sin registrar"} />
+            </>
+          ) : (
+            <>
+              <Field label="Días de pago" value={diasTexto} />
+              <Field label="Cantidad cuotas" value={cantidadCuotasValor} />
+            </>
+          )}
+          <Field label="Plazo" value={p.plazo ? `${p.plazo} ${p.plazoUnidad || "meses"}` : "sin registrar"} />
           <Field label="Total pagado" value={<span style={{ color: "var(--sage)" }}>{formatMoney(pagado)}</span>} />
         </div>
+        {saldoEval.estimado && saldoEval.explicacion && (
+          <div style={{ fontSize: 10.5, color: "var(--amber)", marginBottom: 8, lineHeight: 1.35 }}>
+            Saldo estimado: {saldoEval.explicacion}
+          </div>
+        )}
 
         {proyeccion && !proyeccion.yaSaldado && (() => {
           const fechaTexto = proyeccion.fechaProyectada.toLocaleDateString("es", { day: "numeric", month: "long", year: "numeric" });
@@ -3234,30 +3612,47 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
             />
             Es un préstamo revolvente (al pagar, el monto queda disponible para volver a retirar)
           </label>
-          {form.esRevolvente && (
-            <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+          <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: form.esRevolvente ? "1fr 1fr 1fr" : "1fr 1fr", gap: 8, marginBottom: 8 }}>
+            <div>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 3 }}>
+                {form.esRevolvente ? "Saldo actual utilizado" : "Saldo pendiente (opcional)"}
+              </div>
               <input
                 className="despensa-mono"
                 type="number"
                 step="0.01"
                 min="0"
-                placeholder="Saldo actual utilizado"
+                placeholder={form.esRevolvente ? "Saldo actual utilizado" : "Sin registrar"}
                 value={form.saldoActual}
                 onChange={(e) => setForm({ ...form, saldoActual: e.target.value })}
-                style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-              />
-              <input
-                className="despensa-mono"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="Mínimo disponible para retirar"
-                value={form.montoMinimoRetiro}
-                onChange={(e) => setForm({ ...form, montoMinimoRetiro: e.target.value })}
-                style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
               />
             </div>
-          )}
+            <div>
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 3 }}>Fecha del saldo</div>
+              <input
+                type="date"
+                value={form.fechaSaldo}
+                onChange={(e) => setForm({ ...form, fechaSaldo: e.target.value })}
+                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+              />
+            </div>
+            {form.esRevolvente && (
+              <div>
+                <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginBottom: 3 }}>Mínimo para retirar</div>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Mínimo disponible"
+                  value={form.montoMinimoRetiro}
+                  onChange={(e) => setForm({ ...form, montoMinimoRetiro: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+              </div>
+            )}
+          </div>
 
           <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
             <input
@@ -3291,18 +3686,30 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                 ))}
               </select>
             </div>
-            <div style={{ position: "relative" }}>
-              <input
-                className="despensa-mono"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="Tasa interés"
-                value={form.tasaInteres}
-                onChange={(e) => setForm({ ...form, tasaInteres: e.target.value })}
-                style={{ width: "100%", padding: "8px 22px 8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-              />
-              <Percent size={12} style={{ position: "absolute", right: 8, top: 11, color: "var(--ink-soft)" }} />
+            <div style={{ display: "flex", gap: 4 }}>
+              <div style={{ position: "relative", flex: 1 }}>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Tasa interés"
+                  value={form.tasaInteres}
+                  onChange={(e) => setForm({ ...form, tasaInteres: e.target.value })}
+                  style={{ width: "100%", padding: "8px 22px 8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+                <Percent size={12} style={{ position: "absolute", right: 8, top: 11, color: "var(--ink-soft)" }} />
+              </div>
+              <select
+                value={form.tasaPeriodo}
+                onChange={(e) => setForm({ ...form, tasaPeriodo: e.target.value })}
+                style={{ padding: "8px 4px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 12, background: "var(--card)" }}
+                title="Período de la tasa de interés"
+              >
+                <option value="">Período</option>
+                <option value="mensual">Mensual</option>
+                <option value="anual">Anual</option>
+              </select>
             </div>
           </div>
 
@@ -3329,27 +3736,51 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
           <div style={{ marginBottom: 8 }}>
             <select
               value={form.frecuenciaCuota}
-              onChange={(e) => setForm({ ...form, frecuenciaCuota: e.target.value })}
+              onChange={(e) => setForm({ ...form, frecuenciaCuota: e.target.value, dividirEnQuincenas: e.target.value === "Mensual" ? form.dividirEnQuincenas : false })}
               style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, background: "var(--card)" }}
             >
-              <option value="Mensual">Cuota mensual fija (se calcula sola cada mes)</option>
-              <option value="Personalizado">Fechas específicas (cuotas irregulares)</option>
-              <option value="Fecha límite">Sin cuota fija (pago al vencimiento / fecha límite)</option>
+              <option value="Mensual">En cuotas — Mensual fija (1 pago al mes)</option>
+              <option value="Quincenal">En cuotas — Quincenal fija (2 pagos al mes)</option>
+              <option value="Personalizado">En cuotas — Fechas específicas (irregulares)</option>
+              <option value="Fecha límite">Pago único — Sin cuota fija (fecha límite)</option>
             </select>
           </div>
 
           {form.frecuenciaCuota === "Mensual" ? (
             <div style={{ marginBottom: 8 }}>
-              <input
-                className="despensa-mono"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="Cuota mensual"
-                value={form.cuota}
-                onChange={(e) => setForm({ ...form, cuota: e.target.value })}
-                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13, marginBottom: 8 }}
-              />
+              <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.4fr 0.8fr 0.8fr", gap: 8, marginBottom: 8 }}>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Cuota mensual"
+                  value={form.cuota}
+                  onChange={(e) => setForm({ ...form, cuota: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="31"
+                  placeholder="Día pago (1-31)"
+                  value={form.diaPago1}
+                  onChange={(e) => setForm({ ...form, diaPago1: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="1"
+                  min="1"
+                  placeholder="Cant. cuotas"
+                  value={form.cantidadCuotas}
+                  onChange={(e) => setForm({ ...form, cantidadCuotas: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+              </div>
               <SeccionDividirCuota
                 cuota={form.cuota}
                 dividirEnQuincenas={form.dividirEnQuincenas}
@@ -3372,17 +3803,84 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                 onChangeAnio={(val) => setForm((prev) => ({ ...prev, anioDivision: val }))}
               />
             </div>
-          ) : form.frecuenciaCuota === "Fecha límite" ? (
+          ) : form.frecuenciaCuota === "Quincenal" ? (
             <div style={{ marginBottom: 8 }}>
-              <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
-                Fecha límite de pago (sin cuota mensual fija):
+              <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1.4fr 0.7fr 0.7fr 0.8fr", gap: 8 }}>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Cuota por quincena"
+                  value={form.cuota}
+                  onChange={(e) => setForm({ ...form, cuota: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="31"
+                  placeholder="Día 1 (ej. 15)"
+                  value={form.diaPago1}
+                  onChange={(e) => setForm({ ...form, diaPago1: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="31"
+                  placeholder="Día 2 (ej. 30)"
+                  value={form.diaPago2}
+                  onChange={(e) => setForm({ ...form, diaPago2: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="1"
+                  min="1"
+                  placeholder="Cant. cuotas"
+                  value={form.cantidadCuotas}
+                  onChange={(e) => setForm({ ...form, cantidadCuotas: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
               </div>
-              <input
-                type="date"
-                value={form.fechaLimite}
-                onChange={(e) => setForm({ ...form, fechaLimite: e.target.value })}
-                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-              />
+              <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 4 }}>
+                Esta cuota corresponde a cada pago quincenal (cuenta 2 veces al mes en presupuesto y estrategias).
+              </div>
+            </div>
+          ) : form.frecuenciaCuota === "Fecha límite" ? (
+            <div className="despensa-formgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+              <div>
+                <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
+                  Fecha límite de pago (pago único):
+                </div>
+                <input
+                  type="date"
+                  value={form.fechaLimite}
+                  onChange={(e) => setForm({ ...form, fechaLimite: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>
+                  Monto a pagar (opcional):
+                </div>
+                <input
+                  className="despensa-mono"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Monto total a pagar"
+                  value={form.montoAPagar}
+                  onChange={(e) => setForm({ ...form, montoAPagar: e.target.value })}
+                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
+                />
+              </div>
             </div>
           ) : (
             <div style={{ marginBottom: 8 }}>
@@ -3816,10 +4314,18 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               render: (p) => {
                 const comp = evaluarCompromisoMensualPrestamo(p, pagadoPorPrestamo[p.id] || 0);
                 const mostrarMonto = p.cuota != null ? p.cuota : (comp.incluido ? comp.montoMensual : null);
+                const esQuincenal = p.frecuenciaCuota === "Quincenal";
                 return (
                   <div>
-                    <div style={{ fontWeight: 600 }}>{mostrarMonto != null ? formatMoney(mostrarMonto) : "—"}</div>
-                    {p.dividirEnQuincenas && p.cuota != null && (
+                    <div style={{ fontWeight: 600 }}>
+                      {mostrarMonto != null ? formatMoney(mostrarMonto) : <span style={{ color: "var(--ink-soft)", fontWeight: 400 }}>sin registrar</span>}
+                    </div>
+                    {esQuincenal && p.cuota != null && (
+                      <div style={{ fontSize: 10, color: "var(--ink-soft)", fontFamily: "inherit", fontWeight: 500 }}>
+                        Quincenal · {formatMoney(p.cuota * 2)}/mes
+                      </div>
+                    )}
+                    {!esQuincenal && p.frecuenciaCuota === "Mensual" && p.dividirEnQuincenas && p.cuota != null && (
                       <div style={{ fontSize: 10, color: "var(--sage)", fontWeight: 600 }}>
                         Q1/Q2
                       </div>
@@ -3851,14 +4357,26 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
               mono: true,
               render: (p) => {
                 const pagado = pagadoPorPrestamo[p.id] || 0;
-                const pendiente = calcularSaldoPendientePrestamo(p, pagado);
+                const saldoEval = evaluarSaldoPrestamo(p, pagado);
+                const pendiente = saldoEval.saldo != null ? saldoEval.saldo : 0;
                 const planAsigs = asignacionesPorPrestamo[p.id] || [];
                 return (
                   <div>
-                    <span style={{ fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>
-                      {formatMoney(pendiente)}
-                      <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
-                    </span>
+                    {saldoEval.saldo != null ? (
+                      <>
+                        <span style={{ fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>
+                          {formatMoney(pendiente)}
+                          <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
+                        </span>
+                        {saldoEval.estimado && (
+                          <div style={{ fontSize: 9.5, color: "var(--amber)", fontFamily: "inherit", fontWeight: 500 }}>
+                            estimado
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <span style={{ color: "var(--ink-soft)", fontFamily: "inherit", fontWeight: 400 }}>sin registrar</span>
+                    )}
                     {planAsigs.length > 0 && (
                       <div style={{ fontSize: 10, color: "var(--sage)", fontFamily: "inherit", fontWeight: 600, marginTop: 2 }}>
                         Planificado: {formatMoney(planAsigs.reduce((s, a) => s + (Number(a.montoDOP) || 0), 0))}
@@ -4176,23 +4694,32 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                   {(() => {
                     const cuotasInfo = obtenerInfoCuotasPrestamo(p, movimientos);
                     const pagado = pagadoPorPrestamo[p.id] || 0;
-                    const pendiente = calcularSaldoPendientePrestamo(p, pagado);
+                    const saldoEval = evaluarSaldoPrestamo(p, pagado);
+                    const pendiente = saldoEval.saldo != null ? saldoEval.saldo : 0;
                     const pct = p.montoAprobado ? Math.min(100, Math.round((pagado / p.montoAprobado) * 100)) : 0;
                     const expandido = !!detallesAbiertos[p.id];
+                    const esQuincenal = p.frecuenciaCuota === "Quincenal";
 
                     return (
                       <>
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(95px, 1fr))", gap: 8, alignItems: "center" }}>
                           <div>
-                            <div style={{ fontSize: 9.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Cuota / Compromiso</div>
+                            <div style={{ fontSize: 9.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                              {esQuincenal ? "Cuota quincenal" : "Cuota / Compromiso"}
+                            </div>
                             {(() => {
                               const compMov = evaluarCompromisoMensualPrestamo(p, pagado);
                               const mostrarMonto = p.cuota != null ? p.cuota : (compMov.incluido ? compMov.montoMensual : null);
                               return (
                                 <>
                                   <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", marginTop: 1 }}>
-                                    {mostrarMonto != null ? formatMoney(mostrarMonto) : "—"}
+                                    {mostrarMonto != null ? formatMoney(mostrarMonto) : <span style={{ color: "var(--ink-soft)", fontWeight: 400, fontSize: 12 }}>sin registrar</span>}
                                   </div>
+                                  {esQuincenal && p.cuota != null && (
+                                    <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1 }}>
+                                      {formatMoney(p.cuota * 2)}/mes (2 pagos)
+                                    </div>
+                                  )}
                                   {p.cuota == null && compMov.incluido && compMov.etiqueta && (
                                     <div style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 1 }}>
                                       {compMov.etiqueta}
@@ -4201,7 +4728,7 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                                 </>
                               );
                             })()}
-                            {p.dividirEnQuincenas && p.cuota != null && (
+                            {!esQuincenal && p.frecuenciaCuota === "Mensual" && p.dividirEnQuincenas && p.cuota != null && (
                               <>
                                 <div style={{ fontSize: 10, color: "var(--sage)", fontWeight: 600, marginTop: 2 }}>
                                   Q1: {formatMoney(p.cuotaQ1 != null ? p.cuotaQ1 : Math.round(p.cuota / 2))} · Q2: {formatMoney(p.cuotaQ2 != null ? p.cuotaQ2 : p.cuota - Math.round(p.cuota / 2))}
@@ -4238,15 +4765,26 @@ export default function Prestamos({ prestamos, entidades, movimientos, activos, 
                           </div>
                           <div>
                             <div style={{ fontSize: 9.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Falta por pagar</div>
-                            <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)", marginTop: 1 }}>
-                              {formatMoney(pendiente)}
-                              <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
-                            </div>
+                            {saldoEval.saldo != null ? (
+                              <>
+                                <div className="despensa-mono" style={{ fontSize: 14, fontWeight: 700, color: pendiente > 0 ? "var(--stamp)" : "var(--sage)", marginTop: 1 }}>
+                                  {formatMoney(pendiente)}
+                                  <AumentoPctInline actual={pendiente} anterior={p.saldoAnterior} prefijo="$" color="var(--stamp)" />
+                                </div>
+                                {saldoEval.estimado && (
+                                  <div style={{ fontSize: 9.5, color: "var(--amber)", marginTop: 1 }}>
+                                    estimado
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 2 }}>sin registrar</div>
+                            )}
                           </div>
                           <div>
                             <div style={{ fontSize: 9.5, color: "var(--ink-soft)", textTransform: "uppercase", letterSpacing: "0.03em" }}>Aprobado</div>
                             <div className="despensa-mono" style={{ fontSize: 13, fontWeight: 500, color: "var(--ink-soft)", marginTop: 1 }}>
-                              {formatMoney(p.montoAprobado)}
+                              {p.montoAprobado != null ? formatMoney(p.montoAprobado) : "sin registrar"}
                             </div>
                           </div>
                           {cuotasInfo.totalCuotas != null && (

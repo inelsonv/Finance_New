@@ -37,7 +37,7 @@ import {
 } from "../lib/presupuestoIngreso";
 import { evaluarCompromisoMensualPrestamo, esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "../lib/endeudamiento";
 import { calcularSaldoPendientePrestamo, evaluarCuentasParaPago } from "../lib/cuentasSaldo";
-import { esCuotaDivididaEnMes } from "../lib/prestamoDivision";
+import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo } from "../lib/prestamoDivision";
 import { confirm } from "../lib/confirm";
 import { lanzarCoheteHaciaPuntos } from "../lib/coheteVolando";
 
@@ -378,6 +378,11 @@ export default function SegmentadorExtraordinario({
         }
       }
       return sum;
+    }
+    if (prestamo.frecuenciaCuota === "Quincenal") {
+      return estaPrestamoQuincenalActivoEnPeriodo(prestamo, targetYear, mes, q)
+        ? Number(prestamo.cuota) || 0
+        : 0;
     }
     if (!prestamo.fechaInicio || !prestamo.cuota) return 0;
     const [sy, sm, sd] = prestamo.fechaInicio.split("-").map(Number);

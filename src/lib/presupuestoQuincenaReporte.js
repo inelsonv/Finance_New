@@ -1,5 +1,5 @@
 import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
-import { esCuotaDivididaEnMes } from "./prestamoDivision";
+import { esCuotaDivididaEnMes, estaPrestamoQuincenalActivoEnPeriodo, obtenerDiaPagoQuincenalEnMes } from "./prestamoDivision";
 import { calcularSaldoPendientePrestamo } from "./cuentasSaldo";
 import { esMicrocreditoPrestamo, pagadoDePrestamo, tituloPrestamo } from "./endeudamiento";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
@@ -196,6 +196,12 @@ export function construirPresupuestoDetalladoQuincena({
         const pagadoLim = pagadoDePrestamo(p, movimientos);
         montoPresupuestado = Math.max(calcularSaldoPendientePrestamo(p, pagadoLim), 0);
         fechaCuotaRef = p.fechaLimite;
+      }
+    } else if (p.frecuenciaCuota === "Quincenal") {
+      if (estaPrestamoQuincenalActivoEnPeriodo(p, year, month, quincena)) {
+        montoPresupuestado = Number(p.cuota) || 0;
+        const diaQ = obtenerDiaPagoQuincenalEnMes(p, year, month, quincena);
+        fechaCuotaRef = `${year}-${String(month).padStart(2, "0")}-${String(diaQ).padStart(2, "0")}`;
       }
     } else if (p.fechaInicio && typeof p.fechaInicio === "string" && p.cuota) {
       const parts = p.fechaInicio.split("-").map(Number);

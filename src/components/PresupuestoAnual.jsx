@@ -32,7 +32,7 @@ import ModalResumenGastosNoPresupuestados from "./ModalResumenGastosNoPresupuest
 import { obtenerGastosNoPresupuestados } from "../lib/gastosNoPresupuestados";
 import ModalDesgloseIngresosAnual from "./ModalDesgloseIngresosAnual.jsx";
 import SegmentadorExtraordinario from "./SegmentadorExtraordinario.jsx";
-import { esCuotaDivididaEnMes, describirEscenarioDivision } from "../lib/prestamoDivision";
+import { esCuotaDivididaEnMes, describirEscenarioDivision, estaPrestamoQuincenalActivoEnPeriodo } from "../lib/prestamoDivision";
 import { calcularPresupuestoIngresosAnual } from "../lib/presupuestoIngreso";
 import { esMovimientoConsumoTarjeta, fechaPagoEfectivaMovimientoTarjeta } from "../lib/tarjetaCiclos";
 import {
@@ -984,7 +984,8 @@ export default function PresupuestoAnual({
         if (p.estado !== "Activo" && p.estado !== "En mora") return false;
         if (p.frecuenciaCuota === "Personalizado") return (p.cuotasPersonalizadas || []).length > 0;
         if (p.frecuenciaCuota === "Fecha límite") return !!p.fechaLimite;
-        return p.fechaInicio && p.cuota && p.plazo;
+        if (p.frecuenciaCuota === "Quincenal") return Number(p.cuota) > 0;
+        return p.fechaInicio && p.cuota && (p.plazo || p.cantidadCuotas);
       }),
     [prestamos]
   );
@@ -1305,6 +1306,12 @@ export default function PresupuestoAnual({
         }
       }
       return 0;
+    }
+
+    if (prestamo.frecuenciaCuota === "Quincenal") {
+      return estaPrestamoQuincenalActivoEnPeriodo(prestamo, year, mes, quincena)
+        ? Number(prestamo.cuota) || 0
+        : 0;
     }
 
     // Igual que en el Checklist de pagos: una cuota puede haberse movido
