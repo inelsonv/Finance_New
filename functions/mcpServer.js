@@ -5009,7 +5009,12 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const periodoBase = resolverPeriodoQuincena(args, hoy, diasCobro);
       const tipoObjetivo = String(args.tipoObjetivo || "categoria").trim().toLowerCase();
 
-      if (args.porDefecto === true && args.metodoPago === undefined) {
+      // Algunos clientes envían el valor lógico como texto.
+      if (args.porDefecto !== undefined && !["true", "false"].includes(String(args.porDefecto))) {
+        throw new Error("'porDefecto' debe ser true o false.");
+      }
+      const porDefecto = String(args.porDefecto) === "true";
+      if (porDefecto && args.metodoPago === undefined) {
         throw new Error("'porDefecto' necesita un 'metodoPago'.");
       }
       if (args.metodoPago !== undefined) {
@@ -5019,7 +5024,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         if (!["Efectivo", "Transferencia", "Tarjeta de crédito", "Descuento Nómina"].includes(args.metodoPago)) {
           throw new Error("El 'metodoPago' no es válido.");
         }
-        if (args.porDefecto === true) {
+        if (porDefecto) {
           if (args.monto !== undefined) throw new Error("Con 'porDefecto' no envíes 'monto': solo cambia el método de la categoría.");
           const nombreCat = normalizarTexto(sanitizeText(args.categoria, 80));
           const catDef = (await getAll("categoriasGasto")).find((c) => nombreCat && normalizarTexto(c.nombre) === nombreCat);
