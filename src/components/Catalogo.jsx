@@ -49,6 +49,7 @@ async function buscarProductoPorCodigo(codigo) {
 
 export default function Catalogo({ products, entidades, historialCompras, ordenesCompra, onNavigate, onGoToOrdenActiva, categoriasGasto, comprasProrateadas, focusProductId, onClearFocus, tipoEntidadFiltro = null, entidadFiltroId = null, onLimpiarFiltroEntidad = null }) {
   const [search, setSearch] = useState("");
+  const [mostrarInactivos, setMostrarInactivos] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", category: CATEGORIES[0], unit: UNITS[0], price: "", codigoBarras: "", entidadId: "" });
   const [productoUrl, setProductoUrl] = useState("");
@@ -288,6 +289,11 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
     setDismissedSugerencias((prev) => [...prev, sugerencia.productId]);
   };
 
+  const inactivosCount = useMemo(
+    () => (products || []).filter((p) => p && p.activo === false).length,
+    [products]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const tipoLow = tipoEntidadFiltro ? String(tipoEntidadFiltro).trim().toLowerCase() : null;
@@ -297,6 +303,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
       : null;
 
     return (products || []).filter((p) => {
+      if (!mostrarInactivos && p.activo === false) return false;
       if (q) {
         const matchTexto =
           (p.name || "").toLowerCase().includes(q) ||
@@ -324,7 +331,7 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
 
       return true;
     });
-  }, [products, search, entidades, tipoEntidadFiltro, entidadFiltroId]);
+  }, [products, search, entidades, tipoEntidadFiltro, entidadFiltroId, mostrarInactivos]);
 
   const handleBarcodeDetected = async (codigo) => {
     setShowScanner(false);
@@ -624,6 +631,25 @@ export default function Catalogo({ products, entidades, historialCompras, ordene
             </button>
           )}
         </div>
+        {inactivosCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setMostrarInactivos((v) => !v)}
+            style={{
+              padding: "8px 11px",
+              borderRadius: 8,
+              border: mostrarInactivos ? "1px solid var(--amber)" : "1px solid var(--line)",
+              background: mostrarInactivos ? "var(--amber-bg)" : "var(--card)",
+              color: mostrarInactivos ? "var(--amber)" : "var(--ink-soft)",
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {mostrarInactivos ? `Ocultar inactivos (${inactivosCount})` : `Ver inactivos (${inactivosCount})`}
+          </button>
+        )}
       </div>
 
       {/* Banner de orden activa solo cuando Catálogo se abre fuera de Compras (evita duplicar la pestaña Orden activa) */}

@@ -1723,7 +1723,7 @@ Datos reales del usuario:
 
 // --- Servidor MCP remoto de solo lectura para conectar con Claude (OAuth 2.1 + PKCE) ---
 const { createMcpHandlers } = require("./mcpServer");
-const mcpHandlers = createMcpHandlers({ db, FieldValue });
+const mcpHandlers = createMcpHandlers({ db, FieldValue, bucket });
 
 function requireVerifiedOwner(request) {
   if (

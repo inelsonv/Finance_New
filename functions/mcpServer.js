@@ -2,6 +2,15 @@
 // para conectar SmartFinance en tiempo real con Claude (web, escritorio y móvil).
 
 const crypto = require("crypto");
+const { descargarYGuardarImagenProducto } = require("./mcpCatalogoImagenes");
+
+class McpStructuredError extends Error {
+  constructor(message, payload = null) {
+    super(message);
+    this.name = "McpStructuredError";
+    this.payload = payload;
+  }
+}
 
 const ALLOWED_EMAIL = "iventuramena@gmail.com";
 const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -677,12 +686,16 @@ const MCP_TOOLS = [
   {
     name: "consultar_catalogo_productos",
     description:
-      "Consulta en modo solo lectura el catálogo de productos y precios de SmartFinance. Permite buscar por nombre (coincidencia parcial), filtrar por categoría y limitar resultados, devolviendo ID, nombre, precio, unidad, proveedor/tienda, existencia actual y demás datos guardados.",
+      "Consulta en modo solo lectura el catálogo de productos y precios de SmartFinance. Por defecto devuelve solo productos activos (usa incluirInactivos: true para ver también los desactivados). Permite buscar por nombre (coincidencia parcial), filtrar por categoría y limitar resultados, devolviendo ID, estado activo, nombre, precio, unidad, proveedor/tienda, existencia actual, si tiene imagen y su enlace.",
     inputSchema: {
       type: "object",
       properties: {
         nombre: { type: "string", description: "Texto parcial para buscar por nombre, tienda, proveedor o código de barras (opcional)." },
         categoria: { type: "string", description: "Filtrar por categoría del catálogo (opcional)." },
+        incluirInactivos: {
+          type: "boolean",
+          description: "Si es true, incluye también productos desactivados (por defecto false).",
+        },
         limite: {
           type: "integer",
           minimum: 1,
@@ -752,6 +765,131 @@ const MCP_TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
+  {
+    name: "editar_orden_compra",
+    description:
+      "Edita una orden de compra existente en estado 'Borrador' o 'Compra presencial' (por ID de documento o folio como OC00015). Permite agregar productos del catálogo (si ya está en la orden suma la cantidad conservando su precio original), cambiar cantidades (>0), quitar productos y/o actualizar proveedorNombre, fechaPlaneada, categoriaGasto y notas en una sola transacción atómica. Rechaza órdenes en otros estados, órdenes que ya tienen un gasto o movimiento registrado, productos faltantes/sin precio en el catálogo o dejar la orden vacía. Nunca cambia folio, fecha de creación, estado ni modalidad, ni registra gastos ni afecta cuentas, presupuesto o existencias. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "ID del documento o folio de la orden de compra a editar, por ejemplo 'OC00015' (obligatorio).",
+        },
+        agregar: {
+          type: "array",
+          maxItems: 50,
+          description:
+            "Lista opcional de productos del catálogo a agregar. Si el producto ya existe en la orden, suma la cantidad a la línea existente sin duplicarla y conserva el precio que ya tenía.",
+          items: {
+            type: "object",
+            properties: {
+              productoId: { type: "string", description: "ID del producto en el catálogo." },
+              cantidad: { type: "number", exclusiveMinimum: 0, description: "Cantidad a agregar (mayor que 0)." },
+            },
+            required: ["productoId", "cantidad"],
+            additionalProperties: false,
+          },
+        },
+        cambiarCantidad: {
+          type: "array",
+          maxItems: 50,
+          description: "Lista opcional de productos que ya están en la orden para actualizar su cantidad (debe ser mayor que 0).",
+          items: {
+            type: "object",
+            properties: {
+              productoId: { type: "string", description: "ID del producto existente en la orden." },
+              cantidad: { type: "number", exclusiveMinimum: 0, description: "Nueva cantidad (mayor que 0)." },
+            },
+            required: ["productoId", "cantidad"],
+            additionalProperties: false,
+          },
+        },
+        quitar: {
+          type: "array",
+          maxItems: 50,
+          description: "Lista opcional de productoId a eliminar de la orden (la orden no puede quedar vacía).",
+          items: { type: "string" },
+        },
+        proveedorNombre: { type: "string", description: "Nombre nuevo del proveedor o supermercado (opcional)." },
+        fechaPlaneada: { type: "string", description: "Fecha planeada de compra en formato YYYY-MM-DD (opcional)." },
+        categoriaGasto: { type: "string", description: "Categoría de gasto sugerida para la orden (opcional)." },
+        notas: { type: "string", description: "Notas actualizadas de la orden (opcional)." },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "registrar_producto_catalogo",
+    description:
+      "Registra un nuevo producto en el catálogo de SmartFinance con nombre, precio en RD$ (>0) y categoría válida del catálogo. Detecta duplicados exactos (nombre+proveedor o código de barras) y productos parecidos (requiere permitirSimilar: true para guardar uno parecido). Enlaza el proveedor con una entidad existente sin crear nuevas. Descarga y guarda una copia propia de la imagen desde imagenUrl (JPG/PNG/WebP https) o la extrae desde urlReferencia (JSON-LD Product u og:image). Desactiva seguimiento de inventario y pedido automático. Nunca crea órdenes ni gastos. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nombre: { type: "string", description: "Nombre del producto (obligatorio)." },
+        precio: { type: "number", exclusiveMinimum: 0, description: "Precio en pesos dominicanos (RD$), mayor que 0 (obligatorio)." },
+        categoria: {
+          type: "string",
+          description: "Categoría existente del catálogo (ej. Alimentos, Carnes y Embutidos, Higiene personal, Limpieza, Bebidas, Otros).",
+        },
+        unidad: { type: "string", description: "Unidad de medida (por defecto 'unidad')." },
+        proveedorNombre: { type: "string", description: "Nombre del proveedor o supermercado (opcional; se enlaza si coincide con una entidad registrada)." },
+        codigoBarras: { type: "string", description: "Código de barras del producto (opcional)." },
+        urlReferencia: { type: "string", description: "Enlace https a la página del producto (ej. supermercadosrd.com) para referencia y extracción de foto si no se envía imagenUrl (opcional)." },
+        imagenUrl: { type: "string", description: "Enlace https directo a una imagen JPG, PNG o WebP del producto (opcional)." },
+        permitirSimilar: {
+          type: "boolean",
+          description: "Si es false (por defecto) y existen productos parecidos, devuelve los parecidos sin guardar. Envía true para guardar aun si hay productos parecidos.",
+        },
+      },
+      required: ["nombre", "precio", "categoria"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "editar_producto_catalogo",
+    description:
+      "Edita únicamente los campos enviados de un producto existente del catálogo por su ID (nombre, precio, categoria, unidad, proveedorNombre, codigoBarras, urlReferencia y/o imagenUrl). Aplica las mismas validaciones de precio, categoría y duplicados que registrar_producto_catalogo. Nunca modifica existencia, seguimiento de inventario ni pedido automático, ni altera órdenes ya creadas. Si el producto ya tiene imagen, urlReferencia no la reemplaza (solo imagenUrl). Si la nueva imagen falla, conserva la imagen anterior y avisa. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID exacto del producto en el catálogo (obligatorio)." },
+        nombre: { type: "string", description: "Nombre nuevo del producto (opcional)." },
+        precio: { type: "number", exclusiveMinimum: 0, description: "Precio nuevo en RD$, mayor que 0 (opcional; solo aplica a órdenes futuras)." },
+        categoria: { type: "string", description: "Categoría válida del catálogo (opcional)." },
+        unidad: { type: "string", description: "Unidad nueva (opcional)." },
+        proveedorNombre: { type: "string", description: "Proveedor nuevo (opcional; se enlaza si coincide con una entidad existente)." },
+        codigoBarras: { type: "string", description: "Código de barras nuevo (opcional; envía cadena vacía para limpiarlo)." },
+        urlReferencia: { type: "string", description: "Enlace https de referencia nuevo (opcional; solo extrae imagen si el producto aún no tiene imagen)." },
+        imagenUrl: { type: "string", description: "Enlace https directo a una imagen JPG, PNG o WebP para poner o reemplazar la imagen (opcional)." },
+        permitirSimilar: {
+          type: "boolean",
+          description: "Si es true, permite guardar aunque el nombre nuevo se parezca a otro producto existente (por defecto false).",
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "cambiar_estado_producto_catalogo",
+    description:
+      "Activa o desactiva un producto del catálogo sin borrarlo (activo: true o false). Los productos inactivos no aparecen en consultar_catalogo_productos (salvo incluirInactivos: true) ni pueden usarse en órdenes nuevas, mientras las órdenes y movimientos anteriores quedan intactos. Rechaza desactivar si el producto tiene pedido automático activado. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID exacto del producto en el catálogo (obligatorio)." },
+        activo: { type: "boolean", description: "true para activar/reactivar el producto, false para desactivarlo (obligatorio)." },
+      },
+      required: ["id", "activo"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
 ];
 
 const WRITE_TOOL_NAMES = new Set(
@@ -804,6 +942,284 @@ const CAMPOS_PROHIBIDOS_EDITAR_MOV = new Set([
   "type",
 ]);
 
+const CAMPOS_PROHIBIDOS_EDITAR_OC = new Set([
+  "folio",
+  "fecha",
+  "estado",
+  "modalidad",
+  "movimientoid",
+  "movimientoids",
+  "gastoid",
+  "historialids",
+  "fechacompletada",
+  "createdat",
+  "origen",
+]);
+
+const ESTADOS_EDITABLES_OC = new Set(["borrador", "compra presencial"]);
+
+const CATEGORIAS_CATALOGO_BASE = [
+  "Alimentos",
+  "Bebidas",
+  "Carnes y Embutidos",
+  "Higiene personal",
+  "Limpieza",
+  "Otros",
+];
+
+const CAMPOS_PROHIBIDOS_EDITAR_PROD = new Set([
+  "seguimiento",
+  "seguimientoinventario",
+  "existencia",
+  "existenciaactual",
+  "unidadesdisponibles",
+  "unidadesporpaquete",
+  "consumodiario",
+  "fechainicio",
+  "diasaviso",
+  "pedidoautomatico",
+  "cantidadpedidoauto",
+  "activo",
+]);
+
+const STOPWORDS_PRODUCTO = new Set([
+  "de",
+  "del",
+  "la",
+  "las",
+  "el",
+  "los",
+  "y",
+  "e",
+  "con",
+  "sin",
+  "en",
+  "para",
+  "por",
+  "al",
+  "a",
+  "un",
+  "una",
+  "unos",
+  "unas",
+]);
+
+function escapeRegExp(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizarNombreProducto(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizarCodigoBarras(str) {
+  return String(str || "")
+    .replace(/[\s-]+/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function distanciaLevenshtein(a, b) {
+  if (a === b) return 0;
+  if (!a) return b.length;
+  if (!b) return a.length;
+  if (Math.abs(a.length - b.length) > 3) return 99;
+  const prev = new Array(b.length + 1);
+  const curr = new Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+function sonNombresParecidos(normA, normB) {
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+  const minLen = Math.min(normA.length, normB.length);
+  if (minLen >= 5 && (normA.includes(normB) || normB.includes(normA))) {
+    return true;
+  }
+  if (minLen >= 5 && distanciaLevenshtein(normA, normB) <= 2) {
+    return true;
+  }
+  const tokensA = Array.from(
+    new Set(normA.split(" ").filter((t) => t.length >= 2 && !STOPWORDS_PRODUCTO.has(t)))
+  );
+  const tokensB = Array.from(
+    new Set(normB.split(" ").filter((t) => t.length >= 2 && !STOPWORDS_PRODUCTO.has(t)))
+  );
+  if (tokensA.length === 0 || tokensB.length === 0) return false;
+  const setB = new Set(tokensB);
+  const compartidos = tokensA.filter((t) => setB.has(t)).length;
+  const minTokens = Math.min(tokensA.length, tokensB.length);
+  if (compartidos >= 2 && compartidos / minTokens >= 0.5) {
+    return true;
+  }
+  return false;
+}
+
+function validarUrlHttpsBasica(rawUrl, campo) {
+  const clean = String(rawUrl || "").trim();
+  let parsed;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    throw new Error(`El campo '${campo}' debe ser un enlace válido con formato https://...`);
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error(`El campo '${campo}' debe usar protocolo seguro https://.`);
+  }
+  return parsed.href;
+}
+
+function resolverCategoriaCatalogo(rawCategoria, productosExistentes) {
+  const catLimpia = sanitizeText(rawCategoria, 80);
+  const mapaValidas = new Map();
+  for (const base of CATEGORIAS_CATALOGO_BASE) {
+    mapaValidas.set(normalizarTexto(base), base);
+  }
+  for (const p of productosExistentes || []) {
+    const c = String(p?.category || "").trim();
+    if (c) mapaValidas.set(normalizarTexto(c), c);
+  }
+  const disponibles = Array.from(new Set(mapaValidas.values())).sort((a, b) => a.localeCompare(b, "es"));
+  if (!catLimpia) {
+    throw new McpStructuredError(
+      `Debes indicar una categoría válida del catálogo. Disponibles: ${disponibles.join(", ")}.`,
+      { codigo: "categoria_invalida", categoriasDisponibles: disponibles }
+    );
+  }
+  const resuelta = mapaValidas.get(normalizarTexto(catLimpia));
+  if (!resuelta) {
+    throw new McpStructuredError(
+      `La categoría "${catLimpia}" no existe en el catálogo. Categorías disponibles: ${disponibles.join(", ")}.`,
+      { codigo: "categoria_invalida", categoriaRecibida: catLimpia, categoriasDisponibles: disponibles }
+    );
+  }
+  return { categoria: resuelta, categoriasDisponibles: disponibles };
+}
+
+function resolverProveedorEntidad(proveedorNombreRaw, entidades) {
+  const limpio = sanitizeText(proveedorNombreRaw || "", 120);
+  if (!limpio) {
+    return { entidadId: null, entidadName: "", tienda: null, avisoProveedor: null };
+  }
+  const qNorm = normalizarNombreProducto(limpio);
+  const sinPrefijo = (s) =>
+    normalizarNombreProducto(s).replace(/^(supermercados?|hipermercados?|mercados?|farmacias?|tiendas?)\s+/, "").trim();
+  const qCore = sinPrefijo(limpio);
+
+  const lista = Array.isArray(entidades) ? entidades : [];
+  let match =
+    lista.find((e) => e?.name && normalizarNombreProducto(e.name) === qNorm) || null;
+  if (!match && qCore.length >= 3) {
+    const coreMatches = lista.filter((e) => e?.name && sinPrefijo(e.name) === qCore);
+    if (coreMatches.length === 1) {
+      match = coreMatches[0];
+    }
+  }
+
+  if (match) {
+    return {
+      entidadId: match.id || match.docId,
+      entidadName: match.name || limpio,
+      tienda: match.name || limpio,
+      avisoProveedor: null,
+    };
+  }
+
+  return {
+    entidadId: null,
+    entidadName: "",
+    tienda: limpio,
+    avisoProveedor: `El proveedor "${limpio}" no coincide con ninguna entidad registrada en SmartFinance; se guardó solo el nombre sin crear una entidad nueva.`,
+  };
+}
+
+function formatearProductoCatalogo(p, hoyStr) {
+  const precioNum = p.price != null && Number.isFinite(Number(p.price)) ? Number(p.price) : null;
+  const rawImageUrl = typeof p.imageUrl === "string" ? p.imageUrl.trim() : "";
+  const esDataUrl = /^data:/i.test(rawImageUrl);
+  const tieneImagen = Boolean(rawImageUrl);
+  const imagenUrlPublica = rawImageUrl && !esDataUrl ? rawImageUrl : null;
+  return {
+    id: p.id,
+    activo: p.activo !== false,
+    nombre: p.name || "",
+    categoria: p.category || null,
+    precio: precioNum,
+    precioFormateado: precioNum != null && precioNum > 0 ? fmtRD(precioNum) : "Sin precio registrado",
+    unidad: p.unit || "unidad",
+    proveedor: p.entidadName || p.tienda || null,
+    tienda: p.tienda || null,
+    entidadId: p.entidadId || null,
+    codigoBarras: p.codigoBarras || null,
+    urlReferencia: p.urlReferencia || null,
+    tieneImagen,
+    imagenUrl: imagenUrlPublica,
+    proteinaPor100g: p.proteinaPor100g != null ? Number(p.proteinaPor100g) : null,
+    seguimientoInventario: Boolean(p.seguimiento),
+    existenciaActual: calcularExistenciaActualProducto(p, hoyStr),
+    unidadesPorPaquete: p.unidadesPorPaquete != null ? Number(p.unidadesPorPaquete) : null,
+    consumoDiario: p.consumoDiario != null ? Number(p.consumoDiario) : null,
+    diasAviso: p.diasAviso != null ? Number(p.diasAviso) : null,
+    pedidoAutomatico: Boolean(p.pedidoAutomatico),
+  };
+}
+
+function buscarDuplicadosYSimilaresCatalogo({
+  nombre,
+  proveedorNombre,
+  entidadId,
+  codigoBarras,
+  productos,
+  excludeId = null,
+}) {
+  const normNombre = normalizarNombreProducto(nombre);
+  const normProv = normalizarNombreProducto(proveedorNombre || "");
+  const normBarcode = normalizarCodigoBarras(codigoBarras || "");
+
+  const similares = [];
+  for (const p of productos || []) {
+    if (!p || (excludeId && p.id === excludeId)) continue;
+
+    // 1. Duplicado exacto por código de barras
+    if (normBarcode && p.codigoBarras && normalizarCodigoBarras(p.codigoBarras) === normBarcode) {
+      return { tipo: "exacto", motivo: "codigo_barras", existente: p, similares: [] };
+    }
+
+    const pNormNombre = normalizarNombreProducto(p.name || "");
+    const pProvNombre = p.entidadName || p.tienda || "";
+    const pNormProv = normalizarNombreProducto(pProvNombre);
+    const mismoProveedor =
+      (entidadId && p.entidadId && entidadId === p.entidadId) || normProv === pNormProv;
+
+    // 2. Duplicado exacto por nombre normalizado + mismo proveedor
+    if (normNombre && pNormNombre === normNombre && mismoProveedor) {
+      return { tipo: "exacto", motivo: "nombre_y_proveedor", existente: p, similares: [] };
+    }
+
+    // 3. Producto parecido (nombre similar o mismo nombre con distinto proveedor)
+    if (sonNombresParecidos(normNombre, pNormNombre)) {
+      similares.push(p);
+    }
+  }
+
+  return { tipo: similares.length > 0 ? "similar" : "ninguno", existente: null, similares: similares.slice(0, 10) };
+}
+
 function calcularExistenciaActualProducto(p, hoyStr) {
   if (!p?.seguimiento) return null;
   const base =
@@ -823,7 +1239,7 @@ function calcularExistenciaActualProducto(p, hoyStr) {
   return Math.max(0, Math.round((base - dias * consumo) * 100) / 100);
 }
 
-function createMcpHandlers({ db, FieldValue }) {
+function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
   async function getAll(col) {
     const snap = await db.collection(col).get();
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -2165,16 +2581,19 @@ function createMcpHandlers({ db, FieldValue }) {
     if (name === "consultar_catalogo_productos") {
       const nombreQ = normalizarTexto(args.nombre || "");
       const categoriaQ = normalizarTexto(args.categoria || "");
+      const incluirInactivos = args.incluirInactivos === true;
       const limite = Math.min(Math.max(parseInt(args.limite, 10) || 20, 1), 50);
 
       const productos = await getAll("productos");
       productos.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "es"));
 
+      const universo = incluirInactivos ? productos : productos.filter((p) => p.activo !== false);
+
       const categoriasDisponibles = Array.from(
-        new Set(productos.map((p) => String(p.category || "").trim()).filter(Boolean))
+        new Set(universo.map((p) => String(p.category || "").trim()).filter(Boolean))
       ).sort((a, b) => a.localeCompare(b, "es"));
 
-      const filtrados = productos.filter((p) => {
+      const filtrados = universo.filter((p) => {
         if (categoriaQ) {
           const catNorm = normalizarTexto(p.category || "");
           if (!catNorm.includes(categoriaQ)) return false;
@@ -2188,38 +2607,17 @@ function createMcpHandlers({ db, FieldValue }) {
         return true;
       });
 
-      const items = filtrados.slice(0, limite).map((p) => {
-        const precioNum = p.price != null && Number.isFinite(Number(p.price)) ? Number(p.price) : null;
-        return {
-          id: p.id,
-          nombre: p.name || "",
-          categoria: p.category || null,
-          precio: precioNum,
-          precioFormateado: precioNum != null && precioNum > 0 ? fmtRD(precioNum) : "Sin precio registrado",
-          unidad: p.unit || "unidad",
-          proveedor: p.entidadName || p.tienda || null,
-          tienda: p.tienda || null,
-          entidadId: p.entidadId || null,
-          codigoBarras: p.codigoBarras || null,
-          urlReferencia: p.urlReferencia || null,
-          proteinaPor100g: p.proteinaPor100g != null ? Number(p.proteinaPor100g) : null,
-          seguimientoInventario: Boolean(p.seguimiento),
-          existenciaActual: calcularExistenciaActualProducto(p, hoy.fechaStr),
-          unidadesPorPaquete: p.unidadesPorPaquete != null ? Number(p.unidadesPorPaquete) : null,
-          consumoDiario: p.consumoDiario != null ? Number(p.consumoDiario) : null,
-          diasAviso: p.diasAviso != null ? Number(p.diasAviso) : null,
-          pedidoAutomatico: Boolean(p.pedidoAutomatico),
-        };
-      });
+      const items = filtrados.slice(0, limite).map((p) => formatearProductoCatalogo(p, hoy.fechaStr));
 
       return {
         fechaReferenciaRD: hoy.fechaStr,
         filtrosAplicados: {
           nombre: sanitizeText(args.nombre, 100) || null,
           categoria: sanitizeText(args.categoria, 80) || null,
+          incluirInactivos,
           limite,
         },
-        totalCatalogo: productos.length,
+        totalCatalogo: universo.length,
         totalCoincidencias: filtrados.length,
         devueltos: items.length,
         hayMas: filtrados.length > limite,
@@ -2445,6 +2843,7 @@ function createMcpHandlers({ db, FieldValue }) {
       const catalogoPorId = new Map(catalogo.map((p) => [p.id, p]));
 
       const noEncontrados = [];
+      const inactivos = [];
       const sinPrecio = [];
       const itemsGuardar = [];
       const itemsConSubtotal = [];
@@ -2455,6 +2854,10 @@ function createMcpHandlers({ db, FieldValue }) {
         const prod = catalogoPorId.get(pid);
         if (!prod) {
           noEncontrados.push(pid);
+          continue;
+        }
+        if (prod.activo === false) {
+          inactivos.push({ id: prod.id, nombre: prod.name || prod.id });
           continue;
         }
         const precioNum = prod.price != null ? Number(prod.price) : NaN;
@@ -2485,17 +2888,22 @@ function createMcpHandlers({ db, FieldValue }) {
         });
       }
 
-      if (noEncontrados.length > 0 || sinPrecio.length > 0) {
+      if (noEncontrados.length > 0 || inactivos.length > 0 || sinPrecio.length > 0) {
         const partes = [];
         if (noEncontrados.length > 0) {
           partes.push(`Productos no encontrados en el catálogo: ${noEncontrados.join(", ")}`);
+        }
+        if (inactivos.length > 0) {
+          partes.push(
+            `Productos inactivos (reactívalos antes de usarlos en órdenes nuevas): ${inactivos.map((x) => `${x.nombre} (${x.id})`).join(", ")}`
+          );
         }
         if (sinPrecio.length > 0) {
           partes.push(
             `Productos sin precio válido registrado: ${sinPrecio.map((x) => `${x.nombre} (${x.id})`).join(", ")}`
           );
         }
-        throw new Error(`No se creó la orden de compra porque faltan datos en el catálogo. ${partes.join(". ")}.`);
+        throw new Error(`No se creó la orden de compra porque hay problemas en el catálogo. ${partes.join(". ")}.`);
       }
 
       // Generar folio atómico OC00001 usando config/contadorOC (mismo formato que la app)
@@ -2552,6 +2960,916 @@ function createMcpHandlers({ db, FieldValue }) {
         total,
         totalFormateado: fmtRD(total),
         afectaGastosOCuentas: false,
+      };
+    }
+
+    if (name === "editar_orden_compra") {
+      // Rechazar explícitamente cualquier intento de modificar campos inmutables
+      const camposProhibidos = Object.keys(args).filter((k) =>
+        CAMPOS_PROHIBIDOS_EDITAR_OC.has(String(k).toLowerCase())
+      );
+      if (camposProhibidos.length > 0) {
+        throw new Error(
+          `No está permitido modificar los campos inmutables de la orden (${camposProhibidos.join(", ")}). Nunca se cambia el folio, la fecha de creación, el estado ni la modalidad.`
+        );
+      }
+
+      const idBuscado = sanitizeText(args.id, 120);
+      if (!idBuscado || !isSafeFirestoreKey(idBuscado)) {
+        throw new Error("Debes proporcionar un ID de documento o folio válido para la orden de compra (por ejemplo OC00015).");
+      }
+
+      // Validar tipos de listas
+      if (args.agregar !== undefined && !Array.isArray(args.agregar)) {
+        throw new Error("El parámetro 'agregar' debe ser una lista de productos con productoId y cantidad.");
+      }
+      if (args.cambiarCantidad !== undefined && !Array.isArray(args.cambiarCantidad)) {
+        throw new Error("El parámetro 'cambiarCantidad' debe ser una lista de productos con productoId y cantidad.");
+      }
+      if (args.quitar !== undefined && !Array.isArray(args.quitar)) {
+        throw new Error("El parámetro 'quitar' debe ser una lista de IDs de productos (productoId).");
+      }
+
+      const rawAgregar = args.agregar || [];
+      const rawCambiar = args.cambiarCantidad || [];
+      const rawQuitar = args.quitar || [];
+
+      if (rawAgregar.length > 50 || rawCambiar.length > 50 || rawQuitar.length > 50) {
+        throw new Error("Cada lista de cambios (agregar, cambiarCantidad o quitar) admite un máximo de 50 productos.");
+      }
+
+      const tieneProveedor = args.proveedorNombre !== undefined;
+      const tieneFechaPlaneada = args.fechaPlaneada !== undefined;
+      const tieneCategoriaGasto = args.categoriaGasto !== undefined;
+      const tieneNotas = args.notas !== undefined;
+      const hayCambiosItems = rawAgregar.length > 0 || rawCambiar.length > 0 || rawQuitar.length > 0;
+
+      if (!hayCambiosItems && !tieneProveedor && !tieneFechaPlaneada && !tieneCategoriaGasto && !tieneNotas) {
+        throw new Error(
+          "Debes indicar al menos un cambio para editar la orden de compra (agregar, cambiarCantidad, quitar, proveedorNombre, fechaPlaneada, categoriaGasto o notas)."
+        );
+      }
+
+      // Validar metadatos opcionales
+      if (tieneProveedor && args.proveedorNombre !== null && typeof args.proveedorNombre !== "string") {
+        throw new Error("El campo 'proveedorNombre' debe ser texto.");
+      }
+      if (tieneFechaPlaneada && args.fechaPlaneada !== null && typeof args.fechaPlaneada !== "string") {
+        throw new Error("El campo 'fechaPlaneada' debe ser texto en formato YYYY-MM-DD.");
+      }
+      if (tieneCategoriaGasto && args.categoriaGasto !== null && typeof args.categoriaGasto !== "string") {
+        throw new Error("El campo 'categoriaGasto' debe ser texto.");
+      }
+      if (tieneNotas && args.notas !== null && typeof args.notas !== "string") {
+        throw new Error("El campo 'notas' debe ser texto.");
+      }
+
+      let nuevaFechaPlaneada = undefined;
+      if (tieneFechaPlaneada) {
+        if (args.fechaPlaneada === null || args.fechaPlaneada.trim() === "") {
+          nuevaFechaPlaneada = null;
+        } else {
+          const fp = args.fechaPlaneada.trim();
+          if (!isValidYmd(fp)) {
+            throw new Error("El campo 'fechaPlaneada' debe tener formato YYYY-MM-DD.");
+          }
+          nuevaFechaPlaneada = fp;
+        }
+      }
+      const nuevoProveedorNombre = tieneProveedor ? sanitizeText(args.proveedorNombre || "", 120) : undefined;
+      const nuevaCategoriaGasto = tieneCategoriaGasto
+        ? sanitizeText(args.categoriaGasto || "", 80) || null
+        : undefined;
+      const nuevasNotas = tieneNotas ? sanitizeText(args.notas || "", 400) : undefined;
+
+      // Validar y normalizar cada lista de productos
+      const agregarMap = new Map(); // productoId -> cantidad acumulada
+      for (const linea of rawAgregar) {
+        if (!linea || typeof linea !== "object") {
+          throw new Error("Cada elemento de 'agregar' debe ser un objeto con productoId y cantidad.");
+        }
+        const pid = sanitizeText(linea.productoId, 120);
+        if (!pid || !isSafeFirestoreKey(pid)) {
+          throw new Error(`ID de producto inválido en 'agregar': "${String(linea.productoId ?? "")}".`);
+        }
+        const cant = typeof linea.cantidad === "number" ? linea.cantidad : Number(linea.cantidad);
+        if (!Number.isFinite(cant) || cant <= 0 || cant > 10000) {
+          throw new Error(`Cantidad inválida en 'agregar' para "${pid}". Debe ser mayor que 0 y hasta 10,000.`);
+        }
+        agregarMap.set(pid, Math.round(((agregarMap.get(pid) || 0) + cant) * 1000) / 1000);
+      }
+
+      const cambiarMap = new Map(); // productoId -> nuevaCantidad
+      for (const linea of rawCambiar) {
+        if (!linea || typeof linea !== "object") {
+          throw new Error("Cada elemento de 'cambiarCantidad' debe ser un objeto con productoId y cantidad.");
+        }
+        const pid = sanitizeText(linea.productoId, 120);
+        if (!pid || !isSafeFirestoreKey(pid)) {
+          throw new Error(`ID de producto inválido en 'cambiarCantidad': "${String(linea.productoId ?? "")}".`);
+        }
+        const cant = typeof linea.cantidad === "number" ? linea.cantidad : Number(linea.cantidad);
+        if (!Number.isFinite(cant) || cant <= 0 || cant > 10000) {
+          throw new Error(
+            `Cantidad inválida en 'cambiarCantidad' para "${pid}". Debe ser mayor que 0 y hasta 10,000 (usa 'quitar' para eliminar un producto).`
+          );
+        }
+        if (cambiarMap.has(pid)) {
+          throw new Error(
+            `El producto "${pid}" aparece repetido en 'cambiarCantidad'. Indícalo una sola vez con la cantidad nueva.`
+          );
+        }
+        cambiarMap.set(pid, Math.round(cant * 1000) / 1000);
+      }
+
+      const quitarSet = new Set();
+      for (const rawPid of rawQuitar) {
+        if (typeof rawPid !== "string") {
+          throw new Error("Cada elemento de 'quitar' debe ser un string con el productoId.");
+        }
+        const pid = sanitizeText(rawPid, 120);
+        if (!pid || !isSafeFirestoreKey(pid)) {
+          throw new Error(`ID de producto inválido en 'quitar': "${String(rawPid ?? "")}".`);
+        }
+        quitarSet.add(pid);
+      }
+
+      // Rechazar si un mismo producto aparece en más de una lista
+      const idsTodos = new Set([...agregarMap.keys(), ...cambiarMap.keys(), ...quitarSet]);
+      const conflictos = [];
+      for (const pid of idsTodos) {
+        const listas = [];
+        if (agregarMap.has(pid)) listas.push("agregar");
+        if (cambiarMap.has(pid)) listas.push("cambiarCantidad");
+        if (quitarSet.has(pid)) listas.push("quitar");
+        if (listas.length > 1) {
+          conflictos.push(`${pid} (${listas.join(" y ")})`);
+        }
+      }
+      if (conflictos.length > 0) {
+        throw new Error(
+          `No puedes incluir el mismo producto en más de una lista a la vez: ${conflictos.join(", ")}.`
+        );
+      }
+
+      // Resolver el documento de orden por ID o por folio (solo lectura)
+      let ordenDocId = null;
+      const directSnap = await db.collection("ordenesCompra").doc(idBuscado).get();
+      if (directSnap.exists) {
+        ordenDocId = directSnap.id;
+      } else {
+        const ordenes = await getAll("ordenesCompra");
+        const idNorm = normalizarTexto(idBuscado);
+        const match = ordenes.find(
+          (o) => o.id === idBuscado || (o.folio && normalizarTexto(o.folio) === idNorm)
+        );
+        if (match) ordenDocId = match.id;
+      }
+
+      if (!ordenDocId) {
+        throw new Error(`No se encontró ninguna orden de compra con ID o folio "${idBuscado}".`);
+      }
+
+      // Consultar movimientos existentes para detectar si la orden ya tiene un gasto registrado
+      const movimientos = await getAll("movimientos");
+      const ordenRef = db.collection("ordenesCompra").doc(ordenDocId);
+
+      const formatearItemsOc = (rawItems) => {
+        const itemsDetalle = (Array.isArray(rawItems) ? rawItems : []).map((it) => {
+          const cantidad = Number(it.cantidad) || 0;
+          const precioUnitario =
+            it.precioUnitario != null && Number.isFinite(Number(it.precioUnitario))
+              ? Math.round(Number(it.precioUnitario) * 100) / 100
+              : null;
+          const subtotal = precioUnitario != null ? Math.round(cantidad * precioUnitario * 100) / 100 : null;
+          return {
+            productoId: it.productId || it.productoId || null,
+            nombre: it.productName || it.nombre || "",
+            cantidad,
+            precioUnitario,
+            subtotal,
+            subtotalFormateado: subtotal != null ? fmtRD(subtotal) : null,
+          };
+        });
+        const total = Math.round(
+          itemsDetalle.reduce((acc, it) => acc + (it.subtotal != null ? it.subtotal : 0), 0) * 100
+        ) / 100;
+        return { itemsDetalle, total };
+      };
+
+      const resultadoTx = await db.runTransaction(async (tx) => {
+        const ordenSnap = await tx.get(ordenRef);
+        if (!ordenSnap.exists) {
+          throw new Error(`No se encontró ninguna orden de compra con ID o folio "${idBuscado}".`);
+        }
+
+        const ordenActual = ordenSnap.data() || {};
+        const docOwnerEmail = ordenActual.ownerEmail || ordenActual.email || null;
+        if (docOwnerEmail && String(docOwnerEmail).trim().toLowerCase() !== subjectEmail) {
+          throw new Error("No tienes permiso para editar esta orden de compra.");
+        }
+
+        const folio = ordenActual.folio || null;
+        const estadoActual = ordenActual.estado || "Borrador";
+        if (!ESTADOS_EDITABLES_OC.has(normalizarTexto(estadoActual))) {
+          throw new Error(
+            `No se puede editar la orden ${folio || ordenDocId} porque su estado actual es "${estadoActual}". Solo se pueden editar órdenes en estado "Borrador" o "Compra presencial".`
+          );
+        }
+
+        // Verificar que la orden no tenga ya un gasto o movimiento registrado
+        const movIdEnOrden = ordenActual.movimientoId || ordenActual.gastoId || null;
+        const tieneListaMovsEnOrden =
+          Array.isArray(ordenActual.movimientoIds) && ordenActual.movimientoIds.length > 0;
+        const folioRegex = folio ? new RegExp(`(?:^|[^A-Z0-9])${escapeRegExp(folio)}(?:$|[^A-Z0-9])`, "i") : null;
+        const movVinculado = (movimientos || []).find((m) => {
+          if (!m) return false;
+          if (movIdEnOrden && m.id === movIdEnOrden) return true;
+          if (m.ordenCompraId && m.ordenCompraId === ordenDocId) return true;
+          if (m.ordenId && m.ordenId === ordenDocId) return true;
+          if (folio && m.ordenFolio && normalizarTexto(m.ordenFolio) === normalizarTexto(folio)) return true;
+          if (folioRegex && m.type === "Gasto") {
+            const textoMov = `${m.description || ""} ${m.notes || ""}`;
+            if (folioRegex.test(textoMov)) return true;
+          }
+          return false;
+        });
+
+        if (movIdEnOrden || tieneListaMovsEnOrden || movVinculado) {
+          const refMov = movIdEnOrden || movVinculado?.id || ordenActual.movimientoIds?.[0] || "registrado";
+          throw new Error(
+            `No se puede editar la orden ${folio || ordenDocId} porque ya tiene un gasto o movimiento registrado (${refMov}). Editarla dejaría el total de la orden distinto al gasto.`
+          );
+        }
+
+        // Leer los productos solicitados en 'agregar' dentro de la misma transacción (antes de cualquier escritura)
+        const productosCatalogoMap = new Map();
+        const noEncontrados = [];
+        const inactivos = [];
+        const sinPrecio = [];
+
+        for (const pid of agregarMap.keys()) {
+          const prodSnap = await tx.get(db.collection("productos").doc(pid));
+          if (!prodSnap.exists) {
+            noEncontrados.push(pid);
+            continue;
+          }
+          const prod = { id: prodSnap.id, ...(prodSnap.data() || {}) };
+          if (prod.activo === false) {
+            inactivos.push({ id: prod.id, nombre: prod.name || prod.id });
+            continue;
+          }
+          const precioNum = prod.price != null ? Number(prod.price) : NaN;
+          if (!Number.isFinite(precioNum) || precioNum <= 0) {
+            sinPrecio.push({ id: prod.id, nombre: prod.name || prod.id });
+            continue;
+          }
+          productosCatalogoMap.set(pid, {
+            ...prod,
+            precioUnitarioCatalogo: Math.round(precioNum * 100) / 100,
+          });
+        }
+
+        if (noEncontrados.length > 0 || inactivos.length > 0 || sinPrecio.length > 0) {
+          const partes = [];
+          if (noEncontrados.length > 0) {
+            partes.push(`Productos no encontrados en el catálogo: ${noEncontrados.join(", ")}`);
+          }
+          if (inactivos.length > 0) {
+            partes.push(
+              `Productos inactivos (reactívalos antes de agregarlos): ${inactivos.map((x) => `${x.nombre} (${x.id})`).join(", ")}`
+            );
+          }
+          if (sinPrecio.length > 0) {
+            partes.push(
+              `Productos sin precio válido registrado: ${sinPrecio.map((x) => `${x.nombre} (${x.id})`).join(", ")}`
+            );
+          }
+          throw new Error(
+            `No se aplicó ningún cambio en la orden ${folio || ordenDocId} porque hay problemas en el catálogo. ${partes.join(". ")}.`
+          );
+        }
+
+        const itemsOriginales = Array.isArray(ordenActual.items) ? ordenActual.items : [];
+        const idsEnOrden = new Set(
+          itemsOriginales.map((it) => it?.productId || it?.productoId).filter(Boolean)
+        );
+
+        // Validar que cambiarCantidad y quitar solo apunten a productos presentes en la orden
+        const faltanEnOrdenCambiar = [...cambiarMap.keys()].filter((pid) => !idsEnOrden.has(pid));
+        const faltanEnOrdenQuitar = [...quitarSet].filter((pid) => !idsEnOrden.has(pid));
+        if (faltanEnOrdenCambiar.length > 0 || faltanEnOrdenQuitar.length > 0) {
+          const detalles = [];
+          if (faltanEnOrdenCambiar.length > 0) {
+            detalles.push(`no encontrados en la orden para cambiar cantidad: ${faltanEnOrdenCambiar.join(", ")}`);
+          }
+          if (faltanEnOrdenQuitar.length > 0) {
+            detalles.push(`no encontrados en la orden para quitar: ${faltanEnOrdenQuitar.join(", ")}`);
+          }
+          throw new Error(
+            `No se aplicó ningún cambio en la orden ${folio || ordenDocId} (${detalles.join("; ")}).`
+          );
+        }
+
+        const antes = formatearItemsOc(itemsOriginales);
+
+        // Aplicar cambios sobre una copia limpia, conservando precios originales y campos extra (ej. comprado)
+        let nuevosItems = itemsOriginales.map((it) => ({ ...it }));
+
+        if (quitarSet.size > 0) {
+          nuevosItems = nuevosItems.filter((it) => {
+            const itId = it?.productId || it?.productoId;
+            return !quitarSet.has(itId);
+          });
+        }
+
+        if (cambiarMap.size > 0) {
+          nuevosItems = nuevosItems.map((it) => {
+            const itId = it?.productId || it?.productoId;
+            if (itId && cambiarMap.has(itId)) {
+              return { ...it, cantidad: cambiarMap.get(itId) };
+            }
+            return it;
+          });
+        }
+
+        if (agregarMap.size > 0) {
+          for (const [pid, cantAgregar] of agregarMap.entries()) {
+            const prod = productosCatalogoMap.get(pid);
+            const idx = nuevosItems.findIndex((it) => (it?.productId || it?.productoId) === pid);
+            if (idx >= 0) {
+              const existente = nuevosItems[idx];
+              const nuevaCantidad = Math.round(((Number(existente.cantidad) || 0) + cantAgregar) * 1000) / 1000;
+              // Conserva el precio que ya tenía en la orden; solo usa el del catálogo si no tenía precio previo
+              const precioConservado =
+                existente.precioUnitario != null && Number.isFinite(Number(existente.precioUnitario))
+                  ? Number(existente.precioUnitario)
+                  : prod.precioUnitarioCatalogo;
+              nuevosItems[idx] = {
+                ...existente,
+                productId: existente.productId || pid,
+                productName: existente.productName || prod.name || "",
+                cantidad: nuevaCantidad,
+                precioUnitario: precioConservado,
+              };
+            } else {
+              nuevosItems.push({
+                productId: prod.id,
+                productName: prod.name || "",
+                cantidad: cantAgregar,
+                precioUnitario: prod.precioUnitarioCatalogo,
+              });
+            }
+          }
+        }
+
+        if (nuevosItems.length === 0) {
+          throw new Error(
+            `No se aplicó ningún cambio: la orden ${folio || ordenDocId} no puede quedar sin productos.`
+          );
+        }
+        if (nuevosItems.length > 100) {
+          throw new Error("La orden de compra no puede superar 100 líneas de productos.");
+        }
+
+        const despues = formatearItemsOc(nuevosItems);
+
+        // Construir únicamente los campos permitidos para la actualización atómica
+        const patch = {
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        if (hayCambiosItems) {
+          patch.items = nuevosItems;
+        }
+        if (tieneProveedor) {
+          patch.proveedorNombre = nuevoProveedorNombre;
+        }
+        if (tieneFechaPlaneada) {
+          patch.fechaPlaneada = nuevaFechaPlaneada;
+        }
+        if (tieneCategoriaGasto) {
+          patch.categoriaGasto = nuevaCategoriaGasto;
+        }
+        if (tieneNotas) {
+          patch.notas = nuevasNotas;
+        }
+
+        tx.set(ordenRef, patch, { merge: true });
+
+        return {
+          id: ordenDocId,
+          folio,
+          estado: estadoActual,
+          modalidad: ordenActual.modalidad ?? null,
+          fecha: ordenActual.fecha || null,
+          proveedorNombre: tieneProveedor ? nuevoProveedorNombre : ordenActual.proveedorNombre || "",
+          fechaPlaneada: tieneFechaPlaneada ? nuevaFechaPlaneada : ordenActual.fechaPlaneada || null,
+          categoriaGasto: tieneCategoriaGasto ? nuevaCategoriaGasto : ordenActual.categoriaGasto || null,
+          notas: tieneNotas ? nuevasNotas : ordenActual.notas || "",
+          antes,
+          despues,
+        };
+      });
+
+      await registrarAuditoriaMcp(
+        "editar_orden_compra",
+        `Editada orden ${resultadoTx.folio || resultadoTx.id} (${resultadoTx.estado}): ${resultadoTx.despues.itemsDetalle.length} producto(s), ${fmtRD(resultadoTx.antes.total)} -> ${fmtRD(resultadoTx.despues.total)}`
+      );
+
+      return {
+        ok: true,
+        id: resultadoTx.id,
+        folio: resultadoTx.folio,
+        estado: resultadoTx.estado,
+        modalidad: resultadoTx.modalidad,
+        fecha: resultadoTx.fecha,
+        proveedorNombre: resultadoTx.proveedorNombre || null,
+        fechaPlaneada: resultadoTx.fechaPlaneada,
+        categoriaGasto: resultadoTx.categoriaGasto,
+        notas: resultadoTx.notas || null,
+        cantidadProductosAntes: resultadoTx.antes.itemsDetalle.length,
+        cantidadProductosDespues: resultadoTx.despues.itemsDetalle.length,
+        productosAntes: resultadoTx.antes.itemsDetalle,
+        productosDespues: resultadoTx.despues.itemsDetalle,
+        totalAnterior: resultadoTx.antes.total,
+        totalAnteriorFormateado: fmtRD(resultadoTx.antes.total),
+        totalNuevo: resultadoTx.despues.total,
+        totalNuevoFormateado: fmtRD(resultadoTx.despues.total),
+        afectaGastosOCuentasOExistencias: false,
+      };
+    }
+
+    if (name === "registrar_producto_catalogo") {
+      if (typeof args.nombre !== "string") {
+        throw new Error("El campo 'nombre' es obligatorio y debe ser texto.");
+      }
+      const nombre = sanitizeText(args.nombre, 160);
+      if (!nombre) {
+        throw new Error("Debes indicar un nombre válido para el producto.");
+      }
+
+      const precio = parsePositiveAmount(args.precio, "precio");
+
+      if (typeof args.categoria !== "string") {
+        throw new Error("El campo 'categoria' es obligatorio y debe ser texto.");
+      }
+
+      if (args.unidad !== undefined && args.unidad !== null && typeof args.unidad !== "string") {
+        throw new Error("El campo 'unidad' debe ser texto.");
+      }
+      if (args.proveedorNombre !== undefined && args.proveedorNombre !== null && typeof args.proveedorNombre !== "string") {
+        throw new Error("El campo 'proveedorNombre' debe ser texto.");
+      }
+      if (args.codigoBarras !== undefined && args.codigoBarras !== null && typeof args.codigoBarras !== "string") {
+        throw new Error("El campo 'codigoBarras' debe ser texto.");
+      }
+      if (args.urlReferencia !== undefined && args.urlReferencia !== null && typeof args.urlReferencia !== "string") {
+        throw new Error("El campo 'urlReferencia' debe ser texto.");
+      }
+      if (args.imagenUrl !== undefined && args.imagenUrl !== null && typeof args.imagenUrl !== "string") {
+        throw new Error("El campo 'imagenUrl' debe ser texto.");
+      }
+      if (args.permitirSimilar !== undefined && typeof args.permitirSimilar !== "boolean") {
+        throw new Error("El campo 'permitirSimilar' debe ser true o false.");
+      }
+
+      const unidad = sanitizeText(args.unidad || "", 40) || "unidad";
+      const codigoBarras = sanitizeText(args.codigoBarras || "", 80) || null;
+      const rawUrlReferencia = args.urlReferencia ? String(args.urlReferencia).trim() : "";
+      const urlReferencia = rawUrlReferencia ? validarUrlHttpsBasica(rawUrlReferencia, "urlReferencia") : null;
+      const rawImagenUrl = args.imagenUrl ? String(args.imagenUrl).trim() : "";
+      const permitirSimilar = args.permitirSimilar === true;
+
+      const [productosExistentes, entidades] = await Promise.all([getAll("productos"), getAll("entidades")]);
+      const { categoria } = resolverCategoriaCatalogo(args.categoria, productosExistentes);
+      const provInfo = resolverProveedorEntidad(args.proveedorNombre || "", entidades);
+
+      const dup = buscarDuplicadosYSimilaresCatalogo({
+        nombre,
+        proveedorNombre: provInfo.entidadName || provInfo.tienda || "",
+        entidadId: provInfo.entidadId,
+        codigoBarras,
+        productos: productosExistentes,
+      });
+
+      if (dup.tipo === "exacto") {
+        const existenteFmt = formatearProductoCatalogo(dup.existente, hoy.fechaStr);
+        const razon =
+          dup.motivo === "codigo_barras"
+            ? `ya existe un producto con el mismo código de barras (${codigoBarras})`
+            : `ya existe un producto con el mismo nombre y proveedor`;
+        throw new McpStructuredError(
+          `No se registró "${nombre}" porque ${razon}: "${existenteFmt.nombre}" (ID: ${existenteFmt.id}).`,
+          {
+            codigo: "producto_duplicado",
+            motivo: dup.motivo,
+            productoExistente: existenteFmt,
+          }
+        );
+      }
+
+      if (dup.tipo === "similar" && !permitirSimilar) {
+        const similaresFmt = dup.similares.map((s) => formatearProductoCatalogo(s, hoy.fechaStr));
+        return {
+          ok: false,
+          guardado: false,
+          requierePermitirSimilar: true,
+          mensaje: `Se encontraron ${similaresFmt.length} producto(s) parecido(s) a "${nombre}". Revisa si ya existe; si es un producto distinto, vuelve a llamar a registrar_producto_catalogo con permitirSimilar: true.`,
+          productosSimilares: similaresFmt,
+        };
+      }
+
+      const payloadNuevo = {
+        name: nombre,
+        category: categoria,
+        unit: unidad,
+        price: precio,
+        imageUrl: null,
+        codigoBarras,
+        urlReferencia,
+        proteinaPor100g: null,
+        tienda: provInfo.tienda,
+        entidadId: provInfo.entidadId,
+        entidadName: provInfo.entidadName,
+        seguimiento: false,
+        pedidoAutomatico: false,
+        activo: true,
+        origen: "mcp-claude",
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+
+      const docRef = await db.collection("productos").add(payloadNuevo);
+      let imageUrlFinal = null;
+      let imagenFuente = null;
+      let avisoImagen = null;
+
+      if (rawImagenUrl || urlReferencia) {
+        try {
+          const imgRes = await descargarYGuardarImagenProducto({
+            bucket,
+            productId: docRef.id,
+            imagenUrl: rawImagenUrl || null,
+            urlReferencia: rawImagenUrl ? null : urlReferencia,
+            ...imageDeps,
+          });
+          if (imgRes?.imageUrl) {
+            imageUrlFinal = imgRes.imageUrl;
+            imagenFuente = imgRes.fuente || null;
+            await db.collection("productos").doc(docRef.id).set(
+              {
+                imageUrl: imageUrlFinal,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+          }
+        } catch (imgErr) {
+          avisoImagen = `El producto se guardó sin imagen: ${imgErr?.message || "no se pudo descargar o procesar la imagen."}`;
+        }
+      }
+
+      const productoFinal = formatearProductoCatalogo(
+        { id: docRef.id, ...payloadNuevo, imageUrl: imageUrlFinal },
+        hoy.fechaStr
+      );
+
+      await registrarAuditoriaMcp(
+        "registrar_producto_catalogo",
+        `Registrado producto "${nombre}" (${categoria}, ${fmtRD(precio)})${imageUrlFinal ? " con imagen" : ""}`
+      );
+
+      return {
+        ok: true,
+        guardado: true,
+        producto: productoFinal,
+        imagenFuente,
+        avisoImagen,
+        avisoProveedor: provInfo.avisoProveedor,
+        afectaOrdenesGastosOCuentas: false,
+      };
+    }
+
+    if (name === "editar_producto_catalogo") {
+      const camposProhibidos = Object.keys(args).filter((k) =>
+        CAMPOS_PROHIBIDOS_EDITAR_PROD.has(String(k).toLowerCase())
+      );
+      if (camposProhibidos.length > 0) {
+        throw new Error(
+          `No está permitido modificar inventario, pedido automático ni estado desde editar_producto_catalogo (campos rechazados: ${camposProhibidos.join(", ")}). Usa cambiar_estado_producto_catalogo para activar/desactivar.`
+        );
+      }
+
+      const id = sanitizeText(args.id, 120);
+      if (!id || !isSafeFirestoreKey(id)) {
+        throw new Error("Debes proporcionar un ID de producto válido.");
+      }
+
+      const tieneNombre = args.nombre !== undefined;
+      const tienePrecio = args.precio !== undefined;
+      const tieneCategoria = args.categoria !== undefined;
+      const tieneUnidad = args.unidad !== undefined;
+      const tieneProveedor = args.proveedorNombre !== undefined;
+      const tieneCodigoBarras = args.codigoBarras !== undefined;
+      const tieneUrlReferencia = args.urlReferencia !== undefined;
+      const tieneImagenUrl = args.imagenUrl !== undefined;
+
+      if (
+        !tieneNombre &&
+        !tienePrecio &&
+        !tieneCategoria &&
+        !tieneUnidad &&
+        !tieneProveedor &&
+        !tieneCodigoBarras &&
+        !tieneUrlReferencia &&
+        !tieneImagenUrl
+      ) {
+        throw new Error(
+          "Debes enviar al menos un campo para editar: nombre, precio, categoria, unidad, proveedorNombre, codigoBarras, urlReferencia o imagenUrl."
+        );
+      }
+
+      if (tieneNombre && typeof args.nombre !== "string") throw new Error("El campo 'nombre' debe ser texto.");
+      if (tieneCategoria && typeof args.categoria !== "string") throw new Error("El campo 'categoria' debe ser texto.");
+      if (tieneUnidad && typeof args.unidad !== "string") throw new Error("El campo 'unidad' debe ser texto.");
+      if (tieneProveedor && args.proveedorNombre !== null && typeof args.proveedorNombre !== "string") {
+        throw new Error("El campo 'proveedorNombre' debe ser texto.");
+      }
+      if (tieneCodigoBarras && args.codigoBarras !== null && typeof args.codigoBarras !== "string") {
+        throw new Error("El campo 'codigoBarras' debe ser texto.");
+      }
+      if (tieneUrlReferencia && args.urlReferencia !== null && typeof args.urlReferencia !== "string") {
+        throw new Error("El campo 'urlReferencia' debe ser texto.");
+      }
+      if (tieneImagenUrl && typeof args.imagenUrl !== "string") {
+        throw new Error("El campo 'imagenUrl' debe ser un enlace https válido.");
+      }
+      if (args.permitirSimilar !== undefined && typeof args.permitirSimilar !== "boolean") {
+        throw new Error("El campo 'permitirSimilar' debe ser true o false.");
+      }
+
+      const prodRef = db.collection("productos").doc(id);
+      const prodSnap = await prodRef.get();
+      if (!prodSnap.exists) {
+        throw new Error(`No se encontró ningún producto en el catálogo con el ID "${id}".`);
+      }
+
+      const prodActual = { id: prodSnap.id, ...(prodSnap.data() || {}) };
+      const docOwnerEmail = prodActual.ownerEmail || prodActual.email || null;
+      if (docOwnerEmail && String(docOwnerEmail).trim().toLowerCase() !== subjectEmail) {
+        throw new Error("No tienes permiso para editar este producto.");
+      }
+
+      const [productosExistentes, entidades] = await Promise.all([
+        getAll("productos"),
+        tieneProveedor ? getAll("entidades") : Promise.resolve([]),
+      ]);
+
+      const patch = { updatedAt: FieldValue.serverTimestamp() };
+      let nuevoNombre = prodActual.name || "";
+      let nuevoPrecio = Number(prodActual.price) || 0;
+      let nuevaCategoria = prodActual.category || null;
+      let nuevaUnidad = prodActual.unit || "unidad";
+      let nuevaEntidadId = prodActual.entidadId || null;
+      let nuevaEntidadName = prodActual.entidadName || "";
+      let nuevaTienda = prodActual.tienda || null;
+      let nuevoCodigoBarras = prodActual.codigoBarras || null;
+      let nuevaUrlReferencia = prodActual.urlReferencia || null;
+      let avisoProveedor = null;
+
+      if (tieneNombre) {
+        const cleanNombre = sanitizeText(args.nombre, 160);
+        if (!cleanNombre) throw new Error("El nombre nuevo del producto no puede estar vacío.");
+        nuevoNombre = cleanNombre;
+        patch.name = cleanNombre;
+      }
+
+      if (tienePrecio) {
+        nuevoPrecio = parsePositiveAmount(args.precio, "precio");
+        patch.price = nuevoPrecio;
+      }
+
+      if (tieneCategoria) {
+        const { categoria } = resolverCategoriaCatalogo(args.categoria, productosExistentes);
+        nuevaCategoria = categoria;
+        patch.category = categoria;
+      }
+
+      if (tieneUnidad) {
+        const cleanUnidad = sanitizeText(args.unidad, 40);
+        if (!cleanUnidad) throw new Error("La unidad nueva no puede estar vacía.");
+        nuevaUnidad = cleanUnidad;
+        patch.unit = cleanUnidad;
+      }
+
+      if (tieneProveedor) {
+        const provInfo = resolverProveedorEntidad(args.proveedorNombre || "", entidades);
+        nuevaEntidadId = provInfo.entidadId;
+        nuevaEntidadName = provInfo.entidadName;
+        nuevaTienda = provInfo.tienda;
+        avisoProveedor = provInfo.avisoProveedor;
+        patch.entidadId = nuevaEntidadId;
+        patch.entidadName = nuevaEntidadName;
+        patch.tienda = nuevaTienda;
+      }
+
+      if (tieneCodigoBarras) {
+        nuevoCodigoBarras = sanitizeText(args.codigoBarras || "", 80) || null;
+        patch.codigoBarras = nuevoCodigoBarras;
+      }
+
+      if (tieneUrlReferencia) {
+        const rawUrl = String(args.urlReferencia || "").trim();
+        nuevaUrlReferencia = rawUrl ? validarUrlHttpsBasica(rawUrl, "urlReferencia") : null;
+        patch.urlReferencia = nuevaUrlReferencia;
+      }
+
+      // Verificar duplicados y similares si cambió nombre, proveedor o código de barras
+      if (tieneNombre || tieneProveedor || tieneCodigoBarras) {
+        const dup = buscarDuplicadosYSimilaresCatalogo({
+          nombre: nuevoNombre,
+          proveedorNombre: nuevaEntidadName || nuevaTienda || "",
+          entidadId: nuevaEntidadId,
+          codigoBarras: nuevoCodigoBarras,
+          productos: productosExistentes,
+          excludeId: id,
+        });
+
+        if (dup.tipo === "exacto") {
+          const existenteFmt = formatearProductoCatalogo(dup.existente, hoy.fechaStr);
+          const razon =
+            dup.motivo === "codigo_barras"
+              ? `otro producto ya tiene ese código de barras (${nuevoCodigoBarras})`
+              : `ya existe otro producto con el mismo nombre y proveedor`;
+          throw new McpStructuredError(
+            `No se guardó la edición porque ${razon}: "${existenteFmt.nombre}" (ID: ${existenteFmt.id}).`,
+            {
+              codigo: "producto_duplicado",
+              motivo: dup.motivo,
+              productoExistente: existenteFmt,
+            }
+          );
+        }
+
+        const cambioNombre =
+          tieneNombre && normalizarNombreProducto(nuevoNombre) !== normalizarNombreProducto(prodActual.name || "");
+        if (dup.tipo === "similar" && cambioNombre && args.permitirSimilar !== true) {
+          const similaresFmt = dup.similares.map((s) => formatearProductoCatalogo(s, hoy.fechaStr));
+          return {
+            ok: false,
+            guardado: false,
+            requierePermitirSimilar: true,
+            mensaje: `El nuevo nombre "${nuevoNombre}" se parece a ${similaresFmt.length} producto(s) existente(s). Envía permitirSimilar: true para confirmar la edición.`,
+            productosSimilares: similaresFmt,
+          };
+        }
+      }
+
+      // Manejo de imagen al editar:
+      // - imagenUrl siempre intenta poner/reemplazar; si falla, conserva la imagen anterior y avisa.
+      // - urlReferencia SOLO busca imagen si el producto aún NO tiene imagen; si ya tiene, nunca la reemplaza.
+      let nuevaImageUrl = prodActual.imageUrl || null;
+      let imagenActualizada = false;
+      let imagenFuente = null;
+      let avisoImagen = null;
+      const yaTieneImagen = Boolean(typeof prodActual.imageUrl === "string" && prodActual.imageUrl.trim());
+      const rawImagenUrl = tieneImagenUrl ? String(args.imagenUrl || "").trim() : "";
+
+      if (rawImagenUrl) {
+        try {
+          const imgRes = await descargarYGuardarImagenProducto({
+            bucket,
+            productId: id,
+            imagenUrl: rawImagenUrl,
+            urlReferencia: null,
+            ...imageDeps,
+          });
+          if (imgRes?.imageUrl) {
+            nuevaImageUrl = imgRes.imageUrl;
+            patch.imageUrl = nuevaImageUrl;
+            imagenActualizada = true;
+            imagenFuente = imgRes.fuente || "imagenUrl";
+          }
+        } catch (imgErr) {
+          avisoImagen = `No se pudo actualizar la imagen y se conservó la que ya tenía: ${imgErr?.message || "error al procesar la imagen."}`;
+        }
+      } else if (tieneUrlReferencia && nuevaUrlReferencia && !yaTieneImagen) {
+        try {
+          const imgRes = await descargarYGuardarImagenProducto({
+            bucket,
+            productId: id,
+            imagenUrl: null,
+            urlReferencia: nuevaUrlReferencia,
+            ...imageDeps,
+          });
+          if (imgRes?.imageUrl) {
+            nuevaImageUrl = imgRes.imageUrl;
+            patch.imageUrl = nuevaImageUrl;
+            imagenActualizada = true;
+            imagenFuente = imgRes.fuente || null;
+          }
+        } catch (imgErr) {
+          avisoImagen = `Se guardó el producto sin imagen (no se pudo extraer de urlReferencia): ${imgErr?.message || "sin foto clara."}`;
+        }
+      }
+
+      await prodRef.set(patch, { merge: true });
+
+      const anteriorFmt = formatearProductoCatalogo(prodActual, hoy.fechaStr);
+      const nuevoFmt = formatearProductoCatalogo(
+        {
+          ...prodActual,
+          name: nuevoNombre,
+          price: nuevoPrecio,
+          category: nuevaCategoria,
+          unit: nuevaUnidad,
+          entidadId: nuevaEntidadId,
+          entidadName: nuevaEntidadName,
+          tienda: nuevaTienda,
+          codigoBarras: nuevoCodigoBarras,
+          urlReferencia: nuevaUrlReferencia,
+          imageUrl: nuevaImageUrl,
+        },
+        hoy.fechaStr
+      );
+
+      await registrarAuditoriaMcp(
+        "editar_producto_catalogo",
+        `Editado producto "${nuevoNombre}" (${id}): ${fmtRD(anteriorFmt.precio || 0)} -> ${fmtRD(nuevoFmt.precio || 0)}`
+      );
+
+      return {
+        ok: true,
+        guardado: true,
+        anterior: anteriorFmt,
+        nuevo: nuevoFmt,
+        producto: nuevoFmt,
+        imagenActualizada,
+        imagenFuente,
+        avisoImagen,
+        avisoProveedor,
+        ordenesAnterioresSinCambios: true,
+      };
+    }
+
+    if (name === "cambiar_estado_producto_catalogo") {
+      const id = sanitizeText(args.id, 120);
+      if (!id || !isSafeFirestoreKey(id)) {
+        throw new Error("Debes proporcionar un ID de producto válido.");
+      }
+      if (typeof args.activo !== "boolean") {
+        throw new Error("El campo 'activo' es obligatorio y debe ser true o false.");
+      }
+
+      const prodRef = db.collection("productos").doc(id);
+      const prodSnap = await prodRef.get();
+      if (!prodSnap.exists) {
+        throw new Error(`No se encontró ningún producto en el catálogo con el ID "${id}".`);
+      }
+
+      const prodActual = { id: prodSnap.id, ...(prodSnap.data() || {}) };
+      const docOwnerEmail = prodActual.ownerEmail || prodActual.email || null;
+      if (docOwnerEmail && String(docOwnerEmail).trim().toLowerCase() !== subjectEmail) {
+        throw new Error("No tienes permiso para modificar el estado de este producto.");
+      }
+
+      const activoAnterior = prodActual.activo !== false;
+      const activoNuevo = args.activo;
+
+      if (!activoNuevo && prodActual.pedidoAutomatico === true) {
+        throw new McpStructuredError(
+          `No se desactivó "${prodActual.name || id}" porque tiene el pedido automático activado. Apaga primero el pedido automático desde la app SmartFinance y vuelve a intentarlo.`,
+          {
+            codigo: "pedido_automatico_activo",
+            producto: formatearProductoCatalogo(prodActual, hoy.fechaStr),
+          }
+        );
+      }
+
+      await prodRef.set(
+        {
+          activo: activoNuevo,
+          desactivadoAt: activoNuevo ? null : FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      const productoActualizado = formatearProductoCatalogo(
+        { ...prodActual, activo: activoNuevo },
+        hoy.fechaStr
+      );
+
+      await registrarAuditoriaMcp(
+        "cambiar_estado_producto_catalogo",
+        `Producto "${prodActual.name || id}" marcado como ${activoNuevo ? "activo" : "inactivo"}`
+      );
+
+      return {
+        ok: true,
+        estadoAnterior: activoAnterior ? "activo" : "inactivo",
+        estadoNuevo: activoNuevo ? "activo" : "inactivo",
+        producto: productoActualizado,
+        ordenesYMovimientosAnterioresSinCambios: true,
       };
     }
 
@@ -3220,11 +4538,15 @@ function createMcpHandlers({ db, FieldValue }) {
               },
             };
           } catch (err) {
+            const errorText =
+              err instanceof McpStructuredError && err.payload
+                ? JSON.stringify({ error: true, mensaje: err.message, ...err.payload }, null, 2)
+                : `Error ejecutando ${toolName}: ${err?.message || "Error interno"}`;
             return {
               jsonrpc: "2.0",
               id: msg.id,
               result: {
-                content: [{ type: "text", text: `Error ejecutando ${toolName}: ${err?.message || "Error interno"}` }],
+                content: [{ type: "text", text: errorText }],
                 isError: true,
               },
             };
