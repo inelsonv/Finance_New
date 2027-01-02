@@ -452,8 +452,11 @@ export default function PresupuestoMovil({
       return b.limite - a.limite;
     });
 
-    const sumG = activos.reduce((s, r) => s + r.gastado, 0);
-    const sumL = activos.reduce((s, r) => s + r.limite, 0);
+    // La fila "Pago de tarjeta" es un compromiso, no un gasto nuevo: se ve en la
+    // lista pero no suma al total (sus consumos ya cuentan en su categoría).
+    const sumables = activos.filter((r) => r.id !== "sys:tarjetas");
+    const sumG = sumables.reduce((s, r) => s + r.gastado, 0);
+    const sumL = sumables.reduce((s, r) => s + r.limite, 0);
     const ing = getIngresoMes ? getIngresoMes(mesSel, alcance) : 0;
 
     return {

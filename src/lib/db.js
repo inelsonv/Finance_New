@@ -28,9 +28,10 @@ import { calcularDesgloseCuenta, calcularSaldoPendientePrestamo } from "./cuenta
 import { evaluarCoberturaPagosPrestamo, esMovimientoPagoPrestamo, obtenerFechaSaldadoReal } from "./prestamoEstado";
 import { construirPlanLocalOptimizacion, construirAlertaEstrategicaLocal } from "./optimizacionIndicadores";
 import { esCategoriaNoEsencial } from "./noEsenciales";
-import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
+import { clasificarFecha, fechaStrEnZona, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { normalizarImagenParaSubir, comprimirImagenADataUrl } from "./imagenUpload";
 import { evaluarProgramasParaMovimiento } from "./programasLealtad";
+import { CAMPOS_TARJETA_MONEDA, aplicarBalancesTarjetas, balanceRegistradoValido } from "./tarjetaBalance";
 import {
   findMatchingTarjetaForBankItem,
   findBankItemsForTarjeta,
@@ -920,6 +921,7 @@ export async function addMovimiento({
   tarjetaId,
   tarjetaNombre,
   monedaTarjeta,
+  montoCuentaOrigen,
   fechaPagoTarjeta,
   membresiaId,
   membresiaNombre,
@@ -958,6 +960,7 @@ export async function addMovimiento({
     tarjetaId: tarjetaId || null,
     tarjetaNombre: tarjetaNombre || "",
     monedaTarjeta: monedaTarjeta || null,
+    ...(Number(montoCuentaOrigen) > 0 ? { montoCuentaOrigen: Number(montoCuentaOrigen) } : {}),
     fechaPagoTarjeta: fechaPagoTarjeta || null,
     pagado: type === "Gasto" && metodoPago === "Tarjeta de crédito" ? false : null,
     membresiaId: membresiaId || null,
@@ -1166,12 +1169,17 @@ export async function addMovimiento({
         const t = tarjetaSnap.data();
         const esUSD = monedaTarjeta === "USD" && t.tieneMonedaSecundaria;
         const campo = esUSD ? "saldoActualUSD" : "saldoActual";
-        const saldoPrevio = Number(t[campo]) || 0;
-        const nuevoSaldo = esPagoTarjeta
-          ? Math.max(saldoPrevio - (Number(amount) || 0), 0)
-          : saldoPrevio + (Number(amount) || 0);
-        await updateDoc(doc(db, "tarjetas", tarjetaId), { [campo]: nuevoSaldo });
-        syncTarjetaToBankBalances({ id: tarjetaId, ...t, [campo]: nuevoSaldo }).catch((err) =>
+        const cambios = {};
+        // Con balance registrado, el saldo se calcula al leer los movimientos:
+        // ajustarlo también aquí contaría este movimiento dos veces.
+        if (!balanceRegistradoValido(t, esUSD ? "USD" : "RD")) {
+          const saldoPrevio = Number(t[campo]) || 0;
+          cambios[campo] = esPagoTarjeta
+            ? Math.max(saldoPrevio - (Number(amount) || 0), 0)
+            : saldoPrevio + (Number(amount) || 0);
+          await updateDoc(doc(db, "tarjetas", tarjetaId), cambios);
+        }
+        syncTarjetaToBankBalances({ id: tarjetaId, ...t, ...cambios }).catch((err) =>
           console.warn("No se pudo reflejar el movimiento en Balances Banco Popular:", err)
         );
       }
@@ -3356,6 +3364,9 @@ export async function saveBankBalances({ asOf, items }) {
     itemsCount: items.length,
   });
 
+  const previos = new Map(existingItems.docs.map((d) => [d.id, d.data()]));
+  const fechaDatoPorId = new Map();
+
   for (const item of items) {
     const id = String(item?.id || "").trim();
     const tipo = String(item?.tipo || "").trim();
@@ -3370,7 +3381,13 @@ export async function saveBankBalances({ asOf, items }) {
       throw new Error("Revisa los campos del balance: id, tipo, nombre, moneda, saldo y últimos 4 dígitos.");
     }
     nextIds.add(id);
-    const data = { tipo, nombre, moneda, saldo, asOf: Timestamp.fromDate(effectiveDate) };
+    // El balance de una tarjeta que no cambió conserva la fecha de su dato.
+    const previo = previos.get(id);
+    const sinCambio =
+      tipo === "tarjeta" && previo?.asOf?.toDate && Math.abs(Number(previo.saldo) - saldo) < 0.01;
+    const fechaDato = sinCambio ? previo.asOf.toDate() : effectiveDate;
+    fechaDatoPorId.set(id, fechaDato);
+    const data = { tipo, nombre, moneda, saldo, asOf: Timestamp.fromDate(fechaDato) };
     if (ultimo4Raw != null) data.ultimo4 = ultimo4Raw;
     batch.set(fsDoc(db, "users", user.uid, "bankBalances", "latest", "items", id), data);
   }
@@ -3382,7 +3399,7 @@ export async function saveBankBalances({ asOf, items }) {
 
   // Sincroniza automáticamente todos los productos editados (tarjetas, préstamos y cuentas) hacia sus módulos
   await Promise.all([
-    syncBankItemsToTarjetas(items).catch((err) =>
+    syncBankItemsToTarjetas(items, fechaDatoPorId).catch((err) =>
       console.warn("No se pudo enlazar automáticamente con el módulo Tarjetas:", err)
     ),
     syncBankItemsToPrestamos(items).catch((err) =>
@@ -3394,13 +3411,40 @@ export async function saveBankBalances({ asOf, items }) {
   ]);
 }
 
-export async function syncBankItemsToTarjetas(items = []) {
+// Aplica a la tarjeta los balances registrados más sus movimientos posteriores.
+async function tarjetaConBalanceCalculado(tarjeta) {
+  if (!balanceRegistradoValido(tarjeta, "RD") && !balanceRegistradoValido(tarjeta, "USD")) return tarjeta;
+  const movsSnap = await getDocs(query(collection(db, "movimientos"), where("tarjetaId", "==", tarjeta.id)));
+  return aplicarBalancesTarjetas([tarjeta], movsSnap.docs.map((d) => ({ id: d.id, ...d.data() })))[0];
+}
+
+// fechaDatoPorId: fecha y hora del dato de cada balance (Map id -> Date).
+export async function syncBankItemsToTarjetas(items = [], fechaDatoPorId = new Map()) {
   const tarjetaItems = (Array.isArray(items) ? items : []).filter((it) => it?.tipo === "tarjeta");
   if (tarjetaItems.length === 0) return [];
 
   const tarjetasSnap = await getDocs(collection(db, "tarjetas"));
-  const tarjetasList = tarjetasSnap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+  const tarjetasList = await Promise.all(
+    tarjetasSnap.docs.map((d) => tarjetaConBalanceCalculado({ id: d.id, ref: d.ref, ...d.data() }))
+  );
   if (tarjetasList.length === 0) return [];
+
+  // Un dato más viejo que el balance registrado no lo reemplaza.
+  const esDatoMasViejo = (tarjeta, moneda, asOf) => {
+    const reg = balanceRegistradoValido(tarjeta, moneda);
+    if (!reg) return false;
+    const fecha = fechaStrEnZona(asOf);
+    return fecha < reg.fecha || (fecha === reg.fecha && asOf.toISOString() < String(reg.registradoEn || ""));
+  };
+  const registroSincronizado = (moneda, monto, asOf) => ({
+    [CAMPOS_TARJETA_MONEDA[moneda].registrado]: {
+      monto,
+      fecha: fechaStrEnZona(asOf),
+      origen: "sincronizado",
+      registradoPor: "Balances Banco Popular",
+      registradoEn: asOf.toISOString(),
+    },
+  });
 
   const updatesByTarjetaId = new Map();
   for (const item of tarjetaItems) {
@@ -3412,6 +3456,7 @@ export async function syncBankItemsToTarjetas(items = []) {
     const currentEntry = updatesByTarjetaId.get(matched.id) || { ref: matched.ref, card: matched, fields: {} };
     const nuevoSaldo = Number(item.saldo);
     if (!Number.isFinite(nuevoSaldo) || nuevoSaldo < 0) continue;
+    const asOf = fechaDatoPorId.get(String(item.id || "").trim()) || new Date();
 
     const u4 = getBankItemUltimo4(item);
     if (u4 && !String(matched.ultimos4 || "").trim()) {
@@ -3420,7 +3465,8 @@ export async function syncBankItemsToTarjetas(items = []) {
 
     if (item.moneda === "USD") {
       const prevUSD = matched.saldoActualUSD != null ? Number(matched.saldoActualUSD) : null;
-      if (prevUSD == null || Math.abs(nuevoSaldo - prevUSD) >= 0.01) {
+      if (!esDatoMasViejo(matched, "USD", asOf) && (prevUSD == null || Math.abs(nuevoSaldo - prevUSD) >= 0.01)) {
+        Object.assign(currentEntry.fields, registroSincronizado("USD", nuevoSaldo, asOf));
         currentEntry.fields.tieneMonedaSecundaria = true;
         currentEntry.fields.saldoActualUSD = nuevoSaldo;
         if (prevUSD != null) currentEntry.fields.saldoAnteriorUSD = Number(prevUSD.toFixed(2));
@@ -3432,7 +3478,8 @@ export async function syncBankItemsToTarjetas(items = []) {
       }
     } else {
       const prevRD = matched.saldoActual != null ? Number(matched.saldoActual) : null;
-      if (prevRD == null || Math.abs(nuevoSaldo - prevRD) >= 0.01) {
+      if (!esDatoMasViejo(matched, "RD", asOf) && (prevRD == null || Math.abs(nuevoSaldo - prevRD) >= 0.01)) {
+        Object.assign(currentEntry.fields, registroSincronizado("RD", nuevoSaldo, asOf));
         currentEntry.fields.saldoActual = nuevoSaldo;
         if (prevRD != null) currentEntry.fields.saldoAnterior = Number(prevRD.toFixed(2));
         if (matched.limiteCredito != null && Number(matched.limiteCredito) > 0) {
@@ -3456,9 +3503,10 @@ export async function syncBankItemsToTarjetas(items = []) {
   return updatedIds;
 }
 
-export async function syncTarjetaToBankBalances(tarjetaData) {
+export async function syncTarjetaToBankBalances(tarjetaDoc) {
   const user = getCurrentDbUser();
-  if (!user?.uid || !tarjetaData) return false;
+  if (!user?.uid || !tarjetaDoc) return false;
+  const tarjetaData = await tarjetaConBalanceCalculado(tarjetaDoc);
 
   const snapshotRef = fsDoc(db, "users", user.uid, "bankBalances", "latest");
   const itemsRef = fsCollection(db, "users", user.uid, "bankBalances", "latest", "items");
@@ -3854,8 +3902,10 @@ export async function addTarjeta({
   disenoBanco,
   logoPosicion,
   entidadLogoUrl,
+  ...datosBalance
 }) {
   const newDocRef = await addDoc(collection(db, "tarjetas"), {
+    ...datosBalance, // balance registrado, corte y próximas fechas (tarjetaBalance.js)
     nombre,
     tipoTarjeta: tipoTarjeta || "Crédito",
     entidadId: entidadId || null,

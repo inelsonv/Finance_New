@@ -29,6 +29,21 @@ import { evaluarReglaAhorroObligatorio, esItemAhorro, esItemDeuda } from "../lib
 import { normalizarUrlExterna, etiquetaDominioUrl } from "../lib/urlUtils";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+// Monto de un ítem en su moneda: el corte en dólares de una tarjeta va en US$.
+function fmtUSD(n) {
+  return `US$${(Number(n) || 0).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtMontoItem(it, valor) {
+  return it?.montoUSD != null ? fmtUSD(valor ?? it.montoUSD) : formatMoney(valor ?? it?.monto);
+}
+
+// Total de un grupo: pesos y, aparte, lo que haya en dólares.
+function fmtTotalGrupo(grupo) {
+  const usd = grupo.items.reduce((s, it) => s + (Number(it.montoUSD) || 0), 0);
+  return usd > 0 ? `${formatMoney(grupo.total)} · ${fmtUSD(usd)}` : formatMoney(grupo.total);
+}
+
 const METODOS = ["Efectivo", "Transferencia", "Tarjeta de crédito", "Débito", "Descuento Nómina", "Otro"];
 const METODO_ICONS = {
   Efectivo: Banknote,
@@ -678,6 +693,8 @@ export default function ChecklistPagos({
     if (it.esPrestamo) {
       return Boolean(it.pagadoPorMovimiento && !it.esPagoParcial);
     }
+    // El corte de una tarjeta también depende solo de los pagos reales.
+    if (it.esCorteTarjeta) return Boolean(it.pagadoPorMovimiento);
     if (it.bloqueadoPagado || it.pagadoPorMovimiento) return true;
     const saved = checklist?.items?.[it.key]?.pagado;
     return saved !== undefined ? Boolean(saved) : Boolean(it.completadoEnCalendario);
@@ -794,25 +811,33 @@ export default function ChecklistPagos({
   const totales = useMemo(() => {
     let total = 0;
     let pagado = 0;
+    let totalUSD = 0;
+    let pagadoUSD = 0;
     for (const it of items) {
+      if (it.montoUSD != null) {
+        // Dólares aparte: nunca se suman a los pesos.
+        totalUSD += it.montoUSD;
+        pagadoUSD += Math.min(Number(it.montoAbonadoEnPeriodo) || 0, it.montoUSD);
+        continue;
+      }
       total += it.monto;
       if (esItemPagado(it)) pagado += it.monto;
-      else if (it.esPrestamo && it.esPagoParcial && Number(it.montoAbonadoEnPeriodo) > 0) {
+      else if ((it.esPrestamo || it.esCorteTarjeta) && it.esPagoParcial && Number(it.montoAbonadoEnPeriodo) > 0) {
         pagado += Math.min(Number(it.montoAbonadoEnPeriodo) || 0, Number(it.monto) || 0);
       }
     }
-    return { total, pagado, pendiente: total - pagado };
+    return { total, pagado, pendiente: total - pagado, totalUSD, pagadoUSD, pendienteUSD: totalUSD - pagadoUSD };
   }, [items, checklist]);
 
   const resumenPorMetodo = useMemo(() => {
     const map = {};
     for (const it of items) {
-      if (it.bloqueadoPagado || (it.pagadoPorMovimiento && !it.esPagoParcial)) continue;
+      if (it.montoUSD != null || it.bloqueadoPagado || (it.pagadoPorMovimiento && !it.esPagoParcial)) continue;
       const estado = checklist?.items?.[it.key] || {};
       if (esItemPagado(it)) continue;
       const metodo = estado.metodoPago || it.metodoDefault || "Sin definir";
       const montoPendiente =
-        it.esPrestamo && it.esPagoParcial && Number(it.montoFaltante) > 0
+        (it.esPrestamo || it.esCorteTarjeta) && it.esPagoParcial && Number(it.montoFaltante) > 0
           ? Number(it.montoFaltante)
           : it.monto;
       map[metodo] = (map[metodo] || 0) + montoPendiente;
@@ -1613,6 +1638,20 @@ export default function ChecklistPagos({
     }
   };
 
+  // Monto a pagar de una línea de tarjeta, en la moneda de la línea.
+  const montoPagoTarjetaPorDefecto = (it) => {
+    if (it.esCorteTarjeta) return Number(it.montoFaltante) || 0;
+    if (it.monedaOriginal !== "USD") return Number(it.monto) || 0;
+    // Mínimo o abono en dólares: el monto de la línea está convertido a pesos.
+    const editado = Math.abs((Number(it.monto) || 0) - (Number(it.montoPresupuestado) || 0)) >= 0.01;
+    const dolares = editado && tipoCambio > 0 ? it.monto / tipoCambio : Number(it.montoOriginalUSD) || 0;
+    return Math.round(dolares * 100) / 100;
+  };
+
+  // Pesos estimados que salen de la cuenta al pagar dólares (el usuario los corrige).
+  const pesosDePagoUSD = (it, dolares) =>
+    tipoCambio > 0 ? Math.round(dolares * tipoCambio * 100) / 100 : 0;
+
   // Lógica central de registrar un pago ya confirmado: marca el ítem como
   // pagado y crea el movimiento correspondiente. La usan tanto el flujo de
   // un solo ítem como el de confirmación en lote (selección múltiple).
@@ -1622,7 +1661,8 @@ export default function ChecklistPagos({
     tarjetaCredito = null,
     metodoSeleccionado = null,
     fechaPagoOverride = null,
-    montoPagoOverride = null
+    montoPagoOverride = null,
+    pesosCuentaOverride = null
   ) => {
     if (esPeriodoFuturo) {
       mostrarAvisoPeriodoFuturo();
@@ -1780,22 +1820,40 @@ export default function ChecklistPagos({
         }
       }
     } else if (it.esTarjeta) {
-      lanzarCoheteHaciaPuntos(undefined, undefined, { puntos: Math.round((Number(it.monto) || 0) * 0.05) });
+      const esUSD = it.monedaOriginal === "USD";
+      const montoPago =
+        Number(montoPagoOverride) > 0 ? Number(montoPagoOverride) : montoPagoTarjetaPorDefecto(it);
+      const pesosPago = esUSD ? Number(pesosCuentaOverride) || pesosDePagoUSD(it, montoPago) : montoPago;
+
+      lanzarCoheteHaciaPuntos(undefined, undefined, { puntos: Math.round(pesosPago * 0.05) });
 
       await addMovimiento({
         type: "Gasto",
         category: "Pago de tarjeta",
-        amount: it.monto,
+        amount: montoPago,
         description: it.nombre,
         date: fechaPagoHoy,
         metodoPago,
         tarjetaId: it.tarjetaId,
         tarjetaNombre: it.tarjetaNombre || "",
+        monedaTarjeta: esUSD ? "USD" : "RDS",
+        montoCuentaOrigen: esUSD ? pesosPago : null,
         cuentaOrigenId: cuentaOrigen ? cuentaOrigen.id : null,
         cuentaOrigenNombre: cuentaOrigen ? cuentaOrigen.nombre : "",
         origenChecklist: { periodoKey, itemKey: it.key },
       });
-      await marcarPagadoChecklist();
+      if (it.esCorteTarjeta) {
+        // Pagado o parcial sale de los movimientos reales, no de una marca.
+        const falta = Math.round(((Number(it.montoFaltante) || 0) - montoPago) * 100) / 100;
+        if (falta >= 0.01) {
+          setAhorroRapidoToast(
+            `Pago parcial registrado para "${it.nombre}": ${fmtMontoItem(it, montoPago)} (faltan ${fmtMontoItem(it, falta)}).`
+          );
+          setTimeout(() => setAhorroRapidoToast(null), 6500);
+        }
+      } else {
+        await marcarPagadoChecklist();
+      }
     } else {
       const movRef = await addMovimiento({
         type: "Gasto",
@@ -1973,7 +2031,13 @@ export default function ChecklistPagos({
         : Number(it.monto) || 0,
       montoPago: it.esPrestamo
         ? String(it.esPagoParcial && Number(it.montoFaltante) > 0 ? Number(it.montoFaltante) : Number(it.monto) || 0)
-        : "",
+        : it.esTarjeta
+          ? String(montoPagoTarjetaPorDefecto(it))
+          : "",
+      pesosCuenta:
+        it.esTarjeta && it.monedaOriginal === "USD"
+          ? String(pesosDePagoUSD(it, montoPagoTarjetaPorDefecto(it)) || "")
+          : "",
       cuentaOrigenId: null,
       metodoPago: preseleccionaTarjeta ? "Tarjeta de crédito" : "",
       metodoSugerido,
@@ -2003,6 +2067,11 @@ export default function ChecklistPagos({
       setTimeout(() => setAhorroRapidoToast(null), 5000);
       return;
     }
+    if (targetItem?.esTarjeta && targetItem.monedaOriginal === "USD") {
+      setAhorroRapidoToast("Los pagos en dólares se registran uno por uno, para indicar los pesos que salieron de la cuenta.");
+      setTimeout(() => setAhorroRapidoToast(null), 5000);
+      return;
+    }
     setSeleccionados((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -2015,6 +2084,9 @@ export default function ChecklistPagos({
     setModoSeleccion(false);
     setSeleccionados(new Set());
   };
+
+  // En lote, de un corte con pago parcial solo se paga lo que falta.
+  const montoLoteItem = (it) => (it.esCorteTarjeta ? Number(it.montoFaltante) : Number(it.monto)) || 0;
 
   const confirmarSeleccionados = async () => {
     if (esPeriodoFuturo) {
@@ -2036,7 +2108,7 @@ export default function ChecklistPagos({
       setTimeout(() => setAhorroRapidoToast(null), 5500);
       return;
     }
-    const total = itemsSeleccionados.reduce((s, it) => s + (Number(it.monto) || 0), 0);
+    const total = itemsSeleccionados.reduce((s, it) => s + montoLoteItem(it), 0);
 
     setModalTransferencia({
       item: null,
@@ -2268,7 +2340,7 @@ export default function ChecklistPagos({
         const radio = 25;
         const circ = 2 * Math.PI * radio;
         const dashOffset = circ - (pctProgreso / 100) * circ;
-        const todoAlDia = totalItemsCount > 0 && totales.pendiente <= 0;
+        const todoAlDia = totalItemsCount > 0 && totales.pendiente <= 0 && totales.pendienteUSD < 0.01;
         return (
           <button
             type="button"
@@ -2311,6 +2383,7 @@ export default function ChecklistPagos({
                     <span className="despensa-clm-dot">·</span>
                     <span className="despensa-mono despensa-clm-progress-pend">
                       Faltan {formatMoney(totales.pendiente)}
+                      {totales.pendienteUSD >= 0.01 && ` · ${fmtUSD(totales.pendienteUSD)}`}
                     </span>
                   </>
                 )}
@@ -2361,7 +2434,8 @@ export default function ChecklistPagos({
                   border: "1px solid var(--line)",
                 }}
               >
-                {formatMoney(totales.pendiente)} pend.
+                {formatMoney(totales.pendiente)}
+                {totales.pendienteUSD >= 0.01 && ` · ${fmtUSD(totales.pendienteUSD)}`} pend.
               </span>
             )}
             {resumenAbierto ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
@@ -2397,14 +2471,17 @@ export default function ChecklistPagos({
             <div style={{ background: "var(--paper)", border: "none", borderRadius: 8, padding: "9px 11px" }}>
               <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Total a pagar</div>
               <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700 }}>{formatMoney(totales.total)}</div>
+              {totales.totalUSD > 0 && <div className="despensa-mono" style={{ fontSize: 12.5 }}>{fmtUSD(totales.totalUSD)}</div>}
             </div>
             <div style={{ background: "var(--paper)", border: "none", borderRadius: 8, padding: "9px 11px" }}>
               <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Ya pagado</div>
               <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700, color: "var(--sage)" }}>{formatMoney(totales.pagado)}</div>
+              {totales.totalUSD > 0 && <div className="despensa-mono" style={{ fontSize: 12.5 }}>{fmtUSD(totales.pagadoUSD)}</div>}
             </div>
             <div style={{ background: "var(--paper)", border: "none", borderRadius: 8, padding: "9px 11px" }}>
               <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>Pendiente</div>
               <div className="despensa-mono" style={{ fontSize: 17, fontWeight: 700, color: totales.pendiente > 0 ? "var(--stamp)" : "var(--sage)" }}>{formatMoney(totales.pendiente)}</div>
+              {totales.totalUSD > 0 && <div className="despensa-mono" style={{ fontSize: 12.5 }}>{fmtUSD(totales.pendienteUSD)}</div>}
             </div>
           </div>
 
@@ -3041,10 +3118,10 @@ export default function ChecklistPagos({
                         Variable
                       </span>
                     )}
-                    {it.esPrestamo && it.esPagoParcial && !estado.pagado && (
+                    {(it.esPrestamo || it.esCorteTarjeta) && it.esPagoParcial && !estado.pagado && (
                       <span
                         className="despensa-mono"
-                        title={`Pago parcial registrado: ${formatMoney(it.montoAbonadoEnPeriodo)} de ${formatMoney(it.monto)}. Faltan ${formatMoney(it.montoFaltante)}.`}
+                        title={`Pago parcial registrado: ${fmtMontoItem(it, it.montoAbonadoEnPeriodo)} de ${fmtMontoItem(it)}. Faltan ${fmtMontoItem(it, it.montoFaltante)}.`}
                         style={{
                           fontSize: 9.5,
                           fontWeight: 700,
@@ -3058,7 +3135,7 @@ export default function ChecklistPagos({
                           textDecoration: "none",
                         }}
                       >
-                        Pago parcial · Faltan {formatMoney(it.montoFaltante)}
+                        Pago parcial · Faltan {fmtMontoItem(it, it.montoFaltante)}
                       </span>
                     )}
                     {it.gastadoReal > 0 && !estado.pagado && (
@@ -3189,13 +3266,15 @@ export default function ChecklistPagos({
                     })() : (
                       <button
                         onClick={() => {
-                          if (it.bloqueadoPagado) return;
+                          if (it.bloqueadoPagado || it.esCorteTarjeta) return;
                           setEditandoMontoKey(it.key);
                           setMontoEditado(String(it.monto || ""));
                         }}
-                        disabled={it.bloqueadoPagado}
+                        disabled={it.bloqueadoPagado || it.esCorteTarjeta}
                         title={
-                          it.bloqueadoPagado
+                          it.esCorteTarjeta
+                            ? "El balance al corte se cambia en Tarjetas"
+                            : it.bloqueadoPagado
                             ? it.esAbonadoPrestamo
                               ? "Abono registrado en Movimientos / Préstamos"
                               : "Préstamo saldado — pago completado"
@@ -3216,14 +3295,14 @@ export default function ChecklistPagos({
                           borderRadius: 6,
                           padding: estado.pagado ? "2px 7px" : 0,
                           color: estado.pagado ? "var(--ink)" : it.esTarjeta ? "#c084fc" : "var(--ink)",
-                          cursor: it.bloqueadoPagado ? "default" : "pointer",
-                          textDecorationLine: it.bloqueadoPagado || estado.pagado ? "none" : "underline",
+                          cursor: it.bloqueadoPagado || it.esCorteTarjeta ? "default" : "pointer",
+                          textDecorationLine: it.bloqueadoPagado || it.esCorteTarjeta || estado.pagado ? "none" : "underline",
                           textDecorationStyle: "dotted",
                           textDecorationColor: it.esTarjeta ? "rgba(168, 85, 247, 0.5)" : "var(--line)",
                           textUnderlineOffset: 3,
                         }}
                       >
-                        {formatMoney(it.monto)}
+                        {fmtMontoItem(it)}
                       </button>
                     )}
                   </div>
@@ -3532,6 +3611,14 @@ export default function ChecklistPagos({
                       <div style={{ fontSize: 11.5, color: it.esTarjeta ? "#c084fc" : "var(--ink-soft)", display: "flex", alignItems: "center", gap: 4 }}>
                         {it.esTarjeta ? <CreditCard size={11} style={{ color: "#a855f7" }} /> : <Landmark size={11} />}
                         <span>Pagar a: <strong style={{ color: "var(--ink)" }}>{it.entidadName}</strong></span>
+                      </div>
+                    )}
+
+                    {it.esCorteTarjeta && (
+                      <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
+                        Corte {formatoFechaCuota(it.fechaCorte)} · Vence <strong>{formatoFechaCuota(it.fechaVencimiento)}</strong>
+                        {" · "}Pago mínimo: {it.pagoMinimo != null ? fmtMontoItem(it, it.pagoMinimo) : "sin registrar"}
+                        {it.abonoPresupuestado > 0 && ` · Abono presupuestado: ${formatMoney(it.abonoPresupuestado)}`}
                       </div>
                     )}
 
@@ -3968,6 +4055,10 @@ export default function ChecklistPagos({
               if (it.consumosResumen) detallesSub.push(it.consumosResumen);
               if (it.fechaVencimientoTarjeta) detallesSub.push(`Vence ${formatoFechaCuota(it.fechaVencimientoTarjeta)}`);
               if (detallesSub.length === 0) detallesSub.push(metodoTexto);
+            } else if (it.esCorteTarjeta) {
+              if (it.esPagoParcial) detallesSub.push(`Pago parcial · Faltan ${fmtMontoItem(it, it.montoFaltante)}`);
+              detallesSub.push(`Vence ${formatoFechaCuota(it.fechaVencimiento)}`);
+              if (it.pagoMinimo != null) detallesSub.push(`Mín. ${fmtMontoItem(it, it.pagoMinimo)}`);
             } else {
               detallesSub.push(metodoTexto);
               if (pagado && estadoBase.fechaPagoTarjeta && estadoBase.tarjetaNombre) {
@@ -4092,7 +4183,7 @@ export default function ChecklistPagos({
                   onClick={handleAbrirFila}
                 >
                   <span className={`despensa-mono despensa-clm-amount${pagado ? " is-paid" : ""}`}>
-                    {formatMoney(it.monto)}
+                    {fmtMontoItem(it)}
                   </span>
                   <span className={`despensa-clm-tag is-${tag.tone}`}>
                     {it.bloqueadoPagado
@@ -4213,7 +4304,7 @@ export default function ChecklistPagos({
 
           const totalSelMovil = items
             .filter((it) => seleccionados.has(it.key))
-            .reduce((s, it) => s + (Number(it.monto) || 0), 0);
+            .reduce((s, it) => s + montoLoteItem(it), 0);
           const itemMovilVivo = itemMovilDetalleKey
             ? items.find((x) => x.key === itemMovilDetalleKey) || null
             : null;
@@ -4225,7 +4316,7 @@ export default function ChecklistPagos({
               for (const grupo of agruparItemsChecklist(noAhorrosPendientes)) {
                 bloquesMovil.push({
                   key: `bloq-${grupo.id}`,
-                  label: `${grupo.label} · ${grupo.items.length} (${formatMoney(grupo.total)})`,
+                  label: `${grupo.label} · ${grupo.items.length} (${fmtTotalGrupo(grupo)})`,
                   tone: grupo.tone || "muted",
                   list: grupo.items,
                 });
@@ -4234,7 +4325,7 @@ export default function ChecklistPagos({
               for (const grupo of agruparItemsChecklist(itemsPendientes)) {
                 bloquesMovil.push({
                   key: `pend-${grupo.id}`,
-                  label: `${grupo.label} · ${grupo.items.length} (${formatMoney(grupo.total)})`,
+                  label: `${grupo.label} · ${grupo.items.length} (${fmtTotalGrupo(grupo)})`,
                   tone: grupo.tone || "muted",
                   list: grupo.items,
                 });
@@ -4395,6 +4486,7 @@ export default function ChecklistPagos({
                   }}
                 >
                   {formatMoney(totales.pendiente)}
+                  {totales.pendienteUSD >= 0.01 && ` · ${fmtUSD(totales.pendienteUSD)}`}
                 </span>
               </div>
 
@@ -4456,7 +4548,7 @@ export default function ChecklistPagos({
                               }}
                             >
                               <span>{grupo.label} ({grupo.items.length})</span>
-                              <span className="despensa-mono">{formatMoney(grupo.total)}</span>
+                              <span className="despensa-mono">{fmtTotalGrupo(grupo)}</span>
                             </div>
                             <div className="checklist-items-grid">
                               {grupo.items.map(renderChecklistItem)}
@@ -4487,7 +4579,7 @@ export default function ChecklistPagos({
                           }}
                         >
                           <span>{grupo.label} ({grupo.items.length})</span>
-                          <span className="despensa-mono">{formatMoney(grupo.total)}</span>
+                          <span className="despensa-mono">{fmtTotalGrupo(grupo)}</span>
                         </div>
                         <div className="checklist-items-grid">
                           {grupo.items.map(renderChecklistItem)}
@@ -4558,6 +4650,7 @@ export default function ChecklistPagos({
                   }}
                 >
                   {formatMoney(totales.pagado)}
+                  {totales.pagadoUSD > 0 && ` · ${fmtUSD(totales.pagadoUSD)}`}
                 </span>
               </div>
 
@@ -4817,7 +4910,7 @@ export default function ChecklistPagos({
         >
           <span style={{ fontSize: 12.5, fontWeight: 600 }}>
             {seleccionados.size} ítem{seleccionados.size !== 1 ? "s" : ""} seleccionado{seleccionados.size !== 1 ? "s" : ""} ·{" "}
-            {formatMoney(items.filter((it) => seleccionados.has(it.key)).reduce((s, it) => s + (Number(it.monto) || 0), 0))}
+            {formatMoney(items.filter((it) => seleccionados.has(it.key)).reduce((s, it) => s + montoLoteItem(it), 0))}
           </span>
           <button
             onClick={confirmarSeleccionados}
@@ -4845,6 +4938,10 @@ export default function ChecklistPagos({
         const esLote = Array.isArray(itemsLote) && itemsLote.length > 0;
         const esPrestamo = !esLote && Boolean(it?.esPrestamo);
         const esPagoDeTarjeta = esLote ? itemsLote.some((x) => x.esTarjeta) : Boolean(it?.esTarjeta);
+        const esTarjetaIndividual = !esLote && Boolean(it?.esTarjeta);
+        const esPagoUSD = esTarjetaIndividual && it.monedaOriginal === "USD";
+        const montoEditable = esPrestamo || esTarjetaIndividual;
+        const fmtPago = (v) => (esPagoUSD ? fmtUSD(v) : formatMoney(v));
         const metodoSeleccionado = modalTransferencia.metodoPago || "";
         const metodoSugerido = modalTransferencia.metodoSugerido || "";
         const usaTarjetaCredito = !esPagoDeTarjeta && metodoSeleccionado === "Tarjeta de crédito";
@@ -4868,16 +4965,25 @@ export default function ChecklistPagos({
           ? calcularPeriodoPagoTarjeta(tarjetaCreditoSel, fechaConsumoModal, diasCobro)
           : null;
 
-        const montoPrestamoInputNum = esPrestamo
+        const montoInputNum = montoEditable
           ? parseFloat(String(modalTransferencia.montoPago ?? "").replace(/,/g, "").trim())
           : NaN;
         const montoTotal = esLote
-          ? itemsLote.reduce((s, x) => s + (Number(x.monto) || 0), 0)
-          : esPrestamo
-            ? (Number.isFinite(montoPrestamoInputNum) && montoPrestamoInputNum > 0
-                ? Math.round(montoPrestamoInputNum * 100) / 100
+          ? itemsLote.reduce((s, x) => s + montoLoteItem(x), 0)
+          : montoEditable
+            ? (Number.isFinite(montoInputNum) && montoInputNum > 0
+                ? Math.round(montoInputNum * 100) / 100
                 : 0)
             : Number(it?.monto) || 0;
+        // Al pagar dólares, de la cuenta salen pesos: se piden aparte.
+        const pesosCuenta = esPagoUSD
+          ? Math.round((parseFloat(String(modalTransferencia.pesosCuenta ?? "").replace(/,/g, "").trim()) || 0) * 100) / 100
+          : null;
+        // Un pago con fecha del corte o anterior ya está incluido en ese balance.
+        const fechaAntesDelCorte = !esLote && Boolean(it?.esCorteTarjeta) && fechaConsumoModal <= it.fechaCorte;
+        const montoPendienteModal = esTarjetaIndividual
+          ? montoPagoTarjetaPorDefecto(it)
+          : Number(it?.montoFaltante || it?.monto) || 0;
         const pagosSinEnlazarModal = esPrestamo
           ? buscarPagosSinEnlazarParaCuota(
               it.prestamo || { id: it.prestamoId, numero: it.prestamoNumero, cuota: it.monto },
@@ -4895,7 +5001,7 @@ export default function ChecklistPagos({
         const evalCuentas = evaluarCuentasParaPago(
           cuentas,
           movimientos,
-          montoTotal,
+          esPagoUSD ? pesosCuenta : montoTotal,
           {
             entidadPreferidaId: esLote ? null : (it?.entidadId || it?.prestamo?.entidadId || null),
             cuentaPreferidaId: esLote ? null : (it?.prestamo?.cuentaDestinoId || null),
@@ -4908,12 +5014,14 @@ export default function ChecklistPagos({
             ? evalCuentas.cuentas.find((c) => c.id === seleccionCuentaId) || null
             : null;
         const sinMetodoElegido = !metodoSeleccionado;
-        const montoInvalidoPrestamo = esPrestamo && !(montoTotal > 0);
+        const montoInvalido =
+          (montoEditable && !(montoTotal > 0)) || (esPagoUSD && usaCuentaBancaria && !(pesosCuenta > 0)) ||
+          fechaAntesDelCorte;
         const sinCuentaElegida = usaCuentaBancaria && evalCuentas.cuentas.length > 0 && seleccionCuentaId == null;
         const saldoInsuficiente = usaCuentaBancaria && !!(cuentaOrigenSel && !cuentaOrigenSel.suficiente);
         const sinTarjetaElegida = usaTarjetaCredito && !tarjetaCreditoSel;
         const confirmarDeshabilitado =
-          confirmandoLote || montoInvalidoPrestamo || sinMetodoElegido || sinCuentaElegida || saldoInsuficiente || sinTarjetaElegida;
+          confirmandoLote || montoInvalido || sinMetodoElegido || sinCuentaElegida || saldoInsuficiente || sinTarjetaElegida;
 
         const entidadModal = !esLote && it
           ? resolverEntidadChecklistItem(it, entidades, prestamos, tarjetas, contratos)
@@ -5104,8 +5212,8 @@ export default function ChecklistPagos({
                 </div>
               )}
 
-              {/* Monto (y fecha editable para préstamos) */}
-              {esPrestamo ? (
+              {/* Monto y fecha editables (préstamos y tarjetas) */}
+              {montoEditable ? (
                 <div
                   style={{
                     background: "var(--paper)",
@@ -5120,7 +5228,7 @@ export default function ChecklistPagos({
                 >
                   <div>
                     <label style={{ display: "block", fontSize: 10.5, color: "var(--ink-soft)", fontWeight: 600, marginBottom: 4 }}>
-                      Monto a pagar {it.esPagoParcial ? `(faltan ${formatMoney(it.montoFaltante)})` : ""}
+                      Monto a pagar{esPagoUSD ? " en US$" : ""} {it.esPagoParcial ? `(faltan ${fmtPago(it.montoFaltante)})` : ""}
                     </label>
                     <input
                       type="number"
@@ -5131,6 +5239,9 @@ export default function ChecklistPagos({
                         setModalTransferencia((prev) => ({
                           ...prev,
                           montoPago: e.target.value,
+                          ...(esPagoUSD
+                            ? { pesosCuenta: String(pesosDePagoUSD(it, parseFloat(e.target.value) || 0) || "") }
+                            : {}),
                         }))
                       }
                       className="despensa-mono"
@@ -5173,9 +5284,46 @@ export default function ChecklistPagos({
                       }}
                     />
                   </div>
-                  {montoTotal > 0 && montoTotal < (Number(it.montoFaltante || it.monto) || 0) - 0.01 && (
+                  {esPagoUSD && (
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <label style={{ display: "block", fontSize: 10.5, color: "var(--ink-soft)", fontWeight: 600, marginBottom: 4 }}>
+                        Pesos que salieron de tu cuenta (RD$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        aria-label="Pesos que salieron de tu cuenta"
+                        value={modalTransferencia.pesosCuenta ?? ""}
+                        onChange={(e) => setModalTransferencia((prev) => ({ ...prev, pesosCuenta: e.target.value }))}
+                        className="despensa-mono"
+                        style={{
+                          width: "100%",
+                          boxSizing: "border-box",
+                          fontSize: 13,
+                          fontWeight: 600,
+                          padding: "5px 8px",
+                          borderRadius: 7,
+                          border: "1px solid var(--line)",
+                          background: "var(--card)",
+                          color: "var(--ink)",
+                        }}
+                      />
+                      <div style={{ fontSize: 10.5, color: "var(--ink-soft)", marginTop: 3 }}>
+                        Estimado con la tasa del día; cámbialo por el monto real.
+                      </div>
+                    </div>
+                  )}
+                  {fechaAntesDelCorte && (
+                    <div style={{ gridColumn: "1 / -1", fontSize: 10.5, color: "var(--stamp)", fontWeight: 600 }}>
+                      La fecha debe ser posterior al corte ({formatoFechaCuota(it.fechaCorte)}).
+                    </div>
+                  )}
+                  {(esPrestamo || it.esCorteTarjeta) && montoTotal > 0 && montoTotal < montoPendienteModal - 0.01 && (
                     <div style={{ gridColumn: "1 / -1", fontSize: 10.5, color: "var(--amber)", fontWeight: 600 }}>
-                      Este monto es menor a la cuota pendiente: quedará registrada como pago parcial.
+                      {esPrestamo
+                        ? "Este monto es menor a la cuota pendiente: quedará registrada como pago parcial."
+                        : "Este monto es menor a lo que falta del corte: quedará como pago parcial."}
                     </div>
                   )}
                 </div>
@@ -5408,7 +5556,7 @@ export default function ChecklistPagos({
                         • {itemLote.nombre}
                       </span>
                       <span className="despensa-mono" style={{ fontWeight: 600, flexShrink: 0 }}>
-                        {formatMoney(itemLote.monto)}
+                        {formatMoney(montoLoteItem(itemLote))}
                       </span>
                     </div>
                   ))}
@@ -5625,7 +5773,7 @@ export default function ChecklistPagos({
                             </div>
                             <div style={{ fontSize: 10, fontWeight: 600, color: alcanza ? "var(--sage)" : "var(--stamp)" }}>
                               {alcanza
-                                ? (seleccionada && montoTotal > 0 ? `Quedará: ${formatMoney(c.saldoDisponible - montoTotal)}` : "Fondos suficientes")
+                                ? (seleccionada && montoTotal > 0 ? `Quedará: ${formatMoney(c.saldoDisponible - (esPagoUSD ? pesosCuenta : montoTotal))}` : "Fondos suficientes")
                                 : `Faltan ${formatMoney(c.faltante)}`}
                             </div>
                           </div>
@@ -5707,8 +5855,8 @@ export default function ChecklistPagos({
                     const cta = usaCuentaBancaria ? cuentaOrigenSel : null;
                     const tarSel = usaTarjetaCredito ? tarjetaCreditoSel : null;
                     const met = metodoSeleccionado;
-                    const fechaSel = (usaTarjetaCredito || esPrestamo) ? fechaConsumoModal : fechaStrEnZona(new Date());
-                    const montoSelPrestamo = esPrestamo ? montoTotal : null;
+                    const fechaSel = (usaTarjetaCredito || montoEditable) ? fechaConsumoModal : fechaStrEnZona(new Date());
+                    const montoSel = montoEditable ? montoTotal : null;
                     const lote = itemsLote;
                     const item = it;
                     setModalTransferencia(null);
@@ -5723,7 +5871,7 @@ export default function ChecklistPagos({
                         salirModoSeleccion();
                       }
                     } else if (item) {
-                      await confirmarPagoItem(item, cta, tarSel, met, fechaSel, montoSelPrestamo);
+                      await confirmarPagoItem(item, cta, tarSel, met, fechaSel, montoSel, pesosCuenta);
                     }
                   }}
                   style={{

@@ -3,6 +3,21 @@
 
 const crypto = require("crypto");
 const { descargarYGuardarImagenProducto } = require("./mcpCatalogoImagenes");
+const {
+  CAMPOS_TARJETA_MONEDA,
+  MONEDAS_TARJETA,
+  numeroTarjeta,
+  esFechaReal,
+  esPagoDeTarjeta,
+  sumarPagosTarjeta,
+  calcularBalanceTarjeta,
+  aplicarBalancesTarjetas,
+  fechaCorteParaRegistrar,
+  proximasFechasTarjeta,
+  calcularCorteTarjeta,
+  fechaPagoDeConsumo,
+  construirLineasTarjetas,
+} = require("./tarjetaBalance");
 
 class McpStructuredError extends Error {
   constructor(message, payload = null) {
@@ -207,7 +222,8 @@ function calcularSaldoCuenta(cuenta, movimientos, prestamos) {
       m.category !== "Desembolso de préstamo";
 
     if (esOrigenPago || esDebitoDirecto) {
-      saldo -= monto;
+      // Al pagar dólares de una tarjeta, de la cuenta salen pesos (montoCuentaOrigen).
+      saldo -= esOrigenPago && Number(m.montoCuentaOrigen) > 0 ? Number(m.montoCuentaOrigen) : monto;
     }
   }
 
@@ -337,32 +353,142 @@ function resolverPeriodoQuincena(args, hoy, diasCobro) {
   };
 }
 
+const SIN_REGISTRAR = "sin registrar";
+
 function calcularFechaPagoTarjetaSimple(tarjeta, fechaConsumoStr) {
-  const diaCorte = parseInt(tarjeta?.diaCorte, 10);
-  const diaPago = parseInt(tarjeta?.diaPago, 10);
-  if (!diaCorte || !diaPago || !isValidYmd(fechaConsumoStr)) return null;
-  const [y, m, d] = fechaConsumoStr.split("-").map(Number);
-  let corteYear = y;
-  let corteMonth = m;
-  if (d > diaCorte) {
-    corteMonth += 1;
-    if (corteMonth > 12) {
-      corteMonth = 1;
-      corteYear += 1;
+  return fechaPagoDeConsumo({ date: fechaConsumoStr }, tarjeta);
+}
+
+function fmtMonedaTarjeta(moneda, n) {
+  return moneda === "USD" ? fmtRD(n).replace("RD$", "US$") : fmtRD(n);
+}
+
+function datosTarjetaEnMoneda(tarjeta, moneda, movimientos) {
+  const c = CAMPOS_TARJETA_MONEDA[moneda];
+  const dato = (v) => v ?? SIN_REGISTRAR;
+  const balance = calcularBalanceTarjeta(tarjeta, moneda, movimientos);
+  const corte = calcularCorteTarjeta(tarjeta, moneda, movimientos);
+  const origenes = { registrado: "registrado por ti", sincronizado: "sincronizado", calculado: "calculado" };
+  return {
+    limiteAprobado: dato(numeroTarjeta(tarjeta[c.limite])),
+    balanceALaFecha: dato(balance.monto),
+    fechaBalance: dato(balance.fecha),
+    origenBalance: origenes[balance.origen] || SIN_REGISTRAR,
+    ...(balance.base !== null
+      ? {
+          balanceBase: balance.base,
+          origenBalanceBase: origenes[balance.origenBase],
+          registradoPor: dato(balance.registradoPor),
+          consumosDespuesDelBalance: balance.consumosPosteriores,
+          pagosDespuesDelBalance: balance.pagosPosteriores,
+        }
+      : {}),
+    balanceAlCorte: dato(corte?.monto),
+    fechaBalanceCorte: dato(corte?.fechaCorte),
+    vencimientoBalanceCorte: dato(corte?.vencimiento),
+    pagoMinimo: dato(numeroTarjeta(tarjeta[c.pagoMinimo])),
+    pagadoDelCorte: dato(corte?.pagado),
+    faltaPorPagarDelCorte: dato(corte?.faltante),
+    estadoDelCorte: dato(corte?.estado),
+    consumosDespuesDelCorte: dato(corte?.consumosPosteriores),
+  };
+}
+
+// Datos completos de una tarjeta, con pesos y dólares por separado.
+function formatearTarjetaMcp(tarjeta, movimientos, hoy) {
+  const proximas = proximasFechasTarjeta(tarjeta, hoy.fechaStr);
+  const ultimos4 = String(tarjeta.ultimos4 || "").replace(/\D/g, "").slice(-4);
+  return {
+    id: tarjeta.id,
+    nombre: tarjeta.alias || tarjeta.nombre || "Tarjeta",
+    ultimos4: ultimos4 || SIN_REGISTRAR,
+    diaDeCorte: numeroTarjeta(tarjeta.fechaCorte) ?? SIN_REGISTRAR,
+    diaDePago: numeroTarjeta(tarjeta.fechaPago) ?? SIN_REGISTRAR,
+    proximaFechaCorte: proximas.corte.fecha ?? SIN_REGISTRAR,
+    origenProximaFechaCorte: proximas.corte.origen,
+    proximoVencimientoPago: proximas.pago.fecha ?? SIN_REGISTRAR,
+    origenProximoVencimientoPago: proximas.pago.origen,
+    tasaInteresAnual: numeroTarjeta(tarjeta.tasaInteres) ?? SIN_REGISTRAR,
+    manejaDolares: Boolean(tarjeta.tieneMonedaSecundaria),
+    pesos: datosTarjetaEnMoneda(tarjeta, "RD", movimientos),
+    dolares: datosTarjetaEnMoneda(tarjeta, "USD", movimientos),
+  };
+}
+
+// Líneas de tarjetas del checklist, iguales a las de la app. El corte en dólares
+// va en US$ con total aparte; lo demás se expresa en pesos como en la app.
+function construirRubrosTarjetasChecklistMcp({ tarjetas, movimientos, checkItems, periodo, diasCobro, tipoCambio }) {
+  const lineas = construirLineasTarjetas({
+    tarjetas: aplicarBalancesTarjetas(tarjetas, movimientos),
+    movimientos,
+    periodo,
+    clasificar: (f) => clasificarFechaMcp(f, diasCobro),
+    tipoCambio,
+  });
+  const rubros = [];
+  for (const l of lineas) {
+    const saved = checkItems[l.key] || {};
+    if (saved.eliminado === true) continue;
+    const comun = {
+      itemKey: l.key,
+      tipo: "tarjeta",
+      nombre: l.nombre,
+      tarjetaId: l.tarjetaId,
+      linea: l,
+    };
+    if (l.tipoLinea === "corte") {
+      const pagado = l.estadoPago === "pagado";
+      rubros.push({
+        ...comun,
+        moneda: l.moneda === "USD" ? "USD" : "RD",
+        montoPresupuestado: l.monto,
+        pagado,
+        esPagoParcial: l.estadoPago === "parcial",
+        estado: pagado ? "pagado" : l.estadoPago === "parcial" ? "pago parcial" : "pendiente",
+        montoPagado: Math.min(l.montoPagado, l.monto),
+        montoFaltante: l.montoFaltante,
+        pagoMinimo: l.pagoMinimo ?? SIN_REGISTRAR,
+        ...(l.abonoPresupuestado ? { abonoPresupuestadoEnPesos: l.abonoPresupuestado } : {}),
+        fechaCorte: l.fechaCorte,
+        fechaVencimiento: l.fechaVencimiento,
+        movimientoIds: l.movimientoIds,
+        metodoPago: saved.metodoPago || l.metodoDefault || null,
+      });
+      continue;
+    }
+    const monto = Math.round((saved.montoOverride != null ? Number(saved.montoOverride) || 0 : l.monto) * 100) / 100;
+    if (monto <= 0) continue;
+    rubros.push({
+      ...comun,
+      moneda: "RD",
+      montoPresupuestado: monto,
+      ...(l.montoOriginalUSD ? { montoOriginalUSD: l.montoOriginalUSD } : {}),
+      pagado: Boolean(saved.pagado),
+      montoPagado: saved.pagado ? Number(saved.montoPagado ?? monto) : 0,
+      metodoPago: saved.metodoPago || l.metodoDefault || null,
+    });
+  }
+  return rubros;
+}
+
+// Datos que nunca se aceptan de una tarjeta. El error no repite el valor.
+function rechazarDatosSensiblesTarjeta(args) {
+  for (const [k, v] of Object.entries(args)) {
+    const clave = normalizarTexto(k).replace(/[^a-z0-9]/g, "");
+    if (/^(numero|numerotarjeta|numerocompleto|tarjeta|pan|cardnumber)$/.test(clave) || /\d{5,}/.test(clave)) {
+      throw new Error("No se acepta el número completo de la tarjeta. Envía solo 'ultimos4'. No se guardó nada.");
+    }
+    if (/cvv|cvc|cvn|cid$|codigo|pin$|clave|security/.test(clave)) {
+      throw new Error("No se acepta el código de seguridad ni el PIN de la tarjeta. No se guardó nada.");
+    }
+    if (/expir|expiry|plastico|caduc|validahasta|^vencimiento$|fechavencimiento/.test(clave)) {
+      throw new Error("No se acepta la fecha de expiración de la tarjeta. No se guardó nada.");
+    }
+    const texto = typeof v === "string" || typeof v === "number" ? String(v) : JSON.stringify(v ?? "");
+    if (/\d(?:[\s.\-]?\d){11,}/.test(texto)) {
+      throw new Error("El dato enviado parece un número completo de tarjeta. Envía solo 'ultimos4'. No se guardó nada.");
     }
   }
-  let pagoYear = corteYear;
-  let pagoMonth = corteMonth;
-  if (diaPago <= diaCorte) {
-    pagoMonth += 1;
-    if (pagoMonth > 12) {
-      pagoMonth = 1;
-      pagoYear += 1;
-    }
-  }
-  const maxDay = new Date(pagoYear, pagoMonth, 0).getDate();
-  const day = Math.min(diaPago, maxDay);
-  return `${pagoYear}-${String(pagoMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 const MCP_TOOLS = [
@@ -391,7 +517,7 @@ const MCP_TOOLS = [
   {
     name: "consultar_tarjetas_credito",
     description:
-      "Lista las tarjetas de crédito activas con su banco, día de corte, día de pago, límite, saldo reportado y consumos acumulados en el mes actual.",
+      "Lista las tarjetas de crédito activas con su ID, banco, últimos 4 dígitos, días y próximas fechas de corte y pago, tasa anual y, en pesos y en dólares por separado: límite, balance a la fecha con su fecha y origen, balance al corte, pago mínimo, lo pagado y lo que falta del último corte, y los consumos posteriores al corte. Lo que no está registrado aparece como 'sin registrar', nunca como cero. También los consumos del mes.",
     inputSchema: {
       type: "object",
       properties: {
@@ -620,7 +746,12 @@ const MCP_TOOLS = [
           description: "Nombre del rubro/categoría/contrato/préstamo/tarjeta o su itemKey exacto (ej. 'Supermercado', 'Internet', 'prestamo-abc').",
         },
         pagado: { type: "boolean", description: "true para marcar como pagado (por defecto), false para desmarcar." },
-        monto: { type: "number", exclusiveMinimum: 0, description: "Monto pagado en RD$ (opcional; si no se indica usa el presupuestado)." },
+        monto: { type: "number", exclusiveMinimum: 0, description: "Monto pagado en RD$, o en US$ si el ítem es un pago de tarjeta en dólares (opcional; si no se indica usa el presupuestado o lo que falta del corte)." },
+        montoPesosCuenta: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description: "Solo para pagos de tarjeta en dólares: pesos que salieron de la cuenta (obligatorio si se indica 'cuenta').",
+        },
         anio: { type: "integer", minimum: 2020, maximum: 2040, description: "Año de la quincena (por defecto actual)." },
         mes: { type: "integer", minimum: 1, maximum: 12, description: "Mes 1-12 (por defecto actual)." },
         quincena: { type: "string", enum: ["Q1", "Q2"], description: "Quincena Q1 o Q2 (por defecto actual)." },
@@ -975,6 +1106,51 @@ const MCP_TOOLS = [
         },
         fechaLimite: { type: "string", description: "Fecha límite de pago (YYYY-MM-DD) para préstamos de pago único ('Fecha límite') (opcional)." },
         montoAPagar: { type: "number", exclusiveMinimum: 0, description: "Monto total a pagar (> 0) para préstamos de pago único ('Fecha límite') (opcional)." },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "editar_tarjeta_credito",
+    description:
+      "Edita únicamente los datos enviados de una tarjeta de crédito existente (por ID, ver consultar_tarjetas_credito), dejando intactos los demás. Límite, balances y pago mínimo requieren 'moneda' (RD o USD) y cada moneda se guarda por separado, sin convertir. Al registrar balanceALaFecha guarda quién lo puso y su fecha; los consumos y pagos posteriores lo ajustan solos. Si un balance pasa del límite lo guarda y lo avisa. No crea movimientos, no registra pagos ni marca el checklist. Nunca envíes el número completo de la tarjeta, el código de seguridad ni la fecha de expiración: se rechazan. Devuelve los valores anteriores y los nuevos. Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID de la tarjeta (obligatorio)." },
+        moneda: {
+          type: "string",
+          enum: ["RD", "USD"],
+          description: "Moneda de los montos enviados. Obligatoria con límite, balances, pago mínimo o sus fechas.",
+        },
+        limiteAprobado: { type: "number", minimum: 0, description: "Límite aprobado en la moneda indicada (opcional)." },
+        balanceALaFecha: { type: "number", minimum: 0, description: "Balance adeudado a la fecha en la moneda indicada (opcional)." },
+        fechaBalance: { type: "string", description: "Fecha del balance a la fecha, YYYY-MM-DD, no futura (por defecto hoy en RD)." },
+        balanceAlCorte: {
+          type: "number",
+          minimum: 0,
+          description: "Balance al corte en la moneda indicada: lo que hay que pagar para no generar intereses (opcional).",
+        },
+        fechaBalanceCorte: {
+          type: "string",
+          description: "Fecha del corte al que corresponde balanceAlCorte, YYYY-MM-DD (por defecto, el último corte según el día de corte).",
+        },
+        vencimientoBalanceCorte: {
+          type: "string",
+          description: "Fecha límite de pago de ese corte, YYYY-MM-DD. Si no se envía se calcula; cadena vacía para volver al cálculo.",
+        },
+        pagoMinimo: { type: "number", minimum: 0, description: "Pago mínimo en la moneda indicada; 0 es válido (opcional)." },
+        diaCorte: { type: "integer", minimum: 1, maximum: 31, description: "Día del mes en que corta (opcional)." },
+        diaPago: { type: "integer", minimum: 1, maximum: 31, description: "Día del mes en que vence el pago (opcional)." },
+        proximaFechaCorte: { type: "string", description: "Próxima fecha de corte, YYYY-MM-DD; cadena vacía para calcularla (opcional)." },
+        proximoVencimientoPago: {
+          type: "string",
+          description: "Próximo vencimiento de pago, YYYY-MM-DD; cadena vacía para calcularlo (opcional).",
+        },
+        tasaInteresAnual: { type: "number", minimum: 0, maximum: 1000, description: "Tasa de interés anual en % (opcional)." },
+        ultimos4: { type: "string", pattern: "^[0-9]{4}$", description: "Solo los últimos 4 dígitos (opcional)." },
       },
       required: ["id"],
       additionalProperties: false,
@@ -1342,7 +1518,6 @@ function calcularExistenciaActualProducto(p, hoyStr) {
 }
 
 // ---- Helpers puros de préstamos (compartidos por consultar_prestamos, editar_prestamo y obligaciones) ----
-const SIN_REGISTRAR = "sin registrar";
 const FRECUENCIAS_PRESTAMO_VALIDAS = ["Mensual", "Quincenal", "Personalizado", "Fecha límite"];
 
 function round2Mcp(n) {
@@ -3637,8 +3812,9 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
 
       const movsMes = movimientos.filter((m) => String(m.date || "").startsWith(hoy.mesPrefix));
       const totalGastosMes = Math.round(
-        movsMes.filter((m) => m.type === "Gasto").reduce((a, m) => a + (Number(m.amount) || 0), 0) * 100
+        movsMes.filter((m) => m.type === "Gasto" && !esPagoDeTarjeta(m)).reduce((a, m) => a + (Number(m.amount) || 0), 0) * 100
       ) / 100;
+      const pagosTarjetaMes = sumarPagosTarjeta(movsMes);
       const totalIngresosMes = Math.round(
         movsMes.filter((m) => m.type === "Ingreso").reduce((a, m) => a + (Number(m.amount) || 0), 0) * 100
       ) / 100;
@@ -3684,7 +3860,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         .filter((t) => t.estado !== "Cancelada")
         .map((t) => {
           const consumosMes = movsMes
-            .filter((m) => m.type === "Gasto" && m.tarjetaId === t.id)
+            .filter((m) => m.type === "Gasto" && m.tarjetaId === t.id && !esPagoDeTarjeta(m) && m.monedaTarjeta !== "USD")
             .reduce((a, m) => a + (Number(m.amount) || 0), 0);
           return {
             nombre: t.alias || t.nombre || "Tarjeta",
@@ -3692,7 +3868,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
             diaCorte: t.fechaCorte || null,
             diaPago: t.fechaPago || null,
             consumosMes: Math.round(consumosMes * 100) / 100,
-            limite: Number(t.limite) || null,
+            limite: numeroTarjeta(t.limiteCredito),
           };
         });
 
@@ -3704,6 +3880,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         resumenMes: {
           ingresos: totalIngresosMes,
           gastos: totalGastosMes,
+          pagosTarjetaNoSumados: { pesos: pagosTarjetaMes.RD, dolares: pagosTarjetaMes.USD },
           balanceNeto: Math.round((totalIngresosMes - totalGastosMes) * 100) / 100,
           cantidadMovimientos: movsMes.length,
         },
@@ -3755,22 +3932,27 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const lista = tarjetas
         .filter((t) => t.estado !== "Cancelada")
         .map((t) => {
-          const consumos = movsMes.filter((m) => m.type === "Gasto" && m.tarjetaId === t.id);
-          const totalConsumos = Math.round(consumos.reduce((a, m) => a + (Number(m.amount) || 0), 0) * 100) / 100;
+          const consumos = movsMes.filter((m) => m.type === "Gasto" && m.tarjetaId === t.id && !esPagoDeTarjeta(m));
+          const sumar = (enUSD) =>
+            Math.round(
+              consumos.filter((m) => (m.monedaTarjeta === "USD") === enUSD).reduce((a, m) => a + (Number(m.amount) || 0), 0) * 100
+            ) / 100;
+          const detalle = formatearTarjetaMcp(t, movimientos, hoy);
           const diasParaPago = diasHastaDiaMes(t.fechaPago, hoy);
           const diasParaCorte = diasHastaDiaMes(t.fechaCorte, hoy);
           return {
-            nombre: t.alias || t.nombre || "Tarjeta",
+            ...detalle,
             banco: t.entidadName || t.banco || "",
             estado: t.estado || "Activa",
             diaCorte: t.fechaCorte || null,
             diasParaCorte,
             diaPago: t.fechaPago || null,
             diasParaPago,
-            limite: Number(t.limite) || null,
-            saldoActualReportado: Number(t.saldoActual) || 0,
-            pagoMinimo: Number(t.pagoMinimo) || 0,
-            consumosEnMes: totalConsumos,
+            limite: detalle.pesos.limiteAprobado,
+            saldoActualReportado: detalle.pesos.balanceALaFecha,
+            pagoMinimo: detalle.pesos.pagoMinimo,
+            consumosEnMes: sumar(false),
+            consumosEnMesUSD: sumar(true),
             cantidadConsumosEnMes: consumos.length,
           };
         });
@@ -3893,7 +4075,8 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const mes = !desde && !hasta ? (isValidYm(args.mes) ? args.mes : hoy.mesPrefix) : null;
 
       const movimientos = await getAll("movimientos");
-      const gastos = movimientos.filter((m) => {
+      // Los pagos de tarjeta van aparte: sus consumos ya cuentan en su categoría.
+      const egresos = movimientos.filter((m) => {
         if (m.type !== "Gasto") return false;
         const fecha = String(m.date || "");
         if (mes) return fecha.startsWith(mes);
@@ -3901,6 +4084,9 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         if (hasta && fecha > hasta) return false;
         return true;
       });
+
+      const gastos = egresos.filter((m) => !esPagoDeTarjeta(m));
+      const pagosTarjeta = sumarPagosTarjeta(egresos);
 
       const map = new Map();
       let total = 0;
@@ -3928,18 +4114,20 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         totalGastos: Math.round(total * 100) / 100,
         totalGastosFormateado: fmtRD(total),
         cantidadMovimientos: gastos.length,
+        pagosTarjetaNoSumados: { pesos: pagosTarjeta.RD, dolares: pagosTarjeta.USD },
         categorias,
       };
     }
 
     if (name === "consultar_obligaciones_y_pagos") {
       const ventanaDias = Math.min(Math.max(parseInt(args.ventanaDias, 10) || 15, 1), 60);
-      const [prestamos, contratos, membresias, seguros, tarjetas] = await Promise.all([
+      const [prestamos, contratos, membresias, seguros, tarjetas, movimientosRaw] = await Promise.all([
         getAll("prestamos"),
         getAll("contratos"),
         getAll("membresias"),
         getAll("seguros"),
         getAll("tarjetas"),
+        getAll("movimientos"),
       ]);
 
       const proximosPagos = [];
@@ -4016,15 +4204,34 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
           return item;
         });
 
+      const diasHasta = (fecha) =>
+        fecha ? Math.round((Date.parse(`${fecha}T00:00:00Z`) - Date.parse(`${hoy.fechaStr}T00:00:00Z`)) / 86400000) : null;
       for (const t of tarjetas.filter((x) => x.estado !== "Cancelada")) {
-        const dias = diasHastaDiaMes(t.fechaPago, hoy);
+        const d = formatearTarjetaMcp(t, movimientosRaw, hoy);
+        const datos = (x) => ({
+          pagoMinimo: x.pagoMinimo,
+          balanceAlCorte: x.balanceAlCorte,
+          faltaPorPagarDelCorte: x.faltaPorPagarDelCorte,
+          vencimientoBalanceCorte: x.vencimientoBalanceCorte,
+        });
+        // Un corte con saldo pendiente manda sobre el próximo día de pago.
+        const pendientes = [d.pesos, d.dolares]
+          .filter((x) => Number(x.faltaPorPagarDelCorte) > 0 && esFechaReal(x.vencimientoBalanceCorte))
+          .map((x) => x.vencimientoBalanceCorte)
+          .sort();
+        const fechaPago = pendientes[0] || (esFechaReal(d.proximoVencimientoPago) ? d.proximoVencimientoPago : null);
+        const dias = diasHasta(fechaPago);
         if (dias != null && dias <= ventanaDias) {
           proximosPagos.push({
             tipo: "Tarjeta de crédito",
-            nombre: t.alias || t.nombre || "Tarjeta",
+            id: t.id,
+            nombre: d.nombre,
             diaPago: t.fechaPago || null,
+            fechaVencimiento: fechaPago,
             diasRestantes: dias,
-            pagoMinimo: Number(t.pagoMinimo) || 0,
+            pagoMinimo: d.pesos.pagoMinimo,
+            pesos: datos(d.pesos),
+            ...(d.manejaDolares ? { dolares: datos(d.dolares) } : {}),
           });
         }
       }
@@ -4056,7 +4263,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const diasCobro = diasSnap.exists ? diasSnap.data() : {};
       const periodo = resolverPeriodoQuincena(args, hoy, diasCobro);
 
-      const [presSnap, checkSnap, categoriasGasto, contratos, prestamos, tarjetas, movimientos] = await Promise.all([
+      const [presSnap, checkSnap, categoriasGasto, contratos, prestamos, tarjetas, movimientos, tcSnap] = await Promise.all([
         db.collection("presupuestos").doc(String(periodo.year)).get(),
         db.collection("checklistPagos").doc(periodo.periodoKey).get(),
         getAll("categoriasGasto"),
@@ -4064,6 +4271,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         getAll("prestamos"),
         getAll("tarjetas"),
         getAll("movimientos"),
+        db.collection("config").doc("tipoCambioCache").get(),
       ]);
 
       const presupuesto = presSnap.exists ? presSnap.data() || {} : {};
@@ -4132,24 +4340,19 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         periodoHoy
       );
 
-      for (const t of tarjetas) {
-        if (t.estado === "Cancelada" || t.estado === "Inactiva") continue;
-        const itemKey = `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`;
-        const saved = checkItems[itemKey] || {};
-        if (saved.eliminado === true) continue;
-        const montoOv = t.presupuestoOverrides?.[`${ovKey}-RD`] ?? t.presupuestoOverrides?.[ovKey];
-        const monto = montoOv != null ? Number(montoOv) : 0;
-        if (monto <= 0 && !saved.pagado) continue;
-        rubrosPresupuesto.push({
-          itemKey,
-          tipo: "tarjeta",
-          nombre: `Pago de tarjeta · ${t.alias || t.nombre || "Tarjeta"}`,
-          montoPresupuestado: Math.round(monto * 100) / 100,
-          pagado: Boolean(saved.pagado),
-          montoPagado: saved.pagado ? Number(saved.montoPagado ?? monto) : 0,
-          metodoPago: saved.metodoPago || t.metodoPago || null,
-        });
-      }
+      const rubrosTarjetas = construirRubrosTarjetasChecklistMcp({
+        tarjetas,
+        movimientos,
+        checkItems,
+        periodo,
+        diasCobro,
+        tipoCambio: tcSnap.exists ? tcSnap.data()?.rates?.USD || null : null,
+      }).map(({ linea, ...rubro }) => rubro);
+      // Los cortes en dólares llevan su propio total: nunca se suman a los pesos.
+      const rubrosUSD = rubrosTarjetas.filter((r) => r.moneda === "USD");
+      rubrosPresupuesto.push(...rubrosTarjetas.filter((r) => r.moneda !== "USD"));
+      const sumarUSD = (campo) => round2Mcp(rubrosUSD.reduce((a, r) => a + r[campo], 0));
+      const todosLosRubros = [...rubrosPresupuesto, ...rubrosUSD];
 
       const totalPresupuestado = Math.round(
         rubrosPresupuesto.reduce((a, r) => a + (r.montoPresupuestado || 0), 0) * 100
@@ -4172,8 +4375,17 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         totalPagado,
         totalPagadoFormateado: fmtRD(totalPagado),
         totalPendiente: Math.round(Math.max(0, totalPresupuestado - totalPagado) * 100) / 100,
-        pendientes: rubrosPresupuesto.filter((r) => !r.pagado),
-        pagados: rubrosPresupuesto.filter((r) => r.pagado),
+        ...(rubrosUSD.length > 0
+          ? {
+              totalesEnDolares: {
+                totalPresupuestado: sumarUSD("montoPresupuestado"),
+                totalPagado: sumarUSD("montoPagado"),
+                totalPendiente: sumarUSD("montoFaltante"),
+              },
+            }
+          : {}),
+        pendientes: todosLosRubros.filter((r) => !r.pagado),
+        pagados: todosLosRubros.filter((r) => r.pagado),
         cuotasOcultas,
         categoriasDisponibles: categoriasGasto.map((c) => c.nombre).filter(Boolean).sort(),
       };
@@ -4757,7 +4969,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       const diasCobro = diasSnap.exists ? diasSnap.data() : {};
       const periodo = resolverPeriodoQuincena(args, hoy, diasCobro);
 
-      const [presSnap, checkSnap, categoriasGasto, contratos, prestamos, tarjetas, cuentas, movimientos] = await Promise.all([
+      const [presSnap, checkSnap, categoriasGasto, contratos, prestamos, tarjetas, cuentas, movimientos, tcSnap] = await Promise.all([
         db.collection("presupuestos").doc(String(periodo.year)).get(),
         db.collection("checklistPagos").doc(periodo.periodoKey).get(),
         getAll("categoriasGasto"),
@@ -4766,6 +4978,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         getAll("tarjetas"),
         getAll("cuentas"),
         getAll("movimientos"),
+        db.collection("config").doc("tipoCambioCache").get(),
       ]);
 
       const presupuesto = presSnap.exists ? presSnap.data() || {} : {};
@@ -4813,6 +5026,42 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         };
       };
 
+      const tipoCambio = tcSnap.exists ? Number(tcSnap.data()?.rates?.USD) || null : null;
+      const rubrosTarjetas = construirRubrosTarjetasChecklistMcp({
+        tarjetas,
+        movimientos,
+        checkItems,
+        periodo,
+        diasCobro,
+        tipoCambio,
+      });
+      const resolverTarjetaChecklistItem = (rubro) => {
+        const l = rubro.linea;
+        const esCorte = l.tipoLinea === "corte";
+        const esUSD = l.monedaOriginal === "USD";
+        let montoDefault = esCorte ? l.montoFaltante : rubro.montoPresupuestado;
+        if (esUSD && !esCorte) {
+          // La línea está en pesos; el pago se registra en dólares.
+          const editado = Math.abs(rubro.montoPresupuestado - l.monto) >= 0.01;
+          montoDefault = editado && tipoCambio ? rubro.montoPresupuestado / tipoCambio : l.montoOriginalUSD || 0;
+        }
+        return {
+          itemKey: l.key,
+          tipo: "tarjeta",
+          nombre: l.nombre,
+          montoDefault: round2Mcp(montoDefault),
+          category: "Pago de tarjeta",
+          entidadId: l.entidadId || null,
+          entidadName: l.entidadName || "",
+          esTarjetaObjetivo: true,
+          tarjetaObjetivoId: l.tarjetaId,
+          tarjetaObjetivoNombre: l.tarjetaNombre,
+          monedaObjetivo: esUSD ? "USD" : "RD",
+          corte: esCorte ? l : null,
+          metodoDefault: l.metodoDefault || "Transferencia",
+        };
+      };
+
       let resolved = null;
 
       // 1) Coincidencia exacta por itemKey existente o por prefijo
@@ -4838,7 +5087,16 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
           resolved = resolverPrestamoChecklistItem(p, query);
         }
       } else if (query.startsWith("tarjeta-")) {
-        const t = tarjetas.find((x) => query.startsWith(`tarjeta-${x.id}-`));
+        const rubro = rubrosTarjetas.find((r) => r.itemKey === query);
+        if (rubro) resolved = resolverTarjetaChecklistItem(rubro);
+        else if (query.startsWith("tarjeta-corte-") || query.startsWith("tarjeta-consumos-")) {
+          throw new Error(
+            `Ese pago de tarjeta no está en el checklist de ${periodo.periodoKey}. Revisa la clave y la quincena con consultar_presupuesto_y_checklist.`
+          );
+        } else if (/-usd(-|$)/.test(query)) {
+          throw new Error(`Ese pago en dólares no está en el checklist de ${periodo.periodoKey}.`);
+        }
+        const t = resolved ? null : tarjetas.find((x) => query.startsWith(`tarjeta-${x.id}-`));
         if (t) {
           resolved = {
             itemKey: query,
@@ -4918,7 +5176,15 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
           query,
           ["alias", "nombre", "banco", "entidadName"]
         );
-        if (t) {
+        const lineasT = t ? rubrosTarjetas.filter((r) => r.tarjetaId === t.id && r.linea.tipoLinea !== "consumos") : [];
+        const lineaRD = lineasT.find((r) => r.linea.monedaOriginal !== "USD");
+        if (lineaRD) {
+          resolved = resolverTarjetaChecklistItem(lineaRD);
+        } else if (lineasT.length > 0) {
+          throw new Error(
+            `En ${periodo.periodoKey} esa tarjeta solo tiene un pago en dólares. Usa su clave exacta: ${lineasT[0].itemKey}.`
+          );
+        } else if (t) {
           resolved = {
             itemKey: `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`,
             tipo: "tarjeta",
@@ -4948,6 +5214,24 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       }
 
       const prevItem = checkItems[resolved.itemKey] || {};
+      const fmtItem = (n) => fmtMonedaTarjeta(resolved.monedaObjetivo, n);
+
+      // El estado de un corte sale de los pagos reales: no se marca ni se desmarca a mano.
+      if (resolved.corte) {
+        if (!pagado || !registrarMovimiento) {
+          throw new Error(
+            "El balance al corte se marca solo con los pagos registrados. Para pagarlo usa registrarMovimiento: true; para corregirlo, edita el pago en la app."
+          );
+        }
+        if (resolved.montoDefault <= 0) {
+          throw new Error(`"${resolved.nombre}" ya está pagado por completo. No se registró otro pago.`);
+        }
+        if (fecha <= resolved.corte.fechaCorte) {
+          throw new Error(
+            `La fecha del pago debe ser posterior al corte (${resolved.corte.fechaCorte}); un pago anterior ya está incluido en ese balance.`
+          );
+        }
+      }
 
       if (!pagado) {
         await db
@@ -5014,6 +5298,15 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         ? "Tarjeta de crédito"
         : normalizarMetodoPago(args.metodoPago, cuentaSel ? "Transferencia" : prevItem.metodoPago || resolved.metodoDefault || "Efectivo");
       const tarjetaPagoNombre = usaTarjetaCredito ? tarjetaPagoSel.alias || tarjetaPagoSel.nombre || "Tarjeta" : "";
+      const esPagoUSD = resolved.monedaObjetivo === "USD";
+      if (args.montoPesosCuenta != null && !esPagoUSD) {
+        throw new Error("'montoPesosCuenta' solo aplica a pagos de tarjeta en dólares.");
+      }
+      if (esPagoUSD && registrarMovimiento && cuentaSel && args.montoPesosCuenta == null) {
+        throw new Error("Es un pago en dólares: indica en 'montoPesosCuenta' los pesos que salieron de la cuenta.");
+      }
+      const pesosCuenta =
+        esPagoUSD && args.montoPesosCuenta != null ? parsePositiveAmount(args.montoPesosCuenta, "montoPesosCuenta") : null;
       const fechaPagoTarjeta = usaTarjetaCredito ? calcularFechaPagoTarjetaSimple(tarjetaPagoSel, fecha) : null;
 
       // Flujo protegido y atómico para cuotas de préstamo (Regla 2: nunca marcar sin movimiento real enlazado)
@@ -5305,7 +5598,8 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
             : usaTarjetaCredito
               ? tarjetaPagoNombre
               : "",
-          monedaTarjeta: usaTarjetaCredito ? "RDS" : null,
+          monedaTarjeta: esPagoUSD ? "USD" : resolved.esTarjetaObjetivo || usaTarjetaCredito ? "RDS" : null,
+          ...(pesosCuenta != null ? { montoCuentaOrigen: pesosCuenta } : {}),
           fechaPagoTarjeta,
           pagado: usaTarjetaCredito ? false : null,
           membresiaId: null,
@@ -5327,6 +5621,37 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         movimientoId = movRef.id;
       }
 
+      if (resolved.corte) {
+        const totalPagado = round2Mcp(resolved.corte.montoPagado + montoFinal);
+        const falta = round2Mcp(Math.max(resolved.corte.monto - totalPagado, 0));
+        const completo = falta < 0.01;
+        await registrarAuditoriaMcp(
+          "marcar_pago_checklist",
+          `${completo ? "Pagado" : "Pago parcial"} en checklist (${periodo.periodoKey}): ${resolved.nombre} (${fmtItem(montoFinal)})`
+        );
+        return {
+          ok: true,
+          periodoKey: periodo.periodoKey,
+          itemKey: resolved.itemKey,
+          nombre: resolved.nombre,
+          moneda: resolved.monedaObjetivo,
+          pagado: completo,
+          esPagoParcial: !completo,
+          estado: completo ? "pagado" : "pago parcial",
+          montoPagado: montoFinal,
+          montoFormateado: fmtItem(montoFinal),
+          balanceAlCorte: resolved.corte.monto,
+          totalPagadoDelCorte: totalPagado,
+          montoFaltante: falta,
+          ...(pesosCuenta != null ? { montoPesosCuenta: pesosCuenta } : {}),
+          metodoPago,
+          cuentaOrigen: cuentaSel?.nombre || null,
+          movimientoId,
+        };
+      }
+
+      // La línea del checklist está en pesos aunque el pago sea en dólares.
+      const montoChecklist = esPagoUSD ? pesosCuenta ?? round2Mcp(montoFinal * (tipoCambio || 1)) : montoFinal;
       await db
         .collection("checklistPagos")
         .doc(periodo.periodoKey)
@@ -5337,7 +5662,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
                 ...prevItem,
                 pagado: true,
                 metodoPago,
-                montoPagado: montoFinal,
+                montoPagado: montoChecklist,
                 nombre: resolved.nombre,
                 cuentaOrigenId: usaTarjetaCredito ? null : cuentaSel?.id || null,
                 cuentaOrigenNombre: usaTarjetaCredito ? "" : cuentaSel?.nombre || "",
@@ -5352,7 +5677,7 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
 
       await registrarAuditoriaMcp(
         "marcar_pago_checklist",
-        `Pagado en checklist (${periodo.periodoKey}): ${resolved.nombre} (${fmtRD(montoFinal)})`
+        `Pagado en checklist (${periodo.periodoKey}): ${resolved.nombre} (${fmtItem(montoFinal)})`
       );
 
       return {
@@ -5360,9 +5685,10 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         periodoKey: periodo.periodoKey,
         itemKey: resolved.itemKey,
         nombre: resolved.nombre,
+        ...(resolved.monedaObjetivo ? { moneda: resolved.monedaObjetivo } : {}),
         pagado: true,
         montoPagado: montoFinal,
-        montoFormateado: fmtRD(montoFinal),
+        montoFormateado: fmtItem(montoFinal),
         metodoPago,
         cuentaOrigen: usaTarjetaCredito ? null : cuentaSel?.nombre || null,
         tarjeta: usaTarjetaCredito ? tarjetaPagoNombre : null,
@@ -6943,6 +7269,173 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
         anterior,
         nuevo,
         movimientosYCuentasSinCambios: true,
+      };
+    }
+
+    if (name === "editar_tarjeta_credito") {
+      rechazarDatosSensiblesTarjeta(args);
+      const CAMPOS_COMUNES = ["diaCorte", "diaPago", "proximaFechaCorte", "proximoVencimientoPago", "tasaInteresAnual", "ultimos4"];
+      const CAMPOS_MONEDA = [
+        "limiteAprobado",
+        "balanceALaFecha",
+        "fechaBalance",
+        "balanceAlCorte",
+        "fechaBalanceCorte",
+        "vencimientoBalanceCorte",
+        "pagoMinimo",
+      ];
+      for (const k of Object.keys(args)) {
+        if (k !== "id" && k !== "moneda" && !CAMPOS_COMUNES.includes(k) && !CAMPOS_MONEDA.includes(k)) {
+          throw new Error(`Campo no permitido en editar_tarjeta_credito: '${sanitizeText(k, 40)}'.`);
+        }
+      }
+      const enviado = (k) => args[k] !== undefined;
+      const id = typeof args.id === "string" ? args.id.trim() : "";
+      if (!id) throw new Error("Debes indicar el 'id' de la tarjeta. Consúltalo con consultar_tarjetas_credito.");
+      const conMoneda = CAMPOS_MONEDA.some(enviado);
+      if (!conMoneda && !CAMPOS_COMUNES.some(enviado)) throw new Error("Debes enviar al menos un dato de la tarjeta para modificar.");
+      const moneda = args.moneda;
+      if (enviado("moneda") && !MONEDAS_TARJETA.includes(moneda)) throw new Error("La 'moneda' debe ser 'RD' o 'USD'.");
+      if (conMoneda && !moneda) {
+        throw new Error("Indica la 'moneda' (RD o USD) del límite, los balances o el pago mínimo que envías.");
+      }
+
+      // Un monto vacío no es cero: se rechaza en vez de guardarse como 0.
+      const leerMonto = (k) => {
+        const v = args[k];
+        if (typeof v !== "number" && !(typeof v === "string" && v.trim())) throw new Error(`El campo '${k}' debe ser un número.`);
+        return parseNonNegativeAmount(v, k);
+      };
+      const leerDia = (k) => {
+        const n = Number(args[k]);
+        if (args[k] === null || args[k] === "" || !Number.isInteger(n) || n < 1 || n > 31) {
+          throw new Error(`El campo '${k}' debe ser un día entero entre 1 y 31.`);
+        }
+        return n;
+      };
+      const leerFecha = (k, { vaciable = false } = {}) => {
+        const f = String(args[k] ?? "").trim();
+        if (!f && vaciable) return null;
+        if (!esFechaReal(f)) throw new Error(`'${k}' debe ser una fecha real en formato YYYY-MM-DD.`);
+        return f;
+      };
+
+      const [tarjetasRaw, movimientosRaw] = await Promise.all([getAll("tarjetas"), getAll("movimientos")]);
+      const actual = tarjetasRaw.find((t) => t.id === id);
+      if (!actual) {
+        throw new Error("No existe ninguna tarjeta con ese ID. Consulta los IDs con consultar_tarjetas_credito.");
+      }
+      if (actual.tipoTarjeta && actual.tipoTarjeta !== "Crédito") {
+        throw new Error("Esa tarjeta no es de crédito; esta herramienta solo edita tarjetas de crédito.");
+      }
+
+      const anterior = formatearTarjetaMcp(actual, movimientosRaw, hoy);
+      const patch = {};
+      const avisos = [];
+
+      if (enviado("diaCorte")) patch.fechaCorte = leerDia("diaCorte");
+      if (enviado("diaPago")) patch.fechaPago = leerDia("diaPago");
+      if (enviado("proximaFechaCorte")) patch.proximaFechaCorte = leerFecha("proximaFechaCorte", { vaciable: true });
+      if (enviado("proximoVencimientoPago")) {
+        patch.proximoVencimientoPago = leerFecha("proximoVencimientoPago", { vaciable: true });
+      }
+      if (enviado("tasaInteresAnual")) {
+        patch.tasaInteres = leerMonto("tasaInteresAnual");
+        if (patch.tasaInteres > 1000) throw new Error("La 'tasaInteresAnual' debe estar entre 0 y 1000 %.");
+      }
+      if (enviado("ultimos4")) {
+        const u4 = String(args.ultimos4 ?? "").trim();
+        if (!/^\d{4}$/.test(u4)) throw new Error("'ultimos4' debe tener exactamente 4 dígitos.");
+        patch.ultimos4 = u4;
+      }
+
+      if (conMoneda) {
+        const c = CAMPOS_TARJETA_MONEDA[moneda];
+        if (enviado("limiteAprobado")) patch[c.limite] = leerMonto("limiteAprobado");
+        if (enviado("pagoMinimo")) patch[c.pagoMinimo] = leerMonto("pagoMinimo");
+
+        if (enviado("balanceALaFecha")) {
+          const monto = leerMonto("balanceALaFecha");
+          const fechaDato = enviado("fechaBalance") ? leerFecha("fechaBalance") : hoy.fechaStr;
+          if (fechaDato > hoy.fechaStr) throw new Error("La 'fechaBalance' no puede ser futura.");
+          patch[c.saldo] = monto;
+          patch[c.registrado] = {
+            monto,
+            fecha: fechaDato,
+            origen: "registrado",
+            registradoPor: subjectEmail,
+            registradoDesde: "conector",
+            registradoEn: new Date().toISOString(),
+          };
+        } else if (enviado("fechaBalance")) {
+          throw new Error("Envía 'fechaBalance' junto con 'balanceALaFecha'.");
+        }
+
+        if (enviado("balanceAlCorte") || enviado("fechaBalanceCorte") || enviado("vencimientoBalanceCorte")) {
+          if (enviado("balanceAlCorte")) patch[c.corte] = leerMonto("balanceAlCorte");
+          else if (numeroTarjeta(actual[c.corte]) === null) {
+            throw new Error("Esa moneda no tiene balance al corte registrado. Envía también 'balanceAlCorte'.");
+          }
+          const fechaCorte = enviado("fechaBalanceCorte")
+            ? leerFecha("fechaBalanceCorte")
+            : enviado("balanceAlCorte")
+              ? fechaCorteParaRegistrar({ ...actual, ...patch }, moneda, hoy.fechaStr)
+              : actual[c.fechaCorte] || null;
+          if (!fechaCorte) {
+            throw new Error("Indica 'fechaBalanceCorte': la tarjeta no tiene día de corte para calcular la fecha del corte.");
+          }
+          if (fechaCorte > hoy.fechaStr) throw new Error("La 'fechaBalanceCorte' no puede ser futura.");
+          if (fechaCorte !== actual[c.fechaCorte]) {
+            patch[c.fechaCorte] = fechaCorte;
+            patch[c.vencimiento] = null; // el vencimiento guardado era de otro corte
+          }
+          if (enviado("vencimientoBalanceCorte")) {
+            const vence = leerFecha("vencimientoBalanceCorte", { vaciable: true });
+            if (vence && vence < fechaCorte) throw new Error("El 'vencimientoBalanceCorte' no puede ser anterior al corte.");
+            patch[c.vencimiento] = vence;
+          }
+        }
+
+        if (moneda === "USD" && !actual.tieneMonedaSecundaria) {
+          patch.tieneMonedaSecundaria = true;
+          avisos.push("Se activó el manejo de dólares en la tarjeta.");
+        }
+      }
+
+      const actualizada = { ...actual, ...patch };
+      const nuevo = formatearTarjetaMcp(actualizada, movimientosRaw, hoy);
+      if (conMoneda) {
+        const d = moneda === "USD" ? nuevo.dolares : nuevo.pesos;
+        for (const [campo, etiqueta] of [
+          ["balanceALaFecha", "El balance a la fecha"],
+          ["balanceAlCorte", "El balance al corte"],
+        ]) {
+          if (typeof d.limiteAprobado === "number" && typeof d[campo] === "number" && d[campo] > d.limiteAprobado) {
+            avisos.push(
+              `${etiqueta} (${fmtMonedaTarjeta(moneda, d[campo])}) pasa del límite aprobado (${fmtMonedaTarjeta(moneda, d.limiteAprobado)}): puede haber sobregiro. Se guardó igual.`
+            );
+          }
+        }
+      }
+
+      await db
+        .collection("tarjetas")
+        .doc(actual.id)
+        .set({ ...patch, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      await registrarAuditoriaMcp(
+        "editar_tarjeta_credito",
+        `Tarjeta ${anterior.nombre} actualizada: ${Object.keys(args).filter((k) => k !== "id").join(", ")}`
+      );
+
+      return {
+        ok: true,
+        id: actual.id,
+        camposModificados: Object.keys(args).filter((k) => k !== "id" && k !== "moneda"),
+        ...(conMoneda ? { moneda } : {}),
+        avisos,
+        anterior,
+        nuevo,
+        movimientosPagosYChecklistSinCambios: true,
       };
     }
 

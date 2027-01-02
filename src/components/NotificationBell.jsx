@@ -1,3 +1,4 @@
+import { esPagoDeTarjeta } from "../lib/tarjetaBalance";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Landmark, CreditCard, Ticket, AlertCircle, CheckCircle2, Clock, Package, MessageCircle, Settings, Mail, Calendar, Wallet, Shield, Gift, Gauge, TrendingUp, TrendingDown as TrendingDownIcon, Flame, ListTodo, Lightbulb, BookOpen, FileText, Pill, Zap, Plus, Receipt, Stethoscope, Scale, Fuel } from "lucide-react";
 import ModalPresupuestarServicio from "./ModalPresupuestarServicio.jsx";
@@ -282,7 +283,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
         const delMes = movimientos.filter((mv) => (mv.date || "").startsWith(prefijo));
         if (delMes.length === 0) return false;
         const ingresos = delMes.filter((mv) => mv.type === "Ingreso").reduce((s, mv) => s + (Number(mv.amount) || 0), 0);
-        const salidas = delMes.filter((mv) => mv.type !== "Ingreso").reduce((s, mv) => s + (Number(mv.amount) || 0), 0);
+        const salidas = delMes.filter((mv) => mv.type !== "Ingreso" && !esPagoDeTarjeta(mv)).reduce((s, mv) => s + (Number(mv.amount) || 0), 0);
         return ingresos > 0 && salidas > ingresos;
       });
 

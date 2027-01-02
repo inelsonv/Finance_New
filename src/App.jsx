@@ -9,7 +9,7 @@ import { obtenerConsejoDelDia } from "./lib/consejosFinancieros";
 import { lanzarMonedasHaciaTrofeo } from "./lib/monedaVolando";
 import { lanzarCoheteHaciaPuntos } from "./lib/coheteVolando";
 import { reproducirSonidoCofre } from "./lib/sonidos";
-import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, watchPlanCombustible, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados, watchProgramasLealtad } from "./lib/db";
+import { watchCofresGanados, marcarCofreVisto, watchDatosCorporales, watchSaludMedicos, watchSaludControles, watchSaludIndicadores, toggleHabitoRegistro, recalcularPuntosTotal_fix20260905, verificarEstadoTodosPrestamos, watchRecompensas, watchEstrategiaDeudas, watchTipoCambioCache, registrarDisparoPedidoAutomatico, registrarPedidoFarmacia, updateTarjeta, sincronizarResumenProductosBancoPopular, syncTarjetaToBankBalances, sincronizarTarjeta6011Dic2026, sincronizarPrestamoBHDAbogados20261211, sincronizarPrestamoPT12_20261211, sincronizarPrestamoVana_20261214, watchNotifConfig, watchReportesQuincenaConfig, watchPushNotifConfig, watchLiquidezTarjetaConfig, watchPlanCombustible, getPresupuestoAnualOnce, getChecklistPeriodoOnce, encolarCorreoPresupuestoQuincena, addMovimiento, watchIngresosQuincenaReportados, watchProgramasLealtad } from "./lib/db";
 import { CONTROL_LIQUIDEZ_TARJETA_DEFAULT } from "./lib/liquidezTarjetaQuincena";
 import { reasegurarSuscripcionPush, sincronizarRecordatoriosPush } from "./lib/webPush";
 import {
@@ -27,6 +27,7 @@ import { evaluarPedidosAutomaticos } from "./lib/inventario";
 import { periodoDeFecha } from "./lib/rachaHabito";
 import { detectarRachaRota } from "./lib/rachaHabito";
 import { cicloVencidoParaTarjeta } from "./lib/tarjetaCiclos";
+import { aplicarBalancesTarjetas, balanceRegistradoValido } from "./lib/tarjetaBalance";
 import { periodoActualConfigurado, periodoAdyacenteConfigurado, rangoFechasQuincenaConfigurado, evaluarEnvioUnDiaAntes } from "./lib/quincenaConfig";
 import { calcularPresupuestoIngresosAnual } from "./lib/presupuestoIngreso";
 import { construirPresupuestoDetalladoQuincena, construirAsuntoPresupuestoQuincena } from "./lib/presupuestoQuincenaReporte";
@@ -244,7 +245,12 @@ export default function App() {
   const [movimientos, setMovimientos] = useState([]);
   const [prestamos, setPrestamos] = useState([]);
   const [cuentas, setCuentas] = useState([]);
-  const [tarjetas, setTarjetas] = useState([]);
+  const [tarjetasGuardadas, setTarjetas] = useState([]);
+  // Saldo de cada tarjeta = balance registrado + consumos − pagos posteriores.
+  const tarjetas = useMemo(
+    () => aplicarBalancesTarjetas(tarjetasGuardadas, movimientos),
+    [tarjetasGuardadas, movimientos]
+  );
   const [membresias, setMembresias] = useState([]);
   const [programasLealtad, setProgramasLealtad] = useState([]);
   const [fuentesIngreso, setFuentesIngreso] = useState([]);
@@ -1705,6 +1711,8 @@ export default function App() {
     const hoy = new Date();
     for (const t of tarjetas) {
       if (t.estado !== "Activa" || (t.tipoTarjeta || "Crédito") !== "Crédito") continue;
+      // El balance registrado ya trae los cargos del banco: no se le suma interés estimado.
+      if (balanceRegistradoValido(t, "RD")) continue;
       const ciclo = cicloVencidoParaTarjeta(t, hoy);
       if (!ciclo) continue;
       evaluarInteresYMoraTarjeta(t.id, ciclo.cicloKey, Number(t.saldoActual) || 0, t.tasaTAE, t.montoMora).catch((err) =>
@@ -1712,6 +1720,22 @@ export default function App() {
       );
     }
   }, [authorized, tarjetas]);
+
+  // Si un balance registrado cambió fuera de la app (conector o correo), lo
+  // refleja en Balances Banco Popular. No escribe nada cuando ya coincide.
+  const saldosReflejados = useRef({});
+  useEffect(() => {
+    if (!authorized || loading) return;
+    for (const t of tarjetas) {
+      if (!balanceRegistradoValido(t, "RD") && !balanceRegistradoValido(t, "USD")) continue;
+      const firma = `${t.saldoActual}|${t.saldoActualUSD}`;
+      if (saldosReflejados.current[t.id] === firma) continue;
+      saldosReflejados.current[t.id] = firma;
+      syncTarjetaToBankBalances(t).catch((err) =>
+        console.warn("No se pudo reflejar el balance en Balances Banco Popular:", err)
+      );
+    }
+  }, [authorized, loading, tarjetas]);
 
   // Sincronización automática (una sola vez por versión de resumen) de productos Banco Popular
   const tarjeta6011Sincronizada = useRef(false);

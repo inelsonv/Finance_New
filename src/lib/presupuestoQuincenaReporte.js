@@ -3,6 +3,7 @@ import {
   asignarPagosACuotasEnPeriodo,
   resolverCuotasPrestamoEnPeriodo,
 } from "./prestamoDivision";
+import { construirLineasTarjetas } from "./tarjetaBalance";
 import { esMicrocreditoPrestamo, tituloPrestamo } from "./endeudamiento";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
 
@@ -275,105 +276,38 @@ export function construirPresupuestoDetalladoQuincena({
     });
   }
 
-  // 4. Tarjetas de crédito presupuestadas
-  const aplicaTarjetas = year > 2026 || (year === 2026 && month >= 11);
-  for (const t of tarjetas || []) {
-    if (!t || (t.estado && t.estado !== "Activa")) continue;
-    const diaPago = Number(t.fechaPago) || 20;
-    const q = diaPago >= 15 ? "Q2" : "Q1";
-
-    const ovKeyRD = `${year}-${month}-${quincena}-RD`;
-    const ovKeyLegacy = `${year}-${month}-${quincena}`;
-    const tieneOvRD = Boolean(
-      t.presupuestoOverrides &&
-        (Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD) ||
-          Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyLegacy))
-    );
-    const montoOvRD = tieneOvRD
-      ? Number(
-          Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD)
-            ? t.presupuestoOverrides[ovKeyRD]
-            : t.presupuestoOverrides[ovKeyLegacy]
-        )
-      : null;
-
-    if (tieneOvRD && Number.isFinite(montoOvRD) && montoOvRD > 0) {
-      const k = `tarjeta-${t.id}-rd-${year}-${month}${q === quincena ? "" : `-${quincena}`}`;
-      if (!estaEliminado([k])) {
-        const saved = checklist?.items?.[k] || {};
-        items.push({
-          key: k,
-          nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado`,
-          monto: Math.round(montoOvRD * 100) / 100,
-          montoPresupuestado: Math.round(montoOvRD * 100) / 100,
-          metodoDefault: saved?.metodoPago || t.metodoPago || "Transferencia",
-          clasificacion: "Fijo",
-          esTarjeta: true,
-          pagado: Boolean(saved?.pagado),
-        });
-      }
-    } else if (aplicaTarjetas && q === quincena) {
-      const saldoRD = Number(t.saldoActual) || 0;
-      const pagoMinRD = Number(t.pagoMinimo) || 0;
-      if (saldoRD > 0 && pagoMinRD > 0) {
-        const k = `tarjeta-${t.id}-rd-${year}-${month}`;
-        if (!estaEliminado([k])) {
-          const saved = checklist?.items?.[k] || {};
-          items.push({
-            key: k,
-            nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo`,
-            monto: Math.round(pagoMinRD * 100) / 100,
-            montoPresupuestado: Math.round(pagoMinRD * 100) / 100,
-            metodoDefault: saved?.metodoPago || t.metodoPago || "Transferencia",
-            clasificacion: "Fijo",
-            esTarjeta: true,
-            pagado: Boolean(saved?.pagado),
-          });
-        }
-      }
-    }
-
-    const ovKeyUSD = `${year}-${month}-${quincena}-USD`;
-    const tieneOvUSD = Boolean(
-      t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyUSD)
-    );
-    const montoOvUSD = tieneOvUSD ? Number(t.presupuestoOverrides[ovKeyUSD]) : null;
-    if (tieneOvUSD && Number.isFinite(montoOvUSD) && montoOvUSD > 0) {
-      const k = `tarjeta-${t.id}-usd-${year}-${month}${q === quincena ? "" : `-${quincena}`}`;
-      if (!estaEliminado([k])) {
-        const saved = checklist?.items?.[k] || {};
-        items.push({
-          key: k,
-          nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado (USD)`,
-          monto: Math.round(montoOvUSD * 100) / 100,
-          montoPresupuestado: Math.round(montoOvUSD * 100) / 100,
-          metodoDefault: saved?.metodoPago || t.metodoPago || "Transferencia",
-          clasificacion: "Fijo",
-          esTarjeta: true,
-          pagado: Boolean(saved?.pagado),
-        });
-      }
-    } else if (aplicaTarjetas && t.tieneMonedaSecundaria && q === quincena) {
-      const saldoUSD = Number(t.saldoActualUSD) || 0;
-      const pagoMinUSD = Number(t.pagoMinimoUSD) || 0;
-      if (saldoUSD > 0 && pagoMinUSD > 0) {
-        const montoRD = tipoCambio ? Math.round(pagoMinUSD * tipoCambio * 100) / 100 : pagoMinUSD;
-        const k = `tarjeta-${t.id}-usd-${year}-${month}`;
-        if (!estaEliminado([k])) {
-          const saved = checklist?.items?.[k] || {};
-          items.push({
-            key: k,
-            nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo (USD)`,
-            monto: montoRD,
-            montoPresupuestado: montoRD,
-            metodoDefault: saved?.metodoPago || t.metodoPago || "Transferencia",
-            clasificacion: "Fijo",
-            esTarjeta: true,
-            pagado: Boolean(saved?.pagado),
-          });
-        }
-      }
-    }
+  // 4. Tarjetas de crédito: balance al corte, abono presupuestado o pago mínimo
+  for (const l of construirLineasTarjetas({
+    tarjetas,
+    movimientos,
+    periodo: { year, month, quincena },
+    clasificar: (f) => clasificarFecha(f, diasCobro),
+    tipoCambio,
+  })) {
+    if (l.tipoLinea === "consumos" || estaEliminado([l.key])) continue;
+    const saved = checklist?.items?.[l.key] || {};
+    const esCorte = l.tipoLinea === "corte";
+    const esCorteUSD = esCorte && l.moneda === "USD";
+    const monto = esCorteUSD ? 0 : Math.round(l.monto * 100) / 100;
+    items.push({
+      key: l.key,
+      nombre: l.nombre,
+      monto,
+      montoPresupuestado: monto,
+      ...(esCorteUSD ? { montoUSD: l.monto } : {}),
+      metodoDefault: saved?.metodoPago || l.metodoDefault,
+      clasificacion: "Fijo",
+      esTarjeta: true,
+      pagado: esCorte ? l.estadoPago === "pagado" : Boolean(saved?.pagado),
+      ...(esCorte
+        ? {
+            esCorteTarjeta: true,
+            fechaCuota: l.fechaVencimiento,
+            esPagoParcial: l.estadoPago === "parcial",
+            montoFaltante: l.montoFaltante,
+          }
+        : {}),
+    });
   }
 
   // 5. Eventos agendados con presupuesto en la quincena

@@ -267,7 +267,8 @@ export function calcularDesgloseCuenta(cuenta, movimientos = [], prestamos = [])
       mv.category !== "Desembolso de préstamo";
 
     if (esOrigenPago || esDebitoDirecto) {
-      debitos += monto;
+      // Al pagar dólares de una tarjeta, de la cuenta salen pesos (montoCuentaOrigen).
+      debitos += esOrigenPago && Number(mv.montoCuentaOrigen) > 0 ? Number(mv.montoCuentaOrigen) : monto;
     }
   }
 

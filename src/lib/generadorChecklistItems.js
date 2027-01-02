@@ -2,8 +2,8 @@ import { Wallet, CreditCard, FileText, Calendar, Stethoscope, Wrench, Landmark, 
 import { obtenerCuotasSeguroActivas, checklistKeyCuotaSeguro, periodoDeFechaCuota } from "./seguroCuotas";
 import { consumoPresupuesto } from "./presupuestoConsumo";
 import { contratoActivoEnMes, calcularQuincenaEfectivaContrato } from "../components/Contratos";
-import { clasificarFecha, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
-import { esMovimientoConsumoTarjeta, fechaPagoEfectivaMovimientoTarjeta } from "./tarjetaCiclos";
+import { clasificarFecha } from "./quincenaConfig";
+import { construirLineasTarjetas } from "./tarjetaBalance";
 import {
   CATEGORIA_ORDEN_SUPERMERCADO,
   esOrdenCompraVisibleEnPresupuesto,
@@ -486,202 +486,38 @@ export function generarPlanChecklistPeriodo({
     });
   }
 
-  // Pagos mínimos o abonos presupuestados de tarjetas de crédito (incluye ediciones manuales en Presupuesto Anual)
-  const aplicaTarjetas = periodo.year > 2026 || (periodo.year === 2026 && periodo.month >= 11);
-  for (const t of tarjetas || []) {
-    if (t.estado && t.estado !== "Activa") continue;
-    const diasEnMes = new Date(periodo.year, periodo.month, 0).getDate();
-    const diaPago = Math.min(Number(t.fechaPago) || 20, diasEnMes);
-    const q = diaPago >= 15 ? "Q2" : "Q1";
-
-    const ovKeyRD = `${periodo.year}-${periodo.month}-${periodo.quincena}-RD`;
-    const ovKeyLegacy = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
-    const tieneOvRD = Boolean(
-      t.presupuestoOverrides &&
-      (Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD) ||
-        Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyLegacy))
-    );
-    const montoOvRD = tieneOvRD
-      ? Number(
-          Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD)
-            ? t.presupuestoOverrides[ovKeyRD]
-            : t.presupuestoOverrides[ovKeyLegacy]
-        )
-      : null;
-
-    if (tieneOvRD && Number.isFinite(montoOvRD)) {
-      if (montoOvRD > 0) {
-        const pagoMinRD = Number(t.pagoMinimo) || 0;
-        list.push({
-          key:
-            q === periodo.quincena
-              ? `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`
-              : `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}-${periodo.quincena}`,
-          nombre:
-            montoOvRD > pagoMinRD + 0.01
-              ? `Tarjeta ${t.alias || t.nombre} — abono presupuestado`
-              : `Tarjeta ${t.alias || t.nombre} — pago presupuestado`,
-          monto: montoOvRD,
-          icon: CreditCard,
-          metodoDefault: t.metodoPago || "Transferencia",
-          esTarjeta: true,
-          esPresupuestoOverride: true,
-          tarjetaId: t.id,
-          tarjetaNombre: t.alias || t.nombre,
-          entidadName: t.entidadName || "",
-        });
-      }
-    } else if (aplicaTarjetas && q === periodo.quincena) {
-      const saldoRD = Number(t.saldoActual) || 0;
-      const pagoMinRD = Number(t.pagoMinimo) || 0;
-      if (saldoRD > 0 && pagoMinRD > 0) {
-        list.push({
-          key: `tarjeta-${t.id}-rd-${periodo.year}-${periodo.month}`,
-          nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo`,
-          monto: pagoMinRD,
-          icon: CreditCard,
-          metodoDefault: t.metodoPago || "Transferencia",
-          esTarjeta: true,
-          tarjetaId: t.id,
-          tarjetaNombre: t.alias || t.nombre,
-          entidadName: t.entidadName || "",
-        });
-      }
-    }
-
-    const ovKeyUSD = `${periodo.year}-${periodo.month}-${periodo.quincena}-USD`;
-    const tieneOvUSD = Boolean(
-      t.presupuestoOverrides &&
-      Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyUSD)
-    );
-    const montoOvUSD = tieneOvUSD ? Number(t.presupuestoOverrides[ovKeyUSD]) : null;
-
-    if (tieneOvUSD && Number.isFinite(montoOvUSD)) {
-      if (montoOvUSD > 0) {
-        list.push({
-          key:
-            q === periodo.quincena
-              ? `tarjeta-${t.id}-usd-${periodo.year}-${periodo.month}`
-              : `tarjeta-${t.id}-usd-${periodo.year}-${periodo.month}-${periodo.quincena}`,
-          nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado (USD)`,
-          monto: Math.round(montoOvUSD * 100) / 100,
-          montoOriginalUSD: tipoCambio ? Math.round((montoOvUSD / tipoCambio) * 100) / 100 : montoOvUSD,
-          monedaOriginal: "USD",
-          icon: CreditCard,
-          metodoDefault: t.metodoPago || "Transferencia",
-          esTarjeta: true,
-          esPresupuestoOverride: true,
-          tarjetaId: t.id,
-          tarjetaNombre: t.alias || t.nombre,
-          entidadName: t.entidadName || "",
-        });
-      }
-    } else if (aplicaTarjetas && t.tieneMonedaSecundaria && q === periodo.quincena) {
-      const saldoUSD = Number(t.saldoActualUSD) || 0;
-      const pagoMinUSD = Number(t.pagoMinimoUSD) || 0;
-      if (saldoUSD > 0 && pagoMinUSD > 0) {
-        list.push({
-          key: `tarjeta-${t.id}-usd-${periodo.year}-${periodo.month}`,
-          nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo (USD)`,
-          monto: tipoCambio ? Math.round(pagoMinUSD * tipoCambio * 100) / 100 : pagoMinUSD,
-          montoOriginalUSD: pagoMinUSD,
-          monedaOriginal: "USD",
-          icon: CreditCard,
-          metodoDefault: t.metodoPago || "Transferencia",
-          esTarjeta: true,
-          tarjetaId: t.id,
-          tarjetaNombre: t.alias || t.nombre,
-          entidadName: t.entidadName || "",
-        });
-      }
-    }
-  }
-
-  // Consumos hechos con tarjeta de crédito cuya fecha límite de pago (corte + fecha de pago)
-  // cae dentro de esta quincena → se agregan automáticamente como "Pago de tarjeta" en el checklist.
-  const rangoQuincenaActual = rangoFechasQuincenaConfigurado(
-    periodo.year,
-    periodo.month,
-    periodo.quincena,
-    diasCobro
-  );
-  if (rangoQuincenaActual?.fechaInicio && rangoQuincenaActual?.fechaFin) {
-    const consumosPorTarjeta = new Map();
-    for (const m of movimientos || []) {
-      if (!esMovimientoConsumoTarjeta(m)) continue;
-      const fechaPago = fechaPagoEfectivaMovimientoTarjeta(m, tarjetas);
-      if (!fechaPago) continue;
-      if (fechaPago < rangoQuincenaActual.fechaInicio || fechaPago > rangoQuincenaActual.fechaFin) {
-        continue;
-      }
-      const amt = Number(m.amount) || 0;
-      if (amt <= 0) continue;
-
-      const tRef =
-        (m.tarjetaId && (tarjetas || []).find((t) => t.id === m.tarjetaId)) ||
-        (m.tarjetaNombre &&
-          (tarjetas || []).find(
-            (t) =>
-              String(t.nombre || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase() ||
-              String(t.alias || "").trim().toLowerCase() === String(m.tarjetaNombre).trim().toLowerCase()
-          )) ||
-        null;
-
-      const cardKey = tRef?.id || m.tarjetaId || m.tarjetaNombre || "sin-tarjeta";
-      if (!consumosPorTarjeta.has(cardKey)) {
-        const nombreBase = tRef?.alias || tRef?.nombre || m.tarjetaNombre || "Tarjeta de crédito";
-        const ult4 = tRef?.ultimos4 ? ` •••• ${tRef.ultimos4}` : "";
-        consumosPorTarjeta.set(cardKey, {
-          cardKey,
-          tRef,
-          nombreTarjeta: `${nombreBase}${ult4}`,
-          total: 0,
-          fechaPagoMin: fechaPago,
-          detalles: [],
-        });
-      }
-      const bucket = consumosPorTarjeta.get(cardKey);
-      bucket.total += amt;
-      if (fechaPago < bucket.fechaPagoMin) bucket.fechaPagoMin = fechaPago;
-      bucket.detalles.push({
-        descripcion: String(m.description || m.category || "Consumo").trim(),
-        monto: amt,
-        fecha: m.date || "",
-        fechaPago,
-      });
-    }
-
-    for (const bucket of consumosPorTarjeta.values()) {
-      const itemKey = `tarjeta-consumos-${bucket.cardKey}-${periodo.year}-${periodo.month}-${periodo.quincena}`;
-      if (checklist?.items?.[itemKey]?.eliminado === true) continue;
-      const conceptosUnicos = [];
-      for (const d of bucket.detalles) {
-        if (d.descripcion && !conceptosUnicos.includes(d.descripcion)) {
-          conceptosUnicos.push(d.descripcion);
-        }
-      }
-      const consumosResumen =
-        conceptosUnicos.length <= 2
-          ? conceptosUnicos.join(", ")
-          : `${conceptosUnicos.slice(0, 2).join(", ")} (+${conceptosUnicos.length - 2})`;
-
-      list.push({
-        key: itemKey,
-        nombre: `Pago de tarjeta · ${bucket.nombreTarjeta}`,
-        monto: Math.round(bucket.total * 100) / 100,
-        icon: CreditCard,
-        metodoDefault: bucket.tRef?.metodoPago || "Transferencia",
-        esTarjeta: true,
-        esConsumoCicloTarjeta: true,
-        tarjetaId: bucket.tRef?.id || null,
-        tarjetaNombre: bucket.nombreTarjeta,
-        entidadId: bucket.tRef?.entidadId || null,
-        entidadName: bucket.tRef?.entidadName || bucket.tRef?.banco || "",
-        fechaVencimientoTarjeta: bucket.fechaPagoMin,
-        consumosDetalle: bucket.detalles,
-        consumosResumen,
-      });
-    }
+  // Tarjetas: balance al corte, abono presupuestado, pago mínimo y consumos del ciclo.
+  // Las reglas viven en tarjetaBalance.js, compartidas con el conector.
+  for (const l of construirLineasTarjetas({
+    tarjetas,
+    movimientos,
+    periodo,
+    clasificar: (f) => clasificarFecha(f, diasCobro),
+    tipoCambio,
+  })) {
+    const esCorte = l.tipoLinea === "corte";
+    const esCorteUSD = esCorte && l.moneda === "USD";
+    const { tipoLinea, montoPagado, movimientoIds, ...datos } = l;
+    list.push({
+      ...datos,
+      icon: CreditCard,
+      esTarjeta: true,
+      ...(tipoLinea === "abono" ? { esPresupuestoOverride: true } : {}),
+      ...(tipoLinea === "consumos" ? { esConsumoCicloTarjeta: true, fechaVencimientoTarjeta: l.fechaVencimiento } : {}),
+      ...(esCorte
+        ? {
+            esCorteTarjeta: true,
+            fechaVencimientoTarjeta: l.fechaVencimiento,
+            // El corte en dólares lleva su propio total: no suma a los totales en pesos.
+            ...(esCorteUSD ? { monto: 0, montoUSD: l.monto } : {}),
+            pagadoPorMovimiento: l.estadoPago === "pagado",
+            bloqueadoPagado: l.estadoPago === "pagado",
+            esPagoParcial: l.estadoPago === "parcial",
+            montoAbonadoEnPeriodo: montoPagado,
+            movimientosEnlazados: movimientoIds,
+          }
+        : {}),
+    });
   }
 
   // Préstamos formales:
@@ -1078,7 +914,7 @@ export function generarPlanChecklistPeriodo({
   for (const it of list) {
     it.montoPresupuestado = it.monto;
     const override = checklist?.items?.[it.key]?.montoOverride;
-    if (override != null && !(it.esPrestamo && it.pagadoPorMovimiento && it.montoAbonadoEnPeriodo > 0)) {
+    if (override != null && !it.esCorteTarjeta && !(it.esPrestamo && it.pagadoPorMovimiento && it.montoAbonadoEnPeriodo > 0)) {
       it.monto = Number(override) || 0;
     }
   }
