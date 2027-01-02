@@ -23,7 +23,7 @@ import { calcularSaldoPendientePrestamo } from "../lib/cuentasSaldo";
 import { obtenerAgenteDeNotificacion, obtenerBadgeDeNotificacion } from "../lib/agentesConfig";
 import { evaluarResumenLiquidezTarjetasHoy, normalizarConfigLiquidezTarjeta } from "../lib/liquidezTarjetaQuincena";
 import { generarNotificacionesCombustible } from "../lib/combustiblePlan";
-import { evaluarEfectivoQuincena } from "../lib/efectivoQuincena";
+import { EFECTIVO_PRUEBA_EVENT, evaluarEfectivoQuincena, leerPruebaEfectivo } from "../lib/efectivoQuincena";
 import EmpleadoAvatar from "./EmpleadoAvatar.jsx";
 import { IconoCampana } from "./NavFlatIcons.jsx";
 
@@ -196,6 +196,12 @@ function yaPagadoEsteMes(movimientos, category, idField, id, today) {
 
 export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados = [], ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, isOwner = false, checklistTodos, saludControles = [], renovaciones = [], liquidezTarjetaConfig = null, planCombustible = null }) {
   const [inflacionRD, setInflacionRD] = useState(null);
+  const [pruebaEfectivo, setPruebaEfectivo] = useState(leerPruebaEfectivo);
+  useEffect(() => {
+    const sync = () => setPruebaEfectivo(leerPruebaEfectivo());
+    window.addEventListener(EFECTIVO_PRUEBA_EVENT, sync);
+    return () => window.removeEventListener(EFECTIVO_PRUEBA_EVENT, sync);
+  }, []);
   useEffect(() => {
     let cancelado = false;
     fetchInflacionRD()
@@ -1328,16 +1334,26 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
     } catch (err) {
       console.error("No se pudo calcular el efectivo de la quincena:", err);
     }
-    if (efectivo) {
+    const avisosEfectivo = [
+      efectivo && { efectivo, id: `efectivo-quincena-${efectivo.periodoKey}`, prefijo: "" },
+      pruebaEfectivo && {
+        efectivo: pruebaEfectivo.efectivo,
+        id: `efectivo-prueba-${pruebaEfectivo.creadaEnMs}`,
+        prefijo: `Prueba (como si fuera ${formatDateDisplay(pruebaEfectivo.efectivo.fechaCobro)}) · `,
+        creadaEnMs: pruebaEfectivo.creadaEnMs,
+      },
+    ].filter(Boolean);
+    for (const { efectivo, id, prefijo, creadaEnMs } of avisosEfectivo) {
       list.push({
-        id: `efectivo-quincena-${efectivo.periodoKey}`,
+        id,
+        ...(creadaEnMs ? { creadaEnMs } : {}),
         agenteId: "asistente-personal",
         icon: Wallet,
         icono: Wallet,
         color: "var(--sage)",
         tipo: "alerta",
         tipoNotif: "recordatorio",
-        titulo: `${efectivo.esManana ? "Mañana cobras: saca" : "Saca"} ${formatMoneyNotif(efectivo.total)} en efectivo`,
+        titulo: `${prefijo}${efectivo.esManana ? "Mañana cobras: saca" : "Saca"} ${formatMoneyNotif(efectivo.total)} en efectivo`,
         subtitulo: `${efectivo.partidas.map((p) => `${p.nombre} ${formatMoneyNotif(p.monto)}`).join(" · ")}.`,
         dias: efectivo.esManana ? 1 : 0,
         tab: "checklist-pagos",
@@ -1374,7 +1390,7 @@ export function useNotificaciones({ prestamos, tarjetas, membresias, contratos, 
       if (diff !== 0) return diff;
       return String(a.id || "").localeCompare(String(b.id || ""));
     });
-  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig, planCombustible]);
+  }, [prestamos, tarjetas, membresias, contratos, movimientos, products, entidades, eventos, fuentesIngreso, presupuesto, presupuestoYear, seguros, categoriasGasto, ingresosPuntuales, ingresosReportados, ajustesPresupuesto, sugerenciasInversion, diasCobro, habitosPenalizaciones, versiculoHoy, habitos, habitosRegistro, estrategiaDeudas, tipoCambio, inflacionRD, isOwner, checklistTodos, saludControles, renovaciones, liquidezTarjetaConfig, planCombustible, pruebaEfectivo]);
 }
 
 export function etiquetaDias(dias, tipoNotif) {

@@ -52,3 +52,26 @@ export function evaluarEfectivoQuincena({
     partidas,
   };
 }
+
+// ── Prueba manual: muestra el aviso como si hoy fuera el próximo día de cobro ──
+// Solo vive en esta pestaña hasta recargar; no guarda nada.
+export const EFECTIVO_PRUEBA_EVENT = "smart-finance-prueba-efectivo";
+let pruebaActual = null;
+
+export function leerPruebaEfectivo() {
+  return pruebaActual;
+}
+
+export function simularEfectivoProximoCobro(datos) {
+  const hoy = datos.hoyStr || fechaStrEnZona(new Date());
+  for (let i = 0; i <= 62; i++) {
+    const hoyStr = sumarDiasAFechaStr(hoy, i);
+    const efectivo = evaluarEfectivoQuincena({ ...datos, hoyStr });
+    if (efectivo && efectivo.fechaCobro === hoyStr) {
+      pruebaActual = { efectivo, creadaEnMs: Date.now() };
+      window.dispatchEvent(new CustomEvent(EFECTIVO_PRUEBA_EVENT));
+      return efectivo;
+    }
+  }
+  return null;
+}

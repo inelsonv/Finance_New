@@ -10,7 +10,8 @@ import { generarHtmlDashboardEmail, enviarReportePorGmail } from "../lib/emailRe
 import { getOrRequestGmailAccessToken, getCachedGmailAccessToken, clearCachedGmailAccessToken } from "../firebase";
 import { calcularNivelEndeudamientoActual, MONTO_MINIMO_AHORRO_DEFAULT, UMBRAL_ENDEUDAMIENTO_DEFAULT } from "../lib/ahorroObligatorio";
 import { CONTROL_LIQUIDEZ_TARJETA_DEFAULT, normalizarConfigLiquidezTarjeta, evaluarResumenLiquidezTarjetasHoy } from "../lib/liquidezTarjetaQuincena";
-import { detectarEntornoPush, obtenerSuscripcionActual, obtenerEstadoPushServidor, activarNotificacionesPush, desactivarNotificacionesPush, enviarPushPrueba, sincronizarRecordatoriosPush } from "../lib/webPush";
+import { detectarEntornoPush, obtenerSuscripcionActual, obtenerEstadoPushServidor, activarNotificacionesPush, desactivarNotificacionesPush, enviarPushPrueba, mostrarNotificacionLocal, sincronizarRecordatoriosPush } from "../lib/webPush";
+import { simularEfectivoProximoCobro } from "../lib/efectivoQuincena";
 import Switch from "./Switch.jsx";
 import ThemeSelector from "./ThemeSelector.jsx";
 import ModalPlanesSuscripcion from "./ModalPlanesSuscripcion.jsx";
@@ -586,6 +587,40 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
     evalEnvioPrevio.diasCobro,
     evalEnvioPrevio.proximaFechaCobro,
   ]);
+
+  const [pruebaEfectivoTexto, setPruebaEfectivoTexto] = useState("");
+  const handleProbarEfectivo = async () => {
+    // En iPhone el permiso debe pedirse directo desde el toque, antes de cualquier espera.
+    let permiso = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+    if (permiso === "default") permiso = await Notification.requestPermission();
+    const efectivo = simularEfectivoProximoCobro({
+      diasCobro, presupuesto, presupuestoYear, checklistTodos, categoriasGasto, prestamos, tarjetas,
+      contratos, eventos, movimientos, renovaciones, seguros, entidades, products, fuentesIngreso, ingresosPuntuales, tipoCambio,
+    });
+    if (!efectivo) {
+      setPruebaEfectivoTexto("No hay gastos en efectivo pendientes en las próximas quincenas.");
+      return;
+    }
+    const total = `RD$${efectivo.total.toLocaleString("es")}`;
+    const fecha = efectivo.fechaCobro.split("-").reverse().join("/");
+    let enDispositivo = false;
+    if (permiso === "granted") {
+      try {
+        await mostrarNotificacionLocal({
+          title: `Prueba · Saca ${total} en efectivo`,
+          body: efectivo.partidas.map((x) => `${x.nombre} RD$${x.monto.toLocaleString("es")}`).join(" · "),
+          url: "./?tab=checklist-pagos",
+          tag: "smart-finance-prueba-efectivo",
+        });
+        enDispositivo = true;
+      } catch {}
+    }
+    setPruebaEfectivoTexto(
+      `Como si fuera ${fecha}: saca ${total} en efectivo. Míralo en la campana${
+        enDispositivo ? " y en las notificaciones de este dispositivo." : ". Este dispositivo no dio permiso para mostrar notificaciones."
+      }`
+    );
+  };
 
   const handleProbarColaAutomatica = async () => {
     if (!proximoPeriodo || !previewProximoPresupuesto) return;
@@ -1589,6 +1624,23 @@ export default function Configuracion({ theme, onToggleTheme, onSelectTheme, use
               {pushFeedback.texto}
             </div>
           )}
+
+          <div style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 12 }}>
+            <div style={{ fontSize: 12.5, fontWeight: 600 }}>Efectivo para la quincena</div>
+            <div style={{ fontSize: 11.5, color: "var(--ink-soft)", margin: "2px 0 8px" }}>
+              Simula el próximo día de cobro con tus montos reales. No guarda nada.
+            </div>
+            <button
+              type="button"
+              onClick={handleProbarEfectivo}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", fontSize: 12.5, fontWeight: 600, background: "transparent", color: "var(--sage)", border: "1px solid var(--sage)", borderRadius: 8, cursor: "pointer" }}
+            >
+              <Bell size={13} /> Probar aviso de efectivo
+            </button>
+            {pruebaEfectivoTexto && (
+              <div role="status" style={{ fontSize: 12, marginTop: 8, color: "var(--sage)", lineHeight: 1.45 }}>{pruebaEfectivoTexto}</div>
+            )}
+          </div>
 
           <div style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
