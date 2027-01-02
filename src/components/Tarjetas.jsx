@@ -5,6 +5,9 @@ import { addTarjeta, deleteTarjeta, updateTarjetaEstado, updateTarjeta, uploadTa
 import { auth } from "../firebase";
 import { findBankItemsForTarjeta } from "../lib/bankBalanceLink";
 import { confirm } from "../lib/confirm";
+import { balanceAForm, balanceDesdeForm, numeroForm } from "../lib/tarjetaFormulario";
+import { CamposBalanceMoneda, CamposProximasFechas } from "./CamposBalanceTarjeta.jsx";
+import EstadoCorteTarjeta from "./EstadoCorteTarjeta.jsx";
 import Switch from "./Switch.jsx";
 import TarjetasApiladas from "./TarjetasApiladas.jsx";
 import CrudTable, { CrudViewToggle, useIsMobile } from "./CrudTable.jsx";
@@ -606,33 +609,34 @@ function CategoriasToggleList({ f, setF, categoriasGasto }) {
 }
 
 const emptyForm = () => ({
-  nombre: "Tarjeta de Credito Local",
+  nombre: "",
   tipoTarjeta: "Crédito",
   entidadId: "",
-  ultimos4: "6011",
-  limiteCredito: "41000",
+  ultimos4: "",
+  limiteCredito: "",
   tasaInteres: "",
-  pagoMinimo: "4272.13",
-  fechaCorte: "25",
-  fechaPago: "20",
+  pagoMinimo: "",
+  fechaCorte: "",
+  fechaPago: "",
   estado: "Activa",
   notas: "",
   color: "azul",
   marca: "Visa",
-  saldoActual: "48436.90",
-  tieneMonedaSecundaria: true,
-  limiteCreditoUSD: "500",
-  pagoMinimoUSD: "25.22",
-  saldoActualUSD: "336.49",
+  saldoActual: "",
+  tieneMonedaSecundaria: false,
+  limiteCreditoUSD: "",
+  pagoMinimoUSD: "",
+  saldoActualUSD: "",
   tasaTAE: "",
   montoMora: "",
   diasGracia: "22",
-  fechaVencimientoPlastico: "2029-01",
+  fechaVencimientoPlastico: "",
   restringirCategorias: false,
   categoriasHabilitadas: [],
   imagenFrente: "",
   disenoBanco: "auto",
   logoPosicion: "top-left",
+  ...balanceAForm(null),
 });
 
 function toEditForm(t) {
@@ -664,6 +668,7 @@ function toEditForm(t) {
     imagenFrente: t.imagenFrente || "",
     disenoBanco: t.disenoBanco || "auto",
     logoPosicion: t.logoPosicion || "top-left",
+    ...balanceAForm(t),
   };
 }
 
@@ -852,18 +857,17 @@ export default function Tarjetas({
         ultimos4: form.ultimos4.trim(),
         limiteCredito: parseFloat(form.limiteCredito) || null,
         tasaInteres: parseFloat(form.tasaInteres) || null,
-        pagoMinimo: parseFloat(form.pagoMinimo) || null,
+        pagoMinimo: numeroForm(form.pagoMinimo),
         fechaCorte: parseInt(form.fechaCorte, 10) || null,
         fechaPago: parseInt(form.fechaPago, 10) || null,
         estado: form.estado,
         notas: form.notas.trim(),
         color: form.color,
         marca: form.marca,
-        saldoActual: parseFloat(form.saldoActual) || null,
+        ...balanceDesdeForm(form, null, auth.currentUser?.email),
         tieneMonedaSecundaria: !!form.tieneMonedaSecundaria,
         limiteCreditoUSD: form.tieneMonedaSecundaria ? parseFloat(form.limiteCreditoUSD) || null : null,
-        pagoMinimoUSD: form.tieneMonedaSecundaria ? parseFloat(form.pagoMinimoUSD) || null : null,
-        saldoActualUSD: form.tieneMonedaSecundaria ? parseFloat(form.saldoActualUSD) || null : null,
+        pagoMinimoUSD: form.tieneMonedaSecundaria ? numeroForm(form.pagoMinimoUSD) : null,
         tasaTAE: parseFloat(form.tasaTAE) || null,
         montoMora: parseFloat(form.montoMora) || null,
         diasGracia: parseInt(form.diasGracia, 10) || 22,
@@ -892,13 +896,14 @@ export default function Tarjetas({
     try {
       const entidad = entidades.find((e) => e.docId === editForm.entidadId);
       const tarjetaOrig = tarjetas.find((t) => t.id === editingId);
-      const nuevoSaldoRD = parseFloat(editForm.saldoActual) || null;
-      const nuevoSaldoUSD = editForm.tieneMonedaSecundaria ? parseFloat(editForm.saldoActualUSD) || null : null;
+      const nuevoSaldoRD = numeroForm(editForm.saldoActual);
+      const nuevoSaldoUSD = editForm.tieneMonedaSecundaria ? numeroForm(editForm.saldoActualUSD) : null;
       const prevSaldoRD = tarjetaOrig?.saldoActual != null ? Number(tarjetaOrig.saldoActual) : null;
       const prevSaldoUSD = tarjetaOrig?.saldoActualUSD != null ? Number(tarjetaOrig.saldoActualUSD) : null;
       const cambioRD = nuevoSaldoRD != null && prevSaldoRD != null && Math.abs(nuevoSaldoRD - prevSaldoRD) >= 0.01;
       const cambioUSD = nuevoSaldoUSD != null && prevSaldoUSD != null && Math.abs(nuevoSaldoUSD - prevSaldoUSD) >= 0.01;
 
+      const datosBalance = balanceDesdeForm(editForm, tarjetaOrig, auth.currentUser?.email);
       const urlImagenFrente = await resolverUrlImagenFrenteTarjeta(editForm.imagenFrente, editingId);
       await updateTarjeta(editingId, {
         tipoTarjeta: editForm.tipoTarjeta,
@@ -908,19 +913,18 @@ export default function Tarjetas({
         ultimos4: editForm.ultimos4.trim(),
         limiteCredito: parseFloat(editForm.limiteCredito) || null,
         tasaInteres: parseFloat(editForm.tasaInteres) || null,
-        pagoMinimo: parseFloat(editForm.pagoMinimo) || null,
+        pagoMinimo: numeroForm(editForm.pagoMinimo),
         fechaCorte: parseInt(editForm.fechaCorte, 10) || null,
         fechaPago: parseInt(editForm.fechaPago, 10) || null,
         estado: editForm.estado,
         notas: editForm.notas.trim(),
         color: editForm.color,
         marca: editForm.marca,
-        saldoActual: nuevoSaldoRD,
+        ...datosBalance,
         ...(cambioRD ? { saldoAnterior: prevSaldoRD } : {}),
         tieneMonedaSecundaria: !!editForm.tieneMonedaSecundaria,
         limiteCreditoUSD: editForm.tieneMonedaSecundaria ? parseFloat(editForm.limiteCreditoUSD) || null : null,
-        pagoMinimoUSD: editForm.tieneMonedaSecundaria ? parseFloat(editForm.pagoMinimoUSD) || null : null,
-        saldoActualUSD: nuevoSaldoUSD,
+        pagoMinimoUSD: editForm.tieneMonedaSecundaria ? numeroForm(editForm.pagoMinimoUSD) : null,
         ...(cambioUSD ? { saldoAnteriorUSD: prevSaldoUSD } : {}),
         tasaTAE: parseFloat(editForm.tasaTAE) || null,
         montoMora: parseFloat(editForm.montoMora) || null,
@@ -1068,16 +1072,7 @@ export default function Tarjetas({
             />
           </div>
           <div style={{ marginBottom: 8 }}>
-            <input
-              className="despensa-mono"
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="Saldo actual (lo que debes hoy, opcional)"
-              value={editForm.saldoActual}
-              onChange={(e) => setEditForm({ ...editForm, saldoActual: e.target.value })}
-              style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-            />
+            <CamposBalanceMoneda form={editForm} setForm={setEditForm} moneda="RD" />
           </div>
 
           <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8, cursor: "pointer" }}>
@@ -1113,16 +1108,7 @@ export default function Tarjetas({
                   style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
                 />
               </div>
-              <input
-                className="despensa-mono"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="Saldo actual (USD)"
-                value={editForm.saldoActualUSD}
-                onChange={(e) => setEditForm({ ...editForm, saldoActualUSD: e.target.value })}
-                style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-              />
+              <CamposBalanceMoneda form={editForm} setForm={setEditForm} moneda="USD" />
             </div>
           )}
 
@@ -1199,6 +1185,7 @@ export default function Tarjetas({
               style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
             />
           </div>
+              <CamposProximasFechas form={editForm} setForm={setEditForm} />
         </>
       )}
       <input
@@ -1567,16 +1554,7 @@ export default function Tarjetas({
               </div>
 
               <div style={{ marginBottom: 8 }}>
-                <input
-                  className="despensa-mono"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="Saldo actual (lo que debes hoy, opcional)"
-                  value={form.saldoActual}
-                  onChange={(e) => setForm({ ...form, saldoActual: e.target.value })}
-                  style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-                />
+                <CamposBalanceMoneda form={form} setForm={setForm} moneda="RD" />
               </div>
 
               <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8, cursor: "pointer" }}>
@@ -1609,16 +1587,7 @@ export default function Tarjetas({
                       style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
                     />
                   </div>
-                  <input
-                    className="despensa-mono"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="Saldo actual (USD)"
-                    value={form.saldoActualUSD}
-                    onChange={(e) => setForm({ ...form, saldoActualUSD: e.target.value })}
-                    style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
-                  />
+                  <CamposBalanceMoneda form={form} setForm={setForm} moneda="USD" />
                 </div>
               )}
 
@@ -1698,6 +1667,7 @@ export default function Tarjetas({
                   style={{ padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 13 }}
                 />
               </div>
+              <CamposProximasFechas form={form} setForm={setForm} />
             </>
           )}
 
@@ -2056,7 +2026,6 @@ export default function Tarjetas({
                                 ? `Sobre límite base: RD$ -${Math.abs(disponible).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                                 : `Disponible: ${formatMoney(disponible)}`}
                               {t.disponibleConSobregiro != null && ` · Disp. c/sobregiro: RD$${Number(t.disponibleConSobregiro).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-                              {t.balanceAlCorte != null && ` · Al corte: RD$${Number(t.balanceAlCorte).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                               {t.cuotasVencidas != null && ` · Vencidas: ${Number(t.cuotasVencidas)}`}
                             </div>
                           </div>
@@ -2098,13 +2067,14 @@ export default function Tarjetas({
                                   : `Disponible: US$${disponibleUSD.toLocaleString("es", { minimumFractionDigits: 2 })}`
                               )}
                               {t.disponibleConSobregiroUSD != null && ` · Disp. c/sobregiro: US$${Number(t.disponibleConSobregiroUSD).toLocaleString("es", { minimumFractionDigits: 2 })}`}
-                              {t.balanceAlCorteUSD != null && ` · Al corte: US$${Number(t.balanceAlCorteUSD).toLocaleString("es", { minimumFractionDigits: 2 })}`}
                               {t.pagoMinimoUSD != null && ` · Pago mínimo: US$${Number(t.pagoMinimoUSD).toLocaleString("es", { minimumFractionDigits: 2 })}`}
                               {t.cuotasVencidasUSD != null && ` · Vencidas: ${Number(t.cuotasVencidasUSD)}`}
                             </div>
                           </div>
                         );
                       })()}
+
+                      <EstadoCorteTarjeta tarjeta={t} movimientos={movimientos} />
                     </>
                   ) : (
                     <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>Tarjeta de débito · no acumula deuda ni intereses.</div>

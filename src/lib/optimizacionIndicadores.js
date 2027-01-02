@@ -1,3 +1,4 @@
+import { esPagoDeTarjeta } from "./tarjetaBalance";
 import { ingresoMensualNeto } from "./deduccionesLey";
 import {
   evaluarCompromisoMensualPrestamo,
@@ -13,11 +14,10 @@ function toNum(v) {
 }
 
 function esGastoReal(m) {
-  if (!m || !m.date) return false;
+  // El pago de la tarjeta no es un gasto nuevo: sus consumos ya se contaron.
+  if (!m || !m.date || esPagoDeTarjeta(m)) return false;
   if (m.type === "Gasto") return true;
-  const cat = String(m.category || "").toLowerCase();
-  if (cat.includes("pago de tarjeta")) return true;
-  if (m.type === "Transferencia" && (m.tarjetaId || m.prestamoId)) return true;
+  if (m.type === "Transferencia" && m.prestamoId) return true;
   return false;
 }
 

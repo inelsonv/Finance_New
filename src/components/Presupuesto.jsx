@@ -1,3 +1,5 @@
+import { esPagoDeTarjeta } from "../lib/tarjetaBalance";
+import PagosTarjetaAparte from "./PagosTarjetaAparte";
 import React, { useMemo, useState } from "react";
 import { ArrowRight, TrendingUp, Landmark, CreditCard, Ticket, Zap, PiggyBank, Tag, Workflow, CalendarClock } from "lucide-react";
 import { calcularResumenQuincena } from "../lib/quincenaResumen";
@@ -64,6 +66,7 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
     let gastos = 0;
     let ingresosCount = 0;
     for (const m of movimientos) {
+      if (esPagoDeTarjeta(m)) continue; // sus consumos ya cuentan en su categoría
       const amt = Number(m.amount) || 0;
       if (m.type === "Ingreso") {
         ingresos += amt;
@@ -77,7 +80,7 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
     let fijo = 0;
     let variable = 0;
     for (const m of movimientos) {
-      if (m.type !== "Gasto" || CUENTA_TIPOS_SET.has(m.category)) continue;
+      if (m.type !== "Gasto" || CUENTA_TIPOS_SET.has(m.category) || esPagoDeTarjeta(m)) continue;
       const amt = Number(m.amount) || 0;
       if (m.clasificacion === "Fijo" || FIJO_IMPLICITO.has(m.category)) fijo += amt;
       else if (m.clasificacion === "Variable") variable += amt;
@@ -91,10 +94,9 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
       const esEgresoPago =
         m.type === "Gasto" ||
         m.type === "Pago de préstamo" ||
-        m.type === "Pago de tarjeta" ||
         m.type === "Pago de membresía" ||
         m.type === "Pago de servicio";
-      if (!esEgresoPago) continue;
+      if (!esEgresoPago || esPagoDeTarjeta(m)) continue;
       const amt = Number(m.amount) || 0;
       const cat = m.category || (m.type !== "Gasto" ? m.type : "Otro");
       map[cat] = (map[cat] || 0) + amt;
@@ -197,6 +199,7 @@ export default function Presupuesto({ movimientos, onOpenMovimientos, presupuest
           ))}
         </div>
       )}
+      <PagosTarjetaAparte movimientos={movimientos} style={{ marginBottom: 8 }} />
       <div style={{ marginBottom: 12 }} />
 
       {totals.ingresos > 0 || totals.gastos > 0 ? (

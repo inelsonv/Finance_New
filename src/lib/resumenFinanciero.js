@@ -1,6 +1,7 @@
 // Arma un resumen COMPACTO de las finanzas actuales del usuario, para
 // mandárselo al asistente de IA en vez del historial crudo completo (más
 // barato, más rápido, y evita exponer más datos de los necesarios).
+import { esPagoDeTarjeta } from "./tarjetaBalance";
 import { calcularResumenQuincena } from "./quincenaResumen";
 import { periodoActualConfigurado, rangoFechasQuincenaConfigurado } from "./quincenaConfig";
 import { tituloPrestamo } from "./endeudamiento";
@@ -47,10 +48,9 @@ export function construirResumenFinanciero({
     const esEgresoPago =
       m.type === "Gasto" ||
       m.type === "Pago de préstamo" ||
-      m.type === "Pago de tarjeta" ||
       m.type === "Pago de membresía" ||
       m.type === "Pago de servicio";
-    if (esEgresoPago) {
+    if (esEgresoPago && !esPagoDeTarjeta(m)) {
       resumen.gastos += amount;
       const cat = m.category || (m.type !== "Gasto" ? m.type : "Sin categoría");
       resumen.gastosPorCategoria[cat] = (resumen.gastosPorCategoria[cat] || 0) + amount;
@@ -101,10 +101,9 @@ export function construirResumenFinanciero({
     const esEgresoPago =
       m.type === "Gasto" ||
       m.type === "Pago de préstamo" ||
-      m.type === "Pago de tarjeta" ||
       m.type === "Pago de membresía" ||
       m.type === "Pago de servicio";
-    if (esEgresoPago) {
+    if (esEgresoPago && !esPagoDeTarjeta(m)) {
       const cat = m.category || (m.type !== "Gasto" ? m.type : "Sin categoría");
       gastosPorCategoria[cat] = (gastosPorCategoria[cat] || 0) + (Number(m.amount) || 0);
       totalGastadoMes += Number(m.amount) || 0;
@@ -273,7 +272,7 @@ export function construirResumenFinanciero({
     if (!m.date) continue;
     const [y, mo] = m.date.split("-").map(Number);
     if (y !== yearActual || mo !== mesActual) continue;
-    if (m.type === "Gasto" && m.clasificacion !== "Fijo") {
+    if (m.type === "Gasto" && m.clasificacion !== "Fijo" && !esPagoDeTarjeta(m)) {
       gastosVariablesMes[m.category] = (gastosVariablesMes[m.category] || 0) + (Number(m.amount) || 0);
       totalGastosVariablesMes += Number(m.amount) || 0;
     }
@@ -377,10 +376,9 @@ export function construirResumenFinanciero({
     const esEgresoPago =
       m.type === "Gasto" ||
       m.type === "Pago de préstamo" ||
-      m.type === "Pago de tarjeta" ||
       m.type === "Pago de membresía" ||
       m.type === "Pago de servicio";
-    if (!esEgresoPago || !m.date || m.date < rangoActual.fechaInicio || m.date > rangoActual.fechaFin) continue;
+    if (!esEgresoPago || esPagoDeTarjeta(m) || !m.date || m.date < rangoActual.fechaInicio || m.date > rangoActual.fechaFin) continue;
     const cat = m.category || (m.type !== "Gasto" ? m.type : "Sin categoría");
     gastosPorCategoriaQuincena[cat] = (gastosPorCategoriaQuincena[cat] || 0) + (Number(m.amount) || 0);
   }
@@ -407,9 +405,9 @@ export function construirResumenFinanciero({
     if (prestamo) {
       return { concepto: tituloPrestamo(prestamo), pagado: Boolean(estado?.pagado), tipo: "Deuda" };
     }
-    const tarjeta = (tarjetas || []).find((t) => key.startsWith(`tarjeta-${t.id}-`));
+    const tarjeta = (tarjetas || []).find((t) => key.startsWith(`tarjeta-${t.id}-`) || key.startsWith(`tarjeta-corte-${t.id}-`));
     if (tarjeta) {
-      return { concepto: `Tarjeta ${tarjeta.nombre} — pago mínimo`, pagado: Boolean(estado?.pagado), tipo: "Deuda" };
+      return { concepto: `Tarjeta ${tarjeta.nombre} — ${key.startsWith("tarjeta-corte-") ? "balance al corte" : "pago mínimo"}`, pagado: Boolean(estado?.pagado), tipo: "Deuda" };
     }
     return { concepto: key, pagado: Boolean(estado?.pagado), tipo: "Otro" };
   });

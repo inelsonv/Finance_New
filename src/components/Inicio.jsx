@@ -1,3 +1,4 @@
+import { esPagoDeTarjeta } from "../lib/tarjetaBalance";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
@@ -121,7 +122,8 @@ function SelectorAnio({ year, setYear, anioActual }) {
 const CUENTA_TIPOS_MOVIMIENTO = new Set(["Ahorro", "Corriente", "Inversión", "Corretaje"]);
 
 function esMovimientoGastoInicio(m) {
-  if (!m || !m.date) return false;
+  // El pago de la tarjeta no es un gasto nuevo: sus consumos ya se contaron.
+  if (!m || !m.date || esPagoDeTarjeta(m)) return false;
   if (m.type === "Ingreso" || m.type === "Desembolso" || m.category === "Desembolso de préstamo") {
     return false;
   }
@@ -131,11 +133,9 @@ function esMovimientoGastoInicio(m) {
   return (
     m.type === "Gasto" ||
     m.type === "Pago de préstamo" ||
-    m.type === "Pago de tarjeta" ||
     m.type === "Pago de membresía" ||
     m.type === "Pago de servicio" ||
-    m.category === "Pago de préstamo" ||
-    m.category === "Pago de tarjeta"
+    m.category === "Pago de préstamo"
   );
 }
 

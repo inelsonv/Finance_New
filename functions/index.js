@@ -10,6 +10,7 @@ const {
   asignarPagosACuotasEnPeriodoMcp,
   calcularMontoPresupuestadoPrestamoEnPeriodoMcp,
 } = require("./mcpServer");
+const { aplicarBalancesTarjetas, construirLineasTarjetas, esPagoDeTarjeta } = require("./tarjetaBalance");
 
 initializeApp();
 const db = getFirestore();
@@ -512,60 +513,30 @@ async function construirItemsPresupuestoQuincenaServer(periodo, diasCobro) {
     });
   }
 
-  const aplicaTarjetas = periodo.year > 2026 || (periodo.year === 2026 && periodo.month >= 11);
-  for (const t of tarjetas) {
-    if (!t || (t.estado && t.estado !== "Activa")) continue;
-    const diaPago = Number(t.fechaPago) || 20;
-    const q = diaPago >= 15 ? "Q2" : "Q1";
-    const ovKeyRD = `${periodo.year}-${periodo.month}-${periodo.quincena}-RD`;
-    const ovKeyLeg = `${periodo.year}-${periodo.month}-${periodo.quincena}`;
-    const hasOvRD = t.presupuestoOverrides && (Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD) || Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyLeg));
-    const valOvRD = hasOvRD ? Number(Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyRD) ? t.presupuestoOverrides[ovKeyRD] : t.presupuestoOverrides[ovKeyLeg]) : null;
-    if (hasOvRD && Number.isFinite(valOvRD) && valOvRD > 0) {
-      items.push({
-        key: `tarjeta-${t.id}-rd`,
-        nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado`,
-        monto: Math.round(valOvRD * 100) / 100,
-        metodoDefault: t.metodoPago || "Transferencia",
-        clasificacion: "Fijo",
-        esTarjeta: true,
-        pagado: false,
-      });
-    } else if (aplicaTarjetas && q === periodo.quincena && Number(t.saldoActual) > 0 && Number(t.pagoMinimo) > 0) {
-      items.push({
-        key: `tarjeta-${t.id}-rd`,
-        nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo`,
-        monto: Math.round(Number(t.pagoMinimo) * 100) / 100,
-        metodoDefault: t.metodoPago || "Transferencia",
-        clasificacion: "Fijo",
-        esTarjeta: true,
-        pagado: false,
-      });
-    }
-    const ovKeyUSD = `${periodo.year}-${periodo.month}-${periodo.quincena}-USD`;
-    const hasOvUSD = t.presupuestoOverrides && Object.prototype.hasOwnProperty.call(t.presupuestoOverrides, ovKeyUSD);
-    const valOvUSD = hasOvUSD ? Number(t.presupuestoOverrides[ovKeyUSD]) : null;
-    if (hasOvUSD && Number.isFinite(valOvUSD) && valOvUSD > 0) {
-      items.push({
-        key: `tarjeta-${t.id}-usd`,
-        nombre: `Tarjeta ${t.alias || t.nombre} — abono presupuestado (USD)`,
-        monto: Math.round(valOvUSD * 100) / 100,
-        metodoDefault: t.metodoPago || "Transferencia",
-        clasificacion: "Fijo",
-        esTarjeta: true,
-        pagado: false,
-      });
-    } else if (aplicaTarjetas && t.tieneMonedaSecundaria && q === periodo.quincena && Number(t.saldoActualUSD) > 0 && Number(t.pagoMinimoUSD) > 0) {
-      items.push({
-        key: `tarjeta-${t.id}-usd`,
-        nombre: `Tarjeta ${t.alias || t.nombre} — pago mínimo (USD)`,
-        monto: Math.round(Number(t.pagoMinimoUSD) * tipoCambio * 100) / 100,
-        metodoDefault: t.metodoPago || "Transferencia",
-        clasificacion: "Fijo",
-        esTarjeta: true,
-        pagado: false,
-      });
-    }
+  // Tarjetas: las mismas líneas que el checklist de la app y el conector.
+  const lineasTarjetas = construirLineasTarjetas({
+    tarjetas: aplicarBalancesTarjetas(tarjetas, movimientos),
+    movimientos,
+    periodo,
+    clasificar: (f) => clasificarFechaServer(f, diasCobro),
+    tipoCambio,
+  });
+  for (const l of lineasTarjetas) {
+    if (l.tipoLinea === "consumos" || estaEliminado([l.key])) continue;
+    const esCorte = l.tipoLinea === "corte";
+    const esCorteUSD = esCorte && l.moneda === "USD";
+    items.push({
+      key: l.key,
+      nombre: l.nombre,
+      // El corte en dólares se muestra en US$ y no suma a los totales en pesos.
+      monto: esCorteUSD ? 0 : Math.round(l.monto * 100) / 100,
+      ...(esCorteUSD ? { montoUSD: l.monto } : {}),
+      metodoDefault: l.metodoDefault,
+      clasificacion: "Fijo",
+      esTarjeta: true,
+      pagado: esCorte ? l.estadoPago === "pagado" : Boolean(checklist?.items?.[l.key]?.pagado),
+      ...(esCorte ? { fechaCuota: l.fechaVencimiento } : {}),
+    });
   }
 
   for (const e of eventos) {
@@ -631,7 +602,7 @@ function construirHtmlPresupuestoQuincena({ periodo, fechaCobro, diasCobro, rang
           ${escapeHtmlMail(it.nombre)}
           <div style="font-size:11px;color:#64748b;font-weight:400;">${escapeHtmlMail(it.metodoDefault || "Sin definir")}</div>
         </td>
-        <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#0f172a;font-size:13px;">${formatMoneyMail(it.monto)}</td>
+        <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#0f172a;font-size:13px;">${it.montoUSD != null ? `US$${it.montoUSD.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : formatMoneyMail(it.monto)}</td>
       </tr>`
     )
     .join("");
@@ -748,7 +719,7 @@ async function construirResumenMensual(year, month) {
 
   let gastado = 0;
   for (const m of movimientos) {
-    if (m.type !== "Gasto") continue;
+    if (m.type !== "Gasto" || esPagoDeTarjeta(m)) continue; // los consumos ya se contaron
     if (!m.date || m.date < desde || m.date > hasta) continue;
     gastado += Number(m.amount) || 0;
   }

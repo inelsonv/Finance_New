@@ -67,6 +67,10 @@ export function generarHtmlDashboardEmail({
     categoriasMap[cat].items.push(it);
   }
 
+  // El corte en dólares se muestra en US$ y no suma a los totales en pesos.
+  const montoItem = (it, valor) =>
+    it.montoUSD != null ? formatMoney(valor ?? it.montoUSD).replace(/^(RD)?\$/, "US$") : formatMoney(valor ?? it.monto);
+
   const resumenCategorias = Object.entries(categoriasMap).sort((a, b) => b[1].total - a[1].total);
 
   // Iconos para métodos
@@ -318,7 +322,8 @@ export function generarHtmlDashboardEmail({
                   ${getMetodoIcon(metodo)} ${escapeHtml(metodo)}
                 </td>
                 <td align="right" style="padding: 10px 10px; font-size: 13px; font-weight: 800; color: ${estaPagado ? '#64748b' : '#0f172a'}; text-decoration: ${estaPagado ? 'line-through' : 'none'}; vertical-align: middle;">
-                  ${formatMoney(it.monto)}
+                  ${montoItem(it)}
+                  ${it.esCorteTarjeta && it.esPagoParcial ? `<div style="font-size: 10px; color: #92400e; font-weight: 600;">Pago parcial · faltan ${montoItem(it, it.montoFaltante)}</div>` : ""}
                 </td>
               </tr>
               `;

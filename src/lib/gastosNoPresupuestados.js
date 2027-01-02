@@ -1,3 +1,4 @@
+import { esPagoDeTarjeta } from "./tarjetaBalance";
 import { quincenaDeFecha } from "./presupuestoConsumo";
 
 /**
@@ -46,7 +47,7 @@ export function obtenerGastosNoPresupuestados({
 
   for (const m of movimientos || []) {
     // Solo consideramos gastos reales (no préstamos, no tarjetas, no ingresos, no transferencias)
-    if (m.type !== "Gasto") continue;
+    if (m.type !== "Gasto" || esPagoDeTarjeta(m)) continue;
     if (!m.date || typeof m.date !== "string") continue;
 
     const monto = Number(m.amount) || 0;

@@ -47,6 +47,7 @@ const HERRAMIENTAS_ESCRITURA = [
   { name: "editar_producto_catalogo", desc: "Edita nombre, precio, categoría, unidad, proveedor, código de barras, enlace o imagen de un producto" },
   { name: "cambiar_estado_producto_catalogo", desc: "Desactiva o reactiva un producto del catálogo sin eliminarlo (protege pedidos automáticos)" },
   { name: "editar_prestamo", desc: "Edita datos de un préstamo existente (saldo, tasa+período, cuota, frecuencia, días de pago, sin crear ni saldar)" },
+  { name: "editar_tarjeta_credito", desc: "Edita límite, balances, pago mínimo y fechas de una tarjeta, en pesos o dólares (sin registrar pagos)" },
   { name: "crear_recordatorio_calendario", desc: "Agrega recordatorios y fechas de pago al calendario financiero" },
 ];
 

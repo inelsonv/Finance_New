@@ -1,3 +1,5 @@
+import { esPagoDeTarjeta } from "../lib/tarjetaBalance";
+import PagosTarjetaAparte from "./PagosTarjetaAparte";
 import React, { useMemo, useState, useRef, useEffect } from "react";
 import { Plus, X, Trash2, Landmark, Lock, Unlock, Search, CreditCard, Banknote, ArrowRightLeft, HelpCircle, ChevronDown, Check, Car, Home, UtensilsCrossed, Wifi, HeartPulse, User, Film, Layers, Tag, Globe, ExternalLink, Building2, Mail, Repeat } from "lucide-react";
 import { addCategoriaGasto, deleteCategoriaGasto, updateCategoriaGasto } from "../lib/db";
@@ -568,10 +570,9 @@ export default function CategoriaGasto({
       const esEgresoPago =
         m.type === "Gasto" ||
         m.type === "Pago de préstamo" ||
-        m.type === "Pago de tarjeta" ||
         m.type === "Pago de membresía" ||
         m.type === "Pago de servicio";
-      if (!esEgresoPago) continue;
+      if (!esEgresoPago || esPagoDeTarjeta(m)) continue;
       const amt = Number(m.amount) || 0;
       const cat = m.category || (m.type !== "Gasto" ? m.type : "Otros Gastos");
       map[cat] = (map[cat] || 0) + amt;
@@ -1011,6 +1012,7 @@ export default function CategoriaGasto({
               <span className="despensa-mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--stamp)" }}>{formatMoney(totalGastos)}</span>
             </div>
           )}
+          <PagosTarjetaAparte movimientos={movimientos} />
           <div style={{ fontSize: 12, color: "var(--ink-soft)", fontWeight: 500 }}>
             {categoriasUnificadas.length} {categoriasUnificadas.length === 1 ? "categoría" : "categorías"}
           </div>
