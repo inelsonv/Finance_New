@@ -1130,6 +1130,28 @@ const MCP_TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
+    name: "mover_cuota_prestamo",
+    description:
+      "Mueve UNA sola cuota pendiente de un préstamo a otra fecha, igual que 'Mover a otra quincena' en el checklist, sin cambiar el día de pago del préstamo ni las cuotas de los demás meses. Indica el préstamo, la fechaActual de la cuota (fechaCuota en consultar_presupuesto_y_checklist) y la nuevaFecha. Para deshacerlo, vuelve a moverla a su fecha anterior. No registra pagos, no toca movimientos ni cuentas y no avisa a la entidad. Rechaza cuotas pagadas, con abono parcial o divididas en quincenas, y préstamos de pago único (usa editar_prestamo con fechaLimite). Requiere permiso de escritura MCP.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID del documento o código del préstamo (ej. PT01) (obligatorio)." },
+        fechaActual: {
+          type: "string",
+          description: "Fecha que tiene hoy la cuota a mover, en formato YYYY-MM-DD (obligatorio).",
+        },
+        nuevaFecha: {
+          type: "string",
+          description: "Nueva fecha de la cuota, de hoy en adelante, en formato YYYY-MM-DD (obligatorio).",
+        },
+      },
+      required: ["id", "fechaActual", "nuevaFecha"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
     name: "editar_tarjeta_credito",
     description:
       "Edita únicamente los datos enviados de una tarjeta de crédito existente (por ID, ver consultar_tarjetas_credito), dejando intactos los demás. Límite, balances y pago mínimo requieren 'moneda' (RD o USD) y cada moneda se guarda por separado, sin convertir. Al registrar balanceALaFecha guarda quién lo puso y su fecha; los consumos y pagos posteriores lo ajustan solos. Si un balance pasa del límite lo guarda y lo avisa. No crea movimientos, no registra pagos ni marca el checklist. Nunca envíes el número completo de la tarjeta, el código de seguridad ni la fecha de expiración: se rechazan. Devuelve los valores anteriores y los nuevos. Requiere permiso de escritura MCP.",
@@ -3161,6 +3183,88 @@ function construirCuotasOcultasChecklistMcp(prestamos, movimientos, checkItems, 
     }
   }
   return ocultas;
+}
+
+// Calcula, sin escribir nada, el cambio para mover una sola cuota de fecha.
+// Usa el mismo dato que "Mover a otra quincena" en la app (quincenaOverrides o
+// cuotasPersonalizadasOverrides) y simula el resultado antes de aceptarlo.
+// checklists: { [periodoKey]: items }
+function planearMoverCuotaPrestamoMcp({
+  prestamo,
+  movimientos = [],
+  checklists = {},
+  fechaActual,
+  nuevaFecha,
+  hoyStr,
+  diasCobro = [15, 30],
+  periodoHoy = null,
+}) {
+  if (!esFechaReal(fechaActual)) throw new Error("'fechaActual' debe ser una fecha real en formato YYYY-MM-DD.");
+  if (!esFechaReal(nuevaFecha)) throw new Error("'nuevaFecha' debe ser una fecha real en formato YYYY-MM-DD.");
+  if (fechaActual === nuevaFecha) throw new Error("La cuota ya está en esa fecha.");
+  if (nuevaFecha < hoyStr) throw new Error("La 'nuevaFecha' no puede ser anterior a hoy.");
+  if (esMicrocreditoPrestamoMcp(prestamo) || prestamo.frecuenciaCuota === "Fecha límite") {
+    throw new Error("Ese préstamo es de pago único. Para cambiar su fecha usa editar_prestamo con 'fechaLimite'.");
+  }
+  if (prestamo.estado !== "Activo" && prestamo.estado !== "En mora") {
+    throw new Error("Ese préstamo no está activo.");
+  }
+
+  const cuotasDe = (p, year, month, quincena) => {
+    const periodo = { year, month, quincena, periodoKey: `${year}-${month}-${quincena}` };
+    const cuotas = resolverCuotasPrestamoEnPeriodoMcp(p, { year, month, quincena, movimientos, diasCobro, periodoHoy });
+    const rubros = construirRubrosPrestamosChecklistMcp(
+      [p], movimientos, checklists[periodo.periodoKey] || {}, periodo, diasCobro, periodoHoy
+    );
+    return cuotas.map((c) => ({ ...c, rubro: rubros.find((x) => x.itemKey === c.key) || null }));
+  };
+
+  const [ay, am] = fechaActual.split("-").map(Number);
+  const delMes = [...cuotasDe(prestamo, ay, am, "Q1"), ...cuotasDe(prestamo, ay, am, "Q2")];
+  const candidatas = delMes.filter((c) => c.fechaCuota === fechaActual);
+  if (candidatas.length === 0) {
+    const fechas = delMes.map((c) => c.fechaCuota).filter(Boolean);
+    throw new Error(
+      `No hay una cuota de este préstamo con fecha ${fechaActual}.` +
+        (fechas.length ? ` En ese mes tiene: ${fechas.join(", ")}.` : " En ese mes no tiene cuotas con fecha.")
+    );
+  }
+  if (candidatas.length > 1) {
+    throw new Error("Hay más de una cuota con esa fecha. Muévela desde el checklist de la app para elegir cuál.");
+  }
+  const cuota = candidatas[0];
+  if (cuota.esCuotaDividida) {
+    throw new Error("Esa cuota está dividida en dos quincenas. Muévela desde el checklist de la app.");
+  }
+  if (!cuota.origenKey) throw new Error("Esa cuota no se puede mover desde aquí.");
+  if (!cuota.rubro) throw new Error("Esa cuota está quitada del checklist. Restáurala en la app antes de moverla.");
+  if (cuota.rubro.pagado || Number(cuota.rubro.montoPagado) > 0) {
+    throw new Error("Esa cuota ya tiene un pago registrado; no se movió.");
+  }
+
+  const [ny, nm, nd] = nuevaFecha.split("-").map(Number);
+  const quincena = nd <= 15 ? "Q1" : "Q2";
+  const campo = cuota.cuotaPersonalizada ? "cuotasPersonalizadasOverrides" : "quincenaOverrides";
+  const valor = cuota.cuotaPersonalizada ? nuevaFecha : { year: ny, month: nm, quincena, fecha: nuevaFecha };
+
+  const simulado = { ...prestamo, [campo]: { ...(prestamo[campo] || {}), [cuota.origenKey]: valor } };
+  const movida = cuotasDe(simulado, ny, nm, quincena).find(
+    (c) => c.origenKey === cuota.origenKey && c.fechaCuota === nuevaFecha
+  );
+  if (!movida?.rubro || movida.rubro.pagado || Number(movida.rubro.montoPagado) > 0 || movida.monto !== cuota.monto) {
+    throw new Error(
+      "No se movió: en la quincena de destino la cuota quedaría oculta, con otro monto o marcada con un pago que no es suyo. Revísala en el checklist de la app."
+    );
+  }
+
+  return {
+    campo,
+    origenKey: cuota.origenKey,
+    valor,
+    monto: cuota.monto,
+    periodoDestino: `${ny}-${nm}-${quincena}`,
+    itemKeyDestino: movida.key,
+  };
 }
 
 function construirRubrosPrestamosChecklistMcp(prestamos, movimientos, checkItems, periodo, diasCobro, periodoHoy) {
@@ -7301,6 +7405,64 @@ function createMcpHandlers({ db, FieldValue, bucket = null, imageDeps = {} }) {
       };
     }
 
+    if (name === "mover_cuota_prestamo") {
+      const leer = (k) => (typeof args[k] === "string" ? args[k].trim() : "");
+      if (!leer("id")) throw new Error("Debes indicar el 'id' o código del préstamo (ej. PT01).");
+      for (const k of Object.keys(args)) {
+        if (!["id", "fechaActual", "nuevaFecha"].includes(k)) {
+          throw new Error(`Campo no permitido en mover_cuota_prestamo: '${sanitizeText(k, 40)}'.`);
+        }
+      }
+      const [prestamosRaw, movimientosRaw, checklistsRaw, diasSnap] = await Promise.all([
+        getAll("prestamos"),
+        getAll("movimientos"),
+        getAll("checklistPagos"),
+        db.collection("config").doc("diasCobro").get(),
+      ]);
+      const actual = buscarPrestamoPorIdOCodigo(prestamosRaw, leer("id"));
+      if (!actual) throw new Error(`No se encontró ningún préstamo con ID o código "${sanitizeText(leer("id"), 60)}".`);
+
+      const diasCobro = diasSnap.exists ? diasSnap.data() : {};
+      const plan = planearMoverCuotaPrestamoMcp({
+        prestamo: actual,
+        movimientos: movimientosRaw,
+        checklists: Object.fromEntries(checklistsRaw.map((c) => [c.id, c.items || {}])),
+        fechaActual: leer("fechaActual"),
+        nuevaFecha: leer("nuevaFecha"),
+        hoyStr: hoy.fechaStr,
+        diasCobro,
+        periodoHoy: clasificarFechaMcp(hoy.fechaStr, diasCobro) || {
+          year: hoy.year,
+          month: hoy.month,
+          quincena: hoy.day <= 15 ? "Q1" : "Q2",
+        },
+      });
+
+      await db
+        .collection("prestamos")
+        .doc(actual.id)
+        .set(
+          { [plan.campo]: { [plan.origenKey]: plan.valor }, updatedAt: FieldValue.serverTimestamp() },
+          { merge: true }
+        );
+      await registrarAuditoriaMcp(
+        "mover_cuota_prestamo",
+        `Cuota de ${actual.numero || actual.id} (${actual.entidadName || "sin entidad"}) movida del ${leer("fechaActual")} al ${leer("nuevaFecha")}`
+      );
+      return {
+        ok: true,
+        id: actual.id,
+        numero: actual.numero || null,
+        entidad: actual.entidadName || "",
+        monto: plan.monto,
+        fechaAnterior: leer("fechaActual"),
+        nuevaFecha: leer("nuevaFecha"),
+        periodoDestino: plan.periodoDestino,
+        itemKeyDestino: plan.itemKeyDestino,
+        nota: "Solo se movió esta cuota en SmartFinance. El acuerdo con la entidad no cambia.",
+      };
+    }
+
     if (name === "editar_tarjeta_credito") {
       rechazarDatosSensiblesTarjeta(args);
       const CAMPOS_COMUNES = ["diaCorte", "diaPago", "proximaFechaCorte", "proximoVencimientoPago", "tasaInteresAnual", "ultimos4"];
@@ -8270,6 +8432,7 @@ module.exports = {
   asignarPagosACuotasEnPeriodoMcp,
   calcularMontoPresupuestadoPrestamoEnPeriodoMcp,
   construirRubrosPrestamosChecklistMcp,
+  planearMoverCuotaPrestamoMcp,
   construirCuotasOcultasChecklistMcp,
   auditarPrestamosYCuotasMcp,
 };
